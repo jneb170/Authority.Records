@@ -241,17 +241,15 @@ export function IncidentSearch({
   id?: string;
 }) {
   const [text, setText] = useState('');
-  // An SSN-shaped term is never sent: it would travel in the search's URL (searchTerm.ts).
+  // An SSN-shaped term is never sent (searchTerm.ts): no incident field holds one, and the search is audited.
   const blocked = looksLikeSsn(text);
   const term = useDebounced(blocked ? '' : text.trim());
   const { data, isFetching, error } = useQuery(incidentSearchQuery(term));
   // No results once the box is cleared (after a choice): the last search's results would reopen the list.
-  // A voided or archived incident is not offered: the server refuses a link to one (incident.link.voided,
-  // incident.link.archived, #317). Until the search can leave them out itself, this filter does; a refusal still shows
-  // on the section, against the incident it names.
-  const found = text.trim() && !blocked ? (data?.page.items ?? []) : [];
-  const items: IncidentResult[] = found.filter((i) => i.status !== 'Voided' && i.status !== 'Archived');
-  const leftOut = found.length - items.length;
+  // A voided or archived incident is not offered: the search leaves them out (excludeVoidedAndArchived), as the server
+  // refuses a link to one (incident.link.voided, incident.link.archived, #317); a refusal still shows on the section,
+  // against the incident it names.
+  const items: IncidentResult[] = text.trim() && !blocked ? (data?.page.items ?? []) : [];
   const name = (i: IncidentResult) => i.details.incidentNum || `Incident ${i.recordNumber}`;
   return (
     <>
@@ -259,9 +257,7 @@ export function IncidentSearch({
         id={id}
         label="Link an incident"
         description={
-          blocked
-            ? 'An SSN is never searched here, because it would be kept in the address.'
-            : 'Incident number, ID, description, CFS or local number.'
+          blocked ? 'An SSN is never searched here.' : 'Incident number, ID, description, CFS or local number.'
         }
         inputValue={text}
         onInputChange={(value) => {
@@ -307,11 +303,7 @@ export function IncidentSearch({
         }}
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
         isLoading={isFetching || term !== (blocked ? '' : text.trim())}
-        emptyText={
-          leftOut > 0
-            ? `No incident that can be linked matches. ${leftOut === 1 ? 'One voided or archived incident is' : `${leftOut} voided or archived incidents are`} not offered.`
-            : 'No incidents match.'
-        }
+        emptyText="No incident that can be linked matches. Voided and archived incidents are not offered."
         // A held-back term was never searched: the list stays closed rather than say nothing matched.
         minLength={blocked ? Number.POSITIVE_INFINITY : 1}
       />

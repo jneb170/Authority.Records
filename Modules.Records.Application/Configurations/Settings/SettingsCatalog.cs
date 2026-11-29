@@ -44,13 +44,14 @@ public static class SettingsCatalog
 
     /// <summary>
     /// The Texas default for <see cref="ConfigurationKeys.ReleaseRedactionNotice"/>: Gov't Code 552.130(c), 552.136(c) and
-    /// 552.147(b) let a body redact without a decision, 552.130(d) and 552.136(d) let the requester ask for one, and
-    /// 552.130(e) and 552.136(e) require the Attorney General's form (read 2026-11-27).
+    /// 552.147(b) and 552.1175(f) let a body redact without a decision, 552.130(d), 552.136(d) and 552.1175(g) let the
+    /// requester ask for one, and 552.130(e), 552.136(e) and 552.1175(h) require the Attorney General's form (read 2026-11-27).
     /// </summary>
     public const string TexasRedactionNotice =
-        "Information withheld under Gov't Code 552.130, 552.136 or 552.147 was redacted without an Attorney General decision, " +
-        "as 552.130(c), 552.136(c) and 552.147(b) allow. You may ask the Attorney General for a decision about information " +
-        "redacted under 552.130 or 552.136 (552.130(d), 552.136(d)); the Attorney General's form is enclosed.";
+        "Information withheld under Gov't Code 552.130, 552.136, 552.147 or 552.1175 was redacted without an Attorney General " +
+        "decision, as 552.130(c), 552.136(c), 552.147(b) and 552.1175(f) allow. You may ask the Attorney General for a decision " +
+        "about information redacted under 552.130, 552.136 or 552.1175 (552.130(d), 552.136(d), 552.1175(g)); the Attorney " +
+        "General's form is enclosed.";
 
     /// <summary>A whole number in its plain form ("060" and "+60" as "60"), so the settings view compares it with the default.</summary>
     private static string WholeNumber(string value) => int.TryParse(value.Trim(), out var number) ? number.ToString() : value.Trim();
@@ -349,7 +350,8 @@ public static class SettingsCatalog
             Title = "Reports that need approval",
             Description = "Which reports a reviewer must approve before they become part of the record. Where incident reports need " +
                           "approval, a report leaves Draft only when a reviewer approves it, and a reopened report is approved again " +
-                          "before it closes. None turns review off. Supplements and arrest reports follow in later releases.",
+                          "before it closes. Where supplements need approval, a supplement is submitted on the case page and can't change while it " +
+                          "waits or once approved, and the report doesn't close while one waits. None turns review off. Arrest reports follow in a later release.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = Choices((ReportApprovalTypes.Incident, "Incident reports"),
                                     (ReportApprovalTypes.Supplement, "Supplements"),
@@ -399,15 +401,15 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.ReportAmendmentMode,
             Area = SettingAreas.Incidents,
             Title = "Changes after approval",
-            Description = "Changing an approved report records who changed it, when and why, with every change in the audit trail, " +
-                          "and the report stays approved. Sending an amended report back for approval comes with a later release.",
+            Description = "Changing an approved report always asks why and records who changed it, when and why, with every change " +
+                          "in the audit trail. Audited: the report stays approved. Require re-approval: the first change sends it " +
+                          "back for approval before it can close.",
             Kind = SettingKind.Choice,
-            // RequiresReapproval is offered once it acts (1.1 PR 3c): a setting that looks on but does nothing would be
-            // looser than the agency chose.
-            AllowedValues = Choices((ReportAmendmentModes.Audited, "Keep it approved; the audit trail records the change")),
+            AllowedValues = Choices((ReportAmendmentModes.Audited, "Keep it approved; the audit trail records the change"),
+                                    (ReportAmendmentModes.RequiresReapproval, "Send it back for approval")),
             DefaultFor = _ => ReportAmendmentModes.Default,
             ToCanonical = Trim,
-            Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, [ReportAmendmentModes.Audited]),
+            Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.All),
         },
 
         // ---- Names ----
@@ -489,6 +491,72 @@ public static class SettingsCatalog
             ToCanonical = v => VehicleRequiredFields.TryParse(v, out var codes, out _) ? JoinOrNone(codes, VehicleRequiredFields.None) : v,
             Check = v => VehicleRequiredFields.TryParse(v, out _, out var error) ? null : $"VehicleRequiredFields: {error}",
             ResolveWith = (stored, _state) => JoinOrNone(VehicleRequiredFields.FromSetting(stored), VehicleRequiredFields.None),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleDuplicateMatch,
+            Area = SettingAreas.Vehicles,
+            Title = "New vehicle matching an existing one",
+            Description = "What creating a vehicle, or saving a new VIN on one, does when an existing vehicle in the jurisdiction is a strong " +
+                          "match on VIN, plate or owner-applied number. Advise saves it and lists the matches; Confirm saves once the user " +
+                          "has reviewed them; RequireReason also asks why. Saving past a match is audited.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((VehicleDuplicateMatchModes.Advise, "Save and list the matches"),
+                                    (VehicleDuplicateMatchModes.Confirm, "Save once the matches are reviewed"),
+                                    (VehicleDuplicateMatchModes.RequireReason, "Review the matches and give a reason")),
+            DefaultFor = _ => VehicleDuplicateMatchModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.VehicleDuplicateMatch, VehicleDuplicateMatchModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleDuplicateVinMatch,
+            Area = SettingAreas.Vehicles,
+            Title = "New vehicle with a VIN already indexed",
+            Description = "What creating a vehicle, or saving a new VIN on one, does when the VIN passes the check digit and another vehicle " +
+                          "in the jurisdiction already has it. Block refuses and offers the existing vehicle, unless its make or model year " +
+                          "contradicts the match (a cloned VIN, a keying error), which needs a reason; RequireReason always allows it with " +
+                          "a reason. The reason is audited. The same rule applies when a save of the make or model year makes such a " +
+                          "vehicle agree with the other, and Block also refuses to restore a deleted vehicle whose VIN another has since.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((VehicleDuplicateVinMatchModes.Block, "Refuse and offer the existing vehicle"),
+                                    (VehicleDuplicateVinMatchModes.RequireReason, "Allow it with a reason")),
+            DefaultFor = _ => VehicleDuplicateVinMatchModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.VehicleDuplicateVinMatch, VehicleDuplicateVinMatchModes.All),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleStatusSupervised,
+            Area = SettingAreas.Vehicles,
+            Title = "Vehicle statuses a supervisor records",
+            Description = "Which statuses on a vehicle's status history only a user with vehicle.supervise may record. Released by default, " +
+                          "because a release ends an impound or an evidence hold and hands the vehicle back. Removing any status entry made " +
+                          "in error always needs vehicle.supervise. A status this agency's list does not have is ignored.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = VehicleStatusValues.All.Select(v => new SettingChoice(v, v)).ToList(),
+            DefaultFor = _ => VehicleStatusValues.Join(VehicleStatusValues.SupervisedDefault),
+            ToCanonical = v => VehicleStatusValues.TryParse(v, out var values, out _) ? VehicleStatusValues.Join(values) : v,
+            Check = v => VehicleStatusValues.TryParse(v, out _, out var error) ? null : $"VehicleStatusSupervised: {error}",
+            ResolveWith = (stored, _state) =>
+                VehicleStatusValues.Join(VehicleStatusValues.FromSetting(stored, VehicleStatusValues.SupervisedDefault)),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleStatusNotice,
+            Area = SettingAreas.Vehicles,
+            Title = "Vehicle statuses other agencies are told of",
+            Description = "Which of this agency's vehicle statuses the other agencies in the jurisdiction see on a vehicle: the status and " +
+                          "this agency's name, while this agency's latest entry on the vehicle has a listed status, and never its date, report " +
+                          "or remarks. None by default. Listing Evidence or Impounded would tell them of an open investigation. The stolen " +
+                          "vehicle check of record stays the NCIC and state files.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = VehicleStatusValues.All.Select(v => new SettingChoice(v, v)).ToList(),
+            DefaultFor = _ => VehicleStatusValues.Join(VehicleStatusValues.NoticeDefault),
+            ToCanonical = v => VehicleStatusValues.TryParse(v, out var values, out _) ? VehicleStatusValues.Join(values) : v,
+            Check = v => VehicleStatusValues.TryParse(v, out _, out var error) ? null : $"VehicleStatusNotice: {error}",
+            ResolveWith = (stored, _state) =>
+                VehicleStatusValues.Join(VehicleStatusValues.FromSetting(stored, VehicleStatusValues.NoticeDefault)),
         },
 
         // ---- Cases ----

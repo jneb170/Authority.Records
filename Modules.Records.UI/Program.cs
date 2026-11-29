@@ -124,6 +124,8 @@ builder.Services.AddScoped<IPicklistService, PicklistService>();
 builder.Services.AddScoped<IChargeService, ChargeService>();
 builder.Services.AddScoped<INameService, NameService>();
 builder.Services.AddScoped<IRecordOutputService, RecordOutputService>();
+// A release copy is drawn inside its issue command (roadmap 1.19).
+builder.Services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer, Modules.Records.UI.Printing.ReleaseCopyPdfRenderer>();
 builder.Services.AddScoped<INameProfileService, NameProfileService>();
 builder.Services.AddScoped<INameIndexReviewService, NameIndexReviewService>();
 builder.Services.AddScoped<ILocationService, LocationService>();
@@ -133,6 +135,7 @@ builder.Services.AddScoped<INarrativeService, NarrativeService>();
 builder.Services.AddScoped<IRecordLockService, RecordLockService>();
 builder.Services.AddScoped<IReportPersonService, ReportPersonService>();
 builder.Services.AddScoped<IIncidentNibrsService, IncidentNibrsService>();
+builder.Services.AddScoped<INibrsReportService, NibrsReportService>();
 builder.Services.AddScoped<IDriversLicenseScanService, DriversLicenseScanService>();
 builder.Services.AddScoped<IIncidentDuplicateCheckService, IncidentDuplicateCheckService>();
 builder.Services.AddScoped<Modules.Records.UI.Printing.ICitationTexasPrintModelBuilder, Modules.Records.UI.Printing.CitationTexasPrintModelBuilder>();
@@ -209,27 +212,19 @@ var dbProvider = DatabaseProviderResolver.Resolve(app.Configuration);
 
 if (dbProvider == DatabaseProvider.Sqlite)
 {
-    // SQLite migrations always apply on startup because:
-    //  - CI cannot apply them to a file on the production host's Docker volume.
-    //  - Dev local SQLite files are typically per-developer and ephemeral.
+    // For the tests only, since the 1.6D cutover (Documents/specs/1.6D-postgresql.md, section 6): the demo and every
+    // deployment run PostgreSQL, and SQLite has no migration set, so its schema comes from the model, as the
+    // integration tests build theirs.
     EnsureSqliteDataDirectoriesExist(app.Configuration);
 
     using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
-    await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.MigrateAsync();
-
-    // One-time, idempotent: renumber any records that were created with random
-    // RecordNumbers during the original SQLite cutover (ABS(RANDOM())) back into the
-    // short sequential range, then rebuild affected read models. No-op once clean.
-    var repairLogger = app.Services.GetRequiredService<ILoggerFactory>()
-        .CreateLogger(nameof(SqliteRecordNumberRepair));
-    await SqliteRecordNumberRepair.RepairAsync(app.Services, repairLogger);
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+    await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreatedAsync();
 }
 else if (dbProvider == DatabaseProvider.Postgres)
 {
     // Roadmap 1.6D (Documents/specs/1.6D-postgresql.md). Waits for the server (on the demo host the app does not
-    // depend on the database container), then creates or migrates both databases: from the model until the
-    // PostgreSQL migration set exists at the cutover, by migrations from then on.
+    // depend on the database container), then creates the databases if they are missing and migrates both.
     await PostgresDatabaseStartup.PrepareAsync(
         app.Services,
         app.Configuration,
@@ -251,7 +246,7 @@ if (app.Environment.IsDevelopment())
     // Dev-user seeding is intentionally limited to local development.
     // Production deployments should provision real users explicitly.
     using var scope = app.Services.CreateScope();
-    await SeedDevelopmentUsersAsync(scope.ServiceProvider, dbProvider);
+    await SeedDevelopmentUsersAsync(scope.ServiceProvider);
 }
 
 {
@@ -328,14 +323,9 @@ static async Task EnsureAppDbMigrationsAppliedAsync(IServiceProvider services)
         $"{migrationSummary}. Run .\\scripts\\update-db.ps1 before starting the app.");
 }
 
-static async Task SeedDevelopmentUsersAsync(IServiceProvider services, DatabaseProvider provider)
+static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
 {
-    var authDb = services.GetRequiredService<AuthDbContext>();
-    // PostgreSQL's databases were prepared above. Migrating here, with no PostgreSQL migration set yet, would add
-    // an empty history table to a database built from the model, which the cutover's first migration then refuses.
-    if (provider != DatabaseProvider.Postgres)
-        await authDb.Database.MigrateAsync();
-
+    // The accounts database was prepared above, by the provider's own startup path.
     var roleMgr = services.GetRequiredService<RoleManager<IdentityRole>>();
     var userMgr = services.GetRequiredService<UserManager<ApplicationUser>>();
 

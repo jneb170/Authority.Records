@@ -1,7 +1,7 @@
 // The Arrests screens' routes. Filters, sort and page are search parameters, so a list view can be bookmarked,
 // shared and restored with Back. /arrests/by-number/{n} serves links that know the record number (Blazor pages,
-// other records) and replaces itself with the id route. A user who cannot read arrests (the module switched off, or
-// arrest.read not in their role) gets "Page not found" on every one of them (requireRead, layout/areas.ts).
+// other records) and replaces itself with the id route. A user who cannot read arrests gets "Page not found" on every
+// one of them, or "Arrests is switched off" where the agency has switched the module off (requireRead, layout/areas.ts).
 import { createRoute } from '@tanstack/react-router';
 import { z } from 'zod';
 import { Permissions } from '../../auth/permissions';
@@ -10,16 +10,21 @@ import { signedInRoute } from '../../routes/base';
 import { ArrestByNumberScreen, ArrestScreen } from './ArrestScreen';
 import { ArrestCreateScreen } from './ArrestCreateScreen';
 import { ArrestListScreen } from './ArrestListScreen';
-import { arrestListSearch, withDefaults } from './listSearch';
+import { arrestListSearch, arrestTypedKeys, withDefaults } from './listSearch';
+import { dropTypedFromAddress, urlSearchWithout } from '../../components/typedSearch';
 
 const readable = ({ context }: { context: { user: Parameters<typeof requireRead>[0] } }) =>
-  requireRead(context.user, Permissions.arrestRead);
+  requireRead(context.user, Permissions.arrestRead, 'arrests');
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
-  beforeLoad: readable,
+  beforeLoad: (ctx) => {
+    // First: a page this user may not open still loses the typed text from its address.
+    dropTypedFromAddress(ctx.location, arrestTypedKeys);
+    readable(ctx);
+  },
   path: '/arrests',
-  validateSearch: arrestListSearch,
+  validateSearch: urlSearchWithout(arrestListSearch, arrestTypedKeys),
   component: function ArrestListRoute() {
     return <ArrestListScreen params={withDefaults(list.useSearch())} />;
   },

@@ -131,12 +131,19 @@ internal static class CaseCommandSupport
             throw new InvalidOperationException(message);
     }
 
-    /// <summary>Checks <paramref name="narrativeId"/>, when given, is a live narrative on the case's incident.</summary>
+    /// <summary>
+    /// Checks <paramref name="narrativeId"/>, when given, is a live narrative on the case's incident, chosen by a user who
+    /// may read narratives (<c>records.read</c>), as the page's supplement picker asks (roadmap 1.3; 1.25 slice D: a
+    /// client sends the id).
+    /// </summary>
     public static async Task EnsureNarrativeOnIncidentAsync(
-        IApplicationDbContext db, Case caseRecord, Guid? narrativeId, CancellationToken cancellationToken)
+        IApplicationDbContext db, ICurrentUserContext currentUser, Case caseRecord, Guid? narrativeId, CancellationToken cancellationToken)
     {
         if (narrativeId is not { } id || id == Guid.Empty)
             return;
+
+        if (!currentUser.HasPermission(Permissions.RecordsRead))
+            throw new InvalidOperationException("Link a supplement written on this case's incident.");
 
         var onIncident = await db.NarrativeLinks.AnyAsync(l =>
             l.NarrativeId == id &&

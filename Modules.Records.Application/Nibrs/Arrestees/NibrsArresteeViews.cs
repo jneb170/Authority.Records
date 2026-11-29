@@ -60,6 +60,7 @@ public sealed record NibrsLinkedIncidentDto(
 /// <param name="TransactionNumber">DE 41, derived from the primary record's number; null when the reader may not open every record of the apprehension.</param>
 /// <param name="ArrestDate">DE 42, the primary record's date in its own zone; null likewise.</param>
 /// <param name="IsPrimary">This record supplies DE 41 to 52; null likewise.</param>
+/// <param name="ReportStatus">The apprehension's Group B report status, recomputed live with its current fingerprint (roadmap 1.2, section 5); null likewise, and for an apprehension with no Group B report.</param>
 public sealed record NibrsArrestReportDto(
     NibrsArrestSourceKind Kind,
     Guid RecordId,
@@ -73,7 +74,8 @@ public sealed record NibrsArrestReportDto(
     bool? IsPrimary,
     IReadOnlyList<NibrsArrestRecordDto> Records,
     IReadOnlyList<NibrsLinkedIncidentDto> Incidents,
-    IReadOnlyList<NibrsFinding> Findings)
+    IReadOnlyList<NibrsFinding> Findings,
+    Reports.NibrsReportStatusDto? ReportStatus = null)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);

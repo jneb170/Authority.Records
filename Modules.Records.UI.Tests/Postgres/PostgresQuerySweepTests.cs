@@ -34,6 +34,8 @@ using Modules.Records.Application.Incidents.Queries.GetDeletedIncidents;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Review.Queries;
+using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByIndexEntry;
 using Modules.Records.Application.Involvements.Queries.GetInvolvementsByOwner;
@@ -511,6 +513,14 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         await SendAsync(DemoEmail, new GetReportsAwaitingReviewQuery());
         await SendAsync(DemoEmail, new GetReportsReturnedToMeQuery());
 
+        // The NIBRS work queue (roadmap 1.2): its status filter, the per-source read filter and the newest-change order
+        // translate on an empty table too. The demo administrator holds nibrs.report.
+        foreach (var status in new NibrsReportStatus?[] { null, NibrsReportStatus.ChangedSinceAcceptance, NibrsReportStatus.DeletionNeeded })
+        {
+            await SendAsync(AdminEmail, new GetNibrsWorkQueueQuery(status));
+            runs++;
+        }
+
         foreach (var status in ConstantsOf(typeof(NameDuplicateStatuses)))
         {
             await SendAsync(DemoEmail, new GetNameDuplicateCandidatesQuery(status));
@@ -630,10 +640,15 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         var nameId = await CreateNameAsync(client, "Involvementsort");
 
         var role = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameInvolvementRole))).First();
-        var incidents = IncidentItems(await GetOkAsync(client, $"/api/v1/incidents?sort={IncidentListSortFields.RecordNumber}&descending=false"))
-            .Where(i => i.GetProperty("status").GetString() != nameof(RecordStatus.Voided))
-            .Take(3).Select(i => (Id: i.GetProperty("id").GetGuid(), RecordNumber: i.GetProperty("recordNumber").GetInt64())).ToList();
-        Assert.Equal(3, incidents.Count);
+        // Three drafts of the test's own: an approved report changes only in an amendment (1.1 PR 3c), which is not what
+        // this sweep is about, and the seeded reports are approved.
+        var incidents = new List<(Guid Id, long RecordNumber)>();
+        for (var i = 0; i < 3; i++)
+        {
+            var created = await ReadOkAsync(await client.PostAsync("/api/v1/incidents", new { description = $"Involvement sort {i}" }),
+                "incident for involvements", HttpStatusCode.Created);
+            incidents.Add((created.GetProperty("id").GetGuid(), created.GetProperty("recordNumber").GetInt64()));
+        }
 
         var undated = await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidents[0].Id, nameId, role.Id));
         var dated2020 = await SendAsync(OfficerEmail, new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidents[1].Id, nameId, role.Id, new DateTime(2020, 1, 15)));

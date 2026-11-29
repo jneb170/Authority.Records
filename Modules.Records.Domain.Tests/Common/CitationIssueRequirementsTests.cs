@@ -31,6 +31,16 @@ public sealed class CitationIssueRequirementsTests
     }
 
     [Fact]
+    public void Evaluate_ADateWithoutItsTime_DoesNotMeetTheOffenseDateAndTime()
+    {
+        // The date and time of the offense is a legal element: a citation entered with its date only cannot be issued.
+        var problem = Assert.Single(CitationIssueRequirements.Evaluate(
+            Guid.NewGuid(), IssuedAt, CitationIssueTestData.CompleteFacts(IssuedAt), CitationIssuePolicy.LegalMinimum, issueTimeUnknown: true));
+
+        Assert.Equal(CitationIssueRequirements.OffenseDateTime, problem.Code);
+    }
+
+    [Fact]
     public void Evaluate_EmptyCitation_ListsEveryLegalElementAndTheRecommendedOnes()
     {
         var problems = CitationIssueRequirements.Evaluate(null, IssuedAt, Nothing, CitationIssuePolicy.Default);

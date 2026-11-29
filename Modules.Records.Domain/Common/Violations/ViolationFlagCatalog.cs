@@ -79,4 +79,14 @@ public static class ViolationFlagCatalog
 
     /// <summary>The section a flag key belongs to.</summary>
     public static ViolationFlagSection Section(ViolationFlagKey key) => _byKey[key].Section;
+
+    /// <summary>A section's heading, as the entry form shows it.</summary>
+    public static string SectionTitle(ViolationFlagSection section) => section switch
+    {
+        ViolationFlagSection.Offense => "Offense",
+        ViolationFlagSection.Contributor => "Contributors to last violation",
+        ViolationFlagSection.Dodge => "Caused person to dodge",
+        ViolationFlagSection.Collision => "Type of collision",
+        _ => section.ToString()
+    };
 }

@@ -60,12 +60,15 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   it again after signing in or out.
 - **Identifiers never travel in a URL.** Proxy access logs, browser history and Referer
   headers keep URLs. A query on an SSN, licence or FBI number takes it in a POST body and
-  needs the token too (`POST /api/v1/names/matches`); that is why the names list has no
-  licence-number filter although the Names page does (`NameListParameters`).
+  needs the token too (`POST /api/v1/names/matches`); that is why `GET /names` has no
+  licence-number filter although the Names page does (`NameListParameters`), and the body of
+  `POST /names/search` has (`NameSearchRequest`, 1.25 PR 12a). A POST body may take more than
+  its GET, never less.
 - **Typed search text never travels in a URL either** (1.25 PR 15). A box a person types into can
   hold anything, a name or the start of an SSN typed without separators among them. So a list or
   search that takes free text about a person or a place has a POST form that takes the same
-  parameters record as its JSON body, answers the same, and needs the token: `POST
+  parameters record as its JSON body (the names body adds the licence, above), answers the same,
+  and needs the token: `POST
   /incidents/search`, `/arrests/search`, `/names/search`, `/locations/search`. A client sends
   typed text there; the GET stays for links and filters that carry none (an empty incident
   search, a status, a date). Free text about no one, such as the charge catalog's `q`, stays a
@@ -73,8 +76,8 @@ Wiring is in `Modules.Records.UI/Api/RecordsApi.cs`: `AddRecordsApi` (services, 
   property names are camelCase (`q`, `pageSize`, `suspectContains`), while the OpenAPI
   document spells the GET's query parameters as the record does (`Q`, `PageSize`); the
   server reads either case, and the generated types follow the document. The incident
-  search's `excludeVoidedAndArchived` leaves out the incidents no arrest or citation is
-  linked to: a picker that links one sends it. It ranks an exact record, incident, CFS or
+  search's `excludeVoidedAndArchived` leaves out voided and archived incidents, which no
+  arrest or citation may be linked to: a picker that links one sends it. It ranks an exact record, incident, CFS or
   local number first, then numbers that start with the term, then every other match, each
   newest first, so the number a person was given is on the first page; `totalCount` says
   how many matched, for a picker to ask for a narrower term. A new search over record
@@ -164,6 +167,7 @@ in the remarks on `ApiProblems`:
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `module-switched-off`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor |
 | 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order") gives the record and the scope |
+| 404 | `nibrs.texas.unavailable` | The Texas DPS NIBRS segments (`/incidents/{id}/nibrs/texas/...`) for an agency whose state has no addendum (`TexasNibrsAvailability.UnavailableCode`, roadmap 1.2): they do not exist for it |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
@@ -255,8 +259,123 @@ tighten or loosen that.
   but only while the user who took it still holds it: once that user lets it go, an old
   takeover explains nothing.
 
+## A name's profile (1.25 PR 12a)
+
+- **Routes per kind of detail**, under the name: `aliases`, `dates-of-birth` (other dates of
+  birth), `identifiers`, `scars-marks-tattoos`, `addresses`, `emails`, `employers`. `POST
+  /names/{id}/{kind}` adds, `PUT /names/{id}/{kind}/{itemId}` corrects (replacing every field),
+  `DELETE /names/{id}/{kind}/{itemId}` removes. An add or correction answers `{ itemId, profile }`
+  (`profile` null for a role that may change names but not read them). An alias, date, identifier,
+  e-mail or open-ended address the name already has is not added again: its id comes back.
+- **`GET /names/{id}/profile`** reads every kind and the dated description; `PUT
+  /names/{id}/descriptors` records the description as of a date (`entryId` null when nothing
+  changed).
+- **Errors:** an item id not on the name, or removed, is a 404 (the domain's
+  `name.profile.notfound`); a location in the body that is not there is a 422 (the name the route
+  names is there); another user's lock is the lock conflict. The name has no lifecycle to check:
+  a name is always a draft, so its details need no lock unless someone else holds one, as for the
+  name's own save.
+- **No identifier in a URL:** identifiers are changed by item id, with the value in the body. A
+  Social Security Number is refused as an identifier (400 for an SSN-shaped value, 422 for an SSN
+  type): it goes in the name's own SSN field. A state identification number is checked for
+  duplicates as a create is (409 `name.possible-duplicate`, then `reviewedMatchNameIds`).
+- **Linked records need their read permission:** a newly chosen address location needs
+  `location.read`, and an employer's business `name.read` (refused as not found); one already on
+  the detail stays.
+- **Proposed updates:** `GET /names/{id}/proposed-updates` (the SSN masked, as every name answer
+  masks the name's own), `POST /name-proposed-updates/{proposalId}/resolve` with `{ applied }`.
+  Applying one is the client's: it saves the details through `PUT /names/{id}` under the lock, then
+  marks it applied (refused without the lock). A proposed SSN is applied by sending its masked value
+  as `socialSecurityNumber` with `socialSecurityNumberProposalId`; the server copies the number.
+- **What the page fixes:** no detail is recorded from a source report (the profile panel records
+  none).
+
+## Photos and the licence scan (1.25 PR 12b)
+
+- **Photos** have the same routes on a name and an arrest: `GET /{names|arrests}/{id}/mugshots`,
+  `POST` the same path (an upload), `POST .../{mugshotId}/primary`, `DELETE .../{mugshotId}`.
+  Each photo's `publicUrl` serves the image (`MugshotEndpoints`, the same cookie).
+- **An upload is `multipart/form-data`**: one `file`, `makePrimary`, `capturedAt` (an instant with
+  its offset). The endpoint refuses a body over `MugshotImages.MaxBytes` (5 MB, the validator's
+  limit) before reading it: 413 `too-large`, and Kestrel's `RequestSizeLimit` stops a larger body
+  sooner. The antiforgery token goes in the header, as for JSON, and a missing one is the same
+  400 `antiforgery`: the route turns off the framework's own check for a form-bound endpoint
+  (`DisableAntiforgery`), which answered first with a plain bad request, and leaves the check to
+  the group's `ApiAntiforgeryFilter`. A file that is not a JPEG, PNG or WebP image by its bytes is
+  a 400 on `Content` (the validator, so the page is held to it too); one declared as another of
+  the three (a PNG saved as .jpg) is taken and stored as the type its bytes are.
+- **Photos change under the record's own rules** (`MugshotOwnerRules`): first its write
+  permission, `name.write` or `arrest.write` (403 for any id; the commands' own is only
+  `records.write`, and the page's gallery changes photos only in edit mode, which needs the
+  record's). Then its edit rules: a name's while nobody else edits it and not once retired
+  (`name.merged`), an arrest's freely as a draft, under the editor's lock once open, never once
+  closed (it cannot be locked, so 409 `record.lock.required`). A primary or removal's audit row
+  names the photo and its record.
+- **The licence scan** is `POST /names/licence-scan` with `{ payload }` (`name.write`): the
+  scanner's text never travels in a URL or reaches the audit trail. A scan that cannot be read
+  answers `success: false` with an `error`. Names and the address come back in ordinary case, as
+  the page fills them in (the card prints capitals), with the card's codes as the agency's
+  picklist items. `POST /names/{id}/licence-address` adds the card's address (a location found or
+  created, `locationCreated`), so it also needs `location.read` and `location.write`, asked before
+  anything is looked up. The handler cases a line in capitals (a line in mixed case is someone's
+  typing, kept) and holds the state and country to the agency's picklists.
+
+## The name index's tools (1.25 PR 12c)
+
+- **Merging** (`name.merge`): `POST /names/merge-preview` with two record numbers (both
+  required, 400; 404 when either is not a name in the jurisdiction), `POST /names/merge` with the
+  survivor, the retired name, `fieldsFromRetired`, a `reason` and the `duplicateCandidateId` it
+  resolves, and `POST /name-merges/{mergeId}/unmerge` with a `reason`. A merge moves every
+  agency's records in the jurisdiction; a lock another user holds on one of them is the 409. A
+  merge or possible duplicate in the route that is not there is a 404; a name or candidate in the
+  body, or a name of the merge since deleted, a 422.
+- **A name's merges** (`GET /names/{id}/merges`, `name.read`) and **its links**
+  (`GET /names/{id}/links`, `name.merge` and `name.read`: your agency's records that point at
+  it) read the name first, so an unknown one is a 404, not an empty list. The merges carry no
+  count of what a merge moved: it spans every agency's records.
+- **`POST /names/relink`** moves one of your agency's records (`recordType` as the links give it)
+  from one name to another, with a `reason`. It needs `name.read` (403 for any record; the page
+  offers it on the name's page) and is refused from a retired name (`name.merged`). Another
+  agency's record, or one not there, is a 422 `name.link.not-found`. Its audit row is filed under
+  the name moved from, and names the other name and the record.
+- **The duplicate queue**: `GET /names/duplicates?status=&page=&pageSize=` (Open by default; also
+  Dismissed, Closed, Merged; 25 a page, at most 100; a page or size out of range is a 400)
+  answers the queue page's `NameDuplicatePageDto`, with when the scan last ran, and its audit
+  row names both names of each pair. `POST /names/duplicates/{candidateId}/dismiss` and
+  `/reopen` (audited under the pair), and `POST /names/duplicates/scan`, whose `FullScan` is the
+  page's `false` (decision 3).
+
+## Persons on an incident (1.25 slice F)
+
+- **The routes** are the incident page's persons section (`ReportPersonService`):
+  `GET /incidents/{id}/persons` (`ReportPersonsDto`: the people by role with the report's copy of
+  each, and the people of the incident's linked arrests and citations), `POST` the same path with
+  `{ nameId, roleId }` (201 with the entry's id, or 200 with `linkedToExisting` for the same name
+  in the same role; no date of involvement, which the page never sends, so the age follows the
+  report's own date), `PUT .../{involvementId}` (the whole row: role, statement taken,
+  estimated age, description at the time; a role change answers the new entry's id),
+  `POST .../{involvementId}/refresh` and `DELETE .../{involvementId}`.
+- **No lock** in the commands: the report's links are records of their own. The page offers them
+  only while the user edits the incident, so over HTTP a person may change while another user
+  edits it, as the incident's property may; the review freeze still holds an approved or pending
+  report. The report's status rules are the commands': a voided or archived incident takes no
+  change, and a closed one keeps its copies (no refresh).
+- **The routes name the incident**, read first: one not there, or deleted (it has no persons
+  section), is a 404, and so is an entry that is not a person on it. A name or role the body
+  names that is not there is a 422 (`ForReferencedRecord`).
+- **`name.read`** for what comes from or copies the name record: a link without it is refused as
+  the name not being there (as an arrest's new name is), and a refresh with a 403. The list gives
+  such a reader the report's own copy of each person but no record number of the index (`null`),
+  no comparison with the record, and only the linked arrests and citations that have a copy of
+  their person, as an arrest's own answer does.
+
 ## Arrests: what a screen sends and reads (1.25 PR 8)
 
+- **Without `name.read`** an arrest (read, list, save answer) names the person in its own words:
+  `suspectName` is its record of them (`atTimeOfName`), and no record number of the name index is
+  given (`nameRecordNumber`, the snapshot's `sourceNameRecordNumber`), as `primaryIncidentRecordNumber`
+  is withheld without `incident.read`. The list's suspect filter and sort use that name too.
+  `nameId` stays: the saves need it, and it opens nothing without `name.read`.
 - **A create is one save:** `POST /arrests` takes `arrestTypeId` and `chargeIds` with the
   rest. The type is one of the agency's active arrest types; each charge is one the charge
   picker would offer for the arrest's date (the agency's own catalog, active, its state's,
@@ -274,8 +393,8 @@ tighten or loosen that.
   save, and in the link and unlink commands (`IncidentLinkRules`). The codes are the link's own,
   not the record's `record.voided`, and the 422 names the incident (`incidentId`,
   `incidentRecordNumber`), so a screen puts the message on that link. A link it already has
-  stays and the rest of the save goes through. Citations get the same rule with the citations
-  slice; until it is on `master`, a citation save still links a voided incident.
+  stays and the rest of the save goes through. Citations follow the same rule on their create,
+  save, link and unlink (1.25 slice D's PR).
 - **Delete:** only a draft arrest is deleted (422 `arrest.delete.not-draft`, in `Arrest.Delete`),
   as only a draft incident is (`incident.delete.not-draft`): the owner's rule, fixed, not a
   setting. A restore is not restricted. The citations session adds the same rule for a
@@ -285,6 +404,42 @@ tighten or loosen that.
   instant, with a Z).
 - **The lock's expiry:** `lockExpiresAtUtc` says when a live lock lapses unless renewed, by
   the reader's agency timeout; null when no live lock is held.
+
+## NIBRS (roadmap 1.2 PRs 6a and 6b)
+
+- **Routes under the incident** (`NibrsApiEndpoints`): `GET /incidents/{id}/nibrs`, `PUT .../cargo-theft`,
+  `PUT .../clearance` and `POST .../clearance/removal`, `PUT .../texas/family-violence`, `POST`, `PUT`, `DELETE
+  .../texas/sexual-assault[/{lineId}]` (the body is the line as the view answers it, so a client puts back what it read),
+  `POST .../acceptance` and `POST .../deletion`; and `GET /nibrs/queue`. #181's segments: `POST .../offenses`,
+  `.../victims`, `.../offenders` (201 with the id), `PUT` and `DELETE` on `.../{childId}`, `POST .../offenses/from-charges`
+  and `POST .../offenders/unknown`.
+- **Routes under an arrest or a citation:** `GET`, `PUT /arrests/{id}/nibrs` (the arrestee details as the view answers
+  them), `PUT .../links/{incidentId}` (`{ reportAsArrestee }`), `POST .../acceptance` and `POST .../deletion` for the
+  Group B report kept under the record; the same under `/citations/{id}/nibrs`.
+- **A child the route names** that is not there is a 404 `not-found`: an offense, victim, offender or Segment 9 line not
+  on the incident (the domain's `*NotFoundCode`), the empty id (the saves read it as "add"), and an incident not linked
+  to the arrest or citation or out of the caller's reach (`NibrsArresteeErrors.LinkNotFoundCode`). The link flag of a
+  voided or archived incident is the 422 its links get (`incident.link.voided`, `incident.link.archived`).
+- **Names:** linking a victim or an offender to a name, or moving the link, needs name.read; without it the save is the
+  422 a name that does not exist gets, and keeping the link copies nothing from the name. An arrest's or citation's
+  suggestions hold nothing from the name index for a writer without name.read (the record's own snapshot, no
+  ethnicity), on its NIBRS save and on its own save. The rules are the handlers'.
+- **Group B acceptance** under `/arrests` or `/citations` needs every record of the apprehension (a 403 before any
+  "not reported here"), since the answer would say which record is the primary.
+- **List entries:** a null entry in a NIBRS list (offense codes, weapons, relationships, injuries) is a 400.
+- **Locks:** the segment answers follow the NIBRS segments' rules (`Incident.EnsureCanEditNibrs`: free on a draft
+  nobody holds, the caller's lock after); the clearance takes no lock but is refused while another user holds it
+  (`record.locked`); acceptance and deletion write the report's state, not the incident, and take none. Every lock
+  refusal is the incident's lock conflict (`IncidentApiEndpoints.Locked`). An arrest's or a citation's NIBRS data follows
+  that record's edit rules (`EnsureCanChangeNibrs`), with its own lock conflict (`ArrestApiEndpoints.Locked`,
+  `CitationApiEndpoints.Locked`); the incident's lock is not needed for the link flag.
+- **What the view gives:** the query's gates, unchanged: an arrestee's details only for a reader who may open its
+  arrests and citations, `currentFingerprint` only for a holder of `nibrs.report` who may open every arrestee.
+- **The confirmation number** (`reference`) travels in the acceptance's body only: the acceptance answers 204 and echoes
+  nothing, the request and command records do not print it, and the audit trail scrubs it as typed text (#369). The
+  incident's view returns it as the record keeps it.
+- **Enumerations** are strings over HTTP (`NibrsApiEndpoints.AddJsonConverters`), but `NibrsMappingKind`, which reached
+  the API earlier as a number.
 
 ## Record versions (optimistic concurrency)
 
@@ -346,14 +501,56 @@ between (1.25 PR 5).
   citation (the charging document the defendant holds), need the caller's own lock in the aggregate
   (`Citation.Issue`, `UpdateDetails`), as a save past Draft does. Another user's lock is
   `record.lock.ownership`, which brings the take-over notice (1.25 slice C).
+- **Allowed actions are `GET /{id}/actions`** (1.25 PR 10: incidents and arrests; citations
+  and cases come with their slices). Each lifecycle action is `{ allowed, code, reason }`,
+  asked of the action's own command:
+  - its `[RequiresPermission]` first (`forbidden`), then its handler's own checks, run on a
+    handler and database context of their own that are never saved (`ITransitionCheck`,
+    `TransitionChecks`). Nothing else of the pipeline runs: there is no change to audit;
+  - a refusal carries the code and message the command would answer with (`record.locked`,
+    `incident.review.required`, `record.invalid.transition` and the rest);
+  - `action.no-change` where the command would go through and change nothing (closing a
+    closed record), and `record.deleted` for a deleted record's actions other than restore,
+    whose commands answer 404;
+  - a void's or reopen's reason, or a return's comments, is not asked for: the answer says
+    whether it would go through with one;
+  - an incident's also carry the review's `submit`, `withdraw`, `approve` and `return`, asked
+    of the review's own commands the same way, for the review waiting now (with none, the
+    decisions are refused as the commands refuse an unknown review);
+  - the permission comes first, then the command's checks, and `action.no-change` only for
+    a command that would go through: a refusal is never hidden behind "nothing to change".
+
+  It is a route of its own, not a field of the record: the record's DTO is also what lists,
+  saves and transitions answer, and the actions run a dozen checks. A screen reads it with
+  the record and again after each change. It is audited as a view of the record, as its
+  readiness, review and lock reads are: it tells where the record stands, and a refusal can
+  quote what it lacks. The checks inside write no rows: asking is not an attempt. A deleted
+  arrest's actions answer only a caller with `arrest.delete`, who may restore it; to anyone
+  else it is a 404, as on its other routes.
+
+  **A new lifecycle command** implements `ITransitionCheck<TCommand>` explicitly: `Handle`
+  and the check share one `RunAsync(request, save, ct)` that returns before the save (and
+  before anything else that writes, such as an incident's case intake on open) when `save`
+  is false. Then add it to its record's actions query.
 - **Soft delete is `DELETE /{id}`** (204), restore `POST /{id}/restore`, under the type's
   delete permission. Only a draft incident or citation is deleted, a citation only before it
   is issued (`incident.delete.not-draft`, `citation.delete.not-draft`, in the aggregates). A delete that takes a
   reason (a protection order) takes `{ "reason": "..." }` in the DELETE's body (`ReasonRequest`, `[FromBody]`), never in
   the query string. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,
-  location, property item or narrative is a 404 on every route but restore until restored. A deleted list is offered only through a paged
+  location, property item or narrative is a 404 on every route but restore (and an arrest's
+  `actions`, for a caller who may restore it) until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
+- **A record with no lock, and items under it** (cases, 1.25 slice D: `CaseApiEndpoints`).
+  A case has no edit lock, so its changes are `POST /cases/{caseId}/{step}` answering the
+  case read back (200, or 204 for a role that may change cases but not read them). A route
+  that creates an item under it (an activity entry, a task, a filing) answers 201 with
+  `{ id }` (`CreatedItemResponse`). A command keyed by the item has the item's own route
+  (`/case-tasks/{taskId}`, `/case-activities/{activityId}/strike`, `/filings/{filingId}`),
+  answering 204 or what the command returns, so neither the body nor a parent id chooses
+  the record. Where the page picks between two commands for one action (suspend in one
+  step, or ask a supervisor), each is its own route and the command refuses the one that
+  does not apply.
 - **Read by record number** is `GET /{type}/by-number/{recordNumber:long}`, because the
   pages' addresses use record numbers and a client router will too.
 - **What the page fixes, the endpoint fixes.** A request parameter the page always sends

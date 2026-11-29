@@ -5,12 +5,18 @@ namespace Shared.Infrastructure.Persistence;
 
 public enum DatabaseProvider
 {
+    /// <summary>
+    /// Retired by roadmap 1.6D: <see cref="DatabaseProviderResolver.Resolve"/> refuses it, and PR 7 deletes the code that
+    /// still names it.
+    /// </summary>
     SqlServer,
+
+    /// <summary>In-memory SQLite, the tests' database (decision D2), with its schema built from the model.</summary>
     Sqlite,
 
     /// <summary>
-    /// PostgreSQL through Npgsql (roadmap 1.6D). Selectable, but not what the image runs until the
-    /// cutover: see <c>Documents/specs/1.6D-postgresql.md</c>.
+    /// PostgreSQL through Npgsql (roadmap 1.6D): the database of the demo, of every deployment and of development, and
+    /// the default. See <c>Documents/specs/1.6D-postgresql.md</c>.
     /// </summary>
     Postgres,
 }
@@ -31,17 +37,29 @@ public static class DatabaseProviderResolver
 
     private static readonly string[] PostgresNames = { "Postgres", "PostgreSQL", "Npgsql" };
 
+    /// <summary>
+    /// The provider <c>DefaultDatabaseProvider</c> selects: PostgreSQL when it is unset, SQLite for the tests. SQL Server
+    /// and any other value are refused, rather than read as SQL Server as they were before the cutover: SQL Server has
+    /// no migration set since roadmap 1.6D, so nothing would create or check its schema.
+    /// </summary>
+    /// <exception cref="System.InvalidOperationException">The setting names SQL Server or an unknown provider.</exception>
     public static DatabaseProvider Resolve(IConfiguration configuration)
     {
-        var value = configuration[ProviderConfigKey];
-        // The other two spellings people type for it. Any other unknown value still means SQL Server, as
-        // it always has; that becomes an error when SQL Server is retired (roadmap 1.6D).
-        if (PostgresNames.Contains(value ?? string.Empty, System.StringComparer.OrdinalIgnoreCase))
+        var value = configuration[ProviderConfigKey]?.Trim();
+        if (string.IsNullOrEmpty(value) || PostgresNames.Contains(value, System.StringComparer.OrdinalIgnoreCase))
             return DatabaseProvider.Postgres;
 
-        return string.Equals(value, "Sqlite", System.StringComparison.OrdinalIgnoreCase)
-            ? DatabaseProvider.Sqlite
-            : DatabaseProvider.SqlServer;
+        if (string.Equals(value, "Sqlite", System.StringComparison.OrdinalIgnoreCase))
+            return DatabaseProvider.Sqlite;
+
+        if (string.Equals(value, nameof(DatabaseProvider.SqlServer), System.StringComparison.OrdinalIgnoreCase))
+            throw new System.InvalidOperationException(
+                $"{ProviderConfigKey}=SqlServer is no longer supported: SQL Server was retired by roadmap 1.6D " +
+                "(Documents/specs/1.6D-postgresql.md, section 9). Use Postgres, with the connection strings " +
+                $"'{PostgresAppConnectionStringName}' and '{PostgresAuthConnectionStringName}'.");
+
+        throw new System.InvalidOperationException(
+            $"{ProviderConfigKey}='{value}' names an unknown database provider. Use Postgres (the default), or Sqlite for the tests.");
     }
 
     public static string GetConnectionString(IConfiguration configuration, DatabaseProvider provider, bool isAuth)

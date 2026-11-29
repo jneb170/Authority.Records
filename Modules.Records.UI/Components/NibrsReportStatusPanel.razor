@@ -1,0 +1,249 @@
+@using Modules.Records.Application.Nibrs.Reports
+@using Microsoft.JSInterop
+@using Modules.Records.Domain.Common.Exceptions
+@using Modules.Records.Domain.Common.Nibrs
+@inject INibrsReportService ReportService
+@inject ICurrentUserContext CurrentUser
+
+@*
+    A NIBRS report's status (roadmap 1.2, section 5): not accepted yet, accepted, changed since acceptance (with what
+    changed), deletion needed, or deleted; and, for a holder of nibrs.report, recording by hand what the state answered.
+    The status is recomputed by the query, so it is current when the page is. The acceptance is recorded against the
+    report as shown (its fingerprint): a report changed since is refused.
+*@
+@if (Status is { } status)
+{
+    <h6 class="mt-3 mb-1 small text-uppercase text-muted">Report status</h6>
+    <div @ref="_statusLine" tabindex="-1" class="small" data-testid="nibrs-report-status">
+        @switch (status.Status)
+        {
+            case NibrsReportStatus.Accepted:
+                <span class="badge text-bg-success me-1">Accepted</span>
+                <span>The state accepted this report on @Date(status.AcceptedOn)@Reference(status).</span>
+                break;
+            case NibrsReportStatus.ChangedSinceAcceptance:
+                <span class="badge text-bg-warning me-1">Changed since acceptance</span>
+                <span>
+                    The state accepted it on @Date(status.AcceptedOn)@Reference(status), and it has changed since@(status.ChangeSummary is { Length: > 0 } summary ? $": {summary}" : "").
+                    Resubmit it, then record the new acceptance.
+                </span>
+                break;
+            case NibrsReportStatus.DeletionNeeded:
+                <span class="badge text-bg-danger me-1">Deletion needed</span>
+                <span>
+                    The state holds a report of this @RecordLabel that is no longer made@(status.NotReportedReason is { Length: > 0 } why ? $" ({why.TrimEnd('.')})" : "").
+                    Ask the state to delete it, then record the deletion.
+                </span>
+                break;
+            case NibrsReportStatus.Deleted:
+                <span class="badge text-bg-secondary me-1">Deleted</span>
+                <span>
+                    The state deleted its report of this @RecordLabel on @Date(status.DeletedOn).
+                    @if (status.IsReported)
+                    {
+                        <text>It is reported again now: submit it, then record the state's acceptance.</text>
+                    }
+                </span>
+                break;
+            default:
+                @if (status.IsReported)
+                {
+                    <span>Not recorded as accepted by the state yet.</span>
+                }
+                else
+                {
+                    <span class="text-muted">Not reported to NIBRS now@(status.NotReportedReason is { Length: > 0 } reason ? $": {reason}" : ".")</span>
+                }
+                break;
+        }
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger py-2 small mt-2 mb-0" role="alert">@_error</div>
+    }
+
+    @if (CanRecord && _form is null)
+    {
+        <div class="d-flex gap-2 flex-wrap mt-2">
+            @if (CanAccept(status))
+            {
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="StartAcceptance">
+                    <i class="bi bi-check2-square me-1" aria-hidden="true"></i>Record acceptance
+                </button>
+            }
+            @if (CanDelete(status))
+            {
+                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="StartDeletion">
+                    <i class="bi bi-trash me-1" aria-hidden="true"></i>Record deletion
+                </button>
+            }
+        </div>
+        @if (status.IsReported && status.CurrentFingerprint is null && status.Status != NibrsReportStatus.Accepted)
+        {
+            <div class="small text-muted mt-2">
+                Recording the state's acceptance needs you to be able to open every arrest and citation this report draws on.
+            </div>
+        }
+    }
+
+    @if (_form == ReportForm.Acceptance)
+    {
+        <div class="border rounded p-2 mt-2" data-testid="nibrs-acceptance-form">
+            <div class="record-fields-grid">
+                <FormField Label="Accepted on" For="nibrs-accepted-on" Required="true">
+                    <input @ref="_firstField" id="nibrs-accepted-on" type="date" class="form-control form-control-sm" @bind="_on" max="@Today.ToString("yyyy-MM-dd")" />
+                </FormField>
+                <FormField Label="The state's confirmation number" For="nibrs-accepted-reference" Help="Optional.">
+                    <input id="nibrs-accepted-reference" class="form-control form-control-sm" maxlength="50" @bind="_reference" />
+                </FormField>
+            </div>
+            <div class="small text-muted mb-2">This records that the state accepted the report as it is shown now.</div>
+            <div class="d-flex gap-2">
+                <BusyButton Class="btn btn-sm btn-primary" OnClick="RecordAcceptanceAsync" BusyText="Saving…">Record acceptance</BusyButton>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Cancel">Cancel</button>
+            </div>
+        </div>
+    }
+    else if (_form == ReportForm.Deletion)
+    {
+        <div class="border rounded p-2 mt-2" data-testid="nibrs-deletion-form">
+            <FormField Label="Deleted on" For="nibrs-deleted-on" Required="true">
+                <input @ref="_firstField" id="nibrs-deleted-on" type="date" class="form-control form-control-sm w-auto" @bind="_on" max="@Today.ToString("yyyy-MM-dd")" />
+            </FormField>
+            <div class="small text-muted mb-2">This records that the state deleted its report of this @RecordLabel.</div>
+            <div class="d-flex gap-2">
+                <BusyButton Class="btn btn-sm btn-danger" OnClick="RecordDeletionAsync" BusyText="Saving…">Record deletion</BusyButton>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Cancel">Cancel</button>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    /// <summary>The report's status as the record's NIBRS view gives it; nothing is shown when null.</summary>
+    [Parameter] public NibrsReportStatusDto? Status { get; set; }
+
+    /// <summary>"incident", "arrest" or "citation", for the wording.</summary>
+    [Parameter] public string RecordLabel { get; set; } = "incident";
+
+    /// <summary>Called after an acceptance or deletion is recorded, so the page reads the status again.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    /// <summary>The agency's today: the default date, and the latest the state's answer can be dated.</summary>
+    [Parameter] public DateOnly Today { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+
+    private enum ReportForm { Acceptance, Deletion }
+
+    private ReportForm? _form;
+    private DateOnly? _on;
+    private string? _reference;
+    private string? _error;
+
+    private bool CanRecord => CurrentUser.HasPermission(Permissions.NibrsReport);
+
+    // The record the panel was last shown for: another record (an in-page link) starts with no form and no message.
+    private (NibrsReportSourceKind, Guid)? _shownFor;
+
+    // Focus follows the forms: into one that opens, back to the status when it closes, as the button that opened it
+    // may be gone.
+    private ElementReference _statusLine;
+    private ElementReference _firstField;
+    private bool? _focusForm;
+
+    protected override void OnParametersSet()
+    {
+        var source = Status is { } status ? (status.SourceKind, status.SourceId) : ((NibrsReportSourceKind, Guid)?)null;
+        if (source != _shownFor)
+        {
+            _form = null;
+            _error = null;
+            _shownFor = source;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusForm is not { } toForm)
+            return;
+        _focusForm = null;
+        try
+        {
+            await (toForm ? _firstField : _statusLine).FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            // The element is gone, or there is no browser to focus in (prerendering).
+        }
+    }
+
+    // A report the state has not accepted as it stands now: never accepted, changed since, or deleted and reported again.
+    // The fingerprint is withheld from a reader who may not open every record the report draws on.
+    private static bool CanAccept(NibrsReportStatusDto status) =>
+        status.IsReported && status.CurrentFingerprint is not null && status.Status != NibrsReportStatus.Accepted;
+
+    private static bool CanDelete(NibrsReportStatusDto status) =>
+        status.Status is NibrsReportStatus.Accepted or NibrsReportStatus.ChangedSinceAcceptance or NibrsReportStatus.DeletionNeeded;
+
+    private static string Date(DateOnly? date) => date?.ToString("yyyy-MM-dd") ?? "an unrecorded date";
+
+    private static string Reference(NibrsReportStatusDto status) =>
+        status.AcceptedReference is { Length: > 0 } reference ? $" (confirmation {reference})" : "";
+
+    private void StartAcceptance()
+    {
+        _form = ReportForm.Acceptance;
+        _on = Today;
+        _reference = null;
+        _error = null;
+        _focusForm = true;
+    }
+
+    private void StartDeletion()
+    {
+        _form = ReportForm.Deletion;
+        _on = Today;
+        _error = null;
+        _focusForm = true;
+    }
+
+    private void Cancel()
+    {
+        _form = null;
+        _error = null;
+        _focusForm = false;
+    }
+
+    private Task RecordAcceptanceAsync() => RunAsync(() =>
+        ReportService.RecordAcceptanceAsync(Status!.SourceKind, Status.SourceId, Status.CurrentFingerprint ?? string.Empty,
+            _on ?? default, string.IsNullOrWhiteSpace(_reference) ? null : _reference.Trim()));
+
+    private Task RecordDeletionAsync() => RunAsync(() =>
+        ReportService.RecordDeletionAsync(Status!.SourceKind, Status.SourceId, _on ?? default));
+
+    /// <summary>Sends the answer; a refusal stays on the panel, and a stale report is read again.</summary>
+    private async Task RunAsync(Func<Task> record)
+    {
+        _error = null;
+        try
+        {
+            await record();
+            _form = null;
+            _focusForm = false;
+            await OnChanged.InvokeAsync();
+        }
+        catch (RecordVersionConflictException)
+        {
+            // The report changed since the page read it (or another clerk recorded an answer): read it again, so the
+            // status shown is current and a retry is checked against the report as it is now.
+            _form = null;
+            _focusForm = false;
+            _error = "The report changed since you opened it, so it has been read again. Check it, then record the state's answer again.";
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+        }
+    }
+}

@@ -1,9 +1,11 @@
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.ProtectionOrders;
@@ -11,7 +13,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Audit;
 
-internal static class AuditLogEntryFactory
+internal static partial class AuditLogEntryFactory
 {
     /// <summary>
     /// Event properties that name the user who performed the action, checked in order.
@@ -62,7 +64,7 @@ internal static class AuditLogEntryFactory
             metadata = metadata with
             {
                 Message = Truncate(
-                    $"{metadata.RecordType} lock taken over from {previousName ?? "another user"}. Reason: {ReadProperty(domainEvent, "Reason")}",
+                    $"{metadata.RecordType} lock taken over from {previousName ?? "another user"}. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"))}",
                     AuditMessageMaxLength)
             };
         }
@@ -80,7 +82,7 @@ internal static class AuditLogEntryFactory
             actionType: metadata.ActionType,
             userId: userId,
             message: metadata.Message,
-            payload: JsonSerializer.Serialize(domainEvent, domainEvent.GetType()),
+            payload: Payload(domainEvent),
             userDisplayName: displayName,
             agencyId: agencyId);
     }
@@ -117,14 +119,72 @@ internal static class AuditLogEntryFactory
 
     private const string PreviousLockHolderPropertyName = "PreviousHolderUserId";
 
+    // ---- Typed text (roadmap 1.4, the conductor's ruling after #333) ----------------------------------------------
+
+    /// <summary>Until the identifier key exists (PR 5), a scrubbed run is written as [SSN] or [PHONE].</summary>
+    private static readonly IAuditIdentifierTokenizer TypedTextTokenizer = new NoAuditIdentifierTokenizer();
+
+    /// <summary>
+    /// The text a user typed into a change, such as the reason for a void, a reopen, an amendment, a lock take-over, an
+    /// exceptional clearance, a name merge or unmerge, or a protection order's change, or a location's comments. It is
+    /// record content: the record keeps it as typed, and the audit row keeps it readable for the auditor, but every
+    /// SSN- or phone-shaped run is replaced as in search text (<see cref="AuditCriteria.ScrubFreeText"/>). A property
+    /// of an event is typed text when it holds text and its name ends in one of these.
+    /// </summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference)$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex TypedTextName();
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, string[]> TypedTextByType = new();
+
+    /// <summary>The typed-text properties of an event type (<see cref="TypedTextName"/>): what its row scrubs.</summary>
+    public static IReadOnlyList<string> TypedTextProperties(Type eventType) => TypedTextByType.GetOrAdd(eventType, static t => t
+        .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+        .Where(p => p.PropertyType == typeof(string) && TypedTextName().IsMatch(p.Name))
+        .Select(p => p.Name)
+        .ToArray());
+
+    /// <summary>Typed text as a change row's message carries it, scrubbed.</summary>
+    private static string? Scrubbed(object? typed) =>
+        typed is string text ? AuditCriteria.ScrubFreeText(text, TypedTextTokenizer) : typed?.ToString();
+
+    /// <summary>The event as its row's payload, every typed-text property scrubbed as the message's is.</summary>
+    public static string Payload(IDomainEvent domainEvent)
+    {
+        var type = domainEvent.GetType();
+        var typed = TypedTextProperties(type);
+        if (typed.Count == 0)
+            return JsonSerializer.Serialize(domainEvent, type);
+
+        var node = JsonSerializer.SerializeToNode(domainEvent, type);
+        if (node is System.Text.Json.Nodes.JsonObject properties)
+        {
+            foreach (var name in typed)
+            {
+                if (properties[name] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text))
+                    properties[name] = Scrubbed(text);
+            }
+        }
+        return node?.ToJsonString() ?? "null";
+    }
+
     /// <summary>Matches the audit row's Message column length.</summary>
     private const int AuditMessageMaxLength = 512;
 
     private static bool IsLockOverridden(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockOverriddenDomainEvent<>);
 
-    private static string Truncate(string value, int maxLength) =>
-        value.Length <= maxLength ? value : value[..(maxLength - 1)] + "…";
+    private static string Truncate(string value, int maxLength)
+    {
+        if (value.Length <= maxLength)
+            return value;
+
+        // Never between the two halves of a character outside the basic plane: Npgsql refuses half of one.
+        var cut = maxLength - 1;
+        if (char.IsHighSurrogate(value[cut - 1]))
+            cut--;
+        return value[..cut] + "…";
+    }
 
     public static AuditLogReadModel CreateSystemLockExpired(
         Guid jurisdictionId,
@@ -182,7 +242,7 @@ internal static class AuditLogEntryFactory
             // CreateFromDomainEvent rewrites the message with the previous holder's name.
             var recordType = type.GenericTypeArguments[0].Name;
             return new AuditLogMetadata("Warning", recordType, "LockOverridden",
-                $"{recordType} lock taken over from another user. Reason: {ReadProperty(domainEvent, "Reason")}");
+                $"{recordType} lock taken over from another user. Reason: {Scrubbed(ReadProperty(domainEvent, "Reason"))}");
         }
 
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LifecycleStatusChangedDomainEvent<>))
@@ -201,7 +261,7 @@ internal static class AuditLogEntryFactory
         if (domainEvent is IncidentVoidedDomainEvent voided)
         {
             return new AuditLogMetadata("Warning", "Incident", "Voided",
-                $"Incident voided (was {voided.PreviousStatus}). Reason: {voided.Reason}");
+                $"Incident voided (was {voided.PreviousStatus}). Reason: {Scrubbed(voided.Reason)}");
         }
 
         // Supervisor review (roadmap 1.1). No comments or notes: they stay on the report, for its authors and reviewers.
@@ -225,7 +285,20 @@ internal static class AuditLogEntryFactory
             // Amendments after approval (PR 3): the reason is the one text an amendment carries, as a void's is.
             case IncidentAmendmentStartedDomainEvent started:
                 return new AuditLogMetadata("Information", "Incident", "AmendmentStarted",
-                    Truncate($"Amendment of the approved report started. Reason: {started.Reason}", AuditMessageMaxLength));
+                    Truncate($"Amendment of the approved report started. Reason: {Scrubbed(started.Reason)}", AuditMessageMaxLength));
+            case IncidentAmendedDomainEvent:
+                return new AuditLogMetadata("Information", "Incident", "Amended",
+                    "Changed in an amendment after approval; it needs approval again before it closes.");
+            // Supplement review (PR 6), raised by the supplement's link: no comments or notes, as for the report.
+            case SupplementReviewSubmittedDomainEvent:
+                return new AuditLogMetadata("Information", "Supplement", "ReviewSubmitted", "Supplement submitted for review.");
+            case SupplementReviewWithdrawnDomainEvent:
+                return new AuditLogMetadata("Information", "Supplement", "ReviewWithdrawn", "Supplement's submission for review withdrawn.");
+            case SupplementReviewApprovedDomainEvent supplementApproved:
+                return new AuditLogMetadata(supplementApproved.IsSelfApproval ? "Warning" : "Information", "Supplement", "ReviewApproved",
+                    supplementApproved.IsSelfApproval ? "Supplement self-approved." : "Supplement approved.");
+            case SupplementReviewReturnedDomainEvent:
+                return new AuditLogMetadata("Information", "Supplement", "ReviewReturned", "Supplement returned to its author with comments.");
         }
 
         // The court appearance and the earlier-hearing demand live on the offense details, which raise no events of
@@ -412,14 +485,14 @@ internal static class AuditLogEntryFactory
             if (clearance.Code is null)
             {
                 return new AuditLogMetadata("Warning", "Incident", "ExceptionalClearanceRemoved", Truncate(
-                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}).{selfApproved} Reason: {clearance.Reason}",
+                    $"Exceptional clearance removed (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd}).{selfApproved} Reason: {Scrubbed(clearance.Reason)}",
                     AuditMessageMaxLength));
             }
 
             var label = Modules.Records.Domain.Common.Nibrs.NibrsCodes.ClearedExceptionally.Describe(clearance.Code);
             var through = clearance.CaseId is null ? string.Empty : " by closing its case";
             var replaced = clearance.PreviousCode is null ? string.Empty : $" (was {clearance.PreviousCode} on {clearance.PreviousDate:yyyy-MM-dd})";
-            var reason = clearance.Reason is null ? string.Empty : $" Reason: {clearance.Reason}";
+            var reason = clearance.Reason is null ? string.Empty : $" Reason: {Scrubbed(clearance.Reason)}";
             var confirmed = clearance.ConditionsConfirmedByUserId is { } by && by != clearance.UserId
                 ? "The four conditions were confirmed by whoever asked for the case's closure."
                 : "The four conditions were confirmed.";
@@ -442,6 +515,31 @@ internal static class AuditLogEntryFactory
             return new AuditLogMetadata(severity, "Incident", "Nibrs" + nibrs.Segment + nibrs.Change, $"{what} {verb}.");
         }
 
+        // NIBRS report status at the state program (roadmap 1.2, section 5): the record by kind and record number, the
+        // change by segment name, never the projection or a person's descriptors.
+        switch (domainEvent)
+        {
+            case NibrsReportAcceptedDomainEvent accepted:
+            {
+                var reference = accepted.Reference is null ? string.Empty : $", confirmation {Scrubbed(accepted.Reference)}";
+                var again = accepted.PreviousStatus is null ? string.Empty : $" (was {DescribeNibrsStatus(accepted.PreviousStatus.Value)})";
+                return new AuditLogMetadata("Information", NibrsReportRecordType, "Accepted", Truncate(
+                    $"{DescribeNibrsReport(accepted.ReportType, accepted.SourceKind, accepted.SourceRecordNumber)} recorded as accepted by the state on {accepted.AcceptedOn:yyyy-MM-dd}{reference}{again}.",
+                    AuditMessageMaxLength));
+            }
+            case NibrsReportDeletedDomainEvent reportDeleted:
+                return new AuditLogMetadata("Warning", NibrsReportRecordType, "Deleted", Truncate(
+                    $"{DescribeNibrsReport(reportDeleted.ReportType, reportDeleted.SourceKind, reportDeleted.SourceRecordNumber)} recorded as deleted by the state on {reportDeleted.DeletedOn:yyyy-MM-dd} (was {DescribeNibrsStatus(reportDeleted.PreviousStatus)}).",
+                    AuditMessageMaxLength));
+            case NibrsReportStatusChangedDomainEvent status:
+            {
+                var why = string.IsNullOrEmpty(status.ChangeSummary) ? string.Empty : " " + status.ChangeSummary;
+                return new AuditLogMetadata(status.Status == NibrsReportStatus.Accepted ? "Information" : "Warning", NibrsReportRecordType, "StatusChanged", Truncate(
+                    $"{DescribeNibrsReport(status.ReportType, status.SourceKind, status.SourceRecordNumber)} now {DescribeNibrsStatus(status.Status)} (was {DescribeNibrsStatus(status.PreviousStatus)}).{why}",
+                    AuditMessageMaxLength));
+            }
+        }
+
         // Vehicle plates (roadmap 1.9): ids only, never the plate (D21), so the message says what happened to "a plate".
         switch (domainEvent)
         {
@@ -451,6 +549,27 @@ internal static class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Vehicle", "PlateEnded", "Vehicle plate ended.");
             case VehiclePlateRemovedDomainEvent:
                 return new AuditLogMetadata("Warning", "Vehicle", "PlateRemoved", "Vehicle plate removed as entered in error.");
+
+            // Person links (D5): on the shared vehicle's history; the person is an id in the payload, never a name.
+            case VehiclePersonLinkedDomainEvent linked:
+                return new AuditLogMetadata("Information", "Vehicle", "PersonLinked",
+                    $"Person linked to the vehicle ({VehiclePersonRoles.Label(linked.Role)}).");
+            case VehiclePersonLinkEndedDomainEvent:
+                return new AuditLogMetadata("Information", "Vehicle", "PersonLinkEnded", "Person link on the vehicle ended.");
+            case VehiclePersonLinkRemovedDomainEvent:
+                return new AuditLogMetadata("Warning", "Vehicle", "PersonLinkRemoved", "Person link removed from the vehicle as entered in error.");
+            case VehiclePersonLinkMovedDomainEvent moved:
+                return new AuditLogMetadata("Information", "Vehicle", "PersonLinkMoved", moved.MergeId is null
+                    ? "Person link on the vehicle moved to another name."
+                    : "Person link on the vehicle moved by a name merge or unmerge.");
+
+            // Status entries (D6): the recording agency's own trail (the entry is agency-owned), never the remarks or reason.
+            case VehicleStatusRecordedDomainEvent:
+                return new AuditLogMetadata("Information", "VehicleStatus", "Recorded", "Vehicle status recorded.");
+            // The reason is record content, kept readable as a void's is; the row is the recording agency's own.
+            case VehicleStatusRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", "VehicleStatus", "Removed",
+                    Truncate($"Vehicle status entry removed as entered in error. Reason: {Scrubbed(removed.Reason)}", AuditMessageMaxLength));
         }
 
         // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as
@@ -777,17 +896,26 @@ internal static class AuditLogEntryFactory
         // A Prepared output is handed over only with the access row that records the request (roadmap 1.4), which
         // says it was printed or exported; this row, written with the output, says only that it was prepared.
         var prepared = e.Outcome == RecordOutputs.Prepared;
+        if (e.Kind == RecordOutputs.Release)
+        {
+            // Roadmap 1.19, D20: the record, the counts and the request; never the requester's details or a withheld value.
+            var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
+            var request = string.IsNullOrEmpty(e.Recipient) ? "" : $" {Scrubbed(e.Recipient)}.";
+            return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Released",
+                Truncate($"{label}{subject} {(prepared ? "prepared for release" : "released")} ({format}; {e.RowCount} included, " +
+                         $"{e.WithheldCount} withheld). Output {number}.{request}", AuditMessageMaxLength));
+        }
         if (e.Kind == RecordOutputs.Print)
         {
             var subject = e.SubjectRecordNumber is { } n ? $" (record {n})" : "";
             var sections = string.IsNullOrEmpty(e.Sections) ? "" : "; " + e.Sections.Replace(",", ", ", StringComparison.Ordinal);
-            var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {e.Recipient}";
+            var recipient = string.IsNullOrEmpty(e.Recipient) ? "" : $" for {Scrubbed(e.Recipient)}";
             return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Printed",
                 Truncate($"{label}{subject} {(prepared ? "prepared for printing" : "printed")} ({format}{sections}){recipient}. Output {number}.",
                     AuditMessageMaxLength));
         }
 
-        var filter = string.IsNullOrEmpty(e.FilterDescription) ? "" : "; " + e.FilterDescription;
+        var filter = string.IsNullOrEmpty(e.FilterDescription) ? "" : "; " + Scrubbed(e.FilterDescription);
         if (e.Outcome == RecordOutputs.Refused)
         {
             return new AuditLogMetadata("Warning", "Export", "ExportRefused",
@@ -799,6 +927,21 @@ internal static class AuditLogEntryFactory
             Truncate($"{label} {(prepared ? "export prepared" : "exported")} ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.",
                 AuditMessageMaxLength));
     }
+
+    /// <summary>The audit record type of a report's state at the state program (roadmap 1.2): its own row, not the record's.</summary>
+    private const string NibrsReportRecordType = "NibrsReport";
+
+    private static string DescribeNibrsReport(NibrsReportType type, NibrsReportSourceKind kind, long recordNumber) =>
+        $"{(type == NibrsReportType.GroupAIncident ? "NIBRS Group A incident report" : "NIBRS Group B arrest report")} of {kind} record {recordNumber}";
+
+    private static string DescribeNibrsStatus(NibrsReportStatus status) => status switch
+    {
+        NibrsReportStatus.Accepted => "as the state accepted it",
+        NibrsReportStatus.ChangedSinceAcceptance => "changed since the state accepted it",
+        NibrsReportStatus.DeletionNeeded => "to be deleted at the state",
+        NibrsReportStatus.Deleted => "deleted at the state",
+        _ => status.ToString(),
+    };
 
     private sealed record AuditLogMetadata(
         string Severity,

@@ -47,7 +47,7 @@ public sealed class CompleteCaseTaskHandler(
         var userId = tenantProvider.GetUserId();
 
         CaseCommandSupport.EnsureCanDoTask(caseRecord, task, userId, currentUser);
-        await CaseCommandSupport.EnsureNarrativeOnIncidentAsync(db, caseRecord, request.NarrativeId, cancellationToken);
+        await CaseCommandSupport.EnsureNarrativeOnIncidentAsync(db, currentUser, caseRecord, request.NarrativeId, cancellationToken);
 
         var entry = caseRecord.CompleteTask(
             task, CaseCommandSupport.AsUtc(request.PerformedOnUtc), request.Summary, request.NarrativeId, userId, DateTime.UtcNow);

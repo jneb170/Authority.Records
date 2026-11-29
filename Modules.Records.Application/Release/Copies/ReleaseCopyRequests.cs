@@ -231,6 +231,28 @@ internal static class CopyRules
             .ToList();
 
     /// <summary>
+    /// The read permissions the included elements' sections need in the record itself (D23): the people and the
+    /// narratives <c>records.read</c>, an arrest <c>arrest.read</c>, the offenses and charges <c>charge.read</c>, the
+    /// location <c>location.read</c>.
+    /// </summary>
+    public static IReadOnlyCollection<string> SectionPermissions(IEnumerable<string> includedKeys)
+    {
+        var needed = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var key in includedKeys)
+        {
+            if (key.StartsWith("person.", StringComparison.Ordinal) || key.StartsWith("narrative.", StringComparison.Ordinal))
+                needed.Add(Permissions.RecordsRead);
+            if (key.StartsWith("arrest.", StringComparison.Ordinal))
+                needed.Add(Permissions.ArrestRead);
+            if (key == "incident.offenses" || key.EndsWith(".charges", StringComparison.Ordinal))
+                needed.Add(Permissions.ChargeRead);
+            if (key == "incident.location")
+                needed.Add(Permissions.LocationRead);
+        }
+        return needed;
+    }
+
+    /// <summary>
     /// D12(a): a law enforcement record concerning a child is not disclosed to the public (Texas: Family Code 58.008(b)).
     /// A deleted arrest or citation of a juvenile still refuses the copy (fails closed): a deletion is not a finding that
     /// the record was wrong, and it can be undone.

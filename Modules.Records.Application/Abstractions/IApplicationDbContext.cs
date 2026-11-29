@@ -33,6 +33,8 @@ public interface IApplicationDbContext
     DbSet<PropertyItem> PropertyItems { get; }
     DbSet<Vehicle> Vehicles { get; }
     DbSet<VehiclePlate> VehiclePlates { get; }
+    DbSet<VehiclePersonLink> VehiclePersonLinks { get; }
+    DbSet<VehicleStatusEntry> VehicleStatusEntries { get; }
     DbSet<ProtectionOrder> ProtectionOrders { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
@@ -52,6 +54,8 @@ public interface IApplicationDbContext
     DbSet<CaseFilingExport> CaseFilingExports { get; }
     /// <summary>The output log: every print and export (1.7).</summary>
     DbSet<RecordOutput> RecordOutputs { get; }
+    /// <summary>What the state program holds of each NIBRS report (roadmap 1.2): accepted, changed since, or to delete.</summary>
+    DbSet<NibrsReportState> NibrsReportStates { get; }
     /// <summary>The image each agency prints at the top of its reports (1.7).</summary>
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
     /// <summary>Public information requests (1.19).</summary>
@@ -59,6 +63,8 @@ public interface IApplicationDbContext
     /// <summary>Victim pseudonyms on incidents (1.19, CCP ch. 58).</summary>
     DbSet<VictimPseudonym> VictimPseudonyms { get; }
     DbSet<ReleaseCopy> ReleaseCopies { get; }
+    /// <summary>Issued release copies' files, stored as issued (1.19, D21).</summary>
+    DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }
@@ -110,11 +116,33 @@ public interface IApplicationDbContext
     void Detach<TEntity>(TEntity entity) where TEntity : class;
 
     /// <summary>
+    /// Whether a row this context was adding when its save failed is in the database now: another writer added it
+    /// first (two first deliveries of one record at once). A failed save writes nothing, so a row found is the other
+    /// writer's. A read-model sync asks, rather than read it off the failure, because the failure does not say
+    /// reliably which row it was about: a provider that sends a save as one batch (PostgreSQL) names every row of the
+    /// batch when it carried more than one command. False for a row that was not being added.
+    /// </summary>
+    /// <remarks>
+    /// The default answers false, for a context that cannot tell (the in-memory test contexts). A sync on such a
+    /// context never retries a key conflict: it throws it, and the event is left to the outbox's later delivery. So a
+    /// context that projections run on in production must implement this, as <c>AppDbContext</c> does.
+    /// </remarks>
+    Task<bool> AddedRowIsInDatabaseAsync(object row, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>
     /// Lets the next save change children of an incident that is waiting for review (roadmap 1.1), without
     /// counting as a change to the report. Only for the exemptions listed in <see cref="ReviewFreezeExemptions"/>,
     /// such as a name merge moving a report's links to the surviving record.
     /// </summary>
     void ExemptNextSaveFromReviewFreeze(string exemption) { }
+
+    /// <summary>
+    /// Moves a tracked aggregate's concurrency token in the next save without changing anything else of it (no content
+    /// version, no "modified by", no event), so another save of that aggregate based on what was read before conflicts
+    /// (409). For a write whose rule depends on another record staying as it was read, such as a property item naming a
+    /// vehicle that must keep an identifier (roadmap 1.9 D24).
+    /// </summary>
+    void TouchConcurrencyToken(Modules.Records.Domain.Common.Primitives.AggregateRoot entity) { }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
 }

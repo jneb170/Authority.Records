@@ -187,3 +187,9 @@ public static class ReleaseRequests
 
     public static readonly IReadOnlyList<string> Separations = [AnotherUser, PreparerMayIssue];
 }
+
+/// <summary>What closing a request must know about its issued copies and the state's law (D8).</summary>
+/// <param name="CopiesWithholdUnderRuling">An issued copy withholds under a code that needs a ruling.</param>
+/// <param name="CopiesWithholdAnything">An issued copy withholds anything at all.</param>
+/// <param name="RulingRequiredToWithhold">The state's law requires a ruling, or a previous determination, to withhold (Texas: 552.301(a)).</param>
+public readonly record struct ReleaseClosingFacts(bool CopiesWithholdUnderRuling, bool CopiesWithholdAnything, bool RulingRequiredToWithhold);

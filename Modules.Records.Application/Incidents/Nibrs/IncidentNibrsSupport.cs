@@ -61,19 +61,26 @@ public static class IncidentNibrsSupport
     /// date, so a later change to the agency's zone cannot move it (#134). The agency's zone is read only
     /// for an incident the startup backfill has not reached.
     /// </summary>
-    public static async Task<DateTime?> IncidentLocalDateAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
+    public static async Task<DateTime?> IncidentLocalDateAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken) =>
+        (await IncidentLocalTimeAsync(db, incident, cancellationToken))?.Date;
+
+    /// <summary>
+    /// As <see cref="IncidentLocalDateAsync"/>, with the time of day: DE 3's hour is read from it (roadmap 1.2,
+    /// specification section 1).
+    /// </summary>
+    public static async Task<DateTime?> IncidentLocalTimeAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
         if (incident.OccurredOn is not { } occurredUtc)
             return null;
 
         if (AgencyLocalTime.FromStored(occurredUtc, incident.OccurredOnOffsetMinutes, incident.TimeZoneId) is { } stored)
-            return stored.Local.Date;
+            return stored.Local;
 
         var zoneId = await db.AgencyConfigurations.AsNoTracking()
             .Where(c => c.AgencyId == incident.AgencyId && c.Key == ConfigurationKeys.TimeZoneId)
             .Select(c => c.Value)
             .FirstOrDefaultAsync(cancellationToken);
-        return ToAgencyDate(occurredUtc, AgencyTimeZone.FromConfigValue(zoneId));
+        return TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(occurredUtc, DateTimeKind.Utc), AgencyTimeZone.FromConfigValue(zoneId));
     }
 
     /// <summary>The agency-local calendar date of a UTC instant.</summary>
@@ -114,14 +121,40 @@ public static class IncidentNibrsSupport
     }
 
     /// <summary>
+    /// Refuses a victim or offender save that links a name, or moves the link to another name, when the caller may
+    /// not read names (roadmap 1.3): linking copies the name record's age, sex, race and ethnicity into the segment,
+    /// as linking a name to an arrest or a report copies its details. Refused as the name not being there, the answer
+    /// a name that does not exist gets, so nothing is said about the record. Keeping the stored link, or removing
+    /// it, is allowed. Returns whether the save may read the linked name's descriptors: only for a reader of names.
+    /// </summary>
+    public static async Task<bool> EnsureMayLinkAsync(
+        IApplicationDbContext db, Incident incident, Guid? nameId, Guid? storedNameId, CancellationToken cancellationToken)
+    {
+        if (db.Access.CanReadNames)
+            return true;
+
+        if (nameId is not { } id || id == Guid.Empty || id == storedNameId)
+            return false;
+
+        // A retired name the form still carries resolves to the survivor the merge stored: not a new link.
+        var active = (await ActiveNames.FindAsync(db, id, incident.JurisdictionId, cancellationToken))?.Id;
+        if (active is null || active != storedNameId)
+            throw new InvalidOperationException("That name is not in the name index.");
+
+        return false;
+    }
+
+    /// <summary>
     /// Fills blank victim descriptors from the linked name; what the officer entered wins. When the
     /// victim is relinked to a different name, descriptors still equal to the ones stored for the
     /// previous name came from that person and are replaced by the new name's. A retired name is
-    /// replaced by the name it was merged into (see <see cref="ActiveNameIdAsync"/>).
+    /// replaced by the name it was merged into (see <see cref="ActiveNameIdAsync"/>). With
+    /// <paramref name="fromName"/> false (a caller who may not read names, <see cref="EnsureMayLinkAsync"/>)
+    /// the link is checked and resolved but nothing is read from the name record.
     /// </summary>
     public static async Task<IncidentVictimDetails> PrefillAsync(
         IApplicationDbContext db, Incident incident, IncidentVictimDetails details, CancellationToken cancellationToken,
-        IncidentVictimDetails? stored = null)
+        IncidentVictimDetails? stored = null, bool fromName = true)
     {
         if (details.NameId is not { } nameId)
             return details;
@@ -130,6 +163,8 @@ public static class IncidentNibrsSupport
             throw new InvalidOperationException("Only an individual or law enforcement officer victim can be linked to a name.");
 
         nameId = await ActiveNameIdAsync(db, incident, nameId, cancellationToken);
+        if (!fromName)
+            return details with { NameId = nameId };
         var name = await ReadNameAsync(db, nameId, await IncidentLocalDateAsync(db, incident, cancellationToken), allowInfantCodes: true, cancellationToken);
         var relinked = stored?.NameId is { } previous && previous != nameId;
         return details with
@@ -144,16 +179,18 @@ public static class IncidentNibrsSupport
 
     /// <summary>
     /// Fills blank offender descriptors from the linked name; what the officer entered wins. A
-    /// relinked offender, and a retired name, are handled as for a victim.
+    /// relinked offender, a retired name and <paramref name="fromName"/> are handled as for a victim.
     /// </summary>
     public static async Task<IncidentOffenderDetails> PrefillAsync(
         IApplicationDbContext db, Incident incident, IncidentOffenderDetails details, CancellationToken cancellationToken,
-        IncidentOffenderDetails? stored = null)
+        IncidentOffenderDetails? stored = null, bool fromName = true)
     {
         if (details.NameId is not { } nameId)
             return details;
 
         nameId = await ActiveNameIdAsync(db, incident, nameId, cancellationToken);
+        if (!fromName)
+            return details with { NameId = nameId };
         var name = await ReadNameAsync(db, nameId, await IncidentLocalDateAsync(db, incident, cancellationToken), allowInfantCodes: false, cancellationToken);
         var relinked = stored?.NameId is { } previous && previous != nameId;
         return details with

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common.Actions;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -35,9 +36,16 @@ public sealed class SubmitIncidentForReviewHandler(
     ILifecyclePolicy<Incident> lifecyclePolicy,
     ICaseAssigneeDirectory caseAssignees,
     IReportReviewerScope reviewerScope)
-    : IRequestHandler<SubmitIncidentForReviewCommand, Guid>
+    : IRequestHandler<SubmitIncidentForReviewCommand, Guid>, ITransitionCheck<SubmitIncidentForReviewCommand>
 {
-    public async Task<Guid> Handle(SubmitIncidentForReviewCommand request, CancellationToken cancellationToken)
+    public Task<Guid> Handle(SubmitIncidentForReviewCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: true, cancellationToken);
+
+    /// <summary>Every check the command makes, and the submit on the loaded report, without saving (1.25 PR 10).</summary>
+    Task ITransitionCheck<SubmitIncidentForReviewCommand>.CheckAsync(SubmitIncidentForReviewCommand request, CancellationToken cancellationToken) =>
+        RunAsync(request, save: false, cancellationToken);
+
+    private async Task<Guid> RunAsync(SubmitIncidentForReviewCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await IncidentReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, cancellationToken);
         var policy = await IncidentReviewSupport.GetPolicyAsync(db, incident.AgencyId, ReportApprovalTypes.Incident, cancellationToken);
@@ -73,9 +81,14 @@ public sealed class SubmitIncidentForReviewHandler(
             // Only someone who wrote the report approves it in one action; the aggregate refuses a submitter who didn't.
             var wasDraft = incident.Status == RecordStatus.Draft;
             incident.ApproveReport(review.Id, modificationContext, policy, lifecyclePolicy, contributors, errors, note: null);
+            if (!save)
+                return review.Id;
             if (wasDraft)
                 await IncidentOpening.StartCaseIntakeAsync(db, caseAssignees, incident, modificationContext.UserId, cancellationToken);
         }
+
+        if (!save)
+            return review.Id;
 
         await db.SaveChangesAsync(cancellationToken);
         return review.Id;

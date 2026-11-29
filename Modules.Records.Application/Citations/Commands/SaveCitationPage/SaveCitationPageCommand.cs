@@ -36,4 +36,9 @@ public sealed record SaveCitationPageCommand(
     // #134 step 4: the user's answer when the entered issue time happened twice as the clocks went back.
     AmbiguousTimeChoice? IssueDateChoice = null,
     // 1.25 slice C: the version of the citation the screen read; a save over a newer one is refused. Null: not checked.
-    Guid? ExpectedVersion = null) : IRequest;
+    Guid? ExpectedVersion = null,
+    // Only the date of the offense is known, as on create: true keeps a date-only citation date-only (its time is
+    // midnight in the zone), false records the time as known. Null: as before the field existed.
+    bool? IssueTimeUnknown = null,
+    // "Copy current Name": the defendant as they were, copied afresh from the linked name (needs name.read).
+    bool RefreshAtTimeOfName = false) : IRequest;

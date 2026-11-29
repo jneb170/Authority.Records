@@ -28,7 +28,7 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     private static readonly Guid AdminAgency = Guid.NewGuid();
     private static readonly Guid AdminUser = Guid.NewGuid();
 
-    private readonly IdentityTestHost _host = new();
+    private readonly IdentityTestHost _host = new(auditAccountChanges: true);
     private readonly Rows _rows = new();
 
     public static TheoryData<Type> Services => [typeof(IUserManagementService), typeof(IAgencyManagementService), typeof(IJurisdictionManagementService)];
@@ -96,6 +96,42 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
         Assert.DoesNotContain("N3w-Secret-Phrase!", row.Payload);
         Assert.Equal(AuditCriteria.Provided, JsonDocument.Parse(row.Payload).RootElement.GetProperty("NewPassword").GetString());
+    }
+
+    [Fact]
+    public async Task An_administrators_change_is_an_account_row_with_the_callers_actor_and_origin()
+    {
+        // The service saves through a scope of its own (#338), whose origin is System and whose tenant knows no one: the
+        // account row takes the caller's, read by the proxy, and the Admin row's correlation id (CJIS AU-3).
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var before = _host.AuditRows.Count;
+
+        Assert.True((await Users(Super()).ResetPasswordAsync(user.Id, "N3w-Secret-Phrase!")).Succeeded);
+
+        var admin = Assert.Single(_rows.Entries);
+        var account = Assert.Single(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
+        Assert.Equal(AccountActions.PasswordChanged, account.ActionType);
+        Assert.Equal((AdminUser, AuditSources.Web, "203.0.113.4", "session-7"),
+            (account.UserId!.Value, account.Source, account.ClientAddress, account.SessionId));
+        Assert.Equal(admin.CorrelationId, account.CorrelationId);
+    }
+
+    [Fact]
+    public async Task An_administrators_refused_reset_is_an_account_row_with_the_callers_actor_and_origin()
+    {
+        // AuditingUserManager writes the refusal, from a scope of its own: it takes the caller's actor and origin too.
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var before = _host.AuditRows.Count;
+
+        Assert.False((await Users(Super()).ResetPasswordAsync(user.Id, "short")).Succeeded);
+
+        var admin = Assert.Single(_rows.Entries);
+        var account = Assert.Single(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
+        Assert.Equal(AccountActions.PasswordChangeFailed, account.ActionType);
+        Assert.Equal((AdminUser, AuditSources.Web, "203.0.113.4", "session-7"),
+            (account.UserId!.Value, account.Source, account.ClientAddress, account.SessionId));
+        Assert.Equal(admin.CorrelationId, account.CorrelationId);
+        Assert.DoesNotContain("short", account.Payload);
     }
 
     [Fact]
@@ -236,7 +272,7 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         var user = await _host.CreateUserAsync("officer@example.test");
 
         var behavior = new AuditBehavior<UnlockFromAHandler, Unit>(
-            _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), new AuditReadCoalescer());
+            _rows, new Origin(), new Tenant(AdminUser), new NoAuditIdentifierTokenizer(), new AuditReadCoalescer());
 
         await behavior.Handle(new UnlockFromAHandler(), async _ =>
         {
@@ -252,17 +288,67 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     [Audited(AuditKind.Admin)]
     private sealed record UnlockFromAHandler : IRequest<Unit>;
 
-    private IUserManagementService Users(ClaimsPrincipal caller)
+    [Theory]
+    [InlineData(IdentityTestHost.Password, true)]
+    [InlineData("Wr0ng-Passw0rd!", false)]
+    public async Task A_users_own_password_change_is_left_to_the_account_rows(string current, bool succeeds)
     {
-        var scope = _host.Provider.CreateScope();
+        // PR 4b part 2: the user manager and the accounts interceptor write it once, as an Account row.
+        var user = await _host.CreateUserAsync("officer@example.test");
+        var self = Guid.Parse(user.Id);
+
+        var before = _host.AuditRows.Count;
+
+        var result = await Users(Outsider(), actor: self).ChangePasswordAsync(user.Id, current, "N3w-Passw0rd!");
+
+        Assert.Equal(succeeds, result.Succeeded);
+        Assert.Empty(_rows.Entries);
+        var row = Assert.Single(_host.AuditRows.Skip(before), r => r.Category == AuditCategories.Account);
+        Assert.Equal(succeeds ? AccountActions.PasswordChanged : AccountActions.PasswordChangeFailed, row.ActionType);
+    }
+
+    [Fact]
+    public async Task A_users_own_password_change_refused_before_identity_is_an_account_row()
+    {
+        using var host = new IdentityTestHost(new() { [Modules.Records.Application.Common.DemoUserMatching.LoginEmailConfigKey] = "demo@example.test" });
+        var demo = await host.CreateUserAsync("demo@example.test");
+
+        var result = await Users(Outsider(), actor: Guid.Parse(demo.Id), host: host).ChangePasswordAsync(demo.Id, IdentityTestHost.Password, "N3w-Passw0rd!");
+
+        Assert.False(result.Succeeded);
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditCategories.Account, row.Category);
+        Assert.Equal(AccountActions.PasswordChangeFailed, row.ActionType);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Equal("Password change refused (DemoAccount).", row.Message);
+        Assert.Equal(Guid.Parse(demo.Id), row.UserId);
+        Assert.DoesNotContain("N3w-Passw0rd!", row.Payload);
+    }
+
+    [Fact]
+    public async Task Someone_elses_password_change_stays_an_admin_row()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+
+        await Users(Super()).ChangePasswordAsync(user.Id, IdentityTestHost.Password, "N3w-Passw0rd!");
+
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditCategories.Of(AuditKind.Admin), row.Category);
+        Assert.Equal("UserManagementService.ChangePassword", row.RequestName);
+    }
+
+    private IUserManagementService Users(ClaimsPrincipal caller, Guid? actor = null, IdentityTestHost? host = null)
+    {
+        host ??= _host;
+        var scope = host.Provider.CreateScope();
         var service = new UserManagementService(
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
-            _host.Configuration,
+            host.Configuration,
             new FixedAuthState(caller),
             new Origin(),
             NullLogger<UserManagementService>.Instance);
         var recorder = new AdminCallAuditRecorder(
-            _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
+            _rows, new Origin(), new Tenant(actor ?? AdminUser), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
         return AdminServiceAuditProxy<IUserManagementService>.Create(service, recorder);
     }
 
@@ -273,7 +359,7 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             new FixedAuthState(caller));
         var recorder = new AdminCallAuditRecorder(
-            _rows, new Origin(), new Tenant(), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
+            _rows, new Origin(), new Tenant(AdminUser), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
         return AdminServiceAuditProxy<IAgencyManagementService>.Create(service, recorder);
     }
 
@@ -309,11 +395,11 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         public string? SessionId => "session-7";
     }
 
-    private sealed class Tenant : ITenantProvider
+    private sealed class Tenant(Guid user) : ITenantProvider
     {
         public Guid GetAgencyId() => AdminAgency;
         public Guid GetJurisdictionId() => AdminJurisdiction;
-        public Guid GetUserId() => AdminUser;
+        public Guid GetUserId() => user;
         public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 

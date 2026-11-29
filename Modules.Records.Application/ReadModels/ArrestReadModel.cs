@@ -1,6 +1,7 @@
 using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
 
@@ -27,7 +28,7 @@ public sealed class ArrestReadModel
     public Guid   CreatedBy     { get; private set; }
     public Guid?  ModifiedBy    { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
-    public DateTime UpdatedAtUtc { get; internal set; }
+    public DateTime UpdatedAtUtc { get; private set; }
     public Guid? ArrestTypeId { get; private set; }
     public string ArrestNum { get; private set; } = string.Empty;
     public Guid? LocationId { get; private set; }
@@ -68,14 +69,54 @@ public sealed class ArrestReadModel
         };
     }
 
+    /// <summary>
+    /// The row for <paramref name="arrest"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from
+    /// an arrest to its row: the projection (<c>ArrestReadModelSync</c>) and the read-model rebuild both use it, so the
+    /// two cannot drift. <paramref name="primaryMugshotUrl"/> is the photo the arrest's lists show
+    /// (<c>MugshotPreviews</c>).
+    /// </summary>
+    public static ArrestReadModel From(Arrest arrest, string? primaryMugshotUrl)
+    {
+        var readModel = new ArrestReadModel { Id = arrest.Id };
+        readModel.Refresh(arrest, primaryMugshotUrl);
+        return readModel;
+    }
+
+    /// <summary>
+    /// Copies every column from <paramref name="arrest"/> as it stands, so a late or repeated event cannot put older
+    /// content back. A deleted arrest has no row; the caller removes it.
+    /// </summary>
+    public void Refresh(Arrest arrest, string? primaryMugshotUrl)
+    {
+        RecordNumber            = arrest.RecordNumber;
+        JurisdictionId          = arrest.JurisdictionId;
+        AgencyId                = arrest.AgencyId;
+        OwningUnitId            = arrest.OwningUnitId;
+        NameId                  = arrest.NameId;
+        ArrestedAt              = arrest.ArrestedAt;
+        ArrestedAtUtc           = arrest.ArrestedAtUtc;
+        ArrestedAtOffsetMinutes = arrest.ArrestedAtOffsetMinutes;
+        TimeZoneId              = arrest.TimeZoneId;
+        ArrestedAtTimeUnknown   = arrest.ArrestedAtTimeUnknown;
+        Status                  = arrest.Status.ToString();
+        IsLocked                = arrest.IsLocked;
+        LockedByUserId          = arrest.IsLocked ? arrest.LockedByUserId : null;
+        CreatedBy               = arrest.CreatedBy;
+        ModifiedBy              = RecordEdits.LastEditedBy(arrest);
+        CreatedAtUtc            = arrest.CreatedAt;
+        UpdatedAtUtc            = arrest.ModifiedAt ?? arrest.CreatedAt;
+        ArrestTypeId            = arrest.ArrestTypeId;
+        ArrestNum               = arrest.ArrestNum;
+        LocationId              = arrest.LocationId;
+        PrimaryIncidentId       = arrest.PrimaryIncidentId;
+        PrimaryMugshotUrl       = primaryMugshotUrl;
+    }
+
     public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
     {
         ModifiedBy   = modifiedBy;
         UpdatedAtUtc = modifiedAt ?? createdAtFallback ?? UpdatedAtUtc;
     }
-
-    /// <summary>The arrest's name link moved (a merge, an unmerge or a relink).</summary>
-    public void ApplyNameLink(Guid? nameId) => NameId = nameId;
 
     public ArrestDto ToDto(
         string? suspectName,
@@ -103,9 +144,6 @@ public sealed class ArrestReadModel
 
     public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
 
-    /// <summary>The type a new arrest was created with (1.25 PR 8); later changes come with the details.</summary>
-    public void ApplyArrestType(Guid? arrestTypeId) => ArrestTypeId = arrestTypeId;
-
     /// <summary>The #134 columns, copied from the arrest. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
     public void ApplyRecordedTime(DateTime? arrestedAtUtc, short? arrestedAtOffsetMinutes, string? timeZoneId, bool arrestedAtTimeUnknown)
     {
@@ -119,8 +157,4 @@ public sealed class ArrestReadModel
     public void ApplyStatusChange(string status) { Status = status; UpdatedAtUtc = DateTime.UtcNow; }
     // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
     public void ApplyLockAcquired(Guid userId) { IsLocked = true; LockedByUserId = userId; }
-    public void ApplyLockReleased() { IsLocked = false; LockedByUserId = null; }
-
-    /// <summary>Copies the record's owning unit (roadmap 1.3).</summary>
-    public void ApplyOwningUnit(Guid? unitId) => OwningUnitId = unitId;
 }

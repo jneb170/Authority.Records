@@ -22,6 +22,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Factories;
+using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;
 
@@ -53,7 +54,11 @@ public abstract class ProjectionHarness : IDisposable
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection));
+        // With the audit interceptor, as AddInfrastructure registers it, so CreatedAt and ModifiedAt are stamped as
+        // in production: the projections copy them from the record.
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>((sp, o) => o
+            .UseSqlite(_connection)
+            .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(JurisdictionId, AgencyId, UserId));
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(UserId));

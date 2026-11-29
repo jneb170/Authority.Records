@@ -1,11 +1,17 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.DomainEventHandlers;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Application.Citations.DomainEventHandlers;
 
+/// <summary>
+/// Keeps the incident–citation link rows, and the incident row's citation count. The count is not incremented or
+/// decremented here: the incident's row is written again from the incident and its links as they stand
+/// (<see cref="IncidentReadModelSync"/>), so a link event delivered again, late or out of order cannot miscount.
+/// </summary>
 public sealed class IncidentCitationLinkProjectionHandler :
     INotificationHandler<CitationLinkedToIncidentDomainEvent>,
     INotificationHandler<CitationUnlinkedFromIncidentDomainEvent>
@@ -21,45 +27,34 @@ public sealed class IncidentCitationLinkProjectionHandler :
     {
         var exists = await _dbContext.IncidentCitationLinkReadModels
             .AnyAsync(l => l.Id == notification.LinkId, cancellationToken);
-        if (exists)
-            return;
+        if (!exists)
+        {
+            var incident = await _dbContext.IncidentReadModels
+                .AsNoTracking()
+                .FirstOrDefaultAsync(i => i.Id == notification.IncidentId, cancellationToken);
 
-        var incident = await _dbContext.IncidentReadModels
-            .AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Id == notification.IncidentId, cancellationToken);
+            _dbContext.IncidentCitationLinkReadModels.Add(IncidentCitationLinkReadModel.Create(
+                id: notification.LinkId,
+                jurisdictionId: notification.JurisdictionId,
+                incidentId: notification.IncidentId,
+                incidentRecordNumber: incident?.RecordNumber ?? 0,
+                incidentNum: incident?.IncidentNum ?? string.Empty,
+                citationId: notification.CitationId,
+                linkedAtUtc: notification.OccurredOnUtc));
+        }
 
-        var readModel = IncidentCitationLinkReadModel.Create(
-            id: notification.LinkId,
-            jurisdictionId: notification.JurisdictionId,
-            incidentId: notification.IncidentId,
-            incidentRecordNumber: incident?.RecordNumber ?? 0,
-            incidentNum: incident?.IncidentNum ?? string.Empty,
-            citationId: notification.CitationId,
-            linkedAtUtc: notification.OccurredOnUtc);
-
-        _dbContext.IncidentCitationLinkReadModels.Add(readModel);
-
-        var incidentReadModel = await _dbContext.IncidentReadModels
-            .FirstOrDefaultAsync(i => i.Id == notification.IncidentId, cancellationToken);
-        incidentReadModel?.IncrementCitationCount();
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // Saves the link row with the incident's.
+        await IncidentReadModelSync.SyncAsync(_dbContext, notification.IncidentId, cancellationToken);
     }
 
     public async Task Handle(CitationUnlinkedFromIncidentDomainEvent notification, CancellationToken cancellationToken)
     {
         var readModel = await _dbContext.IncidentCitationLinkReadModels
             .FirstOrDefaultAsync(l => l.Id == notification.LinkId, cancellationToken);
+        if (readModel is not null)
+            _dbContext.IncidentCitationLinkReadModels.Remove(readModel);
 
-        if (readModel is null)
-            return;
-
-        _dbContext.IncidentCitationLinkReadModels.Remove(readModel);
-
-        var incidentReadModel = await _dbContext.IncidentReadModels
-            .FirstOrDefaultAsync(i => i.Id == notification.IncidentId, cancellationToken);
-        incidentReadModel?.DecrementCitationCount();
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // Saves the link row's removal with the incident's.
+        await IncidentReadModelSync.SyncAsync(_dbContext, notification.IncidentId, cancellationToken);
     }
 }

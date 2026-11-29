@@ -1,13 +1,13 @@
 name: PostgreSQL smoke
 
-# Starts the app the way the demo will run it after the 1.6D cutover (Documents/specs/1.6D-postgresql.md):
+# Starts the app the way the demo runs it since the 1.6D cutover (Documents/specs/1.6D-postgresql.md):
 # the published UI host in the Production environment, on PostgreSQL, with the demo seeded
-# (scripts/run-local-demo.sh --fresh --postgres), then crawls every page at desktop and phone width as a demo
+# (scripts/run-local-demo.sh --fresh), then crawls every page at desktop and phone width as a demo
 # visitor (scripts/demo-browser/smoke.js). It prints how long the app took from start to answering: the
 # demo host's deploy allows 180 seconds.
 #
 # The PostgreSQL is the one installed on the runner image (.github/actions/test-postgres), as in Build & Test,
-# so nothing is pulled. Not a required check. Until the cutover the accessibility crawl stays on SQLite.
+# so nothing is pulled. Not a required check. The accessibility crawl runs on PostgreSQL too (a11y.yml).
 #
 # It runs on every push to master, and on a pull request only when it changes something other than the React app,
 # the documents and the agents' notes: a PR that changes only those cannot change how the server starts or answers on
@@ -59,12 +59,15 @@ jobs:
             echo "server=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
-          printf '%s\n' "$changed"
-          if printf '%s\n' "$changed" | grep -vE '^(web/|Documents/|\.claude/)|\.md$' | grep -q .; then
+          changed_file="$(mktemp)"
+          trap 'rm -f "$changed_file"' EXIT
+          git diff --no-renames --name-only HEAD^1 HEAD > "$changed_file"
+          cat "$changed_file"
+          SKIP_RE='^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
+          if [ ! -s "$changed_file" ] || [ -n "$(grep -vE "$SKIP_RE" "$changed_file" || true)" ]; then
             echo "server=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Only web/, Documents/, .claude/ or Markdown files changed: the smoke is skipped."
+            echo "Only web/, docs, assistant config or Markdown files changed: the smoke is skipped."
             echo "server=false" >> "$GITHUB_OUTPUT"
           fi
 

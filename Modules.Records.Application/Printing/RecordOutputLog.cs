@@ -46,6 +46,22 @@ public sealed class RecordOutputLog(
         return new Reservation(tenant.GetJurisdictionId(), tenant.GetAgencyId(), tenant.GetUserId(), year, number, now);
     }
 
+    /// <summary>
+    /// Adds a public release copy to the log (roadmap 1.19); the caller saves it with the copy and its file. Inside a
+    /// request it is <c>Prepared</c> until its audit row confirms it.
+    /// </summary>
+    public RecordOutput AddRelease(
+        Reservation r, string subjectRecordType, Guid subjectId, long? subjectRecordNumber, IReadOnlyCollection<string> sections,
+        string requestNumber, int included, int withheld)
+    {
+        var scope = AuditScope.Current;
+        var output = RecordOutput.Release(r.JurisdictionId, r.AgencyId, r.Year, r.Number, subjectRecordType, subjectId,
+            subjectRecordNumber, sections, requestNumber, included, withheld, r.UserId, r.AtUtc, prepared: scope is not null);
+        db.RecordOutputs.Add(output);
+        scope?.ConfirmOutput(output.Id);
+        return output;
+    }
+
     /// <summary>Adds a print to the log; the caller saves. Inside a request it is <c>Prepared</c> until its audit row confirms it.</summary>
     public RecordOutput AddPrint(
         Reservation r, string outputType, string format, string subjectRecordType, Guid subjectId,

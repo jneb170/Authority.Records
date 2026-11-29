@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrestListSearch, statusOptions, withDefaults } from './listSearch';
+import { arrestListSearch, readArrestTyped, statusOptions, withDefaults } from './listSearch';
 import { identifierNotSearched, looksLikeIdentifier, looksLikeSsn, safeNameTerm } from './searchTerm';
 import { ageOn, formatWallClock, formatWallDate, toWallInput } from './wallClock';
 
@@ -12,15 +12,19 @@ describe('the arrest list in the URL', () => {
     expect(arrestListSearch.parse({ from: '11/20/2026', sort: 'photo', size: 7, page: 0 })).toEqual({});
   });
 
-  it('drops a suspect search longer than the server allows', () => {
-    expect(arrestListSearch.parse({ q: 'x'.repeat(101) }).q).toBeUndefined();
-    expect(arrestListSearch.parse({ q: 'Smith' }).q).toBe('Smith');
+  it('never keeps the suspect name in the address: it lives in the history entry, and an identifier is never sent', () => {
+    expect(arrestListSearch.parse({ q: 'Smith' })).not.toHaveProperty('q');
+    expect(arrestListSearch.parse({ q: '123-45-6789' })).not.toHaveProperty('q');
+    expect(safeNameTerm('Smith')).toBe('Smith');
+    expect(safeNameTerm('123-45-6789')).toBeUndefined();
+    expect(safeNameTerm('DL 4455667')).toBeUndefined();
   });
 
-  it('never keeps an SSN or licence number in the address', () => {
-    expect(arrestListSearch.parse({ q: '123-45-6789' }).q).toBeUndefined();
-    expect(arrestListSearch.parse({ q: 123456789 }).q).toBeUndefined();
-    expect(arrestListSearch.parse({ q: 'DL 4455667' }).q).toBeUndefined();
+  it('reads back a kept suspect search as text, and drops one longer than the server allows', () => {
+    expect(readArrestTyped({ q: 'Smith' }).q).toBe('Smith');
+    expect(readArrestTyped({ q: 12345 }).q).toBe('12345');
+    expect(readArrestTyped({ q: 'x'.repeat(101) }).q).toBeUndefined();
+    expect(readArrestTyped(undefined)).toEqual({});
   });
 
   it('offers the four statuses, and a value from the URL as typed', () => {

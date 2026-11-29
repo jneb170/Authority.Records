@@ -1,0 +1,567 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Incidents.Nibrs.Queries;
+using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Outbox;
+
+namespace Infrastructure.IntegrationTests.Nibrs;
+
+/// <summary>
+/// NIBRS report status and resubmission end to end (roadmap 1.2, specification section 5): recording acceptance and
+/// deletion, the tracker marking a changed report on each event, the live status on the views, the work queue and
+/// its per-source read filtering, through the MediatR pipeline on SQLite.
+/// </summary>
+public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
+{
+    private static readonly DateTime ArrestedAt = new(2026, 6, 16, 10, 0, 0);
+    private static readonly DateTime Dob = new(1990, 1, 1);
+    private static readonly DateOnly AcceptedOn = new(2026, 7, 1);
+
+    private static IncidentOffenseDetails Robbery => new()
+    {
+        AttemptedCompleted = "C",
+        OffenderSuspectedOfUsing = ["N"],
+        BiasMotivations = ["88"],
+        LocationType = "13",
+        Weapons = [new NibrsWeapon("12")],
+    };
+
+    private static IncidentVictimDetails Victim(string age) => new()
+    {
+        VictimType = "I", OffenseCodes = ["120"], Age = age, Sex = "F", Race = "W", Injuries = ["N"],
+        Relationships = [new NibrsRelationship(1, "ST")],
+    };
+
+    /// <summary>A complete robbery, opened, its lock held by the acting user so its segments can change.</summary>
+    private async Task<Guid> OpenRobberyAsync()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyOri, "TX0000000"));
+        var incidentId = await CreateIncidentAsync(open: false);
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            incident.UpdateDetails(incident.Details, new DateTime(2026, 6, 15, 22, 30, 0), new UserModificationContext(UserA));
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new SaveIncidentOffenseCommand(incidentId, null, "120", Robbery));
+        await Send(new SaveIncidentOffenderCommand(incidentId, null, new IncidentOffenderDetails { Age = "36", Sex = "M", Race = "W" }));
+        await Send(new SaveIncidentVictimCommand(incidentId, null, Victim("40")));
+        await Send(new SetIncidentCargoTheftCommand(incidentId, false));
+
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            incident.Open(new UserModificationContext(UserA), new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new AcquireIncidentLockCommand(incidentId));
+        return incidentId;
+    }
+
+    private async Task<Guid> VictimIdAsync(Guid incidentId)
+    {
+        await using var db = CreateDb();
+        return (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId)).Victims.Single().Id;
+    }
+
+    private async Task SetVictimAgeAsync(Guid incidentId, string age) =>
+        await Send(new SaveIncidentVictimCommand(incidentId, await VictimIdAsync(incidentId), Victim(age)));
+
+    private async Task<NibrsReportStatusDto> IncidentStatusAsync(Guid incidentId) =>
+        (await Send(new GetIncidentNibrsQuery(incidentId))).ReportStatus!;
+
+    private async Task<NibrsReportStatusDto> AcceptIncidentAsync(Guid incidentId, string? reference = "DPS-0001")
+    {
+        var shown = await IncidentStatusAsync(incidentId);
+        return await Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Incident, incidentId, shown.CurrentFingerprint!, AcceptedOn, reference));
+    }
+
+    private async Task<NibrsReportState?> StoredAsync(NibrsReportSourceKind kind, Guid sourceId)
+    {
+        await using var db = CreateDb();
+        return await db.NibrsReportStates.AsNoTracking().SingleOrDefaultAsync(s => s.SourceKind == kind && s.SourceId == sourceId);
+    }
+
+    /// <summary>An opened arrest of a person for disorderly conduct (90C, Group B), with its arrestee fields, its lock held.</summary>
+    private async Task<Guid> DisorderlyConductArrestAsync(Guid? person = null, string number = "AR-26-002", DateTime? at = null)
+    {
+        person ??= await CreateNameAsync("Diaz", "Rosa", Dob);
+        var recordNumber = await Send(new CreateArrestCommand(person.Value, at ?? ArrestedAt, [], number));
+        Guid arrestId;
+        await using (var db = CreateDb())
+        {
+            var arrest = await db.Arrests.SingleAsync(a => a.RecordNumber == recordNumber);
+            arrest.Open(new UserModificationContext(UserA), new DefaultLifecyclePolicy<Arrest>(new DefaultClosePolicy<Arrest>()));
+            await db.SaveChangesAsync();
+            arrestId = arrest.Id;
+        }
+
+        await Send(new AcquireArrestLockCommand(arrestId));
+        await Send(new UpdateArrestNibrsCommand(arrestId, new NibrsArresteeDetails
+        {
+            TypeOfArrest = "O", ArrestOffenseCode = "90C", ArmedWith = [new NibrsWeapon("01")], Age = "36", Sex = "M", Race = "W",
+        }));
+        return arrestId;
+    }
+
+    private static HashSet<string> Holding(params string[] permissions) => [.. permissions];
+
+    private async Task<NibrsReportStatusDto> AcceptArrestAsync(Guid arrestId)
+    {
+        var shown = (await Send(new GetArrestNibrsQuery(arrestId))).ReportStatus!;
+        return await Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Arrest, arrestId, shown.CurrentFingerprint!, AcceptedOn, null));
+    }
+
+    /// <summary>A report row as stored, whatever agency it is of (read as background work, jurisdiction-wide).</summary>
+    private async Task<NibrsReportState?> StoredAnyAgencyAsync(NibrsReportSourceKind kind, Guid sourceId)
+    {
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            return await StoredAsync(kind, sourceId);
+        }
+        finally
+        {
+            ActAs(UserA, AgencyA);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_changed_victim_age_marks_the_accepted_report_and_undoing_it_clears_the_mark()
+    {
+        var incidentId = await OpenRobberyAsync();
+
+        var before = await IncidentStatusAsync(incidentId);
+        Assert.True(before.IsReported);
+        Assert.Null(before.Status);
+
+        var accepted = await AcceptIncidentAsync(incidentId);
+        Assert.Equal(NibrsReportStatus.Accepted, accepted.Status);
+        var stored = await StoredAsync(NibrsReportSourceKind.Incident, incidentId);
+        Assert.Equal((NibrsReportStatus.Accepted, "TX0000000", "DPS-0001"), (stored!.Status, stored.AcceptedOri, stored.AcceptedReference));
+
+        await SetVictimAgeAsync(incidentId, "41");
+
+        stored = await StoredAsync(NibrsReportSourceKind.Incident, incidentId);
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, stored!.Status);
+        Assert.Contains("Victim", stored.ChangeSummary);
+        var view = await IncidentStatusAsync(incidentId);
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, view.Status);
+        Assert.NotEqual(before.CurrentFingerprint, view.CurrentFingerprint);
+        var queued = Assert.Single((await Send(new GetNibrsWorkQueueQuery())).Items);
+        Assert.Equal((incidentId, NibrsReportStatus.ChangedSinceAcceptance), (queued.SourceId, queued.Status));
+
+        await SetVictimAgeAsync(incidentId, "40");
+
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+        Assert.Equal(before.CurrentFingerprint, (await IncidentStatusAsync(incidentId)).CurrentFingerprint);
+        Assert.Empty((await Send(new GetNibrsWorkQueueQuery())).Items);
+
+        // The audit trail names the report and the segment, never the victim's age.
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.RecordType == "NibrsReport").OrderBy(a => a.OccurredOnUtc).ToListAsync();
+        Assert.Equal(["Accepted", "StatusChanged", "StatusChanged"], rows.Select(r => r.ActionType));
+        Assert.All(rows, r => Assert.DoesNotContain("41", r.Message));
+        Assert.Contains("DPS-0001", rows[0].Message);
+    }
+
+    [Fact]
+    public async Task A_voided_incident_needs_deleting_and_recording_the_deletion_marks_it_deleted()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await AcceptIncidentAsync(incidentId);
+
+        await Send(new VoidIncidentCommand(incidentId, "Entered in error"));
+
+        var stored = await StoredAsync(NibrsReportSourceKind.Incident, incidentId);
+        Assert.Equal((NibrsReportStatus.DeletionNeeded, "The incident is voided."), (stored!.Status, stored.ChangeSummary));
+        Assert.Equal(NibrsReportStatus.DeletionNeeded, Assert.Single((await Send(new GetNibrsWorkQueueQuery(NibrsReportStatus.DeletionNeeded))).Items).Status);
+
+        var deleted = await Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Incident, incidentId, AcceptedOn.AddDays(10)));
+
+        Assert.Equal((NibrsReportStatus.Deleted, (DateOnly?)AcceptedOn.AddDays(10)), (deleted.Status, deleted.DeletedOn));
+        Assert.Equal(NibrsReportStatus.Deleted, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+        Assert.Empty((await Send(new GetNibrsWorkQueueQuery())).Items);
+        await Assert.ThrowsAsync<DomainException>(() => Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Incident, incidentId, AcceptedOn.AddDays(10))));
+    }
+
+    [Fact]
+    public async Task Linking_a_group_b_arrest_to_a_group_a_incident_needs_its_report_deleted_and_changes_the_incidents()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await AcceptIncidentAsync(incidentId);
+        var arrestId = await DisorderlyConductArrestAsync();
+
+        var groupB = (await Send(new GetArrestNibrsQuery(arrestId))).ReportStatus!;
+        Assert.Equal((NibrsReportType.GroupBArrest, true, (NibrsReportStatus?)null), (groupB.ReportType, groupB.IsReported, groupB.Status));
+        await Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Arrest, arrestId, groupB.CurrentFingerprint!, AcceptedOn, null));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Arrest, arrestId))!.Status);
+
+        await Send(new LinkArrestToIncidentCommand(arrestId, incidentId));
+
+        var arrestReport = await StoredAsync(NibrsReportSourceKind.Arrest, arrestId);
+        Assert.Equal(NibrsReportStatus.DeletionNeeded, arrestReport!.Status);
+        // Stored, listed and audited: a reason that does not say an incident is linked.
+        Assert.Equal(new NibrsNotReported(NibrsNotReportedReason.ArresteeOnIncident, "").Neutral, arrestReport.ChangeSummary);
+        Assert.DoesNotContain("incident", arrestReport.ChangeSummary, StringComparison.OrdinalIgnoreCase);
+        var incidentReport = await StoredAsync(NibrsReportSourceKind.Incident, incidentId);
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, incidentReport!.Status);
+        Assert.Contains("Arrestee", incidentReport.ChangeSummary);
+
+        // The arrest's own view still shows the Group B report it must have deleted, and, to a reader who may read
+        // incidents, why.
+        var view = (await Send(new GetArrestNibrsQuery(arrestId))).ReportStatus!;
+        Assert.Equal((false, NibrsReportStatus.DeletionNeeded), (view.IsReported, view.Status));
+        Assert.Contains("arrestee on a Group A incident", view.NotReportedReason);
+        ActWith(Holding(Permissions.ArrestRead, Permissions.NibrsReport));
+        var withoutIncidents = (await Send(new GetArrestNibrsQuery(arrestId))).ReportStatus!;
+        ActWith(null);
+        Assert.DoesNotContain("incident", withoutIncidents.NotReportedReason, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(2, (await Send(new GetNibrsWorkQueueQuery())).TotalCount);
+    }
+
+    [Fact]
+    public async Task Acceptance_against_a_stale_fingerprint_is_refused_and_records_nothing()
+    {
+        var incidentId = await OpenRobberyAsync();
+        var shown = await IncidentStatusAsync(incidentId);
+
+        await SetVictimAgeAsync(incidentId, "41");
+
+        var refused = await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Incident, incidentId, shown.CurrentFingerprint!, AcceptedOn, null)));
+        Assert.Equal(RecordVersionConflictException.ConflictCode, refused.Code);
+        Assert.Null(await StoredAsync(NibrsReportSourceKind.Incident, incidentId));
+    }
+
+    [Fact]
+    public async Task A_draft_is_not_accepted_and_a_future_date_is_a_validation_error()
+    {
+        var draftId = await CreateIncidentAsync(open: false);
+        var draft = await IncidentStatusAsync(draftId);
+        Assert.False(draft.IsReported);
+        Assert.Null(draft.CurrentFingerprint);
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Incident, draftId, "v1:00", AcceptedOn, null)));
+        Assert.Equal("nibrs.report.not-reported", refused.Code);
+
+        var incidentId = await OpenRobberyAsync();
+        var shown = await IncidentStatusAsync(incidentId);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new RecordNibrsAcceptanceCommand(
+            NibrsReportSourceKind.Incident, incidentId, shown.CurrentFingerprint!, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2), null)));
+    }
+
+    [Fact]
+    public async Task Another_agencys_record_is_not_found()
+    {
+        var incidentId = await OpenRobberyAsync();
+        var shown = await IncidentStatusAsync(incidentId);
+        await AcceptIncidentAsync(incidentId);
+        await SetVictimAgeAsync(incidentId, "41");
+
+        ActAs(UserB, AgencyB);
+        var accept = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Incident, incidentId, shown.CurrentFingerprint!, AcceptedOn, null)));
+        Assert.Contains("not found", accept.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Incident, incidentId, AcceptedOn)));
+        Assert.Empty((await Send(new GetNibrsWorkQueueQuery())).Items);
+        ActAs(UserA, AgencyA);
+
+        Assert.Single((await Send(new GetNibrsWorkQueueQuery())).Items);
+    }
+
+    [Fact]
+    public async Task The_queue_lists_and_counts_only_reports_whose_source_the_caller_may_read()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await AcceptIncidentAsync(incidentId);
+        var arrestId = await DisorderlyConductArrestAsync();
+        var groupB = (await Send(new GetArrestNibrsQuery(arrestId))).ReportStatus!;
+        await Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Arrest, arrestId, groupB.CurrentFingerprint!, AcceptedOn, null));
+        await Send(new LinkArrestToIncidentCommand(arrestId, incidentId));
+        Assert.Equal(2, (await Send(new GetNibrsWorkQueueQuery())).TotalCount);
+        // The queue holds the two work statuses only.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new GetNibrsWorkQueueQuery(NibrsReportStatus.Accepted)));
+
+        // Without arrest.read: the arrest's report is neither listed nor counted.
+        ActWith(Holding(Permissions.NibrsReport, Permissions.IncidentRead, Permissions.CitationRead));
+        var incidentsOnly = await Send(new GetNibrsWorkQueueQuery());
+        Assert.Equal(1, incidentsOnly.TotalCount);
+        Assert.Equal(NibrsReportSourceKind.Incident, Assert.Single(incidentsOnly.Items).SourceKind);
+
+        // And recording its deletion is refused as not found.
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Arrest, arrestId, AcceptedOn)));
+
+        ActWith(Holding(Permissions.NibrsReport, Permissions.ArrestRead));
+        Assert.Equal(NibrsReportSourceKind.Arrest, Assert.Single((await Send(new GetNibrsWorkQueueQuery())).Items).SourceKind);
+
+        // Without nibrs.report, no queue at all.
+        ActWith(Holding(Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetNibrsWorkQueueQuery()));
+        ActWith(null);
+    }
+
+    [Fact]
+    public async Task The_tracker_on_replay_leaves_the_same_result()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await AcceptIncidentAsync(incidentId);
+        await SetVictimAgeAsync(incidentId, "41");
+        var first = await StoredAsync(NibrsReportSourceKind.Incident, incidentId);
+        int AuditRows(Shared.Infrastructure.Persistence.AppDbContext db) =>
+            db.AuditLogReadModels.IgnoreQueryFilters().Count(a => a.RecordType == "NibrsReport");
+        int before;
+        await using (var db = CreateDb())
+            before = AuditRows(db);
+
+        // The outbox processor delivers the same events again, and older ones arrive late.
+        var victimId = await VictimIdAsync(incidentId);
+        await Publish(new IncidentNibrsSegmentChangedDomainEvent(incidentId, IncidentNibrsSegments.Victim, victimId, IncidentNibrsChanges.Updated, "Victim 001", UserA));
+        await Publish(new IncidentNibrsSegmentChangedDomainEvent(incidentId, IncidentNibrsSegments.Victim, victimId, IncidentNibrsChanges.Updated, "Victim 001", UserA));
+        await Publish(new IncidentDetailsUpdatedDomainEvent(incidentId, new Modules.Records.Domain.ValueObjects.IncidentDetails { IncidentNum = "x", LocalNum = "", Description = "" }));
+
+        var replayed = await StoredAsync(NibrsReportSourceKind.Incident, incidentId);
+        Assert.Equal((first!.Status, first.ChangeSummary, first.ChangedAtUtc, first.CurrentFingerprint),
+            (replayed!.Status, replayed.ChangeSummary, replayed.ChangedAtUtc, replayed.CurrentFingerprint));
+        await using (var db = CreateDb())
+            Assert.Equal(before, AuditRows(db));
+    }
+
+    [Fact]
+    public async Task The_record_shows_its_live_status_when_the_stored_one_missed_an_event()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await AcceptIncidentAsync(incidentId);
+        await SetVictimAgeAsync(incidentId, "41");
+
+        // As if the tracker had missed the change: the stored row says Accepted.
+        await using (var db = CreateDb())
+        {
+            await db.NibrsReportStates.Where(s => s.SourceId == incidentId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, NibrsReportStatus.Accepted).SetProperty(s => s.ChangeSummary, (string?)null));
+        }
+
+        Assert.Empty((await Send(new GetNibrsWorkQueueQuery())).Items);
+        var view = await IncidentStatusAsync(incidentId);
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, view.Status);
+        Assert.Contains("Victim", view.ChangeSummary);
+    }
+
+    [Fact]
+    public async Task Only_a_reader_who_records_acceptance_and_may_open_every_arrestee_gets_the_fingerprint_and_the_arrestee_change()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await AcceptIncidentAsync(incidentId);
+        var arrestId = await DisorderlyConductArrestAsync();
+        await Send(new LinkArrestToIncidentCommand(arrestId, incidentId));
+        var full = await IncidentStatusAsync(incidentId);
+        Assert.Contains("Arrestee", full.ChangeSummary);
+
+        // Without arrest.read: the status, but no fingerprint to test guesses of the arrestee's DE 47 to 52 against,
+        // and no word of which segment changed.
+        ActWith(Holding(Permissions.IncidentRead, Permissions.NibrsReport, Permissions.CitationRead));
+        var narrowed = await Send(new GetIncidentNibrsQuery(incidentId));
+        var queued = Assert.Single((await Send(new GetNibrsWorkQueueQuery())).Items);
+        var accept = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RecordNibrsAcceptanceCommand(
+            NibrsReportSourceKind.Incident, incidentId, full.CurrentFingerprint!, AcceptedOn, null)));
+        ActWith(null);
+
+        Assert.False(Assert.Single(narrowed.Arrestees).CanOpen);
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, narrowed.ReportStatus!.Status);
+        Assert.Null(narrowed.ReportStatus.CurrentFingerprint);
+        Assert.Equal("Changed since the state accepted it.", narrowed.ReportStatus.ChangeSummary);
+        Assert.Equal("Changed since the state accepted it.", queued.ChangeSummary);
+        Assert.Contains("arrest", accept.Message);
+
+        // Every read but not nibrs.report: still no fingerprint, which is for recording acceptance.
+        ActWith(Holding(Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead));
+        Assert.Null((await Send(new GetIncidentNibrsQuery(incidentId))).ReportStatus!.CurrentFingerprint);
+
+        // nibrs.report and every arrestee: the fingerprint and the summary.
+        ActWith(Holding(Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.NibrsReport));
+        var records = (await Send(new GetIncidentNibrsQuery(incidentId))).ReportStatus!;
+        ActWith(null);
+        Assert.Equal(full.CurrentFingerprint, records.CurrentFingerprint);
+        Assert.Contains("Arrestee", records.ChangeSummary);
+    }
+
+    [Theory]
+    [InlineData(NameLinkRecordTypes.IncidentVictim)]
+    [InlineData(NameLinkRecordTypes.IncidentOffender)]
+    public async Task A_name_link_moved_on_an_incident_segment_is_tracked_when_the_outbox_delivers_it_again(string recordType)
+    {
+        // An accepted robbery whose victim, or offender, is a person of the name index.
+        var incidentId = await OpenRobberyAsync();
+        var retired = await CreateNameAsync("Karter", "Marcus", Dob);
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        Guid segmentId;
+        string table;
+        if (recordType == NameLinkRecordTypes.IncidentVictim)
+        {
+            segmentId = await VictimIdAsync(incidentId);
+            table = "IncidentVictims";
+            await Send(new SaveIncidentVictimCommand(incidentId, segmentId, Victim("40") with { NameId = retired }));
+        }
+        else
+        {
+            await using (var db = CreateDb())
+                segmentId = (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId)).Offenders.Single().Id;
+            table = "IncidentOffenders";
+            await Send(new SaveIncidentOffenderCommand(incidentId, segmentId,
+                new IncidentOffenderDetails { NameId = retired, Age = "36", Sex = "M", Race = "W" }));
+        }
+        await AcceptIncidentAsync(incidentId);
+
+        // The merge moves the segment's link and raises NameLinkMovedDomainEvent, which names the incident only as its
+        // aggregate. Delivered in process, it finds the report as accepted: the link is not report data.
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+
+        // The segment's age then changes in the store with no event of its own, so only a delivery of the merge's event
+        // can find the report changed.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync($"UPDATE {table} SET Age = '41' WHERE Id = {{0}}", segmentId));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+
+        // The event as the outbox keeps it, read back as the outbox processor reads it, and delivered again as the
+        // processor delivers it, with no signed-in user: the incident (its aggregate id) survives the round trip, so the
+        // tracker marks the report.
+        IDomainEvent redelivered;
+        await using (var db = CreateDb())
+        {
+            var message = await db.OutboxMessages
+                .Where(m => m.Type.Contains(nameof(NameLinkMovedDomainEvent)) && m.Content.Contains(segmentId.ToString()))
+                .SingleAsync();
+            Assert.True(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly).TryGet(message.Type, out var type));
+            redelivered = (IDomainEvent)System.Text.Json.JsonSerializer.Deserialize(message.Content, type!)!;
+        }
+        var moved = Assert.IsType<NameLinkMovedDomainEvent>(redelivered);
+        Assert.Equal((recordType, segmentId, incidentId), (moved.RecordType, moved.RecordId, moved.AggregateId));
+
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            await Publish(moved);
+        }
+        finally
+        {
+            ActAs(UserA, AgencyA);
+        }
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+    }
+
+    [Fact]
+    public async Task On_outbox_delivery_another_agencys_arrest_of_the_same_person_is_never_grouped_in()
+    {
+        // Two agencies of one jurisdiction share the name index; each arrests the same person on the same day for a
+        // Group B offense, and each report is accepted. Agency B's arrest is the earlier one, so a jurisdiction-wide read
+        // would make it the primary of A's apprehension and mark A's report for deletion.
+        var person = await CreateNameAsync("Diaz", "Rosa", Dob);
+        var arrestA = await DisorderlyConductArrestAsync(person, "AR-26-002", ArrestedAt);
+        await AcceptArrestAsync(arrestA);
+        ActAs(UserB, AgencyB);
+        var arrestB = await DisorderlyConductArrestAsync(person, "AR-26-900", ArrestedAt.AddHours(-1));
+        await AcceptArrestAsync(arrestB);
+        ActAs(UserA, AgencyA);
+
+        // The outbox processor delivers the events again with no signed-in user: its query filters are jurisdiction-wide.
+        ActAs(Guid.Empty, Guid.Empty);
+        await Publish(new ArrestNibrsArresteeUpdatedDomainEvent(arrestA, ["DE 47"], UserA));
+        await Publish(new ArrestNibrsArresteeUpdatedDomainEvent(arrestB, ["DE 47"], UserB));
+        await Publish(new LifecycleStatusChangedDomainEvent<Arrest>(arrestA, RecordStatus.Draft, RecordStatus.Open, UserA, isForced: false));
+        ActAs(UserA, AgencyA);
+
+        var a = await StoredAnyAgencyAsync(NibrsReportSourceKind.Arrest, arrestA);
+        var b = await StoredAnyAgencyAsync(NibrsReportSourceKind.Arrest, arrestB);
+        Assert.Equal((NibrsReportStatus.Accepted, (string?)null), (a!.Status, a.ChangeSummary));
+        Assert.Equal((NibrsReportStatus.Accepted, (string?)null), (b!.Status, b.ChangeSummary));
+        Assert.Equal((AgencyA, AgencyB), (a.AgencyId, b.AgencyId));
+        Assert.Equal(NibrsReportStatus.Accepted, (await Send(new GetArrestNibrsQuery(arrestA))).ReportStatus!.Status);
+    }
+
+    [Fact]
+    public async Task Deleting_the_draft_incident_an_arrest_was_reported_on_makes_it_a_group_b_report_again()
+    {
+        var arrestId = await DisorderlyConductArrestAsync();
+        await AcceptArrestAsync(arrestId);
+        var draftId = await CreateIncidentAsync(open: false);
+        await Send(new SaveIncidentOffenseCommand(draftId, null, "120", Robbery));
+
+        // A draft incident with a Group A offense takes the arrest as its arrestee, reported once it is opened.
+        await Send(new LinkArrestToIncidentCommand(arrestId, draftId));
+        Assert.Equal(NibrsReportStatus.DeletionNeeded, (await StoredAsync(NibrsReportSourceKind.Arrest, arrestId))!.Status);
+
+        await Send(new SoftDeleteIncidentCommand(draftId));
+
+        var stored = await StoredAsync(NibrsReportSourceKind.Arrest, arrestId);
+        Assert.Equal((NibrsReportStatus.Accepted, (string?)null), (stored!.Status, stored.ChangeSummary));
+    }
+
+    [Fact]
+    public async Task A_deleted_arrests_report_is_deleted_only_by_a_reader_who_could_read_the_arrest()
+    {
+        var arrestId = await DisorderlyConductArrestAsync();
+        await AcceptArrestAsync(arrestId);
+
+        // Only a draft can be deleted now, so a reported record is deleted only by an older rule or an import: as if so.
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(u => u.SetProperty(a => a.IsDeleted, true));
+        await Publish(new ArrestSoftDeletedDomainEvent(arrestId, UserA));
+
+        var stored = await StoredAsync(NibrsReportSourceKind.Arrest, arrestId);
+        Assert.Equal((NibrsReportStatus.DeletionNeeded, "The record is deleted."), (stored!.Status, stored.ChangeSummary));
+
+        // The deleted arrest is read through every filter but the soft-delete one, so arrest.read is still needed.
+        ActWith(Holding(Permissions.NibrsReport, Permissions.IncidentRead, Permissions.CitationRead));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Arrest, arrestId, AcceptedOn.AddDays(1))));
+        ActWith(Holding(Permissions.NibrsReport, Permissions.ArrestRead));
+        var deleted = await Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Arrest, arrestId, AcceptedOn.AddDays(1)));
+        ActWith(null);
+
+        Assert.Equal(NibrsReportStatus.Deleted, deleted.Status);
+        Assert.Null(deleted.CurrentFingerprint);
+        Assert.Equal(new NibrsNotReported(NibrsNotReportedReason.Deleted, "").Neutral, deleted.NotReportedReason);
+    }
+
+    [Fact]
+    public async Task Two_first_acceptances_at_once_are_a_conflict_not_a_server_error()
+    {
+        var incidentId = await OpenRobberyAsync();
+        var shown = await IncidentStatusAsync(incidentId);
+        await AcceptIncidentAsync(incidentId);
+
+        // Stands in for a second clerk's row committed between this request's read and its save: the row is there for
+        // the unique index but hidden from the read (here by the soft-delete filter).
+        await using (var db = CreateDb())
+            await db.NibrsReportStates.Where(s => s.SourceId == incidentId).ExecuteUpdateAsync(u => u.SetProperty(s => s.IsDeleted, true));
+
+        var refused = await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Incident, incidentId, shown.CurrentFingerprint!, AcceptedOn, null)));
+        Assert.Equal(RecordVersionConflictException.ConflictCode, refused.Code);
+    }
+}

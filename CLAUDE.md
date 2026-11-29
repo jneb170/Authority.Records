@@ -2,13 +2,16 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Sprint in progress until 2026-11-29 03:30 UTC
+## Sprint paused since 2026-11-27 06:30 UTC
 
-A 60-hour multi-session sprint is running. **Read `Documents/sprint-2026-11.md` before any
-work, and again after a context compaction.** Until it ends, that file overrides this one
-and the `ship` skill where they differ: `master` need not be demo-ready, a push to `master`
-does not deploy, sprint PRs merge themselves once clean, and new modules get React screens
-only. Remove this section when the sprint ends.
+The multi-session sprint of 2026-11-26 (`Documents/sprint-2026-11.md`) stopped early, when
+the owner's usage ran out. Until the owner restarts it, this file and the `ship` skill apply
+unchanged: `master` must be demo-ready, a push to `master` deploys, and no PR merges itself.
+Two things from the sprint stand: new modules get React screens only, and the rules the
+tracks agreed in the rule book's later sections still describe the code. To pick the work
+up, read "Paused" at the end of `Documents/sprint-2026-11-state.md`: it lists every open
+draft PR, and each of those carries a "Resume here" note at the top of its body. Remove
+this section when the sprint is closed for good.
 
 ## Build and test commands
 
@@ -54,9 +57,9 @@ In Claude Code cloud sessions the live site and the GHCR image are unreachable, 
 
 ## Deployment
 
-Production runs on a single AWS Lightsail instance: the UI host is built into a container image (`Dockerfile`), pushed to GHCR, and run with Docker Compose behind Caddy (`deploy/aws/`). Production uses the SQLite provider; databases, Data Protection keys, and mugshot uploads live on Docker volumes, and migrations apply on app startup. See `Documents/aws-deployment-guide.md`. Configuration that would have been an App Service setting is an environment variable (`deploy/aws/app.env` on the host).
+Production runs on a single AWS Lightsail instance: the UI host is built into a container image (`Dockerfile`), pushed to GHCR, and run with Docker Compose behind Caddy (`deploy/aws/`). Production uses PostgreSQL (since roadmap 1.6D's cutover), in the `db` container beside the app; its data, the Data Protection keys and mugshot uploads live on Docker volumes, and migrations apply on app startup. See `Documents/aws-deployment-guide.md`. Configuration that would have been an App Service setting is an environment variable (`deploy/aws/app.env` on the host).
 
-The site is a public demo that may be opened at any time, so `master` must always be demo-ready. `deploy/aws/deploy.sh` snapshots the databases before each deploy and rolls back by itself if `GET /health` does not report the new commit; the workflow then signs in as a visitor with `scripts/demo-browser/check-deploy.js` and rolls back if that fails. `.github/workflows/demo-check.yml` runs the same check hourly. `.github/workflows/demo-reset.yml` resets the demo data every night by restarting on an empty `app.db` (`deploy.sh reset`; `auth.db` is kept), so the seeder runs as on a first start. A migration must still let the app start against the seeded demo data, and a fresh database must get everything it needs from migrations and `DemoSeeder`.
+The site is a public demo that may be opened at any time, so `master` must always be demo-ready. `deploy/aws/deploy.sh` snapshots the databases before each deploy and rolls back by itself if `GET /health` does not report the new commit; the workflow then signs in as a visitor with `scripts/demo-browser/check-deploy.js` and rolls back if that fails. `.github/workflows/demo-check.yml` runs the same check hourly. `.github/workflows/demo-reset.yml` resets the demo data every night by restarting on an empty records database (`deploy.sh reset`; the accounts database is kept), so the seeder runs as on a first start. A migration must still let the app start against the seeded demo data, and a fresh database must get everything it needs from migrations and `DemoSeeder`.
 
 ## Architecture overview
 
@@ -75,7 +78,7 @@ Authority.Records is a law-enforcement records management system (RMS) for incid
 UI service or /api endpoint → MediatR command/query → domain aggregate(s) via IApplicationDbContext and factories → EF Core persistence → domain event dispatch → read-model/projector updates
 ```
 
-**Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data), `Case` (the investigative file on an incident), and the master-index records `Name`, `Location`, `Narrative` and `PropertyItem`. Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
+**Core aggregates:** `Incident` (Draft → Open → Closed → Archived, with supervisor reopen from Closed), `Arrest`, `Citation`, `Charge` (reference data), `Case` (the investigative file on an incident), and the master-index records `Name`, `Location`, `Narrative`, `PropertyItem` and `Vehicle` (with its plates, person links and, per agency, `VehicleStatusEntry`). Cross-aggregate relationships are `IncidentArrestLink` and `IncidentCitationLink`.
 
 ## Key conventions
 
@@ -85,15 +88,18 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
   - narratives
   - arrests
   - citations
+  - cases
   - names
   - locations
   - property
+  - persons on an incident
   - protection orders
   - picklists
   - charges
   - agency settings (1.26) and the settings and user names the React screens read
   - the agency's modules
   - the record prints and list exports
+  - NIBRS
 
   Endpoints stay thin: no database access, no rules of their own. For `/api` requests the tenant and user come from the signed-in principal only (`HttpTenantProvider`, `HttpCurrentUserContext`), errors are problem details (`ApiProblems`), and unsafe methods need the antiforgery token. Its OpenAPI document is `/api/v1/openapi.json` (signed-in users only outside Development). Read `.claude/skills/http-api-conventions/SKILL.md` before adding or changing an endpoint. Other endpoints are only health (`HealthEndpoints`) and mugshot images (`MugshotEndpoints`).
 - **`AppDbContext` is transient** — each MediatR handler gets its own EF Core context to avoid Blazor Server circuit concurrency issues. Do not change this to scoped.
@@ -108,9 +114,9 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 - **Pessimistic record locking** is a first-class feature. Check aggregate methods before bypassing lock ownership or lifecycle rules in handlers or UI flows.
 - **Configurable, with defaults.** Agencies differ, so any agency-specific choice a feature makes (routing, numbering, required fields, deadlines, templates, which roles can do what) is a per-agency setting or picklist with a recommended default, not a hard-coded rule. A setting's key goes in `ConfigurationKeys` and the setting is declared once in `SettingsCatalog` (`Modules.Records.Application/Configurations/Settings/`) with its type, default, range or allowed values and legal floor, not as a `RuleFor` in `AgencyConfigurationValidators.cs`; values are stored in `AgencyConfiguration`, and new code reads them through `AgencySettings` (roadmap 1.26). Only what law or the CJIS Security Policy fixes stays fixed, and configuration may be stricter than the law but never looser. See "Configurable, with defaults" in `Documents/rms-feature-roadmap.md`.
 - **Texas first, any state.** Texas is the first state supported and the default (`ConfigurationKeys.AgencyState` = `TX`), but the product must work in any state. Bake in state-specific logic only where it can't conflict with another state's law (a Texas form, the DPS code list, a Texas statute cited on a Texas document), and switch it on through `StateProfile` (`Modules.Records.Domain/Common/AgencyStates.cs`) rather than checking for Texas where it's used. Anything that differs between states, such as an age, deadline, statute citation or offense classification, is a per-agency setting whose default comes from the state profile. Agencies outside Texas must never see a Texas form or have a Texas statute cited for them. Server-side handlers enforce the gate, not just the UI (see `DpsListAvailability`).
-- **EF Core migrations:** to add one, follow the "Migrations" section of `.claude/skills/production-operations/references/runbook.md` (several migration sets, and a snapshot pitfall).
-- **PostgreSQL is coming (roadmap 1.6D), and the model must already build for it.** `Build & Test` builds the schema on PostgreSQL as well as SQLite. A new `DateTime` property, in either context, needs a name ending in `Utc` (a UTC instant) or an entry in `DateTimeKindConvention.LocalNames` (a wall-clock time or calendar date), and no value conversion of its own; a new index filter needs its PostgreSQL form in `AppDbContext.PostgresIndexFilters`; a number shown to users follows the existing `RecordNumber` configurations. A search that should ignore case lower-cases both sides in the query. See `.claude/skills/production-operations/references/postgresql.md`. Migrations are unchanged until the cutover: one for SQLite and one for SQL Server.
-- **No database credentials in tracked files.** The committed `DefaultConnection` uses integrated security. Developers supply SQL logins through user secrets (shared by `Modules.Records.UI` and `Shared.Infrastructure`) or `ConnectionStrings__DefaultConnection`. See the README's "SQL Server connection" section.
+- **EF Core migrations:** to add one, follow the "Migrations" section of `.claude/skills/production-operations/references/runbook.md` (one PostgreSQL set per context, and how to regenerate one without an empty migration).
+- **PostgreSQL is the database (roadmap 1.6D).** `Build & Test` builds the schema on PostgreSQL, and the tests run on in-memory SQLite as well. A new `DateTime` property, in either context, needs a name ending in `Utc` (a UTC instant) or an entry in `DateTimeKindConvention.LocalNames` (a wall-clock time or calendar date), and no value conversion of its own; a new index filter needs its PostgreSQL form in `AppDbContext.PostgresIndexFilters`; a number shown to users follows the existing `RecordNumber` configurations. A search that should ignore case lower-cases both sides in the query. See `.claude/skills/production-operations/references/postgresql.md`. A model change adds one PostgreSQL migration per context it changes, nothing else (the runbook's "Migrations" section has the command).
+- **No database credentials in tracked files.** No committed connection string carries a password: the PostgreSQL ones with a password exist only in `postgres.env` on the demo host (mode 600, written by `deploy/aws/deploy.sh`) and in `scripts/run-local-demo.sh`'s work directory, and CI's use the runner's local socket with none. For `dotnet run`, developers supply `ConnectionStrings__PostgresAppConnection` and `ConnectionStrings__PostgresAuthConnection` through user secrets (shared by `Modules.Records.UI` and `Shared.Infrastructure`) or environment variables. The SQL Server `DefaultConnection` (integrated security) remains until 1.6D PR 7 deletes it.
 - **Tests use xUnit.** Domain tests construct aggregates directly and assert on both state and raised domain events. Integration tests use in-memory SQLite with real DI wiring rather than heavy mocking.
 
 ## Important files to read before deeper changes

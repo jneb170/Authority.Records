@@ -19,9 +19,9 @@ test('search by part of a name, refine, and open the profile; Back restores the 
   await expect(page.getByRole('group', { name: 'Refine by what you know' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Age from' }).fill('18');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/q=Carter/);
-  await expect(page).toHaveURL(/ageMin=18/);
   await expect(page.getByRole('heading', { name: 'Results' })).toBeVisible();
+  // What is typed stays out of the address (#342): the history entry holds it.
+  await expect(page).not.toHaveURL(/Carter|ageMin/);
 
   const row = page.locator('[role="row"][data-href]').filter({ hasText: 'Carter' }).first();
   await row.click();
@@ -35,7 +35,25 @@ test('search by part of a name, refine, and open the profile; Back restores the 
   // The breadcrumb returns to the same search too.
   await page.goForward();
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Names' }).click();
-  await expect(page).toHaveURL(/q=Carter/);
+  await expect(page.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('Carter');
+  await expect(page).not.toHaveURL(/Carter/);
+  noErrors();
+});
+
+test('an old address that carries a name is replaced by the list without it, and nothing is searched from it', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  const bodies: string[] = [];
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/v1/names/search') bodies.push(r.postData() ?? '');
+  });
+  await signInAsVisitor(page);
+  await page.goto('/app/names?q=Carter&ageMin=18');
+  await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
+  await expect(page).not.toHaveURL(/Carter|ageMin/);
+  await expect(page.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('');
+  expect(bodies.filter((b) => b.includes('Carter'))).toEqual([]);
   noErrors();
 });
 
@@ -195,8 +213,14 @@ test('a new name starts from the search, shows the possible matches while typing
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await page.goto('/app/names?q=Carter');
+  await page.goto('/app/names');
+  // The search is kept in the history entry, never the address (#342), and a new name starts from it.
+  await page.getByRole('searchbox', { name: /Part of a name/ }).fill('Carter');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByRole('heading', { name: 'Results' })).toBeVisible();
+  await expect(page).not.toHaveURL(/Carter/);
   await page.getByRole('link', { name: /New name/ }).click();
+  await expect(page).not.toHaveURL(/Carter/);
   await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: /Last name/ })).toHaveValue('Carter');
 

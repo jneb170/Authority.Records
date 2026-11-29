@@ -145,6 +145,23 @@ describe('incident editability', () => {
     expect(incidentEditability(incident(), user([])).reason).toMatch(/read this report but not edit/);
   });
 
+  it('lets an approved open report be modified with a reason, its own narratives fixed (1.1 PR 3)', () => {
+    const e = incidentEditability(incident({ status: 'Open', reviewStatus: 'Approved' }), user());
+    expect(e.canModify).toBe(true);
+    expect(e.modifyNeedsReason).toBe(true);
+    expect(e.sections.details).toBe(true);
+    expect(e.sections.narratives).toBe(false);
+    expect(incidentEditability(incident({ status: 'Open' }), user()).modifyNeedsReason).toBe(false);
+    // Sent back for approval by an amendment, it is edited without a reason, its narratives still as approved.
+    const amended = incidentEditability(incident({ status: 'Open', reviewStatus: 'Amended' }), user());
+    expect(amended.modifyNeedsReason).toBe(false);
+    expect(amended.sections.details).toBe(true);
+    expect(amended.sections.narratives).toBe(false);
+    expect(
+      incidentEditability(incident({ status: 'Open', reviewStatus: 'Approved' }), user([])).modifyNeedsReason,
+    ).toBe(false);
+  });
+
   it('never lets supplements be written here', () => {
     expect(incidentEditability(incident(), user()).sections.supplements).toBe(false);
   });

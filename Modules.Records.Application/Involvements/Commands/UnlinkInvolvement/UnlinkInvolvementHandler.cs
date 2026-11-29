@@ -1,4 +1,5 @@
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Involvements.ReportPersons;
 using Modules.Records.Application.Involvements.ReportProperty;
 using MediatR;
 using Modules.Records.Application.Abstractions;
@@ -31,6 +32,12 @@ public sealed class UnlinkInvolvementHandler : IRequestHandler<UnlinkInvolvement
             await PropertyReportRules.EnsureReportMayChangeAsync(
                 _dbContext, property.OwnerType, property.OwnerId, roleValue, refreshingCopy: false, cancellationToken,
                 removingEntry: true);
+        }
+        else if (involvement is NameInvolvement)
+        {
+            // A person stays on an archived incident, as their row and copy do (1.25 slice F review).
+            await ReportPersonRules.EnsureReportMayChangeAsync(
+                _dbContext, involvement.OwnerType, involvement.OwnerId, replacingCopy: false, cancellationToken);
         }
 
         involvement.Unlink(_tenantProvider.GetUserId());

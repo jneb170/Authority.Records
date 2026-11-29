@@ -13,16 +13,19 @@ async function openFreeLocation(page: Page, which: number) {
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
 }
 
-test('the list filters, sorts and pages in the URL, so Back restores it', async ({ page }) => {
+test('the list sorts and pages in the URL and keeps the typed address out of it, and Back restores both', async ({
+  page,
+}) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await openLocations(page);
 
   await page.getByRole('searchbox', { name: /Address or place/ }).fill('15th');
   await page.getByRole('button', { name: 'Search' }).click();
-  await expect(page).toHaveURL(/q=15th/);
   const rows = page.locator('[role="row"][data-href]');
   await expect(rows.first()).toContainText('15th');
+  // The address is in the history entry, never the address bar (#342).
+  await expect(page).not.toHaveURL(/15th/);
 
   const city = page.getByRole('columnheader', { name: /City/ });
   await city.click();
@@ -32,8 +35,9 @@ test('the list filters, sorts and pages in the URL, so Back restores it', async 
   await page.goBack();
   await expect(page).not.toHaveURL(/sort=city/);
   await expect(page.getByRole('searchbox', { name: /Address or place/ })).toHaveValue('15th');
+  await expect(rows.first()).toContainText('15th');
   await page.getByRole('button', { name: 'Clear' }).click();
-  await expect(page).not.toHaveURL(/q=/);
+  await expect(page.getByRole('searchbox', { name: /Address or place/ })).toHaveValue('');
   noErrors();
 });
 

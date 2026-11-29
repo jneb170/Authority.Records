@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -318,7 +319,14 @@ public sealed class CloseReleaseRequestHandler(IApplicationDbContext db, ITenant
         RequestRules.RequireAgency(tenant);
         var found = await RequestRules.FindAsync(db, request.Id, cancellationToken);
         found.EnsureVersion(request.ExpectedVersion);
-        found.Close(request.Disposition, request.Summary, tenant.GetUserId(), DateTime.UtcNow);
+        // D8: what this request's issued copies withhold (whatever incidents the caller can see) and the state's law.
+        var issued = await db.ReleaseCopies.AsNoTracking().ReadToDecide(db.Access)
+            .Where(c => c.RequestId == found.Id && c.Status == ReleaseCopies.Issued)
+            .Select(c => new { c.WithholdsUnderRuling, c.WithheldCount })
+            .ToListAsync(cancellationToken);
+        var state = (await AgencyStateSettings.GetAsync(db, tenant.GetAgencyId(), cancellationToken)).State;
+        found.Close(request.Disposition, request.Summary, tenant.GetUserId(), DateTime.UtcNow, new ReleaseClosingFacts(
+            issued.Any(c => c.WithholdsUnderRuling), issued.Any(c => c.WithheldCount > 0), state.HasPublicInformationAct));
         await db.SaveChangesAsync(cancellationToken);
     }
 }

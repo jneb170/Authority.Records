@@ -279,6 +279,17 @@ else if (_incident is not null)
                       OnConfirm="ReopenAsync"
                       OnCancel="() => _showReopenDialog = false" />
 
+    <VoidReasonDialog Visible="_showAmendmentDialog"
+                      Title="Change an approved report"
+                      Message="@AmendmentMessage"
+                      ConfirmLabel="Change the report"
+                      Subtitle="The report stays approved. Your reason and your changes are recorded."
+                      Placeholder="For example: correct the time it occurred"
+                      Danger="false"
+                      MaxLength="Modules.Records.Domain.Common.ReportReviewRules.MaxAmendmentReasonLength"
+                      OnConfirm="StartAmendmentAsync"
+                      OnCancel="() => _showAmendmentDialog = false" />
+
     <VoidReasonDialog Visible="_showVoidDialog"
                       Title="Void Incident"
                       Message="@($"Void incident {(string.IsNullOrWhiteSpace(_incident.Details.IncidentNum) ? $"#{RecordNumber}" : _incident.Details.IncidentNum)}? Voiding can't be undone.")"
@@ -550,9 +561,17 @@ else if (_incident is not null)
         </div>
     }
 
-    <IncidentNibrsSection IncidentId="_incident.Id" CanModify="@(_modifyMode && !_incident.IsVoided)" Revision="_nibrsRevision" />
+    <IncidentNibrsSection IncidentId="_incident.Id" CanModify="@(_modifyMode && !_incident.IsVoided)" Revision="_nibrsRevision"
+                          ClearanceMayChange="@(!_incident.IsVoided && !_incident.IsDeleted && _incident.Status != nameof(RecordStatus.Archived))" />
 
-    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" CanModify="_modifyMode" OnChanged="RefreshReadinessAsync" />
+    @* An approved report's own narratives are fixed, even in an amendment (1.1 PR 3): supplements add to it. *@
+    @if (_modifyMode && NarrativesFixed)
+    {
+        <p class="small text-muted mb-1 incident-narratives-fixed">
+            <i class="bi bi-lock me-1" aria-hidden="true"></i>This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
+        </p>
+    }
+    <NarrativesSection OwnerType="@NarrativeOwnerTypes.Incident" OwnerId="_incident.Id" ReviewIncidentId="_incident.Id" CanModify="@(_modifyMode && !NarrativesFixed)" OnChanged="RefreshReadinessAsync" />
 
     <AuditInfoSection CreatedAt="@_incident.CreatedAtUtc"
                       CreatedByName="@_createdByName"
@@ -565,6 +584,16 @@ else if (_incident is not null)
     [Parameter] public long RecordNumber { get; set; }
 
     private string DetailsTabUrl => $"/incidents/{RecordNumber}";
+
+    // An approved report's narratives stay as approved, also once an amendment has sent it back for approval.
+    private bool NarrativesFixed => _incident?.ReviewStatus is Modules.Records.Domain.Common.ReviewStatuses.Approved
+        or Modules.Records.Domain.Common.ReviewStatuses.Amended;
+
+    private string AmendmentMessage =>
+        "This report is approved. Why are you changing it? Your reason is recorded on the report with your name, and every change you save is in the audit trail." +
+        (_review?.AmendmentMode == Modules.Records.Domain.Common.ReportAmendmentModes.RequiresReapproval
+            ? " Your agency sends a changed report back for approval before it can close."
+            : "");
     private string RelationshipsTabUrl => $"/incidents/{RecordNumber}/relationships";
 
     private Guid _incidentId;
@@ -580,6 +609,7 @@ else if (_incident is not null)
     private string? _actionError;
     private bool _showDeleteConfirm;
     private bool _showVoidDialog;
+    private bool _showAmendmentDialog;
     private bool _showOpenConfirm;
     private Modules.Records.Application.Incidents.Review.Queries.IncidentReviewDto? _review;
     private int _reviewRevision;
@@ -840,7 +870,49 @@ else if (_incident is not null)
         }
     }
 
-    private Task EnterModifyModeAsync() => StartModifyModeAsync(acquireLock: true);
+    // Modify on an approved report asks why first (1.1 PR 3): the reason opens an amendment, which takes the lock. The
+    // review is read again here rather than trusted from the page, which may be out of date (an amendment of this user's
+    // still open needs no new reason; one that lapsed does). If it cannot be read, an approved report asks all the same.
+    private async Task EnterModifyModeAsync()
+    {
+        bool needsReason;
+        try
+        {
+            _review = await Reviews.GetAsync(_incidentId);
+            needsReason = _review.Actions.ModifyNeedsAmendment;
+        }
+        catch (Exception)
+        {
+            needsReason = _incident?.ReviewStatus == ReviewStatuses.Approved;
+        }
+        if (needsReason)
+        {
+            _actionError = null;
+            _showAmendmentDialog = true;
+            return;
+        }
+        await StartModifyModeAsync(acquireLock: true);
+    }
+
+    private async Task StartAmendmentAsync(string reason)
+    {
+        _showAmendmentDialog = false;
+        _actionError = null;
+        try
+        {
+            await Reviews.StartAmendmentAsync(_incidentId, reason);
+        }
+        catch (Exception ex)
+        {
+            // Read again, so the page shows who holds the report now (and offers take-over) or that it is no longer
+            // approved, rather than offer the same Modify that was just refused.
+            await LoadAsync();
+            _actionError = ex.Message;
+            return;
+        }
+        // The amendment holds the lock now; modify mode reloads the report and its review.
+        await StartModifyModeAsync(acquireLock: false);
+    }
 
     // After "Take over lock" this user already holds the lock (#127).
     private Task ModifyAfterTakeoverAsync() => StartModifyModeAsync(acquireLock: false);
@@ -881,6 +953,13 @@ else if (_incident is not null)
             ResetOccurredEntry();
             _editSnapshot = ComputeEditSnapshot();
             StartLockTimer();
+        }
+        catch (DomainException dex) when (acquireLock && dex.Code == "incident.amendment.required")
+        {
+            // The report is approved (it was approved meanwhile, or this user's amendment lapsed): ask why instead of
+            // leaving the user to press Modify again (1.1 PR 3c).
+            await LoadAsync();
+            _showAmendmentDialog = true;
         }
         catch (Exception ex)
         {

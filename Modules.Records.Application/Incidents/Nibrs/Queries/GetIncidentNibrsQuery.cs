@@ -3,9 +3,11 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -16,7 +18,9 @@ namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 /// <summary>
 /// The incident's NIBRS report: its administrative, offense, victim, offender and arrestee
 /// segments, the problems the NIBRS check finds, and what the linked charges suggest. Arrestee
-/// details are shown only to a reader who may open the arrests and citations behind them.
+/// details are shown only to a reader who may open the arrests and citations behind them. Its
+/// report status (roadmap 1.2, section 5) is recomputed live with the current fingerprint, so a
+/// missed event cannot show a wrong state here.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
@@ -31,7 +35,8 @@ public sealed record IncidentNibrsDto(
     IReadOnlyList<IncidentChargeNibrs> Charges,
     IncidentNibrsAdministrativeDto Administrative,
     IReadOnlyList<IncidentArresteeDto> Arrestees,
-    IncidentNibrsTexasDto? Texas = null)
+    IncidentNibrsTexasDto? Texas = null,
+    NibrsReportStatusDto? ReportStatus = null)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);
@@ -59,6 +64,13 @@ public sealed record IncidentNibrsDto(
 /// <param name="UsesCargoTheft">An offense on the incident is one DE 2A applies to, and the agency reports it.</param>
 /// <param name="ExceptionalClearance">A to E, or null for N = Not Applicable.</param>
 /// <param name="ClearedByArrest">The incident has a reported arrestee, which clears it (not stored: derived, as the FBI derives it).</param>
+/// <param name="ClearanceSetRefusal">
+/// For a holder of <c>incident.clear</c>, why the incident's case refuses setting the exceptional clearance directly (the
+/// case is still open, or the reader is its investigator without self-approval), or null when it does not; null for
+/// everyone else. Only the case's rules: the command also refuses a voided, archived or deleted incident (see the
+/// incident's status), one another user holds the lock on, and a date on or after an arrest the incident reports.
+/// </param>
+/// <param name="ClearanceRemoveRefusal">The same for removing the exceptional clearance, while one is set.</param>
 public sealed record IncidentNibrsAdministrativeDto(
     string? Ori,
     string StateCode,
@@ -67,7 +79,9 @@ public sealed record IncidentNibrsAdministrativeDto(
     bool? CargoTheft,
     string? ExceptionalClearance,
     DateOnly? ExceptionalClearanceDate,
-    bool ClearedByArrest = false)
+    bool ClearedByArrest = false,
+    string? ClearanceSetRefusal = null,
+    string? ClearanceRemoveRefusal = null)
 {
     public string? ExceptionalClearanceLabel =>
         ExceptionalClearance is null ? null : NibrsCodes.ClearedExceptionally.Describe(ExceptionalClearance);
@@ -89,7 +103,7 @@ public sealed record IncidentTexasSexOffenseDto(Guid Id, string Label, TexasSexO
 
 public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details);
 
-/// <param name="NameDisplay">"LAST, FIRST" of the linked name, or null.</param>
+/// <param name="NameDisplay">"LAST, FIRST" of the linked name, or null (also for a reader without <c>name.read</c>).</param>
 public sealed record IncidentVictimDto(
     Guid Id,
     int SequenceNumber,
@@ -133,8 +147,11 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 .Select(n => new { n.Id, n.RecordNumber, n.LastOrBusinessName, n.FirstName, n.MergedIntoNameId })
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
 
+        // The linked person's name and record number are master name index data: a reader without name.read sees the
+        // segment's own descriptors but not who it is, as the arrest views decide (ArrestDtoMapper).
+        var canReadNames = db.Access.CanReadNames;
         (string? Display, long? Number) NameOf(Guid? id) =>
-            id is { } key && names.TryGetValue(key, out var n)
+            canReadNames && id is { } key && names.TryGetValue(key, out var n)
                 ? (string.IsNullOrWhiteSpace(n.FirstName) ? n.LastOrBusinessName : $"{n.LastOrBusinessName}, {n.FirstName}", n.RecordNumber)
                 : (null, null);
 
@@ -182,8 +199,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         if (survivors.Count > 0)
         {
             long? NumberOf(Guid id) => names.TryGetValue(id, out var n) ? n.RecordNumber : null;
-            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf));
-            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf));
+            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf, canReadNames));
+            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf, canReadNames));
         }
 
         var administrative = new IncidentNibrsAdministrativeDto(
@@ -195,6 +212,20 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             incident.ExceptionalClearance,
             incident.ExceptionalClearanceDate,
             ClearedByArrest: offenses.Count > 0 && context.ArresteeList.Count > 0);
+        // Told only to a holder of incident.clear, who would hear the same refusal from the command.
+        if (reader.HasPermission(Permissions.IncidentClear))
+        {
+            var userId = tenant.GetUserId();
+            var set = await CaseClearance.CheckDirectChangeAsync(db, incident, userId, removing: false, cancellationToken);
+            var remove = incident.ExceptionalClearance is null
+                ? null
+                : await CaseClearance.CheckDirectChangeAsync(db, incident, userId, removing: true, cancellationToken);
+            administrative = administrative with
+            {
+                ClearanceSetRefusal = set.Refusal?.Message,
+                ClearanceRemoveRefusal = remove?.Refusal?.Message,
+            };
+        }
 
         IncidentNibrsTexasDto? texas = null;
         if (context.State.HasTexasNibrsAddendum)
@@ -204,8 +235,23 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             texas = new IncidentNibrsTexasDto(TexasFamilyViolence.Evaluate(incident), lines, offers);
         }
 
+        // The report status, recomputed live against the full context (the report is the agency's). Its fingerprint
+        // hashes every segment, the arrestees' DE 47 to 52 included, so a reader could test guesses of data they may not
+        // see against it: it, and a change summary naming the Arrestee segment, go only to a reader who holds
+        // nibrs.report and may open every arrestee. Everyone else gets the status.
+        var state = await db.NibrsReportStates.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.JurisdictionId == incident.JurisdictionId && s.AgencyId == incident.AgencyId
+                                      && s.SourceKind == NibrsReportSourceKind.Incident
+                                      && s.SourceId == incident.Id && s.ReportType == NibrsReportType.GroupAIncident, cancellationToken);
+        var full = reader.HasPermission(Permissions.NibrsReport)
+                   && context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader));
+        var reportStatus = NibrsReportStatusDto.From(NibrsReportSourceKind.Incident, incident.Id, NibrsReportType.GroupAIncident,
+            NibrsReportSources.Assess(incident, context), state,
+            // An incident's not-reported reasons are its own (voided, a draft, no Group A offense).
+            new NibrsReportDisclosure(Fingerprint: full, ReasonDetail: true, Arrestees: full));
+
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
-            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas);
+            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus);
     }
 
     private static string Period(IncidentChargeNibrs charge) => (charge.EffectiveFrom, charge.EffectiveTo) switch
@@ -226,7 +272,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         string segment,
         IEnumerable<(Guid Id, string Label, Guid? NameId)> items,
         IReadOnlyDictionary<Guid, (Guid Id, long Number)> survivors,
-        Func<Guid, long?> numberOf)
+        Func<Guid, long?> numberOf,
+        bool showNumbers)
     {
         var linked = items.Where(i => i.NameId is not null).ToList();
         Guid Person(Guid nameId) => survivors.TryGetValue(nameId, out var s) ? s.Id : nameId;
@@ -248,7 +295,10 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 segment,
                 item.Id,
                 $"{segment} {item.Label}",
-                $"Linked to name No. {numberOf(item.NameId!.Value)}, which was merged into No. {survivor.Number}. "
+                // The name records' numbers are name index data, as NameOf decides: not for a reader without name.read.
+                (showNumbers
+                    ? $"Linked to name No. {numberOf(item.NameId!.Value)}, which was merged into No. {survivor.Number}. "
+                    : "Linked to a name that was merged into another. ")
                 + $"{segment} {string.Join(", ", others)} is the same person, so this incident may report them twice. "
                 + $"Remove one {kind}, or link it to the right person.");
         }

@@ -8,9 +8,10 @@ namespace Infrastructure.IntegrationTests.RecordNumbers;
 
 /// <summary>
 /// SQLite has no IDENTITY columns, so RecordNumber is assigned in
-/// AppDbContext.SaveChanges. These tests lock in the short, sequential,
-/// URL-friendly numbering that mirrors the SqlServer identity (and replaces the
-/// original cutover's ABS(RANDOM()) values like 7036875833685180546).
+/// AppDbContext.SaveChanges. This locks in the short, sequential, URL-friendly
+/// numbering that mirrors the identity columns of PostgreSQL. SQLite is the tests'
+/// database only since roadmap 1.6D PR 6, built from the model for each test, so no
+/// table holds a number the old demo file's ABS(RANDOM()) default gave.
 /// </summary>
 public sealed class SqliteRecordNumberTests : IDisposable
 {
@@ -49,31 +50,6 @@ public sealed class SqliteRecordNumberTests : IDisposable
 
         Assert.Equal(CitationSeed, first.RecordNumber);
         Assert.Equal(CitationSeed + 1, second.RecordNumber);
-    }
-
-    [Fact]
-    public async Task LegacyRandomOutlier_DoesNotPoison_NextSequentialNumber()
-    {
-        await using var context = CreateContext();
-
-        var normal = new Citation(_tenantId, _agencyId, "Normal", new DateTime(2026, 01, 01), "CT-1");
-        context.Citations.Add(normal);
-        await context.SaveChangesAsync(); // → 10000
-
-        // Simulate a record created during the ABS(RANDOM()) window: a positive
-        // RecordNumber is preserved as-is (assignment only fills values <= 0).
-        var outlier = new Citation(_tenantId, _agencyId, "Outlier", new DateTime(2026, 01, 02), "CT-2");
-        context.Citations.Add(outlier);
-        context.Entry(outlier).Property("RecordNumber").CurrentValue = 7036875833685180546L;
-        await context.SaveChangesAsync();
-
-        var next = new Citation(_tenantId, _agencyId, "Next", new DateTime(2026, 01, 03), "CT-3");
-        context.Citations.Add(next);
-        await context.SaveChangesAsync();
-
-        Assert.Equal(7036875833685180546L, outlier.RecordNumber);
-        // Chains off the highest non-outlier number, not the random value.
-        Assert.Equal(CitationSeed + 1, next.RecordNumber);
     }
 
     public void Dispose()

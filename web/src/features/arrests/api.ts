@@ -13,7 +13,7 @@ export type NameSnapshotRequest = components['schemas']['NameSnapshotRequest'];
 export type RecordCharge = components['schemas']['RecordChargeDto'];
 export type ArrestIncidentLink = components['schemas']['IncidentArrestLinkDto'];
 
-/** The list's filters, sort and page, as they appear in the URL (see listSearch.ts). */
+/** The list's filters, sort and page: in the URL (listSearch.ts), but `q` in the history entry's state (typedSearch.ts). */
 export interface ArrestListParams {
   q?: string | undefined;
   from?: string | undefined;
@@ -80,19 +80,18 @@ export const arrestListQuery = (params: ArrestListParams) =>
     queryKey: arrestKeys.list(params),
     queryFn: ({ signal }) =>
       unwrap(() =>
-        api.GET('/api/v1/arrests', {
+        // POST /arrests/search: the GET's filters in a body, so a suspect's name never travels in a URL (#342).
+        api.POST('/api/v1/arrests/search', {
           signal,
-          params: {
-            query: {
-              SuspectContains: params.q || undefined,
-              ArrestedFrom: params.from || undefined,
-              ArrestedTo: params.to || undefined,
-              Status: params.status || undefined,
-              Sort: params.sort,
-              Descending: params.desc,
-              Page: params.page,
-              PageSize: params.size,
-            },
+          body: {
+            suspectContains: params.q || undefined,
+            arrestedFrom: params.from || undefined,
+            arrestedTo: params.to || undefined,
+            status: params.status || undefined,
+            sort: params.sort,
+            descending: params.desc,
+            page: params.page,
+            pageSize: params.size,
           },
         }),
       ),
@@ -216,11 +215,10 @@ export const nameSearchQuery = (term: string) =>
     queryKey: ['names', 'search', term],
     queryFn: ({ signal }) =>
       unwrap(() =>
-        api.GET('/api/v1/names', {
+        // POST /names/search, so a name never travels in a URL (#342).
+        api.POST('/api/v1/names/search', {
           signal,
-          params: {
-            query: { NameContains: term, NameType: 'Person', Sort: 'lastname', Descending: false, PageSize: 10 },
-          },
+          body: { nameContains: term, nameType: 'Person', sort: 'lastname', descending: false, pageSize: 10 },
         }),
       ),
     // The picker's minimum (SearchComboBox minLength 2): a shorter term is never sent.
@@ -228,14 +226,21 @@ export const nameSearchQuery = (term: string) =>
     staleTime: 30_000,
   });
 
-/** Incidents whose number, description, CFS or local number contain the term, newest first (GET /incidents/search). */
+/**
+ * Incidents an arrest may be linked to whose number, description, CFS or local number contain the term, an exact
+ * number first, then newest (POST /incidents/search, so what is typed never travels in a URL). The server leaves out
+ * voided and archived incidents, which an arrest is not linked to (incident.link.voided, incident.link.archived).
+ */
 export const incidentSearchQuery = (term: string) =>
   queryOptions({
-    queryKey: ['incidents', 'search', term],
+    queryKey: ['incidents', 'search', term, 'linkable'],
     queryFn: ({ signal }) =>
-      // More than a page of ten: voided and archived incidents are left out after the answer (IncidentLinks.tsx) until the
-      // search can leave them out itself.
-      unwrap(() => api.GET('/api/v1/incidents/search', { signal, params: { query: { Q: term, PageSize: 25 } } })),
+      unwrap(() =>
+        api.POST('/api/v1/incidents/search', {
+          signal,
+          body: { q: term, pageSize: 10, excludeVoidedAndArchived: true },
+        }),
+      ),
     enabled: term.length > 0,
     staleTime: 30_000,
   });

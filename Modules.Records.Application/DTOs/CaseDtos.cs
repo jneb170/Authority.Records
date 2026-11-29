@@ -19,7 +19,7 @@ namespace Modules.Records.Application.DTOs;
 /// <param name="UnfiledArrestAtUtc">The earliest arrest on the incident that no filing covers.</param>
 /// <param name="FilingInCustodySinceUtc">The arrest of a draft filing whose defendant is in custody.</param>
 /// <param name="DaysInCustodyUnfiled">Whole days since that arrest.</param>
-/// <param name="IsInCustodyFilingOverdue">Past the agency's in-custody filing deadline.</param>
+/// <param name="IsInCustodyFilingOverdue">Past the agency's in-custody filing deadline; null for a reader who cannot read arrests.</param>
 public sealed record CaseListItemDto(
     Guid Id,
     Guid IncidentId,
@@ -68,9 +68,10 @@ public sealed record CaseListItemDto(
     DateTime? UnfiledArrestAtUtc = null,
     DateTime? FilingInCustodySinceUtc = null,
     int? DaysInCustodyUnfiled = null,
-    bool IsInCustodyFilingOverdue = false,
+    bool? IsInCustodyFilingOverdue = false,
     string? LatestFilingStatus = null) : IAuditSubject
 {
+    /// <summary>A queue names the cases it returned (roadmap 1.4). A case has no record number of its own.</summary>
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Case, Id);
 
     /// <summary>A draft to send, a returned filing to refile or an arrest with no filing: the case is in the "To file" queue.</summary>
@@ -84,10 +85,11 @@ public sealed record CaseListItemDto(
 }
 
 /// <summary>The case page: current state, its activity log, and its full assignment and status history.</summary>
+/// <param name="IncidentHasLinkedArrest">An arrest is linked to the case's incident; null for a reader who cannot read arrests.</param>
 public sealed record CaseDetailDto(
     CaseListItemDto Summary,
     string? DispositionReason,
-    bool IncidentHasLinkedArrest,
+    bool? IncidentHasLinkedArrest,
     IReadOnlyList<CaseHistoryEntryDto> History,
     IReadOnlyList<CaseActivityDto> Activities,
     int StalledAfterDays,
@@ -96,7 +98,19 @@ public sealed record CaseDetailDto(
     DateOnly Today,
     CaseScreeningDto? Screening = null,
     CaseSolvabilityDto? Solvability = null,
-    CaseApprovalDto? Approval = null);
+    CaseApprovalDto? Approval = null,
+    CaseIncidentClearanceDto? IncidentClearance = null);
+
+/// <summary>
+/// The incident's exceptional clearance (NIBRS DE 4 and DE 5, roadmap 1.2), which reopening the case leaves in place:
+/// the case page says so and links to the incident to remove it. Null when the incident is not cleared exceptionally,
+/// or for a reader who cannot read incidents.
+/// </summary>
+public sealed record CaseIncidentClearanceDto(string Code, DateOnly? Date)
+{
+    /// <summary>"B = Prosecution Declined ...".</summary>
+    public string Label => Modules.Records.Domain.Common.Nibrs.NibrsCodes.ClearedExceptionally.Describe(Code);
+}
 
 /// <summary>
 /// The suspension and closure approval state of a case: the request waiting, if any, the latest
@@ -150,16 +164,16 @@ public sealed record CaseScreeningDto(
 /// suggests, and how the agency scores it.
 /// </summary>
 /// <param name="Current">Latest assessment; null when the factors were never recorded.</param>
-/// <param name="Suggested">Factors the report itself shows (a linked arrest or citation names the suspect), to pre-fill the checklist.</param>
-/// <param name="SuggestionReasons">Why each suggested factor was suggested, for the form.</param>
+/// <param name="Suggested">Factors the report itself shows (a linked arrest or citation names the suspect), to pre-fill the checklist; null when the reader cannot read arrests or citations and nothing else suggests one, rather than "the report shows none".</param>
+/// <param name="SuggestionReasons">Why each suggested factor was suggested, for the form; null with <paramref name="Suggested"/>.</param>
 /// <param name="Weights">Weight of each factor, by code; every factor 1 when the agency sets none.</param>
 /// <param name="Threshold">The agency's threshold; 0 when not used.</param>
 /// <param name="ReportedByUserId">The officer who wrote the report, who may record the factors.</param>
 public sealed record CaseSolvabilityDto(
     CaseSolvabilityAssessmentDto? Current,
     IReadOnlyList<CaseSolvabilityAssessmentDto> Earlier,
-    IReadOnlyList<string> Suggested,
-    IReadOnlyList<string> SuggestionReasons,
+    IReadOnlyList<string>? Suggested,
+    IReadOnlyList<string>? SuggestionReasons,
     IReadOnlyDictionary<string, int> Weights,
     bool IsWeighted,
     int MaxScore,
@@ -210,6 +224,7 @@ public sealed record CaseTaskListItemDto(
     string CaseStatus,
     string? PrimaryInvestigatorName) : IAuditSubject
 {
+    /// <summary>A task list names the cases its tasks are on (roadmap 1.4).</summary>
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Case, Task.CaseId);
 }
 
@@ -266,6 +281,7 @@ public sealed record CaseloadRowDto(
 /// <param name="SolvabilityWeighted">The agency weights solvability factors, so scores are points rather than a count.</param>
 /// <param name="AwaitingApproval">Suspension and closure requests waiting for a supervisor.</param>
 /// <param name="MyReturnedRequests">The signed-in user's open cases whose latest request was returned.</param>
+/// <param name="ToFileInCustodyOverdue">Cases to file whose defendant has been in custody past the agency's deadline; null for a reader who cannot read arrests.</param>
 public sealed record CaseQueueCountsDto(
     int Mine,
     int Unassigned,
@@ -283,5 +299,5 @@ public sealed record CaseQueueCountsDto(
     int AwaitingApproval = 0,
     int MyReturnedRequests = 0,
     int ToFile = 0,
-    int ToFileInCustodyOverdue = 0,
+    int? ToFileInCustodyOverdue = 0,
     int InCustodyFilingDays = 0);

@@ -12,6 +12,8 @@
 import { useQueries } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { api, unwrap } from '../../api/client';
+import { typedSearchState } from '../../components/typedSearch';
+import { typedLocationList } from './listSearch';
 import { locationKeys, type Location } from './api';
 import { streetLine } from './address';
 import styles from './locations.module.css';
@@ -111,18 +113,10 @@ const search = (addressContains: string, city: string, pageSize: number) => ({
   queryKey: locationKeys.matches(addressContains, city, pageSize),
   queryFn: ({ signal }: { signal: AbortSignal }) =>
     unwrap(() =>
-      api.GET('/api/v1/locations', {
+      // POST /locations/search, so an address never travels in a URL (#342).
+      api.POST('/api/v1/locations/search', {
         signal,
-        params: {
-          query: {
-            AddressContains: addressContains,
-            City: city,
-            Sort: 'address',
-            Descending: false,
-            Page: 1,
-            PageSize: pageSize,
-          },
-        },
+        body: { addressContains, city, sort: 'address', descending: false, page: 1, pageSize },
       }),
     ),
   staleTime: 30_000,
@@ -182,7 +176,12 @@ export function PossibleMatches({ query }: { query: MatchQuery | null }) {
       )}
       {!looking && total > items.length && (
         <p className={styles.matchMeta}>
-          <Link to="/locations" search={{ q: query.name, city: query.city, sort: 'address', desc: false }}>
+          <Link
+            to="/locations"
+            search={{ sort: 'address', desc: false }}
+            // The street and city in the history entry's state, never the URL (components/typedSearch.ts).
+            state={typedSearchState(typedLocationList, { q: query.name, city: query.city })}
+          >
             See all {total} on {query.name} in the list
           </Link>
         </p>
