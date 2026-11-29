@@ -195,17 +195,25 @@ public sealed class GetWarrantsPageHandler : IRequestHandler<GetWarrantsPageQuer
         if (request.NeedsAttentionOnly)
         {
             // The deceased flag is a protective read (D34, D36): deleted names count, as the presenter's flag reads them,
-            // so the worklist and the warrant agree.
-            var names = _db.Names.ReadToDecide(_db.Access);
+            // so the worklist and the warrant agree. Read in a query of its own: lifting the names' soft-delete filter
+            // inside this one would lift the warrants' too, and list deleted warrants.
+            var activeSubjects = await query.Where(w => w.WarrantStatus == WarrantStatus.Active)
+                .Select(w => w.SubjectNameId).Distinct().ToListAsync(cancellationToken);
+            List<Guid> deceased = activeSubjects.Count == 0
+                ? []
+                : await _db.Names.AsNoTracking().ReadToDecide(_db.Access)
+                    .Where(n => activeSubjects.Contains(n.Id) && n.DeceasedDate != null)
+                    .Select(n => n.Id).ToListAsync(cancellationToken);
             query = query.Where(w =>
-                w.StatusEntries.Any(s => s.WithdrawnAtUtc == null && s.IsLateRecall)
+                // A late recall counts while the warrant stays served; with its service withdrawn it is the recall.
+                (w.WarrantStatus == WarrantStatus.Served && w.StatusEntries.Any(s => s.WithdrawnAtUtc == null && s.IsLateRecall))
                 || (w.WarrantStatus == WarrantStatus.Active && (
                     w.Locates.Any(l => l.WithdrawnAtUtc == null)
                     || w.Confirmations.Where(c => c.WithdrawnAtUtc == null).OrderByDescending(c => c.ConfirmedAtUtc).ThenByDescending(c => c.RecordedAtUtc)
                         .Select(c => (WarrantConfirmationOutcome?)c.Outcome).FirstOrDefault() == WarrantConfirmationOutcome.NotConfirmed
                     || w.Validations.Where(v => v.WithdrawnAtUtc == null).OrderByDescending(v => v.ValidatedOn).ThenByDescending(v => v.RecordedAtUtc)
                         .Select(v => (WarrantValidationOutcome?)v.Outcome).FirstOrDefault() == WarrantValidationOutcome.NoLongerValid
-                    || names.Any(n => n.Id == w.SubjectNameId && n.DeceasedDate != null)))
+                    || deceased.Contains(w.SubjectNameId)))
                 || (w.WarrantStatus != WarrantStatus.Active && StateClearKinds.Contains(
                     w.StateFileEntries.Where(e => e.WithdrawnAtUtc == null).OrderByDescending(e => e.On).ThenByDescending(e => e.RecordedAtUtc)
                         .Select(e => (WarrantStateFileEntryKind?)e.Kind).FirstOrDefault())));

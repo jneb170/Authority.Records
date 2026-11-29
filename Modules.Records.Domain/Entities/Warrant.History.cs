@@ -117,10 +117,16 @@ public sealed partial class Warrant
 
     public WarrantService? StandingService() => _services.FirstOrDefault(s => !s.IsWithdrawn);
 
-    /// <summary>The closing entry that stands, if any (a late recall changes no status, so it is not one).</summary>
-    public WarrantStatusEntry? StandingClosing() => _statusEntries.FirstOrDefault(s => !s.IsWithdrawn && !s.IsLateRecall);
+    /// <summary>
+    /// The closing entry that stands, if any. A late recall changes no status while the service it predates stands; once
+    /// that service is withdrawn, the recall is what stands, and the warrant is recalled.
+    /// </summary>
+    public WarrantStatusEntry? StandingClosing() =>
+        _statusEntries.FirstOrDefault(s => !s.IsWithdrawn && (!s.IsLateRecall || StandingService() is null));
 
-    public WarrantStatusEntry? StandingLateRecall() => _statusEntries.FirstOrDefault(s => !s.IsWithdrawn && s.IsLateRecall);
+    /// <summary>A recall dated on or before the service that stands (D5): the warrant stays served and the arrest is flagged.</summary>
+    public WarrantStatusEntry? StandingLateRecall() =>
+        StandingService() is null ? null : _statusEntries.FirstOrDefault(s => !s.IsWithdrawn && s.IsLateRecall);
 
     public WarrantLocate? StandingLocate() => IsActive() ? _locates.FirstOrDefault(l => !l.IsWithdrawn) : null;
 
@@ -251,7 +257,11 @@ public sealed partial class Warrant
     /// Records a closing entry (D5) while the warrant is active. A recall effective on or before the standing service's
     /// date may be recorded on a served warrant: it changes no status and flags the arrest for review.
     /// </summary>
-    public Guid RecordStatus(WarrantStatusInput input, Guid userId, DateOnly agencyToday)
+    /// <param name="localDateOf">
+    /// The agency's calendar date of a UTC instant, to compare the recall's effective date with the day of service; the UTC
+    /// date when not given (tests). An evening service west of UTC falls on the next UTC day.
+    /// </param>
+    public Guid RecordStatus(WarrantStatusInput input, Guid userId, DateOnly agencyToday, Func<DateTime, DateOnly>? localDateOf = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         EnsureHistoryCanChange();
@@ -281,7 +291,7 @@ public sealed partial class Warrant
         {
             var service = StandingService();
             lateRecall = input.Kind == WarrantStatusKind.Recalled && service is not null
-                         && input.EffectiveOn <= DateOnly.FromDateTime(service.ServedAtUtc)
+                         && input.EffectiveOn <= (localDateOf ?? DateOnly.FromDateTime)(service.ServedAtUtc)
                          && StandingLateRecall() is null;
             if (!lateRecall)
                 throw new DomainException("warrant.closed", "This warrant is no longer active. Withdraw the closing entry to record another.");
@@ -396,7 +406,9 @@ public sealed partial class Warrant
         };
         entry.Withdraw(userId, text);
 
-        if (kind is WarrantHistoryKind.Service or WarrantHistoryKind.Status && entry is not WarrantStatusEntry { IsLateRecall: true })
+        // Recomputed from what stands: a withdrawn service leaves a late recall standing as the warrant's recall, and a
+        // withdrawn late recall leaves the service.
+        if (kind is WarrantHistoryKind.Service or WarrantHistoryKind.Status)
             WarrantStatus = StandingService() is not null ? WarrantStatus.Served
                 : StandingClosing() is { } closing ? StatusFor(closing.Kind)
                 : WarrantStatus.Active;

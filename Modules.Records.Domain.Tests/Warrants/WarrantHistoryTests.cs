@@ -110,6 +110,45 @@ public sealed class WarrantHistoryTests
     }
 
     [Fact]
+    public void A_late_recall_becomes_the_recall_when_the_service_is_withdrawn()
+    {
+        var warrant = Create();
+        var service = warrant.RecordService(Served(), Officer, NowUtc);
+        var recall = warrant.RecordStatus(new(WarrantStatusKind.Recalled, Today.AddDays(-2), Today, WarrantSource.Clerk), Clerk, Today);
+
+        // Served on the wrong warrant: the court's recall is what stands, so the warrant is recalled, not active.
+        warrant.WithdrawEntry(WarrantHistoryKind.Service, service, Clerk, "Served on the wrong warrant");
+        Assert.Equal(WarrantStatus.Recalled, warrant.WarrantStatus);
+        Assert.Null(warrant.StandingLateRecall());
+        Assert.Equal(recall, warrant.StandingClosing()!.Id);
+        Assert.False(warrant.IsActive());
+
+        // The recall withdrawn as well, the warrant is active again.
+        warrant.WithdrawEntry(WarrantHistoryKind.Status, recall, Clerk, "Recorded on the wrong warrant");
+        Assert.Equal(WarrantStatus.Active, warrant.WarrantStatus);
+    }
+
+    [Fact]
+    public void A_recall_effective_the_day_after_an_evening_service_is_not_a_late_recall()
+    {
+        // Served at 22:00 in Central time on the 26th, which is 04:00 UTC on the 27th.
+        var warrant = Create();
+        warrant.RecordService(new(WarrantServiceMethod.ServedInCustody, new DateTime(2026, 11, 27, 4, 0, 0, DateTimeKind.Utc), ByText: "County jail"),
+            Officer, NowUtc);
+        var central = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
+        DateOnly LocalDate(DateTime utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, central));
+
+        // The court recalled it on the 27th, after the service: not a late recall, and the warrant is closed already.
+        var refused = Assert.Throws<DomainException>(() =>
+            warrant.RecordStatus(new(WarrantStatusKind.Recalled, Today, Today, WarrantSource.Clerk), Clerk, Today, LocalDate));
+        Assert.Equal("warrant.closed", refused.Code);
+
+        // Effective on the 26th, the day of service: a late recall.
+        warrant.RecordStatus(new(WarrantStatusKind.Recalled, Today.AddDays(-1), Today, WarrantSource.Clerk), Clerk, Today, LocalDate);
+        Assert.NotNull(warrant.StandingLateRecall());
+    }
+
+    [Fact]
     public void The_second_party_check_is_by_someone_else_and_an_edit_of_the_facts_clears_it()
     {
         var warrant = Create();

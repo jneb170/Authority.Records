@@ -770,5 +770,18 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         ActWith(RecordsClerk);
         Assert.Contains(WarrantAttention.SubjectDeceased, (await Send(new GetWarrantByIdQuery(created.Id)))!.Attention);
         Assert.Contains(created.Id, (await Send(new GetWarrantsPageQuery(NeedsAttentionOnly: true))).Items.Select(i => i.Id));
+
+        // Reading the names to decide lifts their soft-delete filter only, never the warrants': a deleted warrant on a
+        // deceased subject stays off the worklist.
+        var deletedWarrant = await CreateWarrantAsync(await CreateNameAsync("Sample", "AlsoDeceased", dob: new DateTime(1960, 1, 1)));
+        await using (var db = CreateDb())
+            await db.Names.IgnoreQueryFilters().Where(n => n.Id == db.Warrants.IgnoreQueryFilters().Single(w => w.Id == deletedWarrant.Id).SubjectNameId)
+                .ExecuteUpdateAsync(n => n.SetProperty(x => x.DeceasedDate, DateTime.UtcNow.Date.AddDays(-3)));
+        ActWith(null);
+        await Send(new SoftDeleteWarrantCommand(deletedWarrant.Id, "Entered in error"));
+        ActWith(RecordsClerk);
+        var worklist = (await Send(new GetWarrantsPageQuery(NeedsAttentionOnly: true))).Items.Select(i => i.Id).ToList();
+        Assert.Contains(created.Id, worklist);
+        Assert.DoesNotContain(deletedWarrant.Id, worklist);
     }
 }

@@ -292,7 +292,7 @@ public sealed class WarrantHistoryHandlers :
         }
 
         var agency = await WarrantAgency.ReadAsync(_db, warrant.AgencyId, cancellationToken);
-        var id = warrant.RecordStatus(request.Input, _tenant.GetUserId(), agency.Today(DateTime.UtcNow));
+        var id = warrant.RecordStatus(request.Input, _tenant.GetUserId(), agency.Today(DateTime.UtcNow), agency.Today);
         await _db.SaveChangesAsync(cancellationToken);
 
         return new WarrantStatusResult(id, warrant.StateClearPending(), WarrantPresenter.StateClearReminder(warrant));
