@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Citations.DomainEventHandlers;
 internal static class CitationReadModelSync
 {
     public static Task SyncAsync(IApplicationDbContext db, Guid citationId, CancellationToken cancellationToken) =>
-        RecordReadModelSync.RunAsync(db, async ct =>
+        RecordReadModelSync.RunAsync<RecordRevision>(db, async ct =>
         {
             // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
             var citation = await db.Citations
@@ -32,7 +32,7 @@ internal static class CitationReadModelSync
             {
                 if (readModel is not null)
                     db.CitationReadModels.Remove(readModel);
-                return (citation.Version, readModel);
+                return (new RecordRevision(citation.Version, citation.ContentVersion), readModel);
             }
 
             if (readModel is null)
@@ -44,12 +44,12 @@ internal static class CitationReadModelSync
             {
                 readModel.Refresh(citation);
             }
-            return (citation.Version, readModel);
+            return (new RecordRevision(citation.Version, citation.ContentVersion), readModel);
         },
         ct => db.Citations
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
             .Where(x => x.Id == citationId)
-            .Select(x => (long?)x.Version)
+            .Select(x => (RecordRevision?)new RecordRevision(x.Version, x.ContentVersion))
             .FirstOrDefaultAsync(ct),
         cancellationToken);
 }

@@ -28,4 +28,19 @@ internal static class NameDuplicateScanRequests
         var state = await db.NameDuplicateScanStates.FirstOrDefaultAsync(s => s.JurisdictionId == jurisdictionId, cancellationToken);
         state?.RequestFullScan();
     }
+
+    /// <summary>
+    /// Asks for a full scan and stores the request at once, whatever <paramref name="db"/> holds of the scan state.
+    /// For a caller that asked before on the same context (the read-model rebuild): the state it still tracks
+    /// carries its earlier request, so asking through it again would change nothing and save nothing, although a
+    /// scan that finished in between has written over the stored request.
+    /// </summary>
+    public static async Task RequestFullScanNowAsync(IApplicationDbContext db, Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        Requests.AddOrUpdate(jurisdictionId, 1, (_, count) => count + 1);
+
+        await db.NameDuplicateScanStates
+            .Where(s => s.JurisdictionId == jurisdictionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastScanStartedAtUtc, (DateTime?)null), cancellationToken);
+    }
 }

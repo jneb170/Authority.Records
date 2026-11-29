@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Queries.GetMapMarkers;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Tests.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -190,7 +191,7 @@ public sealed class GetMapMarkersHandlerTests
     }
 
     private static LocationReadModel CreateLocation(Guid id, Guid jurisdictionId, string? coordinates) =>
-        LocationReadModel.Create(
+        ReadModelRows.Location(
             id, 6000, jurisdictionId,
             "100", null, "Main St", null, null, "Springfield",
             null, null, "12345", null,
@@ -201,7 +202,7 @@ public sealed class GetMapMarkersHandlerTests
     private static IncidentReadModel CreateIncident(
         Guid id, long recordNumber, Guid jurisdictionId, Guid agencyId, Guid locationId)
     {
-        var model = IncidentReadModel.Create(
+        var model = ReadModelRows.Incident(
             id, recordNumber, jurisdictionId, agencyId,
             new IncidentDetails { IncidentNum = $"INC-{recordNumber}", LocalNum = string.Empty, Description = "Test", CFSNum = string.Empty },
             RecordStatus.Open,
@@ -214,7 +215,7 @@ public sealed class GetMapMarkersHandlerTests
     private static ArrestReadModel CreateArrest(
         Guid id, long recordNumber, Guid jurisdictionId, Guid agencyId, Guid locationId, DateTime? arrestedAt = null)
     {
-        var model = ArrestReadModel.Create(
+        var model = ReadModelRows.Arrest(
             id, recordNumber, jurisdictionId, agencyId,
             null, arrestedAt ?? DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(),
             $"AR-{recordNumber}");
@@ -225,7 +226,7 @@ public sealed class GetMapMarkersHandlerTests
     private static CitationReadModel CreateCitation(
         Guid id, long recordNumber, Guid jurisdictionId, Guid agencyId, Guid locationId, DateTime? issueDate = null)
     {
-        var model = CitationReadModel.Create(
+        var model = ReadModelRows.Citation(
             id, recordNumber, jurisdictionId, agencyId,
             "Test violation", issueDate ?? DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(),
             $"CT-{recordNumber}");

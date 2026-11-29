@@ -83,9 +83,19 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             }
             catch (Exception exception)
             {
+                // A request whose caller left while it ran (its Blazor circuit closed, a tab closed while the page
+                // loaded, and Blazor disposed the contexts it was reading through) fails with whatever the disposal
+                // broke: a disposed object, or a connection closed under its reader. That is the caller leaving, so what
+                // would be Failed is Cancelled. A refusal keeps its outcome (a Denied stays Denied), and the row keeps
+                // the exception's type and says the caller left. A cancelled token alone proves nothing (the page may
+                // have cancelled a superseded search itself); what it cancels throws OperationCanceledException, which
+                // is Cancelled anyway.
+                var callerLeft = CallerLeft();
                 var outcome = RequestExceptionClassifier.Classify(exception);
+                if (callerLeft && outcome == AuditOutcomes.Failed)
+                    outcome = AuditOutcomes.Cancelled;
                 await TryWriteAsync(
-                    Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception),
+                    Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception, callerLeft),
                     refuseOnFailure: false);
                 throw;
             }
@@ -186,7 +196,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         TimeSpan elapsed,
         string outcome,
         TResponse? response,
-        Exception? exception)
+        Exception? exception,
+        bool callerLeft = false)
     {
         var subjects = new List<AuditSubject>(SafeRequestSubjects(rule, request));
         var named = new HashSet<AuditSubject>(subjects);
@@ -255,6 +266,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         else
         {
             var described = JsonSerializer.SerializeToNode(RequestExceptionClassifier.Describe(exception))!.AsObject();
+            if (callerLeft)
+                described["CallerLeft"] = true;
             if (changesCommitted)
                 described["ChangesCommitted"] = true;
             if (kept is not null)
@@ -336,6 +349,19 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         {
             _logger.LogWarning(exception, "Could not read the audit subjects of {RequestName}.", rule.RequestName);
             return [];
+        }
+    }
+
+    /// <summary>Whether the origin says the caller has gone; an origin that cannot say is taken to mean it has not.</summary>
+    private bool CallerLeft()
+    {
+        try
+        {
+            return origin.CallerLeft;
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
