@@ -244,7 +244,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
 | 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
 | 3.1 | Data portability guarantee | 3 | M | 5 | Not built |
-| 3.2 | Legacy import toolkit with reconciliation | 3 | L | 5 | Playbook only |
+| 3.2 | Legacy import toolkit with reconciliation | 3 | L | 5 | Specified (`Documents/specs/3.2-legacy-import.md`); nothing built |
 | 3.3 | Expunction that reaches every copy, with a compliance certificate | 3 | M | 5 | Needs 1.20; shared copies need 4.10 |
 | 3.4 | Release and redaction workbench with Texas exemption library | 3 | L | 5 | Needs 1.19 |
 | 3.5 | AI narrative drafting with provenance and disclosure | 3 | L | 5 | Not built |
@@ -991,7 +991,7 @@ re-imports it into an empty instance with every record and link intact.
 
 ### 3.2 Legacy import toolkit with reconciliation
 
-Effort L · Value 5 · Depends on: builds on 3.1; later stage with 1.9, 1.10
+Effort L · Value 5 · Status: specified in `Documents/specs/3.2-legacy-import.md` (see its Progress checklist); nothing built · Depends on: builds on 3.1; later stage with 1.9, 1.10; before an agency loads real records, 1.3's record restrictions (juvenile, sealed and sensitive records are held out of every load until then)
 
 **Why.** Data migration is the most common reason RMS replacements fail. The playbook in
 `.claude/skills/production-operations/references/legacy-data-import.md` already describes
