@@ -18,9 +18,9 @@ Keep this list current. A restarted session picks up from the first unchecked li
 with the rule book's changes. After every merge of `master`, re-check `web/openapi/v1.json` and the shared pieces
 listed under [Build on what exists](#build-on-what-exists).
 
-- [ ] **PR 1. This specification** (#351), by itself, no code. Attacked by a fresh agent on 2026-11-27; its 15
+- [x] **PR 1. This specification** (#351), by itself, no code. Attacked by a fresh agent on 2026-11-27; its 15
       findings are folded in (see [Review of this specification](#review-of-this-specification)).
-- [ ] **PR 2. List and record, read only.**
+- [x] **PR 2. List and record, read only.**
   - `/app/citations`: filters, sort and page in the URL (the description search kept out of it), the lock holder,
     "Issued" and "Needs correction".
   - `/app/citations/$citationId` and `/app/citations/by-number/$recordNumber`: every section the classic page shows,
@@ -152,7 +152,9 @@ default.
 - **Description search** is not in the URL: the API takes it in a POST body so the typed text is never in an address
   (#296, API PR 15). The screen keeps it in the router's history state, so Back restores it, and calls
   `POST /citations/search` while it holds text, `GET /citations` otherwise. It is applied on a typing pause and on
-  Enter, at most 200 characters, and the SSN rule of the other lists applies (a term shaped like one is not sent).
+  Enter, trimmed, at most 200 characters. The first pause of a burst of typing adds a history entry and the later
+  ones replace it; pauses more than two seconds apart are separate bursts, so a second search has its own entry. The SSN rule of the other lists does not apply: those guard a term that would go
+  into a URL, and this one goes in a POST body, which the server audits with the search text masked (#330).
 - **Filters:** in a `role="search"` form, open by default. Issued is a select: Any, Issued, Pending, "Issued, needs
   correction" (`isIssued=true&needsCorrection=true`). Clear, and the count of filters applied.
 - **Columns:** record #; citation # (or "—"); defendant, from the snapshot (`atTimeOfName`: last or business name,
@@ -407,6 +409,13 @@ client. Its answer (2026-11-27): 8 in its cases PR, straight after #296; 1, 2, 4
 parity" PR after that; 3 is the Data track's (prints, `OutputApiEndpoints`), and until then the classic PDF link is
 the way it works; 6 waits on the API session's PR 10 (`TransitionChecks`), then the citations session adds issue,
 delete and restore; 7 waits on the Permissions track's deleted-records filter, then `GET /citations/deleted`.
+
+Its second answer (2026-11-27, after #296 merged) supersedes the first where they differ: everything but 9 and 14
+goes in its "citations to page parity" PR, after its cases PR (#352). That PR carries 1 (`hasStateCitationForm` and
+`earlierHearingWaivesMinimum` on `ClientSettingsDto`), 2 (`GET /citations/violation-flags`), 4, 10, 11, 12, 13, 15,
+and the take-over's `expectedHolderUserId` with the citations line of `takeOverRoutes.ts`, which it owns. 5 is
+answered: the appearance stays a time on the clock with its zone, and no `courtAppearanceChoice` is coming. 9 waits
+on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 7 wait as above.
 
 1. **The state's citation profile on the client.** `ClientSettingsDto` carries `state` only. The screens need, from
    `StateProfile`: whether the state has its own printed citation form (Print, docket and page) and whether a

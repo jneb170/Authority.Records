@@ -218,6 +218,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             involvementsLeft += moved.Left;
         }
 
+        await MoveVehiclePersonLinksAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         var photosMoved = await MovePhotosAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         await MoveEmployerReferencesAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         await ResolveDuplicatePairsAsync(jurisdictionId, survivorId, retiredId, userId, cancellationToken);
@@ -268,6 +269,34 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
 
         var score = await new NameMatchFinder(_db).ScorePairAsync(jurisdictionId, request.SurvivorNameId, request.RetiredNameId, cancellationToken);
         return (null, score is null ? null : NameMergeLoading.Codes(score));
+    }
+
+    /// <summary>
+    /// Vehicle owners, lienholders, lessees and known users (roadmap 1.9, D5) move to the survivor on every vehicle of the
+    /// jurisdiction, another agency's unidentified ones and deleted ones included, so the survivor's vehicles are whole.
+    /// A link removed as entered in error stays; so does a current one when the survivor already holds that role on that
+    /// vehicle now, which would list them twice. Needs no vehicle lock or vehicle permission: a details save never
+    /// writes the links. Counted nowhere a user sees (another agency's unidentified vehicle is not the user's to know of).
+    /// </summary>
+    private async Task MoveVehiclePersonLinksAsync(
+        Guid jurisdictionId, Guid survivorId, Guid retiredId, NameMerge merge, Guid userId, CancellationToken cancellationToken)
+    {
+        var vehicles = await _db.Vehicles
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Include(v => v.PersonLinks)
+            .Where(v => v.JurisdictionId == jurisdictionId && v.PersonLinks.Any(l => l.NameId == retiredId))
+            .ToListAsync(cancellationToken);
+
+        foreach (var vehicle in vehicles)
+        {
+            foreach (var link in vehicle.PersonLinks.Where(l => l.NameId == retiredId && !l.IsRemoved).ToList())
+            {
+                if (link.IsCurrent && vehicle.HasCurrentPersonLink(survivorId, link.Role, link.Id))
+                    continue;
+                vehicle.MovePersonLink(link.Id, retiredId, survivorId, merge.Id, userId);
+                merge.Record(NameMergeEntryKinds.VehiclePerson, link.Id, vehicle.Id.ToString("D"));
+            }
+        }
     }
 
     private async Task<int> MovePhotosAsync(

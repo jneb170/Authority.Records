@@ -2,11 +2,10 @@
 import { z } from 'zod';
 import { pageSizes } from '../../components/Pager';
 import { ArrestSort, type ArrestListParams } from './api';
-import { safeNameTerm } from './searchTerm';
 
-// GetArrestsPageQueryValidator: suspect at most 100, status at most 50. Longer would be a 400, so it falls back to
-// no filter. A bookmarked ?q=Smith arrives as text; ?q=12345 as a number, still text to search for. A term shaped
-// like an identifier never stays in the URL (searchTerm.ts).
+// GetArrestsPageQueryValidator: status at most 50. Longer would be a 400, so it falls back to no filter. The suspect's
+// name is not a URL parameter: it is kept in the history entry's state and sent in a POST body
+// (components/typedSearch.ts), so a name never travels in an address.
 const text = (max: number) =>
   z.union([z.string(), z.number()]).transform(String).pipe(z.string().max(max)).optional().catch(undefined);
 
@@ -16,8 +15,18 @@ const date = z
   .optional()
   .catch(undefined);
 
+/** The list's key in the history entry's typed search (the suspect's name, `q`). */
+export const typedArrestList = 'arrests';
+
+/**
+ * The typed search, from the history entry's state: checked as the URL is, as state can come from an older version or
+ * a link (GetArrestsPageQueryValidator: a suspect at most 100 characters; longer would be a 400, so no filter).
+ */
+export const arrestTypedSearch = z.object({ q: text(100) });
+export const arrestTypedKeys = Object.keys(arrestTypedSearch.shape);
+export const readArrestTyped = (state: unknown) => arrestTypedSearch.catch({}).parse(state ?? {});
+
 export const arrestListSearch = z.object({
-  q: text(100).transform((q) => safeNameTerm(q)),
   from: date,
   to: date,
   status: text(50),

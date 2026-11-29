@@ -1,0 +1,470 @@
+/* The property screens and the incident's Property section. Every value is a token (web/src/theme/tokens.css). */
+
+.mono {
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+}
+
+.recordNumber {
+  font-family: var(--record-number-font);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.prewrap {
+  white-space: pre-wrap;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-text);
+  font-family: var(--status-font);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--status-transform);
+  white-space: nowrap;
+}
+
+.primaryLink,
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.primaryLink {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.primaryLink:hover {
+  background: var(--color-accent-hover);
+}
+
+.primaryLink kbd,
+.secondaryLink kbd {
+  background: transparent;
+  border-color: currentColor;
+  color: inherit;
+}
+
+.secondaryLink {
+  border: var(--border-width) solid var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.primaryLink svg,
+.secondaryLink svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-300);
+  color: var(--color-text-muted);
+}
+
+.breadcrumb li + li::before {
+  content: '/';
+  margin-right: var(--space-2);
+}
+
+.headerMeta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The list: filters and results beside the number search. */
+.listLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  align-items: end;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.filterActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.listCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.listCard > nav {
+  margin-top: var(--space-2);
+}
+
+/* The record pages. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.column,
+.side,
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.stack {
+  gap: var(--space-3);
+}
+
+.sticky {
+  position: sticky;
+  top: var(--space-4);
+}
+
+.card {
+  min-width: 0;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.card > * + * {
+  margin-top: var(--space-4);
+}
+
+.card > .cardTitle + * {
+  margin-top: 0;
+}
+
+.cardTitle {
+  margin-bottom: var(--space-4);
+  font-size: var(--font-size-500);
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.side .facts {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.factWide {
+  grid-column: 1 / -1;
+}
+
+.fact dt {
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-text-muted);
+}
+
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fakeLabel {
+  margin-bottom: var(--space-1);
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-text-muted);
+}
+
+.plainList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Matches, cross-references and the duplicate review. */
+.matches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.match {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.matchHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.stolen {
+  margin: 0;
+  font-weight: 600;
+}
+
+.evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-300);
+}
+
+.evidence li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.evidence svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.for {
+  color: var(--color-success);
+}
+
+.against {
+  color: var(--color-danger);
+}
+
+.review {
+  margin-bottom: var(--space-4);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border: var(--border-width) solid var(--color-warning);
+  border-radius: var(--radius-lg);
+  background: var(--color-warning-subtle);
+}
+
+.review > * + * {
+  margin-top: var(--space-3);
+}
+
+.reviewConfirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 40rem;
+}
+
+.reviewError {
+  margin: 0;
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+/* The item's reports, and the incident's property entries. */
+.entryList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entryRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+}
+
+.entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.entry > p {
+  margin: 0;
+}
+
+.entryHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.entryTitle {
+  margin: 0;
+  font-size: var(--font-size-400);
+}
+
+.entryTitle:focus {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.subform {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.fieldset legend {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
+
+.drugLine {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+@media (min-width: 40.01rem) {
+  .filterWide {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 64rem) {
+  .layout,
+  .listLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sticky {
+    position: static;
+  }
+}
+
+@media (max-width: 40rem) {
+  .card,
+  .filters {
+    padding: var(--space-4);
+  }
+
+  .drugLine {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .primaryLink kbd,
+  .secondaryLink kbd {
+    display: none;
+  }
+}

@@ -12,6 +12,9 @@ namespace Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 
 public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, UnmergeNameResult>
 {
+    /// <summary>The merge itself is not there (another jurisdiction's, or no such id); a name of it not found is another refusal.</summary>
+    public const string MergeNotFoundMessage = "That merge was not found.";
+
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
@@ -31,7 +34,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         var merge = await _db.NameMerges
             .Include(m => m.Entries)
             .FirstOrDefaultAsync(m => m.Id == request.MergeId && m.JurisdictionId == jurisdictionId, cancellationToken)
-            ?? throw new DomainException("name.merge.not-found", "That merge was not found.");
+            ?? throw new DomainException("name.merge.not-found", MergeNotFoundMessage);
 
         var survivor = await NameMergeLoading.LoadAsync(_db, _tenantProvider, merge.SurvivorNameId, cancellationToken);
         var retired = await NameMergeLoading.LoadAsync(_db, _tenantProvider, merge.RetiredNameId, cancellationToken);
@@ -184,6 +187,32 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         }
         movedBack += nibrsMovedBack;
         kept += segmentIds.Count - nibrsMovedBack;
+
+        // Vehicle person links (roadmap 1.9, D5) move back unless removed since, moved to someone else, or the retired name
+        // now holds that role on the vehicle again. Left out of the counts the reviewer sees, as the merge left them out.
+        var vehicleLinkIds = Ids(merge, NameMergeEntryKinds.VehiclePerson);
+        if (vehicleLinkIds.Count > 0)
+        {
+            var vehicleIds = merge.EntriesOf(NameMergeEntryKinds.VehiclePerson)
+                .Select(e => Guid.TryParse(e.Detail, out var id) ? id : Guid.Empty)
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+            foreach (var vehicle in await _db.Vehicles
+                         .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                         .Include(v => v.PersonLinks)
+                         .Where(v => v.JurisdictionId == jurisdictionId && vehicleIds.Contains(v.Id))
+                         .ToListAsync(cancellationToken))
+            {
+                foreach (var link in vehicle.PersonLinks.Where(l => vehicleLinkIds.Contains(l.Id)).ToList())
+                {
+                    if (link.IsRemoved || link.NameId != survivorId
+                        || (link.IsCurrent && vehicle.HasCurrentPersonLink(retiredId, link.Role, link.Id)))
+                        continue;
+                    vehicle.MovePersonLink(link.Id, survivorId, retiredId, merge.Id, userId);
+                }
+            }
+        }
 
         var photoEntries = merge.EntriesOf(NameMergeEntryKinds.Mugshot).ToDictionary(e => e.ItemId!.Value);
         var photoIds = photoEntries.Keys.ToList();

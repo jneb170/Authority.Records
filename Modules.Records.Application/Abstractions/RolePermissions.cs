@@ -26,7 +26,7 @@ public static class RolePermissions
     private static readonly string[] Supervision =
     [
         Permissions.IncidentDelete, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
-        Permissions.IncidentApprove, Permissions.IncidentClear,
+        Permissions.IncidentApprove, Permissions.IncidentClear, Permissions.NibrsReport,
         Permissions.ArrestDelete, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
         Permissions.PropertyDelete, Permissions.VehicleDelete, Permissions.VehicleSupervise, Permissions.ProtectionOrderDelete, Permissions.WarrantDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
         Permissions.DemoTestData,
@@ -59,7 +59,7 @@ public static class RolePermissions
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym]),
             // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
-            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.RecordsExport,
+            [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
                 Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
                 .. WarrantDesk, Permissions.WarrantConfidential,
                 Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue]),

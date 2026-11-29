@@ -83,7 +83,7 @@ public static class PicklistTypes
     public const string PlateType         = "PlateType";         // NCIC LIT: load from the NCIC Code Manual
     public const string VehicleType       = "VehicleType";       // Automobile, truck, motorcycle, ...
     public const string VehicleStatus     = "VehicleStatus";     // Stolen, recovered, towed, impounded, ...
-    public const string VehiclePersonRole = "VehiclePersonRole"; // Registered owner, lienholder, driver, passenger
+    public const string VehiclePersonRole = "VehiclePersonRole"; // Labels for the fixed VehiclePersonRoles
 
     // Master Property Index (phase 5)
     public const string PropertyDescription = "PropertyDescription"; // NIBRS DE 15

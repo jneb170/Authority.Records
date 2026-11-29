@@ -39,8 +39,7 @@ public class FilingPacketPdfModel(ISender sender) : PageModel
         }
 
         var pdf = new FilingPacketPdfDocument(packet).GeneratePdf();
-        var suffix = packet.DisclosureNumber is { } n ? $"-disclosure-{n}" : "-draft-preview";
-        var fileName = $"{Sanitize(packet.CaseNumber)}-filing-{packet.FilingNumber}{suffix}.pdf";
+        var fileName = FilingPacketPdfDocument.FileNameOf(packet);
 
         Response.Headers[HeaderNames.ContentDisposition] = new ContentDispositionHeaderValue(download ? "attachment" : "inline")
         {
@@ -51,11 +50,5 @@ public class FilingPacketPdfModel(ISender sender) : PageModel
         Response.Headers[HeaderNames.CacheControl] = "no-store";
 
         return File(pdf, "application/pdf");
-    }
-
-    private static string Sanitize(string value)
-    {
-        var cleaned = string.Join("_", value.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
-        return string.IsNullOrWhiteSpace(cleaned) ? "case" : cleaned;
     }
 }

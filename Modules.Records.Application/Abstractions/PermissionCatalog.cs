@@ -68,6 +68,7 @@ public static class PermissionCatalog
         new(Permissions.ReleaseWrite, "Records release", "Log records requests and work them: steps, status, assignment, closing"),
         new(Permissions.ReleasePrepare, "Records release", "Prepare release copies: decide what each includes and withholds"),
         new(Permissions.ReleaseIssue, "Records release", "Issue a release copy to the requester; it cannot be recalled"),
+        new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
 
         new(Permissions.CaseRead, "Cases", "View cases"),
         new(Permissions.CaseWork, "Cases", "Work a case: activity, tasks, closure and suspension requests, prosecutor filings"),

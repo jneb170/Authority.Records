@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Common.Paging;
@@ -15,10 +16,12 @@ using QuestPDF.Fluent;
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// Prints and exports over HTTP (roadmap 1.7): a record's report as a PDF, and a list as CSV. Each endpoint sends the
-/// print or export command the pages send, so <c>records.print</c> or <c>records.export</c>, the record's or list's
-/// own read permission, each section's permission, the juvenile rules and the agency's row cap are the server's, and
-/// every file handed out is first recorded in the output log under its output number.
+/// Prints and exports over HTTP (roadmap 1.7): a record's report as a PDF, a list as CSV, and a case filing's packet
+/// as a PDF. Each endpoint sends the print or export command the pages send, so the permissions and rules are the
+/// server's: for a report or a list, <c>records.print</c> or <c>records.export</c>, the record's or list's own read
+/// permission, each section's permission, the juvenile rules and the agency's row cap, with every file first recorded
+/// in the output log under its output number; for a packet, <c>case.work</c> as the case's investigator or a
+/// supervisor, with every export recorded on the filing (<c>CaseFilingExport</c>), as the classic page does.
 /// </summary>
 /// <remarks>
 /// Every route is a <c>POST</c> with the antiforgery token: each one writes a log row, so a link from another site
@@ -63,6 +66,18 @@ public static class OutputApiEndpoints
         Report(api.MapPost("/incidents/by-number/{recordNumber:long}/case/report", (long recordNumber, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
                 PdfAsync(sender, new PrintCaseReportCommand(null, recordNumber, body?.Sections, body?.Recipient), ct)), tag)
             .WithSummary("Print the report of the case on an incident (PDF), by the incident's record number");
+
+        // The filing packet (1.7, the classic /cases/filings/{id}/packet page): the export command the page and
+        // POST /filings/{filingId}/packet send, drawn as the page draws it.
+        api.MapPost("/filings/{filingId:guid}/packet/pdf", (Guid filingId, FilingPacketRequest? body, ISender sender, CancellationToken ct) =>
+                FilingPacketPdfAsync(sender, new ExportFilingPacketCommand(filingId, body?.DisclosureNumber), ct))
+            .WithTags(tag)
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("Print the filing packet (PDF): what a disclosure sent the prosecutor, or a draft's preview")
+            .WithDescription("Optional body: `disclosureNumber`, the disclosure whose packet to print, as it was stored when " +
+                "sent; without it, on a draft, a preview built from the record now and stamped as not sent. Needs case.work as " +
+                "the case's primary investigator or a supervisor, and, for a preview, the reads the packet carries (case, names, " +
+                "locations, records). Each print is logged on the filing, as the JSON export is.");
 
         Export(api.MapPost("/incidents/export", (IncidentListParameters? body, ISender sender, CancellationToken ct) =>
                 CsvAsync(sender, new ExportIncidentListCommand(ToQuery(body ?? new IncidentListParameters())), ct)), tag)
@@ -111,6 +126,13 @@ public static class OutputApiEndpoints
         var report = await sender.Send(command, ct);
         var pdf = new RecordReportPdfDocument(report).GeneratePdf();
         return TypedResults.File(pdf, Pdf, report.FileName);
+    }
+
+    private static async Task<IResult> FilingPacketPdfAsync(ISender sender, ExportFilingPacketCommand command, CancellationToken ct)
+    {
+        var packet = await sender.Send(command, ct);
+        var pdf = new FilingPacketPdfDocument(packet).GeneratePdf();
+        return TypedResults.File(pdf, Pdf, FilingPacketPdfDocument.FileNameOf(packet));
     }
 
     private static async Task<IResult> CsvAsync(ISender sender, IRequest<CsvExport> command, CancellationToken ct)
@@ -162,6 +184,8 @@ public sealed record ArrestExportRequest(
 /// <param name="IsIssued">True for issued citations only, false for pending ones only.</param>
 /// <param name="NeedsCorrection">True for the citations waiting on a correction only.</param>
 /// <param name="Sort">One of <see cref="CitationListSortFields"/>; the record number by default.</param>
+/// <param name="CitationNumber">Contained in the citation number, as the list's search (1.25 PR 11a), so the export is the
+/// list that was shown.</param>
 public sealed record CitationExportRequest(
     string? DescriptionContains = null,
     DateOnly? IssuedFrom = null,
@@ -169,11 +193,13 @@ public sealed record CitationExportRequest(
     bool? IsIssued = null,
     bool? NeedsCorrection = null,
     string? Sort = null,
-    bool? Descending = null)
+    bool? Descending = null,
+    string? CitationNumber = null)
 {
     public GetCitationsPageQuery ToQuery() => new(
         OutputApiEndpoints.Blank(DescriptionContains), IssuedFrom?.ToDateTime(TimeOnly.MinValue), IssuedTo?.ToDateTime(TimeOnly.MinValue),
-        IsIssued, Sort ?? CitationListSortFields.RecordNumber, Descending ?? true, NeedsCorrection: NeedsCorrection ?? false);
+        IsIssued, Sort ?? CitationListSortFields.RecordNumber, Descending ?? true, NeedsCorrection: NeedsCorrection ?? false,
+        CitationNumber: OutputApiEndpoints.Blank(CitationNumber));
 }
 
 /// <summary>A case queue and its search, as the Cases page lists them.</summary>

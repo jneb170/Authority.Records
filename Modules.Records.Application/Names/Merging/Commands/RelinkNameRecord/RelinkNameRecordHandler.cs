@@ -32,6 +32,11 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
 
     public async Task<RelinkNameRecordResult> Handle(RelinkNameRecordCommand request, CancellationToken cancellationToken)
     {
+        // The names the move is between are the reviewer's to read (1.25 PR 12c review): the page offers a move only on
+        // the name's own page, which needs name.read. Asked first, so the refusal is the same for any record.
+        if (!_db.Access.CanReadNames)
+            throw new UnauthorizedAccessException($"You need {Permissions.NameRead} to move a record to another name.");
+
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var userId = _tenantProvider.GetUserId();
         var reason = request.Reason.Trim();
@@ -42,6 +47,10 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
             ?? throw new DomainException("name.link.target", "The name to move the record to was not found.");
         if (target.Id == request.FromNameId)
             throw new DomainException("name.link.same", "That record already points at that name.");
+        // A retired name is read only: the page offers no moves from it, and what a merge left on it stays (1.25 PR 12c).
+        if (await _db.Names.AnyAsync(n => n.Id == request.FromNameId && n.MergedIntoNameId != null, cancellationToken))
+            throw new DomainException("name.merged",
+                "That name was merged into another record. Move records from the record it was merged into.");
 
         // The agency filter stays on: a reviewer moves their own agency's records only, and only records of a type
         // they can read (roadmap 1.3): a switched-off module's records are not moved through the name index.
@@ -86,7 +95,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var involvement = await _db.NameInvolvements.FirstOrDefaultAsync(i => i.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
                 // Refuses a voided incident, as any change to its involvements is refused.
-                await InvolvementRules.ResolveWritableOwnerAgencyAsync(_db, involvement.OwnerType, involvement.OwnerId, cancellationToken);
+                await EnsureOwnerWritableAsync(involvement.OwnerType, involvement.OwnerId, cancellationToken);
                 if (await InvolvementRules.ExistsAsync(_db, MasterIndexTypes.Name, involvement.OwnerType, involvement.OwnerId,
                         target.Id, involvement.RoleId, cancellationToken))
                     throw new DomainException("name.link.duplicate", "The report already lists that name in this role.");
@@ -106,7 +115,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 // A relink corrects which name record the owner is, as for a person on the report, so
                 // it follows the person relink: refused on a voided incident, allowed on an archived
                 // one (a merge moves the owner there too).
-                await InvolvementRules.ResolveWritableOwnerAgencyAsync(_db, property.OwnerType, property.OwnerId, cancellationToken);
+                await EnsureOwnerWritableAsync(property.OwnerType, property.OwnerId, cancellationToken);
                 property.MoveOwnerLink(request.FromNameId, target.Id, null, reason, userId);
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;
@@ -236,6 +245,23 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
         }
 
         return (from, to);
+    }
+
+    /// <summary>
+    /// The report an involvement is on, writable: a report the reviewer cannot read, or one deleted, is the record not
+    /// being found, as for an arrest or citation, not the report's own not-found (which the API would answer as a 404 for
+    /// a record its route does not name).
+    /// </summary>
+    private async Task EnsureOwnerWritableAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await InvolvementRules.ResolveWritableOwnerAgencyAsync(_db, ownerType, ownerId, cancellationToken);
+        }
+        catch (InvalidOperationException ex) when (ex.Message.EndsWith(" not found.", StringComparison.Ordinal))
+        {
+            throw NotFound();
+        }
     }
 
     private static DomainException NotFound() =>

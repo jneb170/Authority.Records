@@ -135,6 +135,13 @@ public static class Permissions
     /// <summary>Issue a release copy: the copy leaves the agency and cannot be recalled.</summary>
     public const string ReleaseIssue = "release.issue";
 
+    // NIBRS reporting (roadmap 1.2)
+    /// <summary>
+    /// Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue of reports to resubmit or
+    /// delete (1.15 will add sending files). Every record it touches also needs that record's read permission.
+    /// </summary>
+    public const string NibrsReport = "nibrs.report";
+
     // Cases (follow-up investigations)
     public const string CaseRead = "case.read";
     /// <summary>Work a case: log activity, tasks, closure and suspension requests, prosecutor filings.</summary>
@@ -204,6 +211,7 @@ public static class Permissions
         WarrantRead, WarrantServe, WarrantRecall, WarrantWrite, WarrantValidate, WarrantConfidential, WarrantDelete,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
+        NibrsReport,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,

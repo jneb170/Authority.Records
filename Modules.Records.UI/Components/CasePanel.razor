@@ -112,7 +112,7 @@
                     }
                     @if (s.FilingInCustodySinceUtc is not null || s.UnfiledArrestAtUtc is not null || s.FilingNeedsRefiling)
                     {
-                        <div class="small fw-semibold @(s.IsInCustodyFilingOverdue ? "text-danger" : "text-warning-emphasis")">
+                        <div class="small fw-semibold @(s.IsInCustodyFilingOverdue == true ? "text-danger" : "text-warning-emphasis")">
                             @(s.FilingNeedsRefiling ? "Returned by the prosecutor: refile"
                               : s.DaysInCustodyUnfiled is { } custody ? $"Defendant in custody {AgeText(custody)}, not filed"
                               : s.UnfiledArrestAtUtc is not null ? "Arrest not filed with the prosecutor"

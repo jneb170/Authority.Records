@@ -75,7 +75,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.PlateType => "NCIC licence plate type codes (LIT). Load them from the NCIC code table on the list's page.",
         PicklistTypes.VehicleType => "Labels for the vehicle index's fixed kinds of vehicle (automobile, truck, motorcycle, trailer, boat and so on). The values are fixed because vehicles are shared across agencies; a new value here is not offered.",
         PicklistTypes.VehicleStatus => "Vehicle status history values: stolen, recovered, towed, impounded, evidence, released.",
-        PicklistTypes.VehiclePersonRole => "How a person is linked to a vehicle: registered owner, lienholder, driver, passenger.",
+        PicklistTypes.VehiclePersonRole => "Labels for how a person is linked to a vehicle in the vehicle index: registered owner, lienholder, lessee, known user. The values are fixed because vehicles are shared across agencies; a new value here is not offered. A driver or passenger belongs to the report, not the vehicle.",
         PicklistTypes.PropertyDescription => "NIBRS property description codes (data element 15).",
         PicklistTypes.PropertyLossType => "NIBRS type of property loss codes (data element 14).",
         PicklistTypes.DrugType => "NIBRS suspected drug type codes (data element 20).",

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Common.Extensions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -41,6 +42,8 @@ public sealed class UnlinkCitationFromIncidentHandler : IRequestHandler<UnlinkCi
             return;
 
         citation.EnsureCanChangeNibrs(_modificationContext);
+        // Not from a voided or archived incident (the conductor's ruling, IncidentLinkRules).
+        await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentCitationLinks.Remove(link);

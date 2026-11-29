@@ -1,33 +1,55 @@
-// The Names screens' routes. The search's filters, sort and page are search parameters, so a search can be
-// bookmarked, shared and restored with Back. No identifier (SSN, licence) is ever a search parameter: the URL is
-// kept in browser history and proxy logs. A user who cannot read names gets "Page not found" on every one of them
+// The Names screens' routes. The search's code filters, sort and page are search parameters, so a search can be
+// bookmarked and restored with Back; what is typed (part of a name, dates of birth, ages, heights, weights) is kept in
+// the history entry's state, so Back restores it too but it is never in an address (listSearch.ts). No identifier
+// (SSN, licence) is ever either: the URL is kept in browser history and proxy logs. A user who cannot read names gets "Page not found" on every one of them
 // (requireRead, layout/areas.ts), except the new-name form for a role that may create names without reading them.
 import { createRoute } from '@tanstack/react-router';
+import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../components/typedSearch';
 import { signedInRoute } from '../../routes/base';
 import { creatable, readable } from './guards';
 import { NameCreateScreen } from './NameCreateScreen';
 import { NameListScreen } from './NameListScreen';
 import { NameScreen } from './NameScreen';
-import { nameListSearch, newNameSearch, withDefaults } from './listSearch';
+import {
+  nameListSearch,
+  nameTypedKeys,
+  newNameSearch,
+  newNameTypedKeys,
+  readNameTyped,
+  readNewNameTyped,
+  typedNameList,
+  typedNewName,
+  withDefaults,
+} from './listSearch';
 
 const list = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/names',
-  beforeLoad: readable,
-  validateSearch: nameListSearch,
+  beforeLoad: (ctx) => {
+    // First: a page this user may not open still loses the typed text from its address.
+    dropTypedFromAddress(ctx.location, nameTypedKeys);
+    readable(ctx);
+  },
+  validateSearch: urlSearchWithout(nameListSearch, nameTypedKeys),
   component: function NameListRoute() {
     const search = list.useSearch();
-    return <NameListScreen params={withDefaults(search)} search={search} />;
+    const typed = readNameTyped(useTypedSearch(typedNameList));
+    return <NameListScreen params={withDefaults({ ...search, ...typed })} search={search} typed={typed} />;
   },
 });
 
 const create = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/names/new',
-  beforeLoad: creatable,
-  validateSearch: newNameSearch,
+  beforeLoad: (ctx) => {
+    // First: a page this user may not open still loses the typed text from its address.
+    dropTypedFromAddress(ctx.location, newNameTypedKeys);
+    creatable(ctx);
+  },
+  validateSearch: urlSearchWithout(newNameSearch, newNameTypedKeys),
   component: function NewNameRoute() {
-    return <NameCreateScreen seed={create.useSearch()} />;
+    const typed = readNewNameTyped(useTypedSearch(typedNewName));
+    return <NameCreateScreen seed={{ ...create.useSearch(), ...typed }} />;
   },
 });
 

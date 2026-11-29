@@ -1,6 +1,6 @@
 import { cityLine, streetLine, streetWithUnit } from './address';
 import { inactiveItemLabel, picklistLabel, picklistOptions } from './PicklistField';
-import { locationListSearch, withDefaults } from './listSearch';
+import { locationListSearch, readLocationTyped, withDefaults } from './listSearch';
 
 describe('address lines', () => {
   it('uses the server street line, else number and street name', () => {
@@ -50,13 +50,33 @@ describe('list search parameters', () => {
     expect(withDefaults(locationListSearch.parse({}))).toEqual({ sort: 'num', desc: true, page: 1, size: 50 });
   });
 
-  it('drops a filter longer than the server accepts rather than fail the list', () => {
-    const s = locationListSearch.parse({ q: 'x'.repeat(201), city: 'Plano', zip: '12345678901' });
-    expect(withDefaults(s)).toEqual({ city: 'Plano', sort: 'num', desc: true, page: 1, size: 50 });
+  it('keeps the typed address filters out of the URL: they live in the history entry', () => {
+    const typed = { q: '100 Main', city: 'Plano', zip: '75074', place: 'City Hall' };
+    expect(locationListSearch.parse(typed)).toEqual({});
+    expect(readLocationTyped(typed)).toEqual(typed);
+  });
+
+  it('drops a typed filter longer than the server accepts rather than fail the list', () => {
+    const typed = readLocationTyped({ q: 'x'.repeat(201), city: 'Plano', zip: '12345678901' });
+    expect(withDefaults({ ...locationListSearch.parse({}), ...typed })).toEqual({
+      city: 'Plano',
+      sort: 'num',
+      desc: true,
+      page: 1,
+      size: 50,
+    });
   });
 
   it('drops bad values and keeps numbers typed into text filters as text', () => {
-    const s = locationListSearch.parse({ q: 4521, zip: 75074, state: 'TX', sort: 'nope', page: 0, size: 7 });
-    expect(withDefaults(s)).toEqual({ q: '4521', zip: '75074', sort: 'num', desc: true, page: 1, size: 50 });
+    const s = locationListSearch.parse({ state: 'TX', sort: 'nope', page: 0, size: 7 });
+    const typed = readLocationTyped({ q: 4521, zip: 75074 });
+    expect(withDefaults({ ...s, ...typed })).toEqual({
+      q: '4521',
+      zip: '75074',
+      sort: 'num',
+      desc: true,
+      page: 1,
+      size: 50,
+    });
   });
 });

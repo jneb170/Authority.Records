@@ -108,6 +108,28 @@ public sealed class Narrative : LockableAggregateRoot<Narrative>, IMultiTenant
         LockedByAgencyId = null;
     }
 
+    /// <summary>
+    /// Releases the edit lock when the supplement is submitted for review (1.1 PR 6): the submitter's own lock, or an
+    /// expired lock left behind. Refuses a live lock held by another user so their unsaved edits are not stranded.
+    /// </summary>
+    public void ReleaseLockOnReviewSubmit(Guid submitterUserId, TimeSpan lockTimeout)
+    {
+        if (IsLockedByAnother(submitterUserId, lockTimeout))
+        {
+            throw new DomainException(
+                "record.locked",
+                "This supplement is being edited by another user. It can't be submitted until they release it.");
+        }
+
+        if (!IsLocked)
+            return;
+
+        LockedByUserId   = null;
+        LockedAtUtc      = null;
+        LockedByAgencyId = null;
+        AddDomainEvent(new LockReleasedDomainEvent<Narrative>(Id, submitterUserId));
+    }
+
     public override void SoftDelete(Guid userId)
     {
         base.SoftDelete(userId);

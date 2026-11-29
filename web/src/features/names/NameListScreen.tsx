@@ -1,6 +1,7 @@
-// The name search: search-first (issue #211), with the newest names shown until a search is made. Filters, sort and
-// page live in the URL (routes.tsx); the server filters, sorts and pages (GET /api/v1/names, as the Blazor NameList).
-// The URL never carries an identifier: the list has no SSN, licence or FBI number filter (Documents/specs/web-names.md).
+// The name search: search-first (issue #211), with the newest names shown until a search is made. The code filters,
+// sort and page live in the URL; what is typed lives in the history entry's state (routes.tsx, listSearch.ts), so it is
+// never in an address. The server filters, sorts and pages (POST /api/v1/names/search, as the Blazor NameList). Neither
+// ever carries an identifier: the list has no SSN, licence or FBI number filter (Documents/specs/web-names.md).
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
@@ -17,8 +18,17 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { claimFocus } from '../../layout/focusHeading';
+import { typedSearchState } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { rememberNameSearch, seedLastName, type NameListSearch } from './listSearch';
+import {
+  nameTypedKeys,
+  rememberNameSearch,
+  seedLastName,
+  typedNameList,
+  typedNewName,
+  type NameListSearch,
+  type NameTypedSearch,
+} from './listSearch';
 import { displayNamesQuery, nameListQuery, NamePicklists, NameSort, type Name, type NameListParams } from './api';
 import {
   ageOn,
@@ -33,7 +43,16 @@ import { usePicklistOptions } from './picklists';
 import './notice';
 import styles from './names.module.css';
 
-export function NameListScreen({ params, search }: { params: NameListParams; search: NameListSearch }) {
+export function NameListScreen({
+  params,
+  search,
+  typed,
+}: {
+  /** The URL's and the typed search together. */
+  params: NameListParams;
+  search: NameListSearch;
+  typed: NameTypedSearch;
+}) {
   const navigate = useNavigate({ from: '/names' });
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
@@ -64,9 +83,9 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
       ].sort()
     : [];
   const { data: holderNames } = useQuery(displayNamesQuery(holderIds));
-  // A bookmarked or pasted address may still carry an identifier: it is not searched, and the screen says so rather
-  // than showing an earlier page or "no match" for a search that never ran.
-  const identifierInAddress = looksLikeIdentifier(params.q ?? '');
+  // A history entry kept by an older version may still carry an identifier: it is not searched, and the screen says so
+  // rather than showing an earlier page or "no match" for a search that never ran.
+  const identifierKept = looksLikeIdentifier(params.q ?? '');
 
   const filtersJson = JSON.stringify(filterValues(params));
   const applied = useRef<string | null>(null);
@@ -83,9 +102,12 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
   const deletedRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (deletedInState !== undefined)
-      void navigate({ search: (prev: NameListSearch) => prev, state: {}, replace: true }).then(() =>
-        claimFocus(deletedRef.current),
-      );
+      void navigate({
+        search: (prev: NameListSearch) => prev,
+        // The notice's state goes; the typed search stays.
+        state: (prev) => ({ typedSearch: prev.typedSearch }),
+        replace: true,
+      }).then(() => claimFocus(deletedRef.current));
   }, [deletedInState, navigate]);
   const searched = hasFilters(params);
 
@@ -94,21 +116,32 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
   }, []);
 
   // The profile's breadcrumb comes back to this search (listSearch.ts).
-  useEffect(() => rememberNameSearch(user.userId, search), [user.userId, search]);
+  useEffect(() => rememberNameSearch(user.userId, { search, typed }), [user.userId, search, typed]);
 
-  const update = (change: Partial<NameListParams>) =>
-    void navigate({ search: (prev: NameListSearch) => ({ ...prev, ...change }) });
-
-  // A new name starts from what was searched for, so it is not typed twice (never an identifier: there is none here).
-  const seed = {
-    last: params.q && !looksLikeIdentifier(params.q) ? seedLastName(params.q, params.type) : undefined,
-    type: params.type,
-    sex: params.sex,
-    race: params.race,
-    dob: params.dobFrom && params.dobFrom === params.dobTo ? params.dobFrom : undefined,
+  /** A change of the search: the typed fields into the history entry's state, the rest into the URL. */
+  const update = (change: Partial<NameListParams>) => {
+    const isTyped = ([k]: [string, unknown]) => (nameTypedKeys as string[]).includes(k);
+    const typedChange = Object.fromEntries(Object.entries(change).filter(isTyped)) as NameTypedSearch;
+    const inAddress = Object.fromEntries(Object.entries(change).filter((e) => !isTyped(e))) as Partial<NameListParams>;
+    void navigate({
+      search: (prev: NameListSearch) => ({ ...prev, ...inAddress }),
+      // A change with no typed field (a sort, a page) keeps the typed search as it is.
+      state: typedSearchState(
+        typedNameList,
+        Object.keys(typedChange).length > 0 ? { ...typed, ...typedChange } : undefined,
+      ),
+    });
   };
+
+  // A new name starts from what was searched for, so it is not typed twice (never an identifier: there is none here):
+  // the codes in its URL, the typed last name and date of birth in its history entry's state.
+  const seed = { type: params.type, sex: params.sex, race: params.race };
+  const seedTyped = typedSearchState(typedNewName, {
+    last: params.q && !looksLikeIdentifier(params.q) ? seedLastName(params.q, params.type) : undefined,
+    dob: params.dobFrom && params.dobFrom === params.dobTo ? params.dobFrom : undefined,
+  });
   const bindings = useShortcuts({
-    new: canCreate ? () => void navigate({ to: '/names/new', search: seed }) : undefined,
+    new: canCreate ? () => void navigate({ to: '/names/new', search: seed, state: seedTyped }) : undefined,
   });
 
   const columns: DataColumn<Name>[] = [
@@ -184,7 +217,7 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
         meta="Find a person or business before you enter one."
         actions={
           canCreate && (
-            <Link className={styles.primaryLink} to="/names/new" search={seed}>
+            <Link className={styles.primaryLink} to="/names/new" search={seed} state={seedTyped}>
               <Plus aria-hidden="true" />
               New name
               {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
@@ -202,8 +235,8 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
-      {/* Remounted only when the URL's filters change from outside the form (Back, Forward, a link), so it shows the
-          filters of the search they restore; the form's own Search keeps it, its focus and its open Refine. */}
+      {/* Remounted only when the search changes from outside the form (Back, Forward, a link), so it shows the filters
+          of the search they restore; the form's own Search keeps it, its focus and its open Refine. */}
       <SearchForm
         key={formKey}
         params={params}
@@ -212,9 +245,9 @@ export function NameListScreen({ params, search }: { params: NameListParams; sea
           update({ ...f, page: 1 });
         }}
       />
-      {identifierInAddress ? (
+      {identifierKept ? (
         <StatusMessage kind="warning" title="Not searched">
-          The address holds what looks like an SSN or a license number, not a name. To find someone by one, use the
+          The search holds what looks like an SSN or a license number, not a name. To find someone by one, use the
           classic view.
         </StatusMessage>
       ) : error ? (
@@ -388,9 +421,8 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const found: Partial<Record<string, string>> = {};
-    // An identifier typed into the name box would go into the address, which browser history and proxy logs keep
-    // (spec, "Name search"). Business names may hold digits (7-Eleven, Route 66 Diner); an identifier's run of them
-    // may not be a name.
+    // An identifier is not a name: it is searched on its own route, in the classic view (spec, "Name search").
+    // Business names may hold digits (7-Eleven, Route 66 Diner); an identifier's run of them may not be a name.
     if (looksLikeIdentifier(q))
       found.q = 'That looks like an SSN or a license number. To find someone by one, use the classic view.';
     const ageError = 'A whole number from 0 to 120.';

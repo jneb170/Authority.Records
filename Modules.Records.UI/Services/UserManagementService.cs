@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -292,6 +293,8 @@ public sealed class UserManagementService(
                     ClientAddress = origin.ClientAddress,
                     SessionId = origin.SessionId,
                     RequestName = "UserManagement.AssignRoles",
+                    // Joined to the administration call that gave the role, as its Account rows are (roadmap 1.4).
+                    CorrelationId = AccountAuditContext.Current?.CorrelationId,
                     Message = $"Role {string.Join(", ", roles)} given with restricted access the administrator does not hold "
                               + $"({string.Join(", ", permissions)}), under D27's Warn mode.",
                     Payload = System.Text.Json.JsonSerializer.Serialize(new { targetUserId, roles, permissions }),

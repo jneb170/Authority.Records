@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -16,7 +17,9 @@ namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 /// <summary>
 /// The incident's NIBRS report: its administrative, offense, victim, offender and arrestee
 /// segments, the problems the NIBRS check finds, and what the linked charges suggest. Arrestee
-/// details are shown only to a reader who may open the arrests and citations behind them.
+/// details are shown only to a reader who may open the arrests and citations behind them. Its
+/// report status (roadmap 1.2, section 5) is recomputed live with the current fingerprint, so a
+/// missed event cannot show a wrong state here.
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
@@ -31,7 +34,8 @@ public sealed record IncidentNibrsDto(
     IReadOnlyList<IncidentChargeNibrs> Charges,
     IncidentNibrsAdministrativeDto Administrative,
     IReadOnlyList<IncidentArresteeDto> Arrestees,
-    IncidentNibrsTexasDto? Texas = null)
+    IncidentNibrsTexasDto? Texas = null,
+    NibrsReportStatusDto? ReportStatus = null)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == NibrsFindingSeverity.Warning);
@@ -89,7 +93,7 @@ public sealed record IncidentTexasSexOffenseDto(Guid Id, string Label, TexasSexO
 
 public sealed record IncidentOffenseDto(Guid Id, string OffenseCode, string OffenseName, string CrimeAgainst, IncidentOffenseDetails Details);
 
-/// <param name="NameDisplay">"LAST, FIRST" of the linked name, or null.</param>
+/// <param name="NameDisplay">"LAST, FIRST" of the linked name, or null (also for a reader without <c>name.read</c>).</param>
 public sealed record IncidentVictimDto(
     Guid Id,
     int SequenceNumber,
@@ -133,8 +137,11 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 .Select(n => new { n.Id, n.RecordNumber, n.LastOrBusinessName, n.FirstName, n.MergedIntoNameId })
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
 
+        // The linked person's name and record number are master name index data: a reader without name.read sees the
+        // segment's own descriptors but not who it is, as the arrest views decide (ArrestDtoMapper).
+        var canReadNames = db.Access.CanReadNames;
         (string? Display, long? Number) NameOf(Guid? id) =>
-            id is { } key && names.TryGetValue(key, out var n)
+            canReadNames && id is { } key && names.TryGetValue(key, out var n)
                 ? (string.IsNullOrWhiteSpace(n.FirstName) ? n.LastOrBusinessName : $"{n.LastOrBusinessName}, {n.FirstName}", n.RecordNumber)
                 : (null, null);
 
@@ -204,8 +211,23 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             texas = new IncidentNibrsTexasDto(TexasFamilyViolence.Evaluate(incident), lines, offers);
         }
 
+        // The report status, recomputed live against the full context (the report is the agency's). Its fingerprint
+        // hashes every segment, the arrestees' DE 47 to 52 included, so a reader could test guesses of data they may not
+        // see against it: it, and a change summary naming the Arrestee segment, go only to a reader who holds
+        // nibrs.report and may open every arrestee. Everyone else gets the status.
+        var state = await db.NibrsReportStates.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.JurisdictionId == incident.JurisdictionId && s.AgencyId == incident.AgencyId
+                                      && s.SourceKind == NibrsReportSourceKind.Incident
+                                      && s.SourceId == incident.Id && s.ReportType == NibrsReportType.GroupAIncident, cancellationToken);
+        var full = reader.HasPermission(Permissions.NibrsReport)
+                   && context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader));
+        var reportStatus = NibrsReportStatusDto.From(NibrsReportSourceKind.Incident, incident.Id, NibrsReportType.GroupAIncident,
+            NibrsReportSources.Assess(incident, context), state,
+            // An incident's not-reported reasons are its own (voided, a draft, no Group A offense).
+            new NibrsReportDisclosure(Fingerprint: full, ReasonDetail: true, Arrestees: full));
+
         return new IncidentNibrsDto(incident.Id, offenses, victims, offenders, findings, charges, administrative,
-            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas);
+            NibrsArresteeViews.ForIncident(context.ArresteeList, reader), texas, reportStatus);
     }
 
     private static string Period(IncidentChargeNibrs charge) => (charge.EffectiveFrom, charge.EffectiveTo) switch

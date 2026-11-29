@@ -239,6 +239,11 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var generic = await Send(new CreateProtectionOrderCommand(details with { TypeId = options.Types.Single(t => t.Value == "FINAL").Id },
             new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(3650))));
         Assert.Empty(generic.Advisories);
+
+        // Nor is it told to confirm in a Texas system: NCIC only, where the state's system is not on file.
+        var sentence = (await Send(new GetProtectionOrderByIdQuery(generic.Id)))!.StatusSentence;
+        Assert.DoesNotContain("TCIC", sentence);
+        Assert.EndsWith("Per this agency's records: confirm in NCIC before acting.", sentence);
     }
 
     [Fact]
@@ -676,7 +681,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: created.RecordNumber)))).Items;
         Assert.NotEmpty(rows);
         Assert.All(rows, r => Assert.Equal("ProtectionOrder", r.RecordType));
-        Assert.Contains(rows, r => r.NavigationUrl == $"/app/protection-orders/{created.RecordNumber}");
+        Assert.Contains(rows, r => r.NavigationUrl == $"/app/protection-orders/by-number/{created.RecordNumber}");
 
         ActWith(new HashSet<string>(command.Where(p => p != Permissions.ProtectionOrderRead)));
         rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: "ProtectionOrder")))).Items;
@@ -907,5 +912,53 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         ActWith(RecordsClerk);
         var confidential = (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!;
         Assert.Contains(HiddenStreet.ToUpperInvariant(), Assert.Single(confidential.ServicePlaces).Place);
+    }
+
+    [Fact]
+    public async Task The_served_filter_agrees_with_the_orders_service_state()
+    {
+        var restrained = await CreateNameAsync("Roe", "Served");
+        var victim = await CreateNameAsync("Doe", "Served");
+        var today = AgencyToday();
+        ProtectionOrderServiceInput Served(Guid? modificationId = null) =>
+            new(modificationId, ProtectionOrderServiceOutcome.Served, today, ServedByUserId: UserA);
+
+        var nothing = await CreateOrderAsync(restrained, victim);
+        var attempted = await CreateOrderAsync(restrained, victim);
+        var served = await CreateOrderAsync(restrained, victim);
+        var modified = await CreateOrderAsync(restrained, victim);
+        var modifiedServed = await CreateOrderAsync(restrained, victim);
+        var withdrawn = await CreateOrderAsync(restrained, victim);
+        var modificationWithdrawn = await CreateOrderAsync(restrained, victim);
+
+        ActWith(RecordsClerk);
+        await Send(new RecordProtectionOrderServiceCommand(attempted.Id, new(null, ProtectionOrderServiceOutcome.NotServed, today, ServedByText: "Constable")));
+        await Send(new RecordProtectionOrderServiceCommand(served.Id, Served()));
+        foreach (var id in new[] { modified.Id, modifiedServed.Id })
+        {
+            await Send(new RecordProtectionOrderServiceCommand(id, Served()));
+            var modification = await Send(new RecordProtectionOrderModificationCommand(id, new(today, today, ProtectionOrderSource.CourtOrClerk, Summary: "Distance raised")));
+            if (id == modifiedServed.Id)
+                await Send(new RecordProtectionOrderServiceCommand(id, Served(modification)));
+        }
+        // The original served, then a modification recorded and withdrawn: the original is the version again, so served.
+        await Send(new RecordProtectionOrderServiceCommand(modificationWithdrawn.Id, Served()));
+        var mistaken = await Send(new RecordProtectionOrderModificationCommand(modificationWithdrawn.Id,
+            new(today, today, ProtectionOrderSource.CourtOrClerk, Summary: "Entered on the wrong order")));
+        await Send(new WithdrawProtectionOrderModificationCommand(modificationWithdrawn.Id, mistaken, "Wrong order"));
+        var entry = await Send(new RecordProtectionOrderServiceCommand(withdrawn.Id, Served()));
+        await Send(new WithdrawProtectionOrderServiceCommand(withdrawn.Id, entry, "Wrong order"));
+
+        async Task<HashSet<Guid>> ListAsync(bool servedOnly) => (await Send(new GetProtectionOrdersPageQuery(NameId: victim, Served: servedOnly)))
+            .Items.Select(o => o.Id).ToHashSet();
+        var all = new[] { nothing, attempted, served, modified, modifiedServed, withdrawn, modificationWithdrawn };
+        var states = new Dictionary<Guid, ProtectionOrderServiceState>();
+        foreach (var order in all)
+            states[order.Id] = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.ServiceState;
+
+        Assert.Equal(all.Where(o => states[o.Id] == ProtectionOrderServiceState.Served).Select(o => o.Id).ToHashSet(), await ListAsync(true));
+        Assert.Equal(all.Where(o => states[o.Id] != ProtectionOrderServiceState.Served).Select(o => o.Id).ToHashSet(), await ListAsync(false));
+        Assert.Equal(new HashSet<Guid> { served.Id, modifiedServed.Id, modificationWithdrawn.Id }, await ListAsync(true));
+        Assert.Equal(ProtectionOrderServiceState.ModificationNotServed, states[modified.Id]);
     }
 }

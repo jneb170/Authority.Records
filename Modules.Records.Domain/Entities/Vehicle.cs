@@ -97,6 +97,7 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
     public const int EarliestModelYear = 1900;
 
     private readonly List<VehiclePlate> _plates = [];
+    private readonly List<VehiclePersonLink> _personLinks = [];
 
     public Guid JurisdictionId { get; private set; }
 
@@ -141,6 +142,9 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
     public string? Features { get; private set; }
 
     public IReadOnlyList<VehiclePlate> Plates => _plates;
+
+    /// <summary>The people linked to the vehicle: owners, lienholders, lessees, known users (D5).</summary>
+    public IReadOnlyList<VehiclePersonLink> PersonLinks => _personLinks;
 
     public Guid? DeletedBy { get; private set; }
     public DateTime? DeletedAtUtc { get; private set; }
@@ -270,6 +274,61 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
         AddDomainEvent(new VehiclePlateRemovedDomainEvent(Id, plate.Id, context.UserId));
     }
 
+    /// <summary>
+    /// Links a person in the name index to the vehicle (D5). One current link per person and role. The caller has
+    /// checked that the name is visible, not merged away and not deleted, and that any source report is the caller's.
+    /// </summary>
+    public VehiclePersonLink LinkPerson(VehiclePersonLinkDetails details, IModificationContext context, Guid agencyId, DateTime today)
+    {
+        ArgumentNullException.ThrowIfNull(details);
+        EnsureCanModify(context);
+
+        var link = VehiclePersonLink.Create(Id, JurisdictionId, details, context.UserId, agencyId, today);
+        if (link.IsCurrent && _personLinks.Any(l => l.IsCurrent && l.NameId == link.NameId && l.Role == link.Role))
+            throw new DomainException("vehicle.person.duplicate", "This person is already linked to the vehicle in that role.");
+
+        _personLinks.Add(link);
+        AddDomainEvent(new VehiclePersonLinkedDomainEvent(Id, link.Id, link.NameId, link.Role, context.UserId));
+        return link;
+    }
+
+    /// <summary>Records the day a person stopped holding the role.</summary>
+    public void EndPersonLink(Guid linkId, DateTime toDate, IModificationContext context, DateTime today)
+    {
+        EnsureCanModify(context);
+        var link = FindPersonLink(linkId);
+        link.End(toDate, today);
+        AddDomainEvent(new VehiclePersonLinkEndedDomainEvent(Id, link.Id, context.UserId));
+    }
+
+    /// <summary>Takes a link entered in error off the vehicle. The row is kept, with who and when.</summary>
+    public void RemovePersonLink(Guid linkId, IModificationContext context)
+    {
+        EnsureCanModify(context);
+        var link = FindPersonLink(linkId);
+        if (link.IsRemoved)
+            return;
+
+        link.MarkRemoved(context.UserId);
+        AddDomainEvent(new VehiclePersonLinkRemovedDomainEvent(Id, link.Id, context.UserId));
+    }
+
+    /// <summary>
+    /// Moves a link from one name to another, for a name merge or unmerge (D5). Needs no lock: a details save never
+    /// writes the links, so whoever holds the vehicle open cannot put the old name back.
+    /// </summary>
+    public void MovePersonLink(Guid linkId, Guid fromNameId, Guid toNameId, Guid? mergeId, Guid userId)
+    {
+        var link = FindPersonLink(linkId);
+        NameLinkRules.EnsureMove(link.NameId, fromNameId, toNameId, "vehicle person link");
+        link.MoveToName(toNameId);
+        AddDomainEvent(new VehiclePersonLinkMovedDomainEvent(Id, link.Id, fromNameId, toNameId, mergeId, userId));
+    }
+
+    /// <summary>Whether moving the link to <paramref name="nameId"/> would give that person the same role twice while both are current.</summary>
+    public bool HasCurrentPersonLink(Guid nameId, string role, Guid exceptLinkId) =>
+        _personLinks.Any(l => l.Id != exceptLinkId && l.IsCurrent && l.NameId == nameId && l.Role == role);
+
     /// <summary>The plates not removed and not ended, newest first.</summary>
     /// <remarks>A plate with no from date counts from the day it was recorded: that is when it was known to be on.</remarks>
     public IReadOnlyList<VehiclePlate> GetCurrentPlates() =>
@@ -325,6 +384,10 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
         DeletedAtUtc = null;
         AddDomainEvent(new VehicleRestoredDomainEvent(Id, userId));
     }
+
+    private VehiclePersonLink FindPersonLink(Guid linkId) =>
+        _personLinks.FirstOrDefault(l => l.Id == linkId)
+        ?? throw new DomainException("vehicle.person.not-found", "The person link is not on this vehicle.");
 
     private VehiclePlate FindPlate(Guid plateId) =>
         _plates.FirstOrDefault(p => p.Id == plateId)

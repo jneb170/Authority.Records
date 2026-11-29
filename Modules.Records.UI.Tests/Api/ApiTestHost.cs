@@ -191,6 +191,56 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
             db.AuditLogReadModels.Where(a => a.UserId == userId).OrderBy(a => a.OccurredOnUtc));
     }
 
+    /// <summary>Test check only: how many audit rows, of any user or agency, carry <paramref name="text"/> in their message or payload.</summary>
+    public async Task<long> AuditRowsContainingAsync(string text)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM AuditTrailEntries WHERE instr(Message, $text) > 0 OR instr(Payload, $text) > 0";
+        command.Parameters.AddWithValue("$text", text);
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    /// <summary>
+    /// Test arrangement only: sends a MediatR request as <paramref name="account"/> would through <c>/api</c>, for a step
+    /// no route sends yet (a NIBRS offense or an arrest's NIBRS fields, whose routes come with roadmap 1.2 PR 6b): in a
+    /// request scope of its own whose HTTP context is an API request carrying the account's principal (from the app's
+    /// claims factory), so the tenant, the user and the whole pipeline (permissions, validation, audit) are those of an
+    /// API request. The context is set before anything resolves the tenant provider, which is chosen per scope by path.
+    /// </summary>
+    public Task<T> SendAsAsync<T>(TestAccount account, MediatR.IRequest<T> request) => InApiScopeAsync(account, sender => sender.Send(request));
+
+    /// <inheritdoc cref="SendAsAsync{T}(TestAccount, MediatR.IRequest{T})"/>
+    public Task SendAsAsync(TestAccount account, MediatR.IRequest request) => InApiScopeAsync(account, async sender =>
+    {
+        await sender.Send(request);
+        return true;
+    });
+
+    private async Task<T> InApiScopeAsync<T>(TestAccount account, Func<MediatR.ISender, Task<T>> send)
+    {
+        using var scope = Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var accessor = services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
+        http.Request.Scheme = "https";
+        http.Request.Host = new Microsoft.AspNetCore.Http.HostString("localhost");
+        http.Request.Path = Modules.Records.UI.Api.ApiRoutes.V1 + "/test-arrangement";
+        accessor.HttpContext = http;
+        try
+        {
+            var users = services.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await users.FindByEmailAsync(account.Email) ?? throw new InvalidOperationException($"No account {account.Email}.");
+            http.User = await services.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(user);
+            return await send(services.GetRequiredService<MediatR.ISender>());
+        }
+        finally
+        {
+            accessor.HttpContext = null;
+        }
+    }
+
     /// <summary>Test check only: every sign-in row (roadmap 1.4), any agency or none, oldest first.</summary>
     public async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> AuthenticationRowsAsync()
     {
@@ -290,6 +340,46 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return item.Id;
     }
 
+    /// <summary>
+    /// Test arrangement only: adds a vehicle to the vehicle index as entered by <paramref name="agencyId"/> (the vehicle
+    /// API comes with roadmap 1.9 PR 5); its id. With no VIN it is the agency's only (1.9 D1).
+    /// </summary>
+    public async Task<Guid> AddVehicleAsync(Guid agencyId, string? vin, int? modelYear = 2003, string? makeCode = "HOND", string? model = "Accord")
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var vehicle = new Modules.Records.Domain.Entities.Vehicle(JurisdictionId, agencyId, new Modules.Records.Domain.Entities.VehicleDetails
+        {
+            VinState = vin is null ? Modules.Records.Domain.Common.VehicleVinStates.Unknown : Modules.Records.Domain.Common.VehicleVinStates.Known,
+            Vin = vin,
+            ModelYear = modelYear,
+            MakeCode = makeCode,
+            Model = model
+        });
+        db.Vehicles.Add(vehicle);
+        await db.SaveChangesAsync();
+        return vehicle.Id;
+    }
+
+    /// <summary>
+    /// Test arrangement only: makes a vehicle its entering agency's only (1.9 D1), as removing its last identifier would,
+    /// without the guards that refuse it while a shared item names it. For tests of what other agencies are shown.
+    /// </summary>
+    public async Task MakeVehicleUnidentifiedAsync(Guid vehicleId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Vehicles SET IsIdentified = 0 WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", vehicleId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
     /// <summary>Test arrangement only: makes one of an agency's picklists required on the record pages, as its admin page does.</summary>
     public async Task SetPicklistRequiredAsync(Guid agencyId, string picklistType)
     {
@@ -313,6 +403,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         command.CommandText = "SELECT Id FROM Arrests WHERE RecordNumber = $n";
         command.Parameters.AddWithValue("$n", recordNumber);
         return Guid.Parse((string)(await command.ExecuteScalarAsync())!);
+    }
+
+    /// <summary>Test check only: the SSN a name stores, which no answer carries in full.</summary>
+    public async Task<string?> StoredNameSsnAsync(Guid nameId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT SocialSecurityNumber FROM Names WHERE upper(Id) = upper($id)";
+        command.Parameters.AddWithValue("$id", nameId.ToString());
+        return await command.ExecuteScalarAsync() as string;
     }
 
     /// <summary>The SSN an arrest's arrestee snapshot stores, read from the table: what the API never answers in full.</summary>
@@ -456,6 +557,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         return (long)(await count.ExecuteScalarAsync())!;
     }
 
+    /// <summary>How many times a filing's packet was exported (the classic page, the JSON export and the PDF alike).</summary>
+    public async Task<long> FilingExportCountAsync(Guid filingId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM CaseFilingExports WHERE upper(FilingId) = upper($filing)";
+        command.Parameters.AddWithValue("$filing", filingId.ToString());
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
     /// <summary>The output log rows (1.7) an agency holds, of one output type.</summary>
     public async Task<long> RecordOutputCountAsync(Guid agencyId, string outputType, string outcome = "Completed")
     {
@@ -529,6 +641,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         await using var command = connection.CreateCommand();
         command.CommandText = "UPDATE Locations SET IsDeleted = 1 WHERE upper(Id) = upper($id)";
         command.Parameters.AddWithValue("$id", locationId.ToString());
+        Assert.Equal(1, await command.ExecuteNonQueryAsync());
+    }
+
+    /// <summary>Removes an arrest's snapshot of its person, as an older or imported arrest has none.</summary>
+    public async Task RemoveArrestSnapshotAsync(Guid arrestId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM ArrestNameSnapshots WHERE upper(ArrestId) = upper($id)";
+        command.Parameters.AddWithValue("$id", arrestId.ToString());
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
@@ -611,7 +734,7 @@ public sealed class ApiClient(HttpClient http) : IDisposable
     {
         var request = new HttpRequestMessage(method, url);
         if (body is not null)
-            request.Content = body as HttpContent ?? JsonContent.Create(body, options: Json);
+            request.Content = body as HttpContent ?? JsonContent.Create(body, options: Json); // a form upload sends its own content
         if (withToken && AntiforgeryToken is not null)
             request.Headers.Add("RequestVerificationToken", AntiforgeryToken);
         return Http.SendAsync(request);

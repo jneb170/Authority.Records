@@ -3,6 +3,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Cases.Commands.OpenCase;
@@ -27,16 +28,19 @@ public sealed class OpenCaseHandler(
 {
     public async Task<Guid> Handle(OpenCaseCommand request, CancellationToken cancellationToken)
     {
+        // The case follows its incident: one the caller cannot read is not found, case or no case (roadmap 1.3, 1.25
+        // slice D: a client sends the incident's id, which the case page took from the incident it showed).
+        var incident = await db.Incidents.AsNoTracking()
+            .WhereVisibleTo(db.Access)
+            .FirstOrDefaultAsync(i => i.Id == request.IncidentId, cancellationToken)
+            ?? throw new InvalidOperationException("Incident not found.");
+
         var existing = await db.Cases.AsNoTracking()
             .Where(c => c.IncidentId == request.IncidentId)
             .Select(c => (Guid?)c.Id)
             .FirstOrDefaultAsync(cancellationToken);
         if (existing is { } id)
             return id;
-
-        var incident = await db.Incidents.AsNoTracking()
-            .FirstOrDefaultAsync(i => i.Id == request.IncidentId, cancellationToken)
-            ?? throw new InvalidOperationException("Incident not found.");
 
         // A supervisor opening a case by hand is screening it; it waits in the queue for assignment.
         var opened = await CaseCommandSupport.OpenAsync(

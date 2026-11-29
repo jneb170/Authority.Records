@@ -96,6 +96,25 @@ internal static class AgencyScopeExtensions
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId);
 
+    /// <summary>
+    /// The active agency's NIBRS report states (roadmap 1.2) whose source record type the user can read: an incident's
+    /// report needs <c>incident.read</c>, a Group B report <c>arrest.read</c> or <c>citation.read</c>, as its source.
+    /// A report stays listed after its source is deleted, which is when the state must be asked to delete it.
+    /// </summary>
+    public static IQueryable<NibrsReportState> WhereVisibleTo(this IQueryable<NibrsReportState> query, RecordAccess access)
+    {
+        if (access.AgencyId == Guid.Empty || !(access.CanReadIncidents || access.CanReadArrests || access.CanReadCitations))
+            return query.Where(_ => false);
+
+        var incidents = access.CanReadIncidents;
+        var arrests = access.CanReadArrests;
+        var citations = access.CanReadCitations;
+        return query.Where(x => x.AgencyId == access.AgencyId
+                                && ((incidents && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Incident)
+                                    || (arrests && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Arrest)
+                                    || (citations && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Citation)));
+    }
+
     /// <summary>The active agency's public information requests, for users who can read the request log (roadmap 1.19).</summary>
     public static IQueryable<ReleaseRequest> WhereVisibleTo(this IQueryable<ReleaseRequest> query, RecordAccess access)
         => !access.CanReadRelease || access.AgencyId == Guid.Empty
@@ -145,6 +164,16 @@ internal static class AgencyScopeExtensions
     /// </summary>
     public static IQueryable<Name> ReadToDecide(this IQueryable<Name> query, RecordAccess access)
         => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
+
+    /// <summary>
+    /// The active agency's release copies, read only to decide (roadmap 1.19, D8): whether an issued copy under a request
+    /// withholds under an exception that needs a ruling, whatever incidents the caller can see.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Without an active agency: an empty read would look like no copy.</exception>
+    public static IQueryable<ReleaseCopy> ReadToDecide(this IQueryable<ReleaseCopy> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? throw new InvalidOperationException("Protections cannot be read without an active agency.")
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
     /// The active agency's victim pseudonyms in force or withdrawn, read only to decide a protection (roadmap 1.19):

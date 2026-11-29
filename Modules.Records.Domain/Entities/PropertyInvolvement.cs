@@ -159,7 +159,8 @@ public sealed class PropertyInvolvement : InvolvementLink
         DateTime? involvedOn,
         int sequenceNumber,
         int itemNumber,
-        Guid linkedByUserId)
+        Guid linkedByUserId,
+        Vehicle? vehicle = null)
         : base(jurisdictionId, agencyId, ownerType, ownerId, roleId, involvedOn, sequenceNumber, linkedByUserId)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -168,7 +169,7 @@ public sealed class PropertyInvolvement : InvolvementLink
 
         PropertyItemId = item.Id;
         ItemNumber = itemNumber;
-        Snapshot = ReportPropertySnapshot.Of(item, linkedByUserId);
+        Snapshot = ReportPropertySnapshot.Of(item, linkedByUserId, vehicle);
         RaiseLinked();
     }
 
@@ -229,16 +230,17 @@ public sealed class PropertyInvolvement : InvolvementLink
 
     /// <summary>
     /// Replaces the report's copy of the item with the item as it is now, for an item corrected
-    /// while the report was still being written. The caller decides whether the report may change.
+    /// while the report was still being written. The caller decides whether the report may change. An item that
+    /// names a vehicle takes the vehicle's identity from <paramref name="vehicle"/> as the caller sees it (D24).
     /// </summary>
-    public void RefreshSnapshot(PropertyItem item, Guid userId)
+    public void RefreshSnapshot(PropertyItem item, Guid userId, Vehicle? vehicle = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         EnsureStillLinked();
         if (item.Id != PropertyItemId)
             throw new DomainException("report.property.snapshot", "The property item is not the one on the report.");
 
-        Snapshot = ReportPropertySnapshot.Of(item, userId);
+        Snapshot = ReportPropertySnapshot.Of(item, userId, vehicle);
         AddDomainEvent(new ReportPropertySnapshotRefreshedDomainEvent(Id, PropertyItemId, OwnerType, OwnerId, userId));
     }
 

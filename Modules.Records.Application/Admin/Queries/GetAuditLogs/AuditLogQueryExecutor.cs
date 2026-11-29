@@ -229,9 +229,11 @@ internal static class AuditLogQueryExecutor
             ids,
             cancellationToken);
 
-        // Protection orders (roadmap 1.18): an agency record, so the agency filter keeps another agency's out.
+        // Protection orders (roadmap 1.18): an agency record, so the agency filter keeps another agency's out, and the
+        // soft-delete filter a deleted one: a deleted order is for holders of protection-order.delete only (1.3, D30),
+        // whom this search cannot yet tell apart. Its rows are still found by type, user and date.
         await AddAggregateIdsAsync(
-            db.ProtectionOrders.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            db.ProtectionOrders
                 .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
             ids,
             cancellationToken);
@@ -360,7 +362,7 @@ internal static class AuditLogQueryExecutor
             ids => Visible(db.ProtectionOrders, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
-            "/app/protection-orders/",
+            "/app/protection-orders/by-number/",
             links,
             cancellationToken);
 

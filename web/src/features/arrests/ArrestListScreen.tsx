@@ -1,6 +1,7 @@
-// The arrest list: filters, sort and page live in the URL (listSearch.ts), the server filters, sorts and pages
-// (GET /api/v1/arrests, as ArrestList.razor does), and each row opens the arrest
-// (Documents/specs/web-arrests.md, "List").
+// The arrest list: the status and date filters, sort and page live in the URL (listSearch.ts); the suspect's name lives
+// in the history entry's state (components/typedSearch.ts), so a name is never in an address and Back still restores
+// it. The server filters, sorts and pages (POST /api/v1/arrests/search, as ArrestList.razor does), and each row opens
+// the arrest (Documents/specs/web-arrests.md, "List").
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
@@ -18,6 +19,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
+import { sameBurst, typedSearchState, useTypedSearch } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import {
   ArrestSort,
@@ -28,7 +30,7 @@ import {
   type ArrestListParams,
 } from './api';
 import { restoreArrest } from './lifecycle';
-import { statusOptions } from './listSearch';
+import { readArrestTyped, statusOptions, typedArrestList as typedList } from './listSearch';
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
 import { formatWallClock } from './wallClock';
 import styles from './arrests.module.css';
@@ -36,8 +38,10 @@ import styles from './arrests.module.css';
 /** How long typing pauses before the suspect filter applies, as the classic list's Debouncer.TypingPause (300 ms). */
 const typingPauseMs = 300;
 
-export function ArrestListScreen({ params }: { params: ArrestListParams }) {
+export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }) {
   const navigate = useNavigate({ from: '/arrests' });
+  const typed = readArrestTyped(useTypedSearch(typedList));
+  const params: ArrestListParams = { ...inUrl, q: safeNameTerm(typed.q) };
   const user = useCurrentUser();
   const { data: settings, error: settingsError } = useAgencySettings();
   const { data, error, isFetching } = useQuery(arrestListQuery(params));
@@ -51,8 +55,15 @@ export function ArrestListScreen({ params }: { params: ArrestListParams }) {
     document.title = 'Arrests — Authority Records';
   }, []);
 
-  const update = (change: Partial<ArrestListParams>, replace = false) =>
-    void navigate({ search: (prev: Partial<ArrestListParams>) => ({ ...prev, ...change }), replace });
+  /** A change of the list: `q` into the history entry's state (when it is part of the change), the rest into the URL. */
+  const update = (change: Partial<ArrestListParams>, replace = false) => {
+    const { q, ...inAddress } = change;
+    void navigate({
+      search: (prev: Partial<ArrestListParams>) => ({ ...prev, ...inAddress }),
+      state: typedSearchState(typedList, 'q' in change ? { q } : undefined),
+      replace,
+    });
+  };
 
   const bindings = useShortcuts({
     new: canCreate ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
@@ -150,8 +161,8 @@ export function ArrestListScreen({ params }: { params: ArrestListParams }) {
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
-      {/* Keyed on the URL's other filters, so Back and Forward show the filters of the list they restore; the suspect
-          text follows the URL inside, so typing is never interrupted. */}
+      {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore; the suspect text
+          follows the history entry inside, so typing is never interrupted. */}
       <Filters
         key={JSON.stringify([params.status, params.from, params.to])}
         params={params}
@@ -207,7 +218,7 @@ function Filters({
   onApply,
 }: {
   params: ArrestListParams;
-  /** `replace`: the URL entry is replaced rather than pushed (a later pause in the same burst of typing). */
+  /** `replace`: the history entry is replaced rather than pushed (a later pause in the same burst of typing). */
   onApply: (f: FilterValues, replace: boolean) => void;
 }) {
   const [values, setValues] = useState<FilterValues>({
@@ -216,35 +227,40 @@ function Filters({
     from: params.from,
     to: params.to,
   });
-  // The suspect text this form last asked the URL for, and whether that came from a pause in typing: the URL answers
-  // asynchronously, so only a value it did not ask for (Back, Forward, a link) replaces what is in the box.
-  const [asked, setAsked] = useState<{ q: string | undefined; byPause: boolean }>({ q: params.q, byPause: false });
+  // The suspect text this form last asked for, whether that came from a pause in typing, and when: the history entry
+  // answers asynchronously, so only a value it did not ask for (Back, Forward) replaces what is in the box.
+  const [asked, setAsked] = useState<{ q: string | undefined; byPause: boolean; at: number }>({
+    q: params.q,
+    byPause: false,
+    at: 0,
+  });
   const blockedTerm = looksLikeIdentifier(values.q);
   const apply = (v: FilterValues) => {
     const next = { ...v, q: safeNameTerm(v.q) };
-    setAsked({ q: next.q, byPause: false });
+    setAsked({ q: next.q, byPause: false, at: 0 });
     onApply(next, false);
   };
 
-  // Adjusting state while rendering, not in an effect: Back and Forward show the URL's suspect text.
+  // Adjusting state while rendering, not in an effect: Back and Forward show the entry's suspect text.
   const [seenQ, setSeenQ] = useState(params.q);
   if (params.q !== seenQ) {
     setSeenQ(params.q);
     if (params.q !== asked.q) {
-      setAsked({ q: params.q, byPause: false });
+      setAsked({ q: params.q, byPause: false, at: 0 });
       setValues((v) => ({ ...v, q: params.q }));
     }
   }
 
   // A pause in typing applies the suspect text alone; the other filters wait for Search. The first pause of a burst
-  // adds a history entry and the later ones replace it, so Back returns to the list before the search, not to each
-  // partial name.
+  // adds a history entry and the later ones in the same burst replace it, so Back returns to the list before the
+  // search, not to each partial name; a pause after the user has read the results starts a new entry (#365).
   useEffect(() => {
     const q = safeNameTerm(values.q);
     if (q === asked.q || blockedTerm) return;
     const timer = window.setTimeout(() => {
-      setAsked({ q, byPause: true });
-      onApply({ q, status: params.status, from: params.from, to: params.to }, asked.byPause);
+      const now = Date.now();
+      setAsked({ q, byPause: true, at: now });
+      onApply({ q, status: params.status, from: params.from, to: params.to }, sameBurst(asked, now));
     }, typingPauseMs);
     return () => window.clearTimeout(timer);
     // Only the typed text restarts the pause: onApply is a new function on every render of the list.
@@ -258,7 +274,7 @@ function Filters({
   const clear = () => {
     const empty = { q: undefined, status: undefined, from: undefined, to: undefined };
     setValues(empty);
-    setAsked({ q: undefined, byPause: false });
+    setAsked({ q: undefined, byPause: false, at: 0 });
     onApply(empty, false);
   };
   return (

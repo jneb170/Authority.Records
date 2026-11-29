@@ -8,18 +8,31 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import type { CurrentUser } from '../auth/session';
-import { landingEntry, requireRead } from './areas';
+import { homeRedirect, landingEntry, requireRead, switchedOffSentence, type SwitchedOffModule } from './areas';
+import { NotFoundScreen } from './NotFoundScreen';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const user = (...permissions: string[]) => ({ userId: 'u', permissions, roles: [] }) as unknown as CurrentUser;
+
+describe('homeRedirect', () => {
+  it('keeps a role with records.read on the home page, and sends any other to its first screen, never to /', () => {
+    expect(homeRedirect(user('records.read', 'incident.read'))).toBeUndefined();
+    expect(landingEntry(user('records.read', 'incident.read'))?.to).toBe('/');
+    expect(homeRedirect(user('incident.read', 'name.read'))).toBe('/incidents');
+    expect(homeRedirect(user('admin.picklists'))).toBeUndefined();
+    expect(homeRedirect(undefined)).toBeUndefined();
+  });
+});
 
 describe('landingEntry', () => {
   it('is the first screen of this app the user can read, in the menu order', () => {
     expect(landingEntry(user('incident.read', 'name.read'))?.to).toBe('/incidents');
     expect(landingEntry(user('name.read', 'location.read'))?.to).toBe('/names');
+    expect(landingEntry(user('case.read', 'citation.read'))?.to).toBe('/cases');
   });
 
   it('skips classic pages and is undefined when no screen here is readable', () => {
-    expect(landingEntry(user('case.read', 'citation.read'))).toBeUndefined();
+    expect(landingEntry(user('admin.picklists'))).toBeUndefined();
     expect(landingEntry(user())).toBeUndefined();
     expect(landingEntry(undefined)).toBeUndefined();
   });
@@ -27,7 +40,7 @@ describe('landingEntry', () => {
 
 describe('requireRead', () => {
   // The shell's routes: a layout with its own not-found view, and an area route that requires a read permission.
-  function show(permissions: string[]) {
+  function show(permissions: string[], switchedOffModules: SwitchedOffModule[] = []) {
     const root = createRootRoute({ component: Outlet });
     const layout = createRoute({
       getParentRoute: () => root,
@@ -37,23 +50,30 @@ describe('requireRead', () => {
           <Outlet />
         </div>
       ),
-      notFoundComponent: () => (
+      notFoundComponent: ({ data }) => (
         <div data-testid="layout">
-          <h1>Page not found</h1>
+          <NotFoundScreen data={data} />
         </div>
       ),
     });
     const area = createRoute({
       getParentRoute: () => layout,
       path: '/things',
-      beforeLoad: () => requireRead(user(...permissions), 'thing.read'),
+      beforeLoad: () =>
+        requireRead({ ...user(...permissions), switchedOffModules } as CurrentUser, 'thing.read', 'things'),
       component: () => <h1>Things</h1>,
     });
     const router = createRouter({
       routeTree: root.addChildren([layout.addChildren([area])]),
       history: createMemoryHistory({ initialEntries: ['/things'] }),
     });
-    render(<RouterProvider router={router} />);
+    const client = new QueryClient();
+    client.setQueryData(['session'], user(...permissions));
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
   }
 
   it('shows the screen to a user who can read it', async () => {
@@ -66,5 +86,51 @@ describe('requireRead', () => {
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
     expect(screen.getByTestId('layout')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Things' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a switched-off module', () => {
+  const things: SwitchedOffModule = { key: 'things', name: 'Things', dependsOn: null, dependsOnName: null };
+
+  function showOff(module: SwitchedOffModule) {
+    const root = createRootRoute({ component: Outlet });
+    const area = createRoute({
+      getParentRoute: () => root,
+      path: '/things',
+      beforeLoad: () =>
+        requireRead({ ...user(), switchedOffModules: [module] } as CurrentUser, 'thing.read', module.key),
+      component: () => <h1>Things</h1>,
+    });
+    root.update({ notFoundComponent: ({ data }) => <NotFoundScreen data={data} /> });
+    const router = createRouter({
+      routeTree: root.addChildren([area]),
+      history: createMemoryHistory({ initialEntries: ['/things'] }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('is named on the page instead of "Page not found"', async () => {
+    showOff(things);
+    expect(await screen.findByRole('heading', { name: 'Things is switched off' })).toBeInTheDocument();
+    expect(screen.getByText('Things is switched off for this agency.')).toBeInTheDocument();
+    expect(document.title).toBe('Things is switched off — Authority Records');
+  });
+
+  it('says on the page which module it needs, when that is the cause', async () => {
+    showOff({ key: 'things', name: 'Things', dependsOn: 'incidents', dependsOnName: 'Incidents' });
+    expect(await screen.findByRole('heading', { name: 'Things is switched off' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Things is switched off for this agency, because it needs Incidents, which is switched off.'),
+    ).toBeInTheDocument();
+  });
+
+  it('names the module it needs when that is the cause', () => {
+    expect(
+      switchedOffSentence({ key: 'cases', name: 'Cases', dependsOn: 'incidents', dependsOnName: 'Incidents' }),
+    ).toBe('Cases is switched off for this agency, because it needs Incidents, which is switched off.');
   });
 });

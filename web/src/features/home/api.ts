@@ -1,0 +1,38 @@
+// What the home page reads, only over routes /api/v1 already has (Documents/specs/web-home.md). Each read is made only
+// for a user whose role the route admits, so no one is sent a refusal; the server still decides who sees which record.
+import { queryOptions } from '@tanstack/react-query';
+import { api, unwrap } from '../../api/client';
+import type { components } from '../../api/schema.gen';
+
+export type ReviewQueueItem = components['schemas']['ReviewQueueItemDto'];
+
+/** Rows a review queue shows on the home page, as the classic ReviewQueuesSection (its total is shown beside it). */
+export const queueRows = 10;
+
+export const homeKeys = {
+  awaiting: ['incidents', 'reviews', 'awaiting', 'home'] as const,
+  returned: ['incidents', 'reviews', 'returned', 'home'] as const,
+};
+
+// Each queue is read again whenever the home page is shown (refetchOnMount 'always'): Back from a report just approved,
+// returned or resubmitted must not list it still for the cache's stale time.
+
+/** Reports waiting for review that this user may decide, oldest first (incident.approve). */
+export const awaitingReviewQuery = queryOptions({
+  queryKey: homeKeys.awaiting,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) =>
+    unwrap(() =>
+      api.GET('/api/v1/incidents/reviews/awaiting', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
+    ),
+});
+
+/** Reports returned to this user (as creator or last submitter), newest return first (incident.write). */
+export const returnedToMeQuery = queryOptions({
+  queryKey: homeKeys.returned,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) =>
+    unwrap(() =>
+      api.GET('/api/v1/incidents/reviews/returned', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
+    ),
+});

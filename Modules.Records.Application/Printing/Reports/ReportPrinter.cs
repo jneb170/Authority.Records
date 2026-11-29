@@ -158,6 +158,19 @@ internal sealed class ReportPrinter(
     }
 
     /// <summary>
+    /// The page header and footer of a public release copy (roadmap 1.19, D20): the agency and its logo, the public
+    /// marking in place of the internal-copy line, the agency (not a staff member) as the one who printed it, the
+    /// request it answers as the recipient, and never a juvenile marking (a copy concerning a juvenile is refused).
+    /// </summary>
+    public async Task<ReportHeader> PublicHeaderAsync(
+        RecordOutputLog.Reservation reservation, string marking, string recipient, CancellationToken cancellationToken)
+    {
+        var logo = await GetAgencyPrintLogoHandler.ReadAsync(db, storage, reservation.AgencyId, cancellationToken);
+        return new ReportHeader(Settings.HeaderText, logo?.Content, marking, reservation.DisplayNumber, Settings.HeaderText,
+            Time(reservation.AtUtc), recipient, ContainsJuvenile: false);
+    }
+
+    /// <summary>
     /// True when the person was under the adult age at the time: by their age then, else an estimated range by its top,
     /// else by a lone lower bound (someone entered as "about 12").
     /// </summary>
