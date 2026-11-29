@@ -222,3 +222,85 @@ adds buttons there: whichever merges second takes master first). Also `Documents
 
 **Owns:** the demo sign-in endpoint and its tests, and `scripts/demo-browser/check-deploy.js` and
 `scripts/demo-browser/lib.js` if their expectations change.
+
+## More Sonnet briefs (owner, 29 November: Sonnet sessions may run beyond four while they don't collide)
+
+## Brief H: second audit, the write flows (Sonnet 5.5, `medium`; no code)
+
+**Goal.** The first audit (`Documents/ui-demo-audit-2026-11.md`) walked reading only. Stakeholders
+will try to *do* things. Find what they would trip over.
+
+**Do.**
+- Start the demo with `scripts/run-local-demo.sh --fresh` and read the `run-demo` skill first: it
+  covers the per-visitor demo create quota and the accounts.
+- As a demo visitor, at desktop and phone width, in the React app (`/app/`):
+  - create an incident and save it;
+  - Modify it and save;
+  - add a person, a charge and property;
+  - submit it for review;
+  - create an arrest and a citation (one press);
+  - correct an issued citation;
+  - print an incident and a case report, and open the PDFs;
+  - export an incident list and open the CSV;
+  - open a case's steps.
+- On the classic incident page, look at the NIBRS section as a supervisor would.
+- Note validation messages, lock banners, error pages, slow steps, wording, and anything that loses
+  typed input.
+
+**Deliver.** `Documents/ui-demo-audit-writes-2026-11.md` in a docs-only PR, ranked as the first audit
+is: page, what is wrong, the fix, size, model and effort per `next-steps`. Send the conductor the PR
+number and the top five items.
+
+**Owns:** that file only.
+
+## Brief I: the classic home's mapped-events tile (Sonnet 5.5, `medium`)
+
+**Goal.** The first audit saw "Mapped events 0, past 24 hours" on the classic home (its item 8),
+which reads as an empty system.
+- `Modules.Records.UI/Services/HomeService.cs` `GetDefaultMapWindowAsync` already picks the
+  narrowest window with enough markers. So find out why the tile showed 0 for 24 hours.
+- Candidates: the first render before the map state loads (`Modules.Records.UI/Pages/Index.razor`,
+  `_mapWindowHours = 24` with `_mapMarkers` null), or the map being unavailable locally (no Google
+  Maps key).
+
+**Do.**
+- Reproduce it on a fresh local demo and fix the cause in the smallest way. For example, don't show a
+  count until the map state has loaded, and hide the tile when the map is unavailable.
+- Don't change which records are counted or the window logic, unless that is the cause; say which in
+  the PR.
+- Add or extend a test in `Modules.Records.UI.Tests`.
+
+**Owns:** `Modules.Records.UI/Pages/Index.razor`, `Modules.Records.UI/Services/HomeService.cs` and
+their tests.
+
+## Brief J: demo mugshots (Sonnet 5.5, `medium`; starts after Brief D merges)
+
+**Goal.** The React name page's photo card (#418) shows its empty state on the demo, because no demo
+name has a mugshot.
+
+**Do.**
+- Seed a few mugshots for demo names, through the existing mugshot storage and records
+  (`Modules.Records.Application/Mugshots`, `Mugshots:StoragePath`).
+- Images must be clearly synthetic: generated placeholder portraits, such as a silhouette with
+  initials and a "DEMO" mark, never photos of real people. Generate them in code, or commit small
+  generated PNGs.
+- Do it as an ensure step beside the other demo seeds (`Modules.Records.UI/Demo/`, registered in
+  `DemoDataset.cs` like `DemoNibrs.EnsureSafelyAsync`). It must be idempotent and work on an
+  existing database and uploads volume: a manual deploy doesn't reset the demo, and the nightly
+  reset moves uploads aside and reseeds.
+- Add an integration test that it is idempotent and that the photos appear on those names.
+
+**Owns:** a new demo seed file, its line in `DemoDataset.cs` (Brief D also adds one: take master
+first), any image assets, and its test.
+
+## Brief K: docs housekeeping (Sonnet 5.5, `medium`; last, after B, D, E, F merge)
+
+Do these, without changing any code:
+- Tick the spec checklists that merged work left stale: `Documents/specs/1.19-records-release.md`
+  PR 3b (merged as #372), the four boxes in `Documents/specs/read-model-order-safety.md`, and
+  anything else a merged PR completed (check `git log --merges` since 26 November against each
+  spec's Progress list).
+- Bring `Documents/rms-feature-roadmap.md`'s status lines up to date for the merges since then.
+- Mark this plan's briefs done with their PR numbers.
+
+**Owns:** `Documents/` Markdown only.
