@@ -1,0 +1,142 @@
+.mono {
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
+}
+
+.caseNum {
+  font-family: var(--record-number-font);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.summary {
+  display: block;
+  max-width: 28rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.warn {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-left: var(--space-2);
+}
+
+.flag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-radius: var(--status-radius);
+  font-family: var(--status-font);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--status-transform);
+  white-space: nowrap;
+}
+
+.flagDanger {
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+}
+
+.flagInfo {
+  background: var(--color-info-subtle);
+  color: var(--color-info);
+}
+
+.flagWarning {
+  background: var(--color-warning-subtle);
+  color: var(--color-text);
+}
+
+.flagNeutral {
+  background: var(--status-draft-bg);
+  color: var(--status-draft-fg);
+}
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.search > :first-child {
+  flex: 1 1 18rem;
+  max-width: 28rem;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.description {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}
+
+.listCard {
+  display: flex;
+  flex-direction: column;
+}
+
+.listCard > nav {
+  margin-top: var(--space-2);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.card {
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.cardTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-500);
+}
+
+.cardLead {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}
+
+.section {
+  margin-top: var(--space-6);
+}

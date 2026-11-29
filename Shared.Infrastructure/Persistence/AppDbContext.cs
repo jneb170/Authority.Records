@@ -104,6 +104,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<PropertyItem> PropertyItems => Set<PropertyItem>();
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();
+    public DbSet<VehiclePersonLink> VehiclePersonLinks => Set<VehiclePersonLink>();
+    public DbSet<VehicleStatusEntry> VehicleStatusEntries => Set<VehicleStatusEntry>();
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
@@ -122,10 +124,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CaseFilingPacket> CaseFilingPackets => Set<CaseFilingPacket>();
     public DbSet<CaseFilingExport> CaseFilingExports => Set<CaseFilingExport>();
     public DbSet<RecordOutput> RecordOutputs => Set<RecordOutput>();
+    public DbSet<NibrsReportState> NibrsReportStates => Set<NibrsReportState>();
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
+    public DbSet<ReleaseCopyFile> ReleaseCopyFiles => Set<ReleaseCopyFile>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
     public DbSet<PropertyInvolvement> PropertyInvolvements => Set<PropertyInvolvement>();
@@ -147,6 +151,19 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     public void Detach<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Detached;
+
+    /// <inheritdoc />
+    public void TouchConcurrencyToken(AggregateRoot entity)
+    {
+        // The event counter (Version), an ordinary column written back unchanged, is marked too, so the row always takes
+        // part in the save, whatever a provider does with a RowVersion-only change. On SQLite and PostgreSQL RowVersion is
+        // an application-filled token (UseApplicationRowVersions), so the save is one UPDATE ... WHERE RowVersion =
+        // @original carrying the new value UpdateRowVersions gives it. Both are concurrency columns, so the content
+        // version, "modified by" (AuditInterceptor.IsConcurrencyOnlyChange) and events stay.
+        var entry = Entry(entity);
+        entry.Property(nameof(AggregateRoot.Version)).IsModified = true;
+        entry.Property(nameof(AggregateRoot.RowVersion)).IsModified = true;
+    }
 
     public AppDbContext(
         DbContextOptions<AppDbContext> options, 
@@ -887,6 +904,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<NameDuplicateScanState>()
             .HasQueryFilter(c => c.JurisdictionId == CurrentTenantId);
 
+        // An issued release copy's file (roadmap 1.19): not an AggregateRoot, so it gets the jurisdiction and agency
+        // filters by hand, named as theirs are.
+        modelBuilder.Entity<ReleaseCopyFile>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ReleaseCopyFile>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
         // Who changed each incident report (roadmap 1.1): not an AggregateRoot, so it gets the jurisdiction and
         // agency filters of the incident it belongs to by hand, named as theirs are.
         modelBuilder.Entity<IncidentContributor>()
@@ -922,6 +946,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // A vehicle's plates are a child with no aggregate filters; they get the jurisdiction's by hand.
         modelBuilder.Entity<VehiclePlate>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, p => p.JurisdictionId == CurrentTenantId);
+        // So do its person links (D5).
+        modelBuilder.Entity<VehiclePersonLink>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
     }
 
 

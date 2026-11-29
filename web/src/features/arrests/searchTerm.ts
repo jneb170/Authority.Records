@@ -1,6 +1,6 @@
-// Search terms that must never travel in a URL. An SSN or licence number typed into a search box would be kept in
-// the browser's history, the address bar and the server's request logs; the Names API takes identifier searches as
-// a POST for the same reason (POST /api/v1/names/matches). Checks are by shape only, never the SSA's numbering rules
+// Search terms the arrest screens never send. The name searches now travel in POST bodies (#342), never in a URL, but
+// an SSN or licence number is still not searched here: a name search is no place for an identifier, and the search is
+// audited; the Names API takes identifier searches on its own route (POST /api/v1/names/matches). Checks are by shape only, never the SSA's numbering rules
 // (Documents/specs/web-arrests.md, "List").
 
 /**
@@ -23,12 +23,11 @@ export function looksLikeIdentifier(term: string | null | undefined): boolean {
   return looksLikeSsn(t) || /\d{5,}/.test(t) || (t.match(/\d/g)?.length ?? 0) >= 4;
 }
 
-/** A name search term to send and to put in the URL: undefined when blank or shaped like an identifier. */
+/** A name search term to send: undefined when blank or shaped like an identifier. */
 export function safeNameTerm(term: string | null | undefined): string | undefined {
   if (!term?.trim() || looksLikeIdentifier(term)) return undefined;
   return term;
 }
 
 /** What a name search box says when it keeps an identifier-shaped term back. */
-export const identifierNotSearched =
-  'Search by name. An SSN or licence number is never searched here, because it would be kept in the address.';
+export const identifierNotSearched = 'Search by name. An SSN or licence number is never searched here.';

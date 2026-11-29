@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.History;
 using Modules.Records.Domain.Entities;
 
@@ -123,28 +124,47 @@ internal static class NameProfileRules
             throw new InvalidOperationException(SocialSecurityNumberMessage);
     }
 
+    /// <summary>
+    /// A correction's item is on the name, before anything else about it is checked, so an item id that is not answers
+    /// as the domain answers it (<c>name.profile.notfound</c>), whatever the caller may read.
+    /// </summary>
+    public static void EnsureItemOnName(Guid? itemId, NameProfileItem? item, string kind)
+    {
+        if (itemId is not null && (item is null || item.IsRemoved))
+            throw new DomainException("name.profile.notfound",
+                $"That {NameProfileItemKinds.Describe(kind)} is not on this name, or it was removed.");
+    }
+
+    /// <param name="held">The locations the name already has at an address: kept without <c>location.read</c>. A newly
+    /// chosen one needs it (roadmap 1.3: a link needs its record's read permission, 1.25 PR 12a), and is refused as not
+    /// found.</param>
     public static async Task EnsureLocationExistsAsync(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
         Guid locationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<Guid>? held = null)
     {
         var jurisdictionId = tenantProvider.GetJurisdictionId();
-        if (!await db.Locations.AnyAsync(l => l.Id == locationId && l.JurisdictionId == jurisdictionId, cancellationToken))
+        if ((held?.Contains(locationId) != true && !db.Access.CanReadLocations)
+            || !await db.Locations.AnyAsync(l => l.Id == locationId && l.JurisdictionId == jurisdictionId, cancellationToken))
             throw new InvalidOperationException("Location record not found.");
     }
 
+    /// <param name="held">The businesses the name already lists as employers: kept without <c>name.read</c>. A newly
+    /// chosen one needs it (roadmap 1.3, 1.25 PR 12a), and is refused as the business not being in the index.</param>
     public static async Task EnsureBusinessNameAsync(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
         Guid? employerNameId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<Guid>? held = null)
     {
         if (employerNameId is not { } id)
             return;
 
         var jurisdictionId = tenantProvider.GetJurisdictionId();
-        if (!await db.Names.AnyAsync(
+        if ((held?.Contains(id) != true && !db.Access.CanReadNames) || !await db.Names.AnyAsync(
                 n => n.Id == id && n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && n.MergedIntoNameId == null,
                 cancellationToken))
             throw new InvalidOperationException("The employer must be a business in the name index.");

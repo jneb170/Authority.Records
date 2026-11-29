@@ -123,7 +123,11 @@ public sealed record ReleaseRequestDto(
     string Version,
     // Roadmap 1.19 PR 3a: the copies prepared under the request, of incidents the caller can see; null without
     // incident.read, never shown as none.
-    IReadOnlyList<Copies.ReleaseCopySummaryDto>? Copies = null);
+    IReadOnlyList<Copies.ReleaseCopySummaryDto>? Copies = null,
+    // D8: an issued copy withholds under a code that needs a ruling, and none is recorded as requested; the warning text.
+    string? RulingNeeded = null,
+    // D8: the ruling was requested after the law's date.
+    bool RulingRequestedLate = false);
 
 /// <summary>The agency's nonbusiness weekdays in a range, with why each is one, for the screens' date hints.</summary>
 [RequiresPermission(Permissions.ReleaseRead)]
@@ -342,7 +346,13 @@ public sealed class GetReleaseRequestHandler(
                 clock.DaysLeft, clock.Flag),
             found.Entries.OrderBy(e => e.AtUtc).Select(e => new ReleaseRequestEntryDto(
                 e.Kind, ReleaseRequests.EntryLabel(e.Kind, state), e.OnDate, e.Note, e.AtUtc, names.GetValueOrDefault(e.ByUserId))).ToList(),
-            incidentIds, state.PublicRecordsLawName, found.ContentVersion.ToString(), copies);
+            incidentIds, state.PublicRecordsLawName, found.ContentVersion.ToString(), copies,
+            found.RulingOutstanding(await db.ReleaseCopies.AsNoTracking().ReadToDecide(db.Access)
+                .AnyAsync(c => c.RequestId == found.Id && c.Status == ReleaseCopies.Issued && c.WithholdsUnderRuling, cancellationToken))
+                && state.HasPublicInformationAct
+                ? $"An issued copy withholds information under an exception that needs an Attorney General decision: request one by {found.StatutoryDueOn:MM/dd/yyyy} (Gov't Code 552.301(b))."
+                : null,
+            found.RulingRequestedLate);
     }
 }
 

@@ -1,6 +1,6 @@
-// The Locations list (Master Location Index): filters, sort and page live in the URL (routes.tsx), the server
-// filters, sorts and pages (GET /api/v1/locations, as the Blazor LocationList does since #130), and each row opens
-// the location. The index is the jurisdiction's, shared by its agencies (#118); the server decides what is listed.
+// The Locations list (Master Location Index): the state filter, sort and page live in the URL and the typed address
+// filters in the history entry's state (routes.tsx, listSearch.ts); the server filters, sorts and pages
+// (POST /api/v1/locations/search, as the Blazor LocationList does since #130), and each row opens the location. The index is the jurisdiction's, shared by its agencies (#118); the server decides what is listed.
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -17,6 +17,8 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { takeDeletedNotice } from './notices';
 import { SelectField, TextField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
+import { typedSearchState } from '../../components/typedSearch';
+import { locationTypedKeys, typedLocationList, type LocationTypedSearch } from './listSearch';
 import {
   LocationPicklists,
   LocationSort,
@@ -50,8 +52,23 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
     document.title = 'Locations — Authority Records';
   }, []);
 
-  const update = (change: Partial<LocationListParams>) =>
-    void navigate({ search: (prev: Partial<LocationListParams>) => ({ ...prev, ...change }) });
+  /** A change of the list: the typed filters into the history entry's state, the rest into the URL. */
+  const update = (change: Partial<LocationListParams>) => {
+    const isTyped = ([k]: [string, unknown]) => (locationTypedKeys as string[]).includes(k);
+    const typedChange = Object.fromEntries(Object.entries(change).filter(isTyped)) as LocationTypedSearch;
+    const inAddress = Object.fromEntries(
+      Object.entries(change).filter((e) => !isTyped(e)),
+    ) as Partial<LocationListParams>;
+    const typed: LocationTypedSearch = { q: params.q, city: params.city, zip: params.zip, place: params.place };
+    void navigate({
+      search: (prev: Partial<LocationListParams>) => ({ ...prev, ...inAddress }),
+      // A change with no typed field (the state, a sort, a page) keeps the typed search as it is.
+      state: typedSearchState(
+        typedLocationList,
+        Object.keys(typedChange).length > 0 ? { ...typed, ...typedChange } : undefined,
+      ),
+    });
+  };
 
   const bindings = useShortcuts({
     new: canCreate ? () => void navigate({ to: '/locations/new' }) : undefined,

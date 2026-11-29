@@ -304,9 +304,10 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
         bool incidentHasLinkedArrest,
         int openTaskCount,
         DateTime nowUtc,
-        int openFilingCount = 0)
+        int openFilingCount = 0,
+        Guid? expectedRequestId = null)
     {
-        var request = RequirePendingRequest();
+        var request = RequirePendingRequest(expectedRequestId);
         EnsureMayApprove(request.RequestedByUserId, approverUserId, selfApprovalAllowed);
         var text = NormalizeOptional(note);
 
@@ -328,9 +329,9 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
     /// Sends the waiting request back to the investigator with what still has to be done. The case
     /// stays as it is; they can ask again.
     /// </summary>
-    public void ReturnClosureRequest(string note, Guid byUserId, DateTime nowUtc)
+    public void ReturnClosureRequest(string note, Guid byUserId, DateTime nowUtc, Guid? expectedRequestId = null)
     {
-        var request = RequirePendingRequest();
+        var request = RequirePendingRequest(expectedRequestId);
         if (byUserId == request.RequestedByUserId)
             throw new DomainException("case.request.own", "This is your own request: withdraw it instead.");
 
@@ -366,9 +367,24 @@ public sealed class Case : AggregateRoot, IMultiTenant, IAgencyOwned
             Decide(pending, CaseClosureRequests.Withdrawn, byUserId, nowUtc, note);
     }
 
-    private CaseClosureRequest RequirePendingRequest()
-        => PendingClosureRequest
-           ?? throw new DomainException("case.request.none", "There is no suspension or closure request waiting on this case.");
+    private CaseClosureRequest RequirePendingRequest(Guid? expectedRequestId = null)
+    {
+        EnsurePendingRequestIs(expectedRequestId);
+        return PendingClosureRequest
+               ?? throw new DomainException("case.request.none", "There is no suspension or closure request waiting on this case.");
+    }
+
+    /// <summary>
+    /// A decision names the request it decides (1.25 slice D, the conductor's ruling): one read, then withdrawn and asked
+    /// again with another disposition, is not the one waiting, and approving or returning it is refused as a change
+    /// made since it was read (<see cref="RecordVersionConflictException"/>, the API's 409 <c>concurrency</c>), so a
+    /// supervisor never approves a request they did not see. Null names none (the demo seeder, older callers).
+    /// </summary>
+    public void EnsurePendingRequestIs(Guid? expectedRequestId)
+    {
+        if (expectedRequestId is { } id && PendingClosureRequest?.Id != id)
+            throw new RecordVersionConflictException("request");
+    }
 
     private void EnsureNoPendingRequest()
     {

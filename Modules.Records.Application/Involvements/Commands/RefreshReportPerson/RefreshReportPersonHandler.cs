@@ -19,6 +19,11 @@ public sealed class RefreshReportPersonHandler : IRequestHandler<RefreshReportPe
 
     public async Task Handle(RefreshReportPersonCommand request, CancellationToken cancellationToken)
     {
+        // The report's copy is replaced with the name record's details (roadmap 1.3, 1.25 slice F): a reader of names
+        // only, as the page's Refresh compares the copy with the record. Asked first, so the refusal is the same for any id.
+        if (!_dbContext.Access.CanReadNames)
+            throw new UnauthorizedAccessException($"You need {Permissions.NameRead} to refresh a person from the name index.");
+
         var involvement = await ReportPersonRules.FindAsync(_dbContext, request.InvolvementId, cancellationToken);
         await ReportPersonRules.EnsureReportMayChangeAsync(
             _dbContext, involvement.OwnerType, involvement.OwnerId, replacingCopy: true, cancellationToken);

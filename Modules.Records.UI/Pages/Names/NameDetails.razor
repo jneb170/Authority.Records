@@ -90,6 +90,7 @@ else if (_name is not null)
     <RecordDetailsTabs DetailsUrl="@DetailsTabUrl"
                        RelationshipsUrl="@RelationshipsTabUrl"
                        ActiveTab="Details" />
+    <NameProtectionOrders NameId="_name.Id" />
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />

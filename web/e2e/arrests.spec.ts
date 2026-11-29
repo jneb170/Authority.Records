@@ -101,34 +101,48 @@ function recordUrls(page: Page) {
   return urls;
 }
 
-test('the list filters and sorts in the URL, Back restores it, and an SSN is never searched', async ({ page }) => {
+test('the suspect name travels in a POST body and never in an address, Back restores it, and an SSN is never searched', async ({
+  page,
+}) => {
   const noErrors = watchForErrors(page);
   const urls = recordUrls(page);
+  const searches: { method: string; body: string }[] = [];
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/v1/arrests/search')
+      searches.push({ method: r.method(), body: r.postData() ?? '' });
+  });
   await signInAsVisitor(page);
   await openArrests(page);
 
   const suspect = page.getByRole('searchbox', { name: 'Suspect name contains' });
   await suspect.fill('Reyes');
-  await expect(page).toHaveURL(/q=Reyes/);
   await expect(page.locator('[role="row"][data-href]').first()).toContainText('Reyes');
+  // #342: the name is in the search's POST body, and in no URL, the page's or a request's.
+  expect(searches.some((s) => s.method === 'POST' && s.body.includes('Reyes'))).toBe(true);
+  expect(page.url()).not.toContain('Reyes');
+  expect(urls.filter((u) => /Reyes/.test(u))).toEqual([]);
 
   const arrested = page.getByRole('columnheader', { name: /Arrested at/ });
   await arrested.click();
   await expect(page).toHaveURL(/sort=arrestedat/);
   await expect(arrested).toHaveAttribute('aria-sort', /ascending|descending/);
+  await expect(page).not.toHaveURL(/Reyes/);
 
+  // Back restores the list with its search, which the history entry holds.
   await page.goBack();
   await expect(page).not.toHaveURL(/sort=arrestedat/);
   await expect(suspect).toHaveValue('Reyes');
+  await expect(page.locator('[role="row"][data-href]').first()).toContainText('Reyes');
 
   await suspect.fill('123-45-6789');
   await expect(page.getByText(/never searched here/)).toBeVisible();
   await page.getByRole('button', { name: 'Search' }).click();
   await expect(page).not.toHaveURL(/6789/);
   expect(urls.filter((u) => /6789/.test(u))).toEqual([]);
+  expect(searches.filter((s) => /6789/.test(s.body))).toEqual([]);
 
   await page.getByRole('button', { name: 'Clear' }).click();
-  await expect(page).not.toHaveURL(/q=/);
+  await expect(suspect).toHaveValue('');
   noErrors();
 });
 

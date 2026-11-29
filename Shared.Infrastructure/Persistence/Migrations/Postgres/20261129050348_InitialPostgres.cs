@@ -1084,6 +1084,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     LinkedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     LinkedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
                     IsSupplement = table.Column<bool>(type: "boolean", nullable: false),
+                    ReviewStatus = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false, defaultValue: "NotRequired"),
+                    ApprovedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ApprovedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    ApprovalWasSelf = table.Column<bool>(type: "boolean", nullable: false),
                     Version = table.Column<long>(type: "bigint", nullable: false),
                     CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
@@ -1147,6 +1151,47 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_Narratives", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "NibrsReportStates",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    SourceKind = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    SourceId = table.Column<Guid>(type: "uuid", nullable: false),
+                    SourceRecordNumber = table.Column<long>(type: "bigint", nullable: false),
+                    ReportType = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
+                    Status = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
+                    AcceptedProjection = table.Column<string>(type: "text", nullable: false),
+                    AcceptedProjectionVersion = table.Column<int>(type: "integer", nullable: false),
+                    AcceptedFingerprint = table.Column<string>(type: "character varying(80)", maxLength: 80, nullable: false),
+                    AcceptedOn = table.Column<DateOnly>(type: "date", nullable: false),
+                    AcceptedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    AcceptedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AcceptedReference = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    AcceptedOri = table.Column<string>(type: "character varying(9)", maxLength: 9, nullable: true),
+                    AcceptedNumber = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: false),
+                    AcceptedDate = table.Column<DateOnly>(type: "date", nullable: true),
+                    CurrentFingerprint = table.Column<string>(type: "character varying(80)", maxLength: 80, nullable: true),
+                    ChangedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ChangeSummary = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    DeletedOn = table.Column<DateOnly>(type: "date", nullable: true),
+                    DeletedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    DeletedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    Version = table.Column<long>(type: "bigint", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ModifiedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
+                    RowVersion = table.Column<byte[]>(type: "bytea", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_NibrsReportStates", x => x.Id);
                 });
 
             migrationBuilder.CreateTable(
@@ -1293,6 +1338,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     Caliber = table.Column<string>(type: "character varying(4)", maxLength: 4, nullable: true),
                     Color = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
                     Description = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
+                    VehicleId = table.Column<Guid>(type: "uuid", nullable: true),
                     IsLocked = table.Column<bool>(type: "boolean", nullable: false),
                     LockedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
                     CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
@@ -1303,55 +1349,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_PropertyItemReadModels", x => x.Id);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "PropertyItems",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uuid", nullable: false),
-                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
-                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
-                    RecordNumber = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("Npgsql:IdentitySequenceOptions", "'40000', '1', '', '', 'False', '1'")
-                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
-                    PropertyDescriptionCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: false),
-                    IsIdentifiable = table.Column<bool>(type: "boolean", nullable: false),
-                    ArticleTypeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
-                    Make = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    Model = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    SerialNumberState = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: false),
-                    SerialNumber = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
-                    SerialNumberAsMarked = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
-                    OwnerAppliedNumber = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
-                    OwnerAppliedNumberAsMarked = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
-                    Color = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    Size = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    Description = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
-                    GunTypeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
-                    GunMakeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
-                    Caliber = table.Column<string>(type: "character varying(4)", maxLength: 4, nullable: true),
-                    BarrelLength = table.Column<decimal>(type: "numeric(4,1)", precision: 4, scale: 1, nullable: true),
-                    Finish = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    Importer = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    DeletedBy = table.Column<Guid>(type: "uuid", nullable: true),
-                    DeletedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    LockedByAgencyId = table.Column<Guid>(type: "uuid", nullable: true),
-                    Version = table.Column<long>(type: "bigint", nullable: false),
-                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
-                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    ModifiedBy = table.Column<Guid>(type: "uuid", nullable: true),
-                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
-                    RowVersion = table.Column<byte[]>(type: "bytea", nullable: false),
-                    Status = table.Column<int>(type: "integer", nullable: false),
-                    LockedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
-                    LockedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    ContentVersion = table.Column<Guid>(type: "uuid", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_PropertyItems", x => x.Id);
                 });
 
             migrationBuilder.CreateTable(
@@ -1482,6 +1479,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_ReleaseCopies", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ReleaseCopyFiles",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    CopyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Content = table.Column<byte[]>(type: "bytea", nullable: false),
+                    Sha256 = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    Length = table.Column<int>(type: "integer", nullable: false),
+                    CreatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ReleaseCopyFiles", x => x.Id);
                 });
 
             migrationBuilder.CreateTable(
@@ -2847,6 +2862,51 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             migrationBuilder.CreateTable(
+                name: "SupplementReviews",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    NarrativeLinkId = table.Column<Guid>(type: "uuid", nullable: false),
+                    SubmittedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    SubmittedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    Outcome = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    DecidedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    DecidedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    Comments = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
+                    IsSelfApproval = table.Column<bool>(type: "boolean", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_SupplementReviews", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_SupplementReviews_NarrativeLinks_NarrativeLinkId",
+                        column: x => x.NarrativeLinkId,
+                        principalTable: "NarrativeLinks",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "SupplementWriters",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    NarrativeLinkId = table.Column<Guid>(type: "uuid", nullable: false),
+                    UserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    FirstChangedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_SupplementWriters", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_SupplementWriters_NarrativeLinks_NarrativeLinkId",
+                        column: x => x.NarrativeLinkId,
+                        principalTable: "NarrativeLinks",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "UnitAssignments",
                 columns: table => new
                 {
@@ -2874,97 +2934,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         principalTable: "Personnel",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "PropertyInvolvements",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uuid", nullable: false),
-                    PropertyItemId = table.Column<Guid>(type: "uuid", nullable: false),
-                    ItemNumber = table.Column<int>(type: "integer", nullable: false),
-                    Snapshot_PropertyDescriptionCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
-                    Snapshot_IsIdentifiable = table.Column<bool>(type: "boolean", nullable: true),
-                    Snapshot_ArticleTypeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
-                    Snapshot_Make = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    Snapshot_Model = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    Snapshot_SerialNumberState = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
-                    Snapshot_SerialNumber = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
-                    Snapshot_SerialNumberAsMarked = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
-                    Snapshot_OwnerAppliedNumber = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
-                    Snapshot_OwnerAppliedNumberAsMarked = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
-                    Snapshot_Color = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    Snapshot_Size = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
-                    Snapshot_Description = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
-                    Snapshot_GunTypeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
-                    Snapshot_GunMakeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
-                    Snapshot_Caliber = table.Column<string>(type: "character varying(4)", maxLength: 4, nullable: true),
-                    Snapshot_BarrelLength = table.Column<decimal>(type: "numeric(4,1)", precision: 4, scale: 1, nullable: true),
-                    Snapshot_SourceRecordNumber = table.Column<long>(type: "bigint", nullable: true),
-                    Snapshot_CopiedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    Snapshot_CopiedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
-                    Quantity = table.Column<int>(type: "integer", nullable: true),
-                    Value = table.Column<long>(type: "bigint", nullable: true),
-                    IsValueUnknown = table.Column<bool>(type: "boolean", nullable: false),
-                    ValueSourceId = table.Column<Guid>(type: "uuid", nullable: true),
-                    LocationId = table.Column<Guid>(type: "uuid", nullable: true),
-                    OwnerNameId = table.Column<Guid>(type: "uuid", nullable: true),
-                    Remarks = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
-                    Version = table.Column<long>(type: "bigint", nullable: false),
-                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
-                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    ModifiedBy = table.Column<Guid>(type: "uuid", nullable: true),
-                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
-                    RowVersion = table.Column<byte[]>(type: "bytea", nullable: false),
-                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
-                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
-                    OwnerType = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
-                    OwnerId = table.Column<Guid>(type: "uuid", nullable: false),
-                    RoleId = table.Column<Guid>(type: "uuid", nullable: false),
-                    InvolvedOn = table.Column<DateTime>(type: "timestamp without time zone", nullable: true),
-                    SequenceNumber = table.Column<int>(type: "integer", nullable: false),
-                    LinkedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    LinkedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
-                    UnlinkedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    UnlinkedByUserId = table.Column<Guid>(type: "uuid", nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_PropertyInvolvements", x => x.Id);
-                    table.ForeignKey(
-                        name: "FK_PropertyInvolvements_Names_OwnerNameId",
-                        column: x => x.OwnerNameId,
-                        principalTable: "Names",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
-                    table.ForeignKey(
-                        name: "FK_PropertyInvolvements_PropertyItems_PropertyItemId",
-                        column: x => x.PropertyItemId,
-                        principalTable: "PropertyItems",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "PropertyReportItemNumbers",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uuid", nullable: false),
-                    OwnerType = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
-                    OwnerId = table.Column<Guid>(type: "uuid", nullable: false),
-                    PropertyItemId = table.Column<Guid>(type: "uuid", nullable: false),
-                    ItemNumber = table.Column<int>(type: "integer", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_PropertyReportItemNumbers", x => x.Id);
-                    table.ForeignKey(
-                        name: "FK_PropertyReportItemNumbers_PropertyItems_PropertyItemId",
-                        column: x => x.PropertyItemId,
-                        principalTable: "PropertyItems",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -3359,6 +3328,93 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             migrationBuilder.CreateTable(
+                name: "PropertyItems",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RecordNumber = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("Npgsql:IdentitySequenceOptions", "'40000', '1', '', '', 'False', '1'")
+                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
+                    PropertyDescriptionCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: false),
+                    IsIdentifiable = table.Column<bool>(type: "boolean", nullable: false),
+                    ArticleTypeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
+                    Make = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    Model = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    SerialNumberState = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: false),
+                    SerialNumber = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
+                    SerialNumberAsMarked = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
+                    OwnerAppliedNumber = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
+                    OwnerAppliedNumberAsMarked = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
+                    Color = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    Size = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    Description = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
+                    GunTypeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
+                    GunMakeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
+                    Caliber = table.Column<string>(type: "character varying(4)", maxLength: 4, nullable: true),
+                    BarrelLength = table.Column<decimal>(type: "numeric(4,1)", precision: 4, scale: 1, nullable: true),
+                    Finish = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    Importer = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    VehicleId = table.Column<Guid>(type: "uuid", nullable: true),
+                    DeletedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                    DeletedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    LockedByAgencyId = table.Column<Guid>(type: "uuid", nullable: true),
+                    Version = table.Column<long>(type: "bigint", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ModifiedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
+                    RowVersion = table.Column<byte[]>(type: "bytea", nullable: false),
+                    Status = table.Column<int>(type: "integer", nullable: false),
+                    LockedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    LockedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ContentVersion = table.Column<Guid>(type: "uuid", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_PropertyItems", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_PropertyItems_Vehicles_VehicleId",
+                        column: x => x.VehicleId,
+                        principalTable: "Vehicles",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "VehiclePersonLinks",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    VehicleId = table.Column<Guid>(type: "uuid", nullable: false),
+                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    NameId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Role = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
+                    Basis = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
+                    FromDate = table.Column<DateTime>(type: "timestamp without time zone", nullable: true),
+                    ToDate = table.Column<DateTime>(type: "timestamp without time zone", nullable: true),
+                    SourceOwnerType = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
+                    SourceOwnerId = table.Column<Guid>(type: "uuid", nullable: true),
+                    RecordedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    RecordedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RecordedByAgencyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RemovedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    RemovedByUserId = table.Column<Guid>(type: "uuid", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_VehiclePersonLinks", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_VehiclePersonLinks_Vehicles_VehicleId",
+                        column: x => x.VehicleId,
+                        principalTable: "Vehicles",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "VehiclePlates",
                 columns: table => new
                 {
@@ -3390,6 +3446,43 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         principalTable: "Vehicles",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "VehicleStatusEntries",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    VehicleId = table.Column<Guid>(type: "uuid", nullable: false),
+                    StatusId = table.Column<Guid>(type: "uuid", nullable: false),
+                    EffectiveDate = table.Column<DateTime>(type: "timestamp without time zone", nullable: false),
+                    SourceOwnerType = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
+                    SourceOwnerId = table.Column<Guid>(type: "uuid", nullable: true),
+                    Remarks = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
+                    RecordedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    RecordedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RemovedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    RemovedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    RemovedReason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    Version = table.Column<long>(type: "bigint", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ModifiedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
+                    RowVersion = table.Column<byte[]>(type: "bytea", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_VehicleStatusEntries", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_VehicleStatusEntries_Vehicles_VehicleId",
+                        column: x => x.VehicleId,
+                        principalTable: "Vehicles",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -3649,6 +3742,98 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         principalTable: "NameMerges",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "PropertyInvolvements",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    PropertyItemId = table.Column<Guid>(type: "uuid", nullable: false),
+                    ItemNumber = table.Column<int>(type: "integer", nullable: false),
+                    Snapshot_PropertyDescriptionCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
+                    Snapshot_IsIdentifiable = table.Column<bool>(type: "boolean", nullable: true),
+                    Snapshot_ArticleTypeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
+                    Snapshot_Make = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    Snapshot_Model = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    Snapshot_SerialNumberState = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
+                    Snapshot_SerialNumber = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
+                    Snapshot_SerialNumberAsMarked = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
+                    Snapshot_OwnerAppliedNumber = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: true),
+                    Snapshot_OwnerAppliedNumberAsMarked = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: true),
+                    Snapshot_Color = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    Snapshot_Size = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: true),
+                    Snapshot_Description = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
+                    Snapshot_GunTypeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
+                    Snapshot_GunMakeCode = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: true),
+                    Snapshot_Caliber = table.Column<string>(type: "character varying(4)", maxLength: 4, nullable: true),
+                    Snapshot_BarrelLength = table.Column<decimal>(type: "numeric(4,1)", precision: 4, scale: 1, nullable: true),
+                    Snapshot_SourceRecordNumber = table.Column<long>(type: "bigint", nullable: true),
+                    Snapshot_CopiedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    Snapshot_CopiedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    Snapshot_TakenFromVehicle = table.Column<bool>(type: "boolean", nullable: true),
+                    Quantity = table.Column<int>(type: "integer", nullable: true),
+                    Value = table.Column<long>(type: "bigint", nullable: true),
+                    IsValueUnknown = table.Column<bool>(type: "boolean", nullable: false),
+                    ValueSourceId = table.Column<Guid>(type: "uuid", nullable: true),
+                    LocationId = table.Column<Guid>(type: "uuid", nullable: true),
+                    OwnerNameId = table.Column<Guid>(type: "uuid", nullable: true),
+                    Remarks = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: true),
+                    Version = table.Column<long>(type: "bigint", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ModifiedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
+                    RowVersion = table.Column<byte[]>(type: "bytea", nullable: false),
+                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    OwnerType = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    OwnerId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RoleId = table.Column<Guid>(type: "uuid", nullable: false),
+                    InvolvedOn = table.Column<DateTime>(type: "timestamp without time zone", nullable: true),
+                    SequenceNumber = table.Column<int>(type: "integer", nullable: false),
+                    LinkedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    LinkedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    UnlinkedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    UnlinkedByUserId = table.Column<Guid>(type: "uuid", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_PropertyInvolvements", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_PropertyInvolvements_Names_OwnerNameId",
+                        column: x => x.OwnerNameId,
+                        principalTable: "Names",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
+                        name: "FK_PropertyInvolvements_PropertyItems_PropertyItemId",
+                        column: x => x.PropertyItemId,
+                        principalTable: "PropertyItems",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "PropertyReportItemNumbers",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    OwnerType = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    OwnerId = table.Column<Guid>(type: "uuid", nullable: false),
+                    PropertyItemId = table.Column<Guid>(type: "uuid", nullable: false),
+                    ItemNumber = table.Column<int>(type: "integer", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_PropertyReportItemNumbers", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_PropertyReportItemNumbers_PropertyItems_PropertyItemId",
+                        column: x => x.PropertyItemId,
+                        principalTable: "PropertyItems",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -4702,6 +4887,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 columns: new[] { "OwnerType", "OwnerId" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_NarrativeLinks_ReviewStatus_OwnerType",
+                table: "NarrativeLinks",
+                columns: new[] { "ReviewStatus", "OwnerType" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_NarrativeReadModels_JurisdictionId",
                 table: "NarrativeReadModels",
                 column: "JurisdictionId");
@@ -4716,6 +4906,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 table: "Narratives",
                 column: "RecordNumber",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_NibrsReportStates_AgencyId_SourceKind_SourceId_ReportType",
+                table: "NibrsReportStates",
+                columns: new[] { "AgencyId", "SourceKind", "SourceId", "ReportType" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_NibrsReportStates_JurisdictionId_AgencyId_Status_ChangedAtU~",
+                table: "NibrsReportStates",
+                columns: new[] { "JurisdictionId", "AgencyId", "Status", "ChangedAtUtc" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_OrgUnits_JurisdictionId_AgencyId_ParentId",
@@ -4824,6 +5025,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 table: "PropertyItems",
                 column: "RecordNumber",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_PropertyItems_VehicleId",
+                table: "PropertyItems",
+                column: "VehicleId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_PropertyReportItemNumbers_OwnerType_OwnerId_ItemNumber",
@@ -4973,6 +5179,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "IX_ReleaseCopyFiles_CopyId",
+                table: "ReleaseCopyFiles",
+                column: "CopyId",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ReleaseCopyPreparers_CopyId_UserId",
                 table: "ReleaseCopyPreparers",
                 columns: new[] { "CopyId", "UserId" },
@@ -5010,6 +5222,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 columns: new[] { "JurisdictionId", "AgencyId" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_SupplementReviews_NarrativeLinkId_SubmittedAtUtc",
+                table: "SupplementReviews",
+                columns: new[] { "NarrativeLinkId", "SubmittedAtUtc" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SupplementWriters_NarrativeLinkId_UserId",
+                table: "SupplementWriters",
+                columns: new[] { "NarrativeLinkId", "UserId" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_UnitAssignments_PersonnelId",
                 table: "UnitAssignments",
                 column: "PersonnelId");
@@ -5018,6 +5241,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "IX_UnitAssignments_UnitId",
                 table: "UnitAssignments",
                 column: "UnitId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_VehiclePersonLinks_JurisdictionId_NameId",
+                table: "VehiclePersonLinks",
+                columns: new[] { "JurisdictionId", "NameId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_VehiclePersonLinks_VehicleId",
+                table: "VehiclePersonLinks",
+                column: "VehicleId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_VehiclePlates_JurisdictionId_LookAlikeKey",
@@ -5074,6 +5307,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 table: "Vehicles",
                 column: "RecordNumber",
                 unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_VehicleStatusEntries_JurisdictionId_AgencyId",
+                table: "VehicleStatusEntries",
+                columns: new[] { "JurisdictionId", "AgencyId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_VehicleStatusEntries_VehicleId_AgencyId",
+                table: "VehicleStatusEntries",
+                columns: new[] { "VehicleId", "AgencyId" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_VictimPseudonymDuties_PseudonymId",
@@ -5307,13 +5550,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "NarrativeLinkReadModels");
 
             migrationBuilder.DropTable(
-                name: "NarrativeLinks");
-
-            migrationBuilder.DropTable(
                 name: "NarrativeReadModels");
 
             migrationBuilder.DropTable(
                 name: "Narratives");
+
+            migrationBuilder.DropTable(
+                name: "NibrsReportStates");
 
             migrationBuilder.DropTable(
                 name: "OrgUnits");
@@ -5376,6 +5619,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "ReleaseCopyDecisions");
 
             migrationBuilder.DropTable(
+                name: "ReleaseCopyFiles");
+
+            migrationBuilder.DropTable(
                 name: "ReleaseCopyPreparers");
 
             migrationBuilder.DropTable(
@@ -5388,13 +5634,25 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "Shifts");
 
             migrationBuilder.DropTable(
+                name: "SupplementReviews");
+
+            migrationBuilder.DropTable(
+                name: "SupplementWriters");
+
+            migrationBuilder.DropTable(
                 name: "UnitAssignments");
+
+            migrationBuilder.DropTable(
+                name: "VehiclePersonLinks");
 
             migrationBuilder.DropTable(
                 name: "VehiclePlates");
 
             migrationBuilder.DropTable(
                 name: "VehicleReadModels");
+
+            migrationBuilder.DropTable(
+                name: "VehicleStatusEntries");
 
             migrationBuilder.DropTable(
                 name: "VictimPseudonymDuties");
@@ -5430,10 +5688,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "ReleaseRequests");
 
             migrationBuilder.DropTable(
-                name: "Personnel");
+                name: "NarrativeLinks");
 
             migrationBuilder.DropTable(
-                name: "Vehicles");
+                name: "Personnel");
 
             migrationBuilder.DropTable(
                 name: "VictimPseudonyms");
@@ -5449,6 +5707,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             migrationBuilder.DropTable(
                 name: "PropertyItems");
+
+            migrationBuilder.DropTable(
+                name: "Vehicles");
         }
     }
 }

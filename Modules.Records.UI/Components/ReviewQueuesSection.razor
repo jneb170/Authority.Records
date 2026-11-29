@@ -1,11 +1,12 @@
 @* The dashboard's report review queues (roadmap 1.1): reports waiting for this reviewer, and reports returned to this
    author. Each is the query the API's queue routes send, so who sees which report is the server's answer. *@
 @using Modules.Records.Application.Incidents.Review.Queries
+@using Modules.Records.Application.Incidents.Review.Supplements
 @inject IIncidentReviewService Reviews
 @inject IAgencyClock Clock
 @inject ICurrentUserContext CurrentUser
 
-@if (_awaiting is { Items.Count: > 0 } || _returned is { Items.Count: > 0 } || _error is not null)
+@if (_awaiting is { Items.Count: > 0 } || _supplements is { Items.Count: > 0 } || _returned is { Items.Count: > 0 } || _error is not null)
 {
     <section class="dashboard-section mb-4 review-queues" aria-labelledby="review-queues-title">
         <div class="dashboard-section-header">
@@ -42,6 +43,37 @@
                                     <td>@(item.SubmittedByName ?? "—")</td>
                                     <td class="text-nowrap">@Clock.Format(item.SubmittedAtUtc, Clock.DateTimePattern, withZone: true)</td>
                                     <td>@(item.NibrsErrorCount == 0 ? "No errors" : $"{item.NibrsErrorCount} error(s)")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            @if (_supplements is { Items.Count: > 0 })
+            {
+                @* Supplements written on the case page (1.1 PR 6): decided on the case page, where they are read. *@
+                <h6 class="mt-1" id="review-supplements-title">
+                    Supplements awaiting my review <span class="badge text-bg-info">@_supplements.TotalCount</span>
+                </h6>
+                <div class="table-responsive mb-3">
+                    <table class="table table-hover table-sm dashboard-table mb-0" aria-labelledby="review-supplements-title">
+                        <thead class="table-light">
+                            <tr>
+                                <th scope="col">Supplement</th>
+                                <th scope="col">Report</th>
+                                <th scope="col">Written by</th>
+                                <th scope="col">Submitted</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in _supplements.Items)
+                            {
+                                <tr>
+                                    <td><a href="@(CurrentUser.HasPermission(Permissions.CaseRead) ? $"incidents/{item.RecordNumber}/case" : $"incidents/{item.RecordNumber}")">@item.Title</a></td>
+                                    <td>@(string.IsNullOrWhiteSpace(item.IncidentNum) ? $"#{item.RecordNumber}" : item.IncidentNum)</td>
+                                    <td>@(item.WrittenByName ?? "—")</td>
+                                    <td class="text-nowrap">@Clock.Format(item.SubmittedAtUtc, Clock.DateTimePattern, withZone: true)</td>
                                 </tr>
                             }
                         </tbody>
@@ -86,6 +118,7 @@
     private const int Shown = 10;
 
     private Modules.Records.Application.Common.Paging.PagedResult<ReviewQueueItemDto>? _awaiting;
+    private Modules.Records.Application.Common.Paging.PagedResult<SupplementQueueItemDto>? _supplements;
     private Modules.Records.Application.Common.Paging.PagedResult<ReviewQueueItemDto>? _returned;
     private string? _error;
 
@@ -95,7 +128,10 @@
         {
             // Each queue only for those its query allows, so a role without the permission isn't sent a refusal.
             if (CurrentUser.HasPermission(Permissions.IncidentApprove))
+            {
                 _awaiting = await Reviews.GetAwaitingAsync(1, Shown);
+                _supplements = await Reviews.GetSupplementsAwaitingAsync(1, Shown);
+            }
             if (CurrentUser.HasPermission(Permissions.IncidentWrite))
                 _returned = await Reviews.GetReturnedToMeAsync(1, Shown);
         }

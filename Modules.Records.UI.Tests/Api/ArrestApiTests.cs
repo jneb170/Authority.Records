@@ -530,6 +530,77 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     /// <summary>
+    /// The citations session's finding (1.25): a role without name.read is not told the name index's name or record
+    /// number. The arrest names the person in its own words (its record of them, atTimeOfName), without the snapshot's
+    /// record number either, and the list's suspect filter searches that name, not the index's, which letter by letter
+    /// would tell what the answer withholds. A reader of names gets the index's.
+    /// </summary>
+    [Fact]
+    public async Task ARoleThatCannotReadNames_IsShownAndSearchesTheArrestsOwnRecordOfThePerson()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.NameRead).ToArray());
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var tag = Guid.NewGuid().ToString("N")[..12];
+        var nameId = await CreatePersonAsync(supervisor, $"Index{tag}");
+        var id = await CreateArrestAsync(supervisor, nameId);
+        await JsonAsync(await supervisor.PutAsync($"/api/v1/arrests/{id}", new
+        {
+            nameId, arrestedAt = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = $"Recorded{tag}", firstName = "Pat" },
+        }));
+
+        var listed = Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests?suspectContains=Recorded{tag}"))).GetProperty("items").EnumerateArray());
+        foreach (var arrest in new[] { await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}")), listed })
+        {
+            Assert.Equal(nameId, arrest.GetProperty("nameId").GetGuid());
+            Assert.Equal($"Recorded{tag}, Pat", arrest.GetProperty("suspectName").GetString());
+            Assert.Equal(JsonValueKind.Null, arrest.GetProperty("nameRecordNumber").ValueKind);
+            Assert.Equal(JsonValueKind.Null, arrest.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
+        }
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests?suspectContains=Index{tag}"))).GetProperty("items").EnumerateArray());
+
+        // The officer's own save answers alike.
+        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T15:00:00" }));
+        Assert.Equal($"Recorded{tag}, Pat", saved.GetProperty("suspectName").GetString());
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("nameRecordNumber").ValueKind);
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
+
+        var full = await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests/{id}"));
+        Assert.Equal($"Index{tag}, Pat", full.GetProperty("suspectName").GetString());
+        Assert.Equal(JsonValueKind.Number, full.GetProperty("nameRecordNumber").ValueKind);
+        Assert.Equal(JsonValueKind.Number, full.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
+        Assert.Single((await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests?suspectContains=Index{tag}"))).GetProperty("items").EnumerateArray());
+        Assert.Empty((await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests?suspectContains=Recorded{tag}"))).GetProperty("items").EnumerateArray());
+
+        // The sort follows the name each reader is shown: a second arrest whose index name sorts first and whose own
+        // record of the person sorts last.
+        var otherName = await CreatePersonAsync(supervisor, $"Aaa{tag}");
+        var other = await CreateArrestAsync(supervisor, otherName);
+        await JsonAsync(await supervisor.PutAsync($"/api/v1/arrests/{other}", new
+        {
+            nameId = otherName, arrestedAt = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = $"Zzz{tag}", firstName = "Pat" },
+        }));
+        static async Task<Guid[]> Sorted(ApiClient client, string tag) =>
+            (await JsonAsync(await client.GetAsync($"/api/v1/arrests?suspectContains={tag}&sort=suspect&descending=false")))
+                .GetProperty("items").EnumerateArray().Select(a => a.GetProperty("id").GetGuid()).ToArray();
+        Assert.Equal([id, other], await Sorted(officer, tag));
+        Assert.Equal([other, id], await Sorted(supervisor, tag));
+
+        // An arrest with no record of the person yet (an older or imported one) gets none from such a reader's save:
+        // it would be the index's details.
+        await host.RemoveArrestSnapshotAsync(other);
+        var bare = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{other}", new { nameId = otherName, arrestedAt = "2026-11-20T15:00:00" }));
+        Assert.Equal(JsonValueKind.Null, bare.GetProperty("atTimeOfName").ValueKind);
+        Assert.Equal(JsonValueKind.Null, bare.GetProperty("suspectName").ValueKind);
+        Assert.Equal(otherName, bare.GetProperty("nameId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await supervisor.GetAsync($"/api/v1/arrests/{other}"))).GetProperty("atTimeOfName").ValueKind);
+    }
+
+    /// <summary>
     /// 1.25 PR 8 (found by the citations session): names are shared by the jurisdiction's agencies and picklist items
     /// are not, so "Copy current Name" may fill the snapshot with another agency's item, or one since switched off. The
     /// save keeps a value the linked name holds, as it keeps one the snapshot holds; any other must be one of the

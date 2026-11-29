@@ -37,6 +37,9 @@ internal sealed class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
 
         builder.HasMany(x => x.Plates).WithOne().HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(nameof(Vehicle.Plates)).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasMany(x => x.PersonLinks).WithOne().HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(nameof(Vehicle.PersonLinks)).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 
@@ -61,5 +64,51 @@ internal sealed class VehiclePlateConfiguration : IEntityTypeConfiguration<Vehic
 
         builder.HasIndex(x => new { x.JurisdictionId, x.Number });
         builder.HasIndex(x => new { x.JurisdictionId, x.LookAlikeKey });
+    }
+}
+
+/// <summary>
+/// The people linked to a vehicle (roadmap 1.9, D5). A child of the shared vehicle with no filters of its own
+/// beyond the jurisdiction's: read it through the vehicle, or joined to the vehicle read model, whose filters
+/// then apply. Indexed for a name's vehicles and for name merge.
+/// </summary>
+internal sealed class VehiclePersonLinkConfiguration : IEntityTypeConfiguration<VehiclePersonLink>
+{
+    public void Configure(EntityTypeBuilder<VehiclePersonLink> builder)
+    {
+        builder.ToTable("VehiclePersonLinks");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.Role).HasMaxLength(VehiclePersonLink.CodeMaxLength).IsRequired();
+        builder.Property(x => x.Basis).HasMaxLength(VehiclePersonLink.CodeMaxLength).IsRequired();
+        builder.Property(x => x.SourceOwnerType).HasMaxLength(20);
+
+        builder.HasIndex(x => new { x.JurisdictionId, x.NameId });
+    }
+}
+
+/// <summary>
+/// One agency's vehicle status history (roadmap 1.9, D6). An agency-owned aggregate: the jurisdiction, agency and
+/// soft-delete filters apply to it as to every such aggregate. Indexed for a vehicle's history and for the checks
+/// that look across agencies (delete, the last identifier, the notice).
+/// </summary>
+internal sealed class VehicleStatusEntryConfiguration : IEntityTypeConfiguration<VehicleStatusEntry>
+{
+    public void Configure(EntityTypeBuilder<VehicleStatusEntry> builder)
+    {
+        builder.ToTable("VehicleStatusEntries");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.SourceOwnerType).HasMaxLength(20);
+        builder.Property(x => x.Remarks).HasMaxLength(VehicleStatusEntry.RemarksMaxLength);
+        builder.Property(x => x.RemovedReason).HasMaxLength(VehicleStatusEntry.RemovedReasonMaxLength);
+
+        builder.HasIndex(x => new { x.VehicleId, x.AgencyId });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+
+        // A status names a vehicle of the index; the vehicle is soft deleted, never removed, while it has any.
+        builder.HasOne<Vehicle>().WithMany().HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Restrict);
     }
 }

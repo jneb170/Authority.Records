@@ -46,11 +46,13 @@ public sealed class SearchPropertyBySerialHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public SearchPropertyBySerialHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public SearchPropertyBySerialHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<PagedResult<PropertyItemListItemDto>> Handle(
@@ -68,6 +70,7 @@ public sealed class SearchPropertyBySerialHandler
 
         var (rows, totalCount, page) = await query.ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
         return new PagedResult<PropertyItemListItemDto>(
-            rows.Select(GetPropertyItemsPageHandler.ToDto).ToList(), totalCount, page, request.PageSize);
+            await GetPropertyItemsPageHandler.ToDtosAsync(_dbContext, _tenantProvider, _currentUser, rows, cancellationToken),
+            totalCount, page, request.PageSize);
     }
 }

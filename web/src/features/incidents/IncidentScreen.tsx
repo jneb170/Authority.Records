@@ -1,13 +1,13 @@
 // One incident, read and edited under its lock: the reference screen for forms, locks and server errors
 // (Documents/specs/frontend-shell.md), growing to parity with the Blazor incident page in the slices of
-// Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions and narratives are here; people, arrests
-// and citations, and NIBRS stay on the classic page until their slices land.
+// Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests and
+// citations are here; NIBRS stays on the classic page until its slice lands.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { ExternalLink, MapPin, Plus } from 'lucide-react';
+import { ExternalLink, MapPin } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -22,8 +22,9 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField } from '../../components/fields';
+import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
 import { LockBanner } from '../../locks/LockBanner';
-import { useRecordLock } from '../../locks/useRecordLock';
+import { isTransient, useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
@@ -32,21 +33,27 @@ import { locationQuery } from '../../api/lookups';
 import {
   incidentChargesQuery,
   incidentKeys,
+  amendmentRequiredCode,
   incidentLockRoutes,
   incidentQuery,
   incidentReviewQuery,
   printIncidentReport,
   saveIncident,
+  startAmendment,
   type Incident,
 } from './api';
 import { DuplicateWarning } from './DuplicateWarning';
-import { focusAfterDialog } from '../../components/focusAfterDialog';
+import { firstEditableField, focusAfterDialog } from '../../components/focusAfterDialog';
 import { incidentEditability } from './editability';
 import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
 import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { incidentNarrativeOwner } from './incidentNarratives';
+import { IncidentPropertySection } from '../property/IncidentPropertySection';
+import { IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
+import { PeopleSection } from './PeopleSection';
+import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
@@ -133,7 +140,13 @@ function IncidentEditor({
   const lock = useRecordLock(
     `incident:${incident.id}`,
     settings.lockTimeoutSeconds,
-    incidentLockRoutes(incident.id),
+    {
+      ...incidentLockRoutes(incident.id),
+      // An approved report is taken for editing with a reason, which opens an amendment (1.1 PR 3): a take-over that
+      // finds the lock free meanwhile takes it that way, with the take-over's reason.
+      acquireWithReason:
+        incident.reviewStatus === 'Approved' ? (reason: string) => startAmendment(incident.id, reason) : undefined,
+    },
     // Returned, so that after a lock take-over editing starts from the newest read.
     () => queryClient.invalidateQueries({ queryKey: incidentKeys.all }),
   );
@@ -295,6 +308,76 @@ function IncidentEditor({
   const approval = incidentApproval(review);
   const gates = reviewGates(review, incident);
   const actions = lifecycleActions(incident, user, editing, heldByOther, gates);
+
+  // Modify on an approved report asks why first (1.1 PR 3): the server says so (`modifyNeedsAmendment`), and the reason
+  // opens an amendment that takes the lock in place of the plain acquire. The banner's Modify and the shortcut both go
+  // through here.
+  const [askAmendment, setAskAmendment] = useState(false);
+  const askingModify = useRef(false);
+  const modify = async () => {
+    if (askingModify.current) return;
+    askingModify.current = true;
+    let needsReason: boolean;
+    try {
+      // Asked of the server now, not of the review on screen, which may not have loaded, may have failed, or may be out
+      // of date (an amendment of this user's that is still open needs no new reason; one that lapsed does).
+      const fresh = await queryClient.fetchQuery({ ...incidentReviewQuery(incident.id), staleTime: 0, retry: false });
+      needsReason = fresh.actions.modifyNeedsAmendment;
+    } catch {
+      // The review could not be read: an approved report asks why all the same.
+      needsReason = incident.reviewStatus === 'Approved';
+    } finally {
+      askingModify.current = false;
+    }
+    if (needsReason) {
+      setAskAmendment(true);
+      return;
+    }
+    // The server may still say a reason is needed (the report was approved meanwhile, or the user's amendment lapsed
+    // since the review was read): its refusal opens the dialog rather than leave the user to press Modify again.
+    let amendmentRequired = false;
+    const editingNow = await lock.startEditing(async () => {
+      try {
+        return await incidentLockRoutes(incident.id).acquire();
+      } catch (error) {
+        amendmentRequired = error instanceof ApiProblem && error.code === amendmentRequiredCode;
+        throw error;
+      }
+    });
+    if (!editingNow && amendmentRequired) {
+      void queryClient.invalidateQueries({ queryKey: incidentKeys.review(incident.id) });
+      setAskAmendment(true);
+    }
+  };
+  const focusFormAfterAmendment = useRef(false);
+  useEffect(() => {
+    if (!editing || !focusFormAfterAmendment.current) return;
+    focusFormAfterAmendment.current = false;
+    // The dialog closed and the Modify button that opened it is gone: focus goes to the form, as after a take-over.
+    focusAfterDialog(() => firstEditableField(formId));
+  }, [editing]);
+  const amend = async (reason: string) => {
+    let refusal: unknown;
+    focusFormAfterAmendment.current = true;
+    const editingNow = await lock.startEditing(async () => {
+      try {
+        return await startAmendment(incident.id, reason);
+      } catch (error) {
+        refusal = error;
+        throw error;
+      }
+    });
+    if (!editingNow) focusFormAfterAmendment.current = false;
+    // The review now lists the amendment, or the refusal changed what Modify needs.
+    void queryClient.invalidateQueries({ queryKey: incidentKeys.review(incident.id) });
+    // A refused reason stays in the dialog, on its field, and a failure to get an answer (offline, 429, 5xx) leaves the
+    // dialog open, with the reason, to send it again; any other refusal (the lock is held, the report is no longer
+    // approved) is the banner's to show.
+    const unanswered = refusal !== undefined && (!(refusal instanceof ApiProblem) || isTransient(refusal));
+    if (!editingNow && (unanswered || (refusal instanceof ApiProblem && refusal.code === ProblemCodes.validation)))
+      throw refusal;
+    setAskAmendment(false);
+  };
   const readinessRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -305,7 +388,7 @@ function IncidentEditor({
     // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
     new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
-    modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
+    modify: canEdit && !editing && !lock.takenOver ? () => void modify() : undefined,
     save: editing && !formState.isSubmitting && !sending ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
@@ -433,12 +516,15 @@ function IncidentEditor({
         canEdit={canEdit}
         isSaving={formState.isSubmitting || sending}
         onRelease={() => void release()}
+        onModify={() => void modify()}
         shortcuts={{
           modify: showBinding(bindings?.modify),
           save: showBinding(bindings?.save),
           release: showBinding(bindings?.release),
         }}
       />
+      {/* Outside the editor's form: a submit inside the dialog's portal would reach it. */}
+      <AmendmentReasonDialog isOpen={askAmendment} onCancel={() => setAskAmendment(false)} onConfirm={amend} />
 
       <LifecycleBar
         incident={incident}
@@ -632,10 +718,17 @@ function IncidentEditor({
             <h2 id="sec-narratives" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
               Narratives
             </h2>
+            {editing && editability.canModify && !editability.sections.narratives && (
+              <p className={styles.muted}>
+                This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
+              </p>
+            )}
             <NarrativesSection
               owner={incidentNarrativeOwner(incident.id, user, {
                 isEditing: editing && editability.sections.narratives,
                 onActivity: () => lock.noteActivity(),
+                enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+                offersModify: canEdit && !editing && !lock.takenOver && editability.sections.narratives,
               })}
               user={user}
               settings={settings}
@@ -643,6 +736,48 @@ function IncidentEditor({
               headingId="sec-narratives"
             />
           </section>
+
+          {/* Property (roadmap 1.10): withheld, not shown empty, without property.read. It needs no lock on the report. */}
+          {hasPermission(user, Permissions.propertyRead) && (
+            <section className={styles.card} aria-labelledby="sec-property">
+              <h2 id="sec-property" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+                Property
+              </h2>
+              <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+            </section>
+          )}
+
+          {/* The people on the report (spec web-incidents, PR 5b): read with records.read; a deleted report has none. A
+              person is added, changed and taken off at once, under no lock on the report, where the server takes it. */}
+          {hasPermission(user, Permissions.recordsRead) && !incident.isDeleted && (
+            <section className={styles.card} aria-labelledby="sec-people">
+              <h2 id="sec-people" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+                People
+              </h2>
+              <PeopleSection
+                incident={incident}
+                user={user}
+                settings={settings}
+                headingId="sec-people"
+                rules={peopleRules(incident, user, {
+                  // Editing an approved report is its amendment (a plain lock is refused): steadier than the review,
+                  // which may still be loading; the review covers a lock that has lapsed.
+                  amendmentOpen: editing || hasOpenAmendment(review, user),
+                  canModify: canEdit,
+                })}
+                onActivity={() => lock.noteActivity()}
+              />
+            </section>
+          )}
+
+          {(hasPermission(user, Permissions.arrestRead) || hasPermission(user, Permissions.arrestWrite)) &&
+            !incident.isDeleted && (
+              <IncidentArrestsSection incident={incident} user={user} settings={settings} headingId="sec-arrests" />
+            )}
+          {(hasPermission(user, Permissions.citationRead) || hasPermission(user, Permissions.citationWrite)) &&
+            !incident.isDeleted && (
+              <IncidentCitationsSection incident={incident} user={user} settings={settings} headingId="sec-citations" />
+            )}
         </div>
 
         <aside className={styles.card} aria-labelledby="facts-title">
@@ -668,25 +803,6 @@ function IncidentEditor({
             <dt>Updated</dt>
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
-          {/* A new arrest from this report (/app/arrests/new?incident=, #311): it starts with this report as the primary
-              incident and comes back here. Offered with arrest.write; not on a deleted report (not found). A voided or
-              archived report takes no new arrest link (incident.link.voided, incident.link.archived, #317; the
-              conductor's ruling of 2026-11-27), nor one waiting for review (IncidentReviewFreeze,
-              incident.review.pending): the card says so instead of offering a form that cannot be saved. */}
-          {hasPermission(user, Permissions.arrestWrite) &&
-            !incident.isDeleted &&
-            (incident.isVoided ? (
-              <p className={styles.muted}>A voided report takes no new arrests.</p>
-            ) : incident.status === 'Archived' ? (
-              <p className={styles.muted}>An archived report takes no new arrests.</p>
-            ) : incident.reviewStatus === 'Pending' ? (
-              <p className={styles.muted}>An arrest can be added to this report once its review is decided.</p>
-            ) : (
-              <Link className={styles.secondaryLink} to="/arrests/new" search={{ incident: incident.id }}>
-                <Plus aria-hidden="true" />
-                Add arrest
-              </Link>
-            ))}
           {/* The related records view moves here with 1.25 slice F; until then it is the classic page's. */}
           <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/relationships`}>
             <ExternalLink aria-hidden="true" />

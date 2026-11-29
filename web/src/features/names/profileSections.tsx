@@ -3,7 +3,8 @@
 // nothing otherwise (a record type the user cannot read is not shown at all, never as "none"). Each area adds one
 // line here, as it does in router.tsx; the profile renders them in this order, above its own cards.
 import type { ReactNode } from 'react';
+import { ProtectionOrdersOnName } from '../protection-orders/ProtectionOrdersOnName';
 
 export type NameProfileSection = (props: { nameId: string }) => ReactNode;
 
-export const nameProfileSections: NameProfileSection[] = [];
+export const nameProfileSections: NameProfileSection[] = [ProtectionOrdersOnName];

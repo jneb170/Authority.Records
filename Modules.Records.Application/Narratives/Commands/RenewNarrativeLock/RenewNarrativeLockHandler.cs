@@ -32,6 +32,7 @@ public sealed class RenewNarrativeLockHandler : IRequestHandler<RenewNarrativeLo
             ?? throw new InvalidOperationException("Narrative record not found.");
 
         await AgencyRecordAccess.EnsureCanAccessNarrativeAsync(_dbContext, narrative.Id, cancellationToken);
+        await IncidentNarrativeGuard.EnsureSupplementNotFrozenAsync(_dbContext, narrative.Id, cancellationToken);
 
         narrative.RenewLock(_modificationContext);
 

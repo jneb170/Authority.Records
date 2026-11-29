@@ -15,7 +15,7 @@ public sealed record ReportPersonsDto(
 public sealed record ReportPersonDto(
     Guid InvolvementId,
     Guid NameId,
-    long NameRecordNumber,
+    long? NameRecordNumber,
     bool NameRecordDeleted,
     Guid RoleId,
     string? RoleValue,
@@ -52,7 +52,7 @@ public sealed record ReportPersonSnapshotDto(
     string? Address,
     string? Phone,
     string? PhoneExtension,
-    long SourceNameRecordNumber,
+    long? SourceNameRecordNumber,
     DateTime CapturedAtUtc);
 
 /// <summary>

@@ -159,7 +159,7 @@ namespace Modules.Records.Domain.Entities
         /// aggregate (defendant snapshot, offense details, officer, vehicle).
         /// </summary>
         public IReadOnlyList<CitationIssueProblem> GetIssueProblems(CitationIssueFacts facts, CitationIssuePolicy policy)
-            => CitationIssueRequirements.Evaluate(CourtId, IssueDate, facts, policy);
+            => CitationIssueRequirements.Evaluate(CourtId, IssueDate, facts, policy, IssuedAtTimeUnknown);
 
         /// <summary>
         /// Issues the citation: from now on it is the charging document the defendant holds. Refused
@@ -198,6 +198,9 @@ namespace Modules.Records.Domain.Entities
         /// replaces <paramref name="issueDate"/> and becomes the citation's instant, offset and zone, and the time is then
         /// known. Null when the time was not entered: the citation keeps its own.
         /// </param>
+        /// <param name="timeUnknown">Whether only the date is known (1.25, as an arrest's): true keeps a date-only citation
+        /// date-only when its date is corrected, false records the time as known. Null: a time entered in this save is
+        /// known, and an unchanged one keeps what it says.</param>
         public void UpdateDetails(
             string description,
             DateTime issueDate,
@@ -207,7 +210,8 @@ namespace Modules.Records.Domain.Entities
             IModificationContext context,
             TimeZoneInfo? agencyTimeZone = null,
             bool courtAppearanceTimeEntered = false,
-            AgencyLocalTime? enteredTime = null)
+            AgencyLocalTime? enteredTime = null,
+            bool? timeUnknown = null)
         {
             EnsureCanModify(context);
 
@@ -226,7 +230,7 @@ namespace Modules.Records.Domain.Entities
             CitationNum = citationNum;
             DefendantNameId = defendantNameId;
 
-            RecordIssueTime(agencyTimeZone, timeEntered, enteredTime, timeUnknown: enteredTime is null ? null : false);
+            RecordIssueTime(agencyTimeZone, timeEntered, enteredTime, timeUnknown: enteredTime is null ? timeUnknown : timeUnknown ?? false);
             RecordCourtAppearanceZone(agencyTimeZone, courtAppearanceTimeEntered);
 
             AddDomainEvent(new CitationDetailsUpdatedDomainEvent(
