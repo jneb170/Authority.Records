@@ -70,8 +70,12 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         `RecordContentChangedDomainEvent<T>` to the outbox and dispatches it after the save's own events; the record's
         projection syncs on it. It is not raised by the aggregate: an aggregate event would write an audit row for
         every save and be seen by the rules that look at a save's events (`IncidentReviewFreeze`,
-        `AuditInterceptor`'s lock-only and concurrency-only checks). The bulk descriptor conversion, which sets
-        names' versions with `ExecuteUpdate`, sets their rows' too.
+        `AuditInterceptor`'s lock-only and concurrency-only checks).
+  - [x] The bulk descriptor conversion, which sets names' versions with `ExecuteUpdate` (no projection runs for it),
+        changes the rows itself: a row that is current (it carries its name's version) takes the change and the new
+        version; a row from before rows stored a version takes the change alone; a row that is behind its name is
+        left as it is. The first cut gave every matching row the new version, and review round 2 reproduced a row
+        that was behind going out as current.
   - [x] Citations: `CitationDtoMapper` builds from the row's `ToDto`, so a citation answer carries the row's version
         like the others.
   - [x] The sync's re-check compares the content version as well as the event counter (`RecordRevision`). A save that

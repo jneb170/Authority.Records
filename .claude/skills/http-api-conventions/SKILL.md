@@ -491,7 +491,9 @@ between (1.25 PR 5).
   handler that changes what the record keeps in other tables calls `MarkContentChanged`
   only when it changed something there (an incident's charges; an arrest's incident links,
   charges and snapshot). A bulk `ExecuteUpdate` of a record's content columns sets
-  `ContentVersion` itself, on the record and on its read-model row
+  `ContentVersion` itself, on the record and on its read-model row where that row is
+  current (it carried the record's version before the update); a row that is behind is
+  left alone, or its older content would go out as current
   (`ConvertLegacyDescriptorCodesHandler`); one that writes only
   derived or lock columns does not. Lock steps (acquire, renew, release, take over),
   read-model rebuilds and event replays never move it; `RecordVersionApiTests` proves each.

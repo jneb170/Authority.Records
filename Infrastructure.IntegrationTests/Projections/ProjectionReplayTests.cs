@@ -10,6 +10,8 @@ using Microsoft.Extensions.Options;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptorCodes;
+using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -513,6 +515,57 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal(
             await ReadAsync(r => r.Incidents.Where(i => i.Id == incident.Id).Select(i => i.ContentVersion).SingleAsync()),
             await ReadAsync(r => r.IncidentReadModels.Where(m => m.Id == incident.Id).Select(m => m.ContentVersion).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task The_descriptor_conversion_gives_the_names_new_version_only_to_rows_that_are_current(string database)
+    {
+        Start(database);
+        // The bulk conversion of legacy descriptor codes writes names and their rows with set-based updates, so no
+        // projection runs for it: it has to keep each row's version in step itself, on the database the application
+        // runs on too.
+        Guid legacyBrown;
+        using (var scope = _provider.CreateScope())
+            legacyBrown = await scope.ServiceProvider.GetRequiredService<ISender>()
+                .Send(new CreatePicklistItemCommand(PicklistTypes.HairColor, "BRN", "Brown", 1));
+        var current = NewName("Current");
+        var behind = NewName("Behind");
+        var unversioned = NewName("Unversioned");
+        await SaveAsync(db => { db.Names.Add(current); db.Names.Add(behind); db.Names.Add(unversioned); });
+        await SaveAsync(async db =>
+        {
+            // All three have the legacy hair code, on the name and on its row.
+            var ids = new[] { current.Id, behind.Id, unversioned.Id };
+            await db.Names.Where(n => ids.Contains(n.Id)).ExecuteUpdateAsync(set => set.SetProperty(n => n.HairColorId, legacyBrown));
+            await db.NameReadModels.Where(n => ids.Contains(n.Id)).ExecuteUpdateAsync(set => set.SetProperty(n => n.HairColorId, legacyBrown));
+            // A save whose projection has not run: the name has a newer weight and version, its row the older ones.
+            await db.Names.Where(n => n.Id == behind.Id).ExecuteUpdateAsync(set => set
+                .SetProperty(n => n.WeightLbs, 200).SetProperty(n => n.ContentVersion, Guid.NewGuid()));
+            // A row written before rows stored a version.
+            await db.NameReadModels.Where(n => n.Id == unversioned.Id).ExecuteUpdateAsync(set => set.SetProperty(n => n.ContentVersion, Guid.Empty));
+        });
+        var before = await ReadAsync(db => db.Names.Where(n => n.Id == current.Id).Select(n => n.ContentVersion).SingleAsync());
+
+        using (var scope = _provider.CreateScope())
+            Assert.Equal(3, await scope.ServiceProvider.GetRequiredService<ISender>().Send(new ConvertLegacyDescriptorCodesCommand()));
+
+        var brown = await ReadAsync(db => db.PicklistItems
+            .Where(i => i.PicklistType == PicklistTypes.HairColor && i.Value == "BRO").Select(i => i.Id).SingleAsync());
+        var names = await ReadAsync(db => db.Names.AsNoTracking().ToDictionaryAsync(n => n.Id));
+        var rows = await ReadAsync(db => db.NameReadModels.AsNoTracking().ToDictionaryAsync(n => n.Id));
+        Assert.All(names.Values, n => Assert.Equal(brown, n.HairColorId));
+
+        // A current row takes the change and its name's new version.
+        Assert.NotEqual(before, names[current.Id].ContentVersion);
+        Assert.Equal((brown, names[current.Id].ContentVersion), (rows[current.Id].HairColorId, rows[current.Id].ContentVersion));
+        // A row that was behind keeps its older content and version: with the name's new one it would go out as
+        // current, and a save made from it would write its older weight over the newer save.
+        Assert.Equal(200, names[behind.Id].WeightLbs);
+        Assert.NotEqual(200, rows[behind.Id].WeightLbs);
+        Assert.NotEqual(names[behind.Id].ContentVersion, rows[behind.Id].ContentVersion);
+        Assert.NotEqual(Guid.Empty, rows[behind.Id].ContentVersion);
+        // A row with no version takes the change alone.
+        Assert.Equal((brown, Guid.Empty), (rows[unversioned.Id].HairColorId, rows[unversioned.Id].ContentVersion));
     }
 
     [Theory, MemberData(nameof(Databases))]
