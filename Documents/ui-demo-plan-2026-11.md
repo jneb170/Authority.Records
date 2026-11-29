@@ -304,3 +304,79 @@ Do these, without changing any code:
 - Mark this plan's briefs done with their PR numbers.
 
 **Owns:** `Documents/` Markdown only.
+
+## Briefs from the write-flow audit (`Documents/ui-demo-audit-writes-2026-11.md`, #422)
+
+Each brief names its audit items; read them there for the steps to reproduce.
+
+## Brief L: incident page review and save (Sonnet 5.5, `medium`; audit items 2, 4, 5)
+
+- **Save with an open inline "Add …" form** (person, property, narrative): don't drop typed input
+  silently. Either keep the form open after Save, or ask "Discard the person you were adding?"
+  before saving. Check Release the same way.
+- **"Submit for review"** while the readiness panel already lists what is missing: disable it, with
+  the reason next to it (keep the server check).
+- **Approve:** name the form's confirm button "Confirm approval" and move focus to the form.
+  Self-approval itself is a per-agency setting: don't change it.
+- **Tests:** Vitest for each; extend the e2e test if one covers the flow.
+- **Owns:** `web/src/features/incidents/IncidentScreen.tsx` and the review and inline-form
+  components it uses.
+
+## Brief M: empty creates and the citation correction (Sonnet 5.5, `medium`; audit items 3, 8)
+
+- **New citation:** require a defendant before Create, as the arrest form requires an arrestee.
+  Check what the server accepts; the screen must not offer less than the server allows for other
+  flows.
+- **New incident:** keep the draft, but the incident list (and nothing else) shows "No description
+  yet" for an empty one.
+- **Issued citation correction:** release the lock on Save, as the incident screen does. If the
+  server keeps the lock for a reason, say "still editing" in the saved message instead. Don't add a
+  correction reason: that is the owner's audit decision.
+- **Tests:** Vitest for each.
+- **Owns:** `web/src/features/citations/*` (Brief E edits a "Related records" label there: take
+  master first) and the description cell in `web/src/features/incidents/IncidentListScreen.tsx`.
+
+## Brief N: property search hint (Sonnet 5.5, `medium`; audit item 7)
+
+- When "Find the item by" finds nothing, say which field was searched and offer the others, for
+  example "No item with that serial number. Search by description instead?".
+- **Tests:** Vitest.
+- **Owns:** `web/src/features/property/*`.
+
+## Brief O: the shared demo account in the assignee list (Sonnet 5.5, `medium`; audit item 10)
+
+- `Modules.Records.Application/Cases/Queries/GetCaseAssignees/GetCaseAssigneesQuery.cs` already
+  leaves out the per-visitor demo accounts. Leave out the shared demo sign-in account
+  ("Demo User") the same way, using `Modules.Records.Application/Common/DemoUserMatching.cs`.
+- Check the other assignee and user pickers for the same gap.
+- Must not change who appears for a real agency: add a test that a real user with the same role
+  still appears.
+- **Owns:** that query, `DemoUserMatching.cs` if needed, and their tests.
+
+## Brief P: property on the incident report print (Opus 5.5, `high`; audit item 1)
+
+- The incident report PDF (1.7, `Documents/specs/1.7-prints-and-export.md`) has no property
+  section. Add one: item, role (stolen, recovered, evidence…), serial, and value as recorded.
+- Withhold what the print already withholds (juvenile, restricted, sealed: follow how the people
+  section decides).
+- Compare every section the incident screen shows against the print, and list any other gaps in the
+  PR rather than fixing them.
+- **Tests:** a print test with property, and one with property the reader may not see.
+- **Owns:** the incident report print's composition and its tests.
+
+## Brief Q: charge search puts statute charges first (Opus 5.5, `xhigh`; audit item 6)
+
+- Searching "burglary" lists the generic "Burglary, Felony, degree per statute" first. Order the
+  charges that carry a statute first, and label the generic ones "no statute".
+- Don't change the catalog's data or which charges exist. Read the `texas-arrest-to-court` and
+  `nibrs-ucr-reporting` skills on what a generic charge is for.
+- **Tests:** ordering, and the label.
+- **Owns:** the charge search query and the picker's label.
+
+## Brief R: the demo ORI and the NIBRS error link (Opus 5.5, `xhigh`; audit item 9; after Brief D merges)
+
+- **The demo agency's ORI** reads `TX0000000`. Seed a plausible, clearly fictional demo ORI through
+  the ORI setting, in the ensure style; it must work on an existing database.
+- **FBI error 601** on robbery 10004 ("Enter the arrest offense (DE 45)…"): link the message to the
+  arrest that must be corrected.
+- **Owns:** the demo seed for the ORI and the classic incident page's NIBRS error line.
