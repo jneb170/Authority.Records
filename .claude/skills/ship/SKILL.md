@@ -86,15 +86,30 @@ fixes don't trigger repeated CI builds (especially the ~20-minute `Accessibility
      and runs it automatically when the PR is marked ready).
    - Body sections: **Summary** (what and why), **Changes** (bullets by area),
      **Testing** (what was run and the result, including UI checks), **Independent
-     review** (brief summary of each round and what changed), and **Notes** (assumptions
-     made, follow-ups, migrations and their effect on the seeded demo data).
-4. If any findings were **declined** during local review, post them as one PR review
+     review** (one line per round with its finding count; the full log is the review log comment
+     below), and **Notes** (assumptions made, follow-ups, migrations and their effect on
+     the seeded demo data).
+4. Right after opening the PR (or after pushing new review rounds to an already-open PR),
+   post the **review log** as one PR comment, body starting with
+   `"Independent review log (agent)"`. It lists every round that ran, in order, and under
+   each round every finding, one line each, with:
+   - severity (`important` or `nit`);
+   - file and line in the commit that round reviewed;
+   - what failed, in a sentence;
+   - the resolution: **fixed** with the short SHA of the commit that fixed it, or
+     **declined** with the reason in a sentence.
+
+   A round with no findings says so. A round whose agent failed or returned nothing usable
+   says so. "All findings fixed" alone is not a log. Comments start no CI run, so this
+   costs no build. Because the repo merges with merge commits, the SHAs stay valid on
+   `master`.
+5. If any findings were **declined** during local review, also post them as one PR review
    (`event: "COMMENT"`, body starting with `"Independent review (agent)"`) on the pushed
    head commit: attach each on-diff finding as an **inline comment** on its line in the
    diff (with the rationale for declining in the comment or as a reply on that thread),
    list any off-diff declined findings in the review body, and **leave every declined
    thread unresolved** for the user to read and resolve.
-5. Subscribe to the PR's activity (`subscribe_pr_activity`, or watch CI runs via `gh`) so
+6. Subscribe to the PR's activity (`subscribe_pr_activity`, or watch CI runs via `gh`) so
    CI results arrive as events.
 
 The skill does not request a GitHub Copilot review. If one arrives anyway (for example,
@@ -115,6 +130,8 @@ subagent:
   the change is right;
 - in Claude Code, `isolation: "worktree"` and in the background; in Antigravity,
   `Workspace: "inherit"` (read-only `research` subagent);
+- in Claude Code, tell it that it may build and run tests in its worktree to check a
+  finding (Antigravity's `research` subagent is read-only and reviews by reading);
 - if the tool offers a different model from the one running this session, pick it, so the
   reviewer is less likely to share the author's blind spots.
 
@@ -148,13 +165,16 @@ without.
    Judge each on its merits: a reviewer can be wrong about this repo's conventions
    (transient `AppDbContext`, the HTTP API as thin endpoints over the same MediatR requests, configuration over hard-coded rules).
 2. For each finding either:
-   - fix it locally, re-run the affected build and tests, and record what changed; or
-   - decline it with a clear rationale (cite `CLAUDE.md` or the code).
+   - fix it locally, re-run the affected build and tests, and record it for the review log
+     (round, severity, file and line, what failed, and the fixing commit); or
+   - decline it with a clear rationale (cite `CLAUDE.md` or the code), and record that too.
 3. Batch the round's fixes into one local commit before launching the next round (or, if
    reviewing an already-open PR, push once the local review rounds are done and resolve
    any fixed GitHub threads while leaving declined threads open for the user).
 
-**Round limit**: up to **three** rounds.
+**Round limit**: up to **three** rounds per PR, counted across every pass of local review
+before each push. A fourth round does not run: if fixes after the third round still need
+review, stop and say so in the PR's Notes and the final report, so the owner decides.
 
 - **When another round runs:** only after committing fixes for findings from the previous
   round, and only while fewer than three rounds have run.
