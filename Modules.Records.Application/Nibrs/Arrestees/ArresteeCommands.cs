@@ -14,8 +14,8 @@ namespace Modules.Records.Application.Nibrs.Arrestees;
 
 /// <summary>
 /// Changes an arrest's NIBRS arrestee fields (DE 43, DE 45 to DE 52, roadmap 1.2) under the arrest's
-/// edit rules. Blank fields take the arrest's suggestions (<see cref="NibrsArresteeSources"/>) that the
-/// writer is shown, so no descriptor without name.read;
+/// edit rules. Blank fields take the arrest's suggestions (<see cref="NibrsArresteeSources"/>), which
+/// hold nothing from the name index for a writer without name.read;
 /// required fields may still be left blank, and the NIBRS check lists them.
 /// </summary>
 [RequiresPermission(Permissions.ArrestWrite)]
@@ -43,9 +43,9 @@ public sealed class UpdateArrestNibrsHandler(
         arrest.EnsureCanChangeNibrs(context);
 
         var settings = await AgencyNibrsSettings.GetAsync(db, arrest.AgencyId, cancellationToken);
-        // Blanks take only the suggestions this writer is shown (NibrsArrestReports.ForReader): without name.read, none
-        // of the person's descriptors, which come partly or wholly from the name record.
-        var source = NibrsArrestReports.ForReader(await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, cancellationToken), db.Access);
+        // Without name.read the suggestions hold nothing from the name index (NibrsArresteeSources), so blanks take
+        // only the arrest's own record of the person.
+        var source = await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, cancellationToken);
         arrest.UpdateNibrsArrestee(NibrsArresteeSources.Fill(request.Details, source), context);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -77,7 +77,7 @@ public sealed class UpdateCitationNibrsHandler(
         citation.EnsureCanChangeNibrs(context);
 
         var settings = await AgencyNibrsSettings.GetAsync(db, citation.AgencyId, cancellationToken);
-        var source = NibrsArrestReports.ForReader(await NibrsArresteeSources.ForCitationAsync(db, citation, settings, cancellationToken), db.Access);
+        var source = await NibrsArresteeSources.ForCitationAsync(db, citation, settings, cancellationToken);
         citation.UpdateNibrsArrestee(NibrsArresteeSources.Fill(request.Details, source), context);
         await db.SaveChangesAsync(cancellationToken);
     }

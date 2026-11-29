@@ -20090,7 +20090,7 @@
         ]
       },
       "put": {
-        "description": "Needs arrest.write. The arrest's edit rules apply: free on a draft, your lock afterwards (409); a closed arrest's are not changed. Blank fields take the arrest's suggestions you are shown (no age, sex, race or ethnicity without name.read); required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422.",
+        "description": "Needs arrest.write. The arrest's edit rules apply: free on a draft, your lock afterwards (409); a closed arrest's are not changed. Blank fields take the arrest's suggestions: without name.read nothing from the name index, only the arrest's own record of the person (no ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422.",
         "parameters": [
           {
             "in": "path",
@@ -22607,7 +22607,7 @@
         ]
       },
       "put": {
-        "description": "Needs citation.write. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. Blank fields take the citation's suggestions you are shown (no age, sex, race or ethnicity without name.read); required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422. typeOfArrest is always S for a citation and must be left blank.",
+        "description": "Needs citation.write. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. Blank fields take the citation's suggestions: without name.read nothing from the name index, only the citation's own record of the person (no ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422. typeOfArrest is always S for a citation and must be left blank.",
         "parameters": [
           {
             "in": "path",

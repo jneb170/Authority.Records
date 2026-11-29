@@ -31,7 +31,11 @@ public static class NibrsArresteeSources
 {
     /// <summary>
     /// The arrest's suggestions as the record stands in this context: its name snapshot (tracked
-    /// changes included) or else its linked name, its arrest type and its charges.
+    /// changes included) or else its linked name, its arrest type and its charges. For a caller who
+    /// may not read names (roadmap 1.3) nothing comes from the name index: the snapshot's age, sex and
+    /// race (the arrest's own record of the person, which it shows such a caller) but no ethnicity, and
+    /// no descriptor at all without a snapshot. So no save copies name data for them, and the refill
+    /// still keeps a followed age in step with the arrest date.
     /// <paramref name="chargeIds"/> overrides the stored charge links when a save is changing them.
     /// </summary>
     public static async Task<NibrsArresteeSource> ForArrestAsync(
@@ -50,10 +54,12 @@ public static class NibrsArresteeSources
         }
 
         var date = NibrsArresteeLoader.LocalDate(arrest, settings);
-        // No person linked: no descriptors, even from a snapshot left by an earlier person.
+        // No person linked: no descriptors, even from a snapshot left by an earlier person. Without name.read, nothing
+        // from the name index (NameIndexed): the snapshot's own descriptors, which the arrest shows such a reader.
+        var names = db.Access.CanReadNames;
         var person = arrest.NameId is null ? Nobody : snapshot is not null
-            ? await DescriptorsAsync(db, snapshot.SourceNameId ?? arrest.NameId, snapshot.NameType, snapshot.SexId, snapshot.RaceId, snapshot.DateOfBirth, date, cancellationToken)
-            : await NameDescriptorsAsync(db, arrest.NameId, date, cancellationToken);
+            ? await DescriptorsAsync(db, names ? snapshot.SourceNameId ?? arrest.NameId : null, snapshot.NameType, snapshot.SexId, snapshot.RaceId, snapshot.DateOfBirth, date, cancellationToken)
+            : names ? await NameDescriptorsAsync(db, arrest.NameId, date, cancellationToken) : Nobody;
         var codes = await ChargeCodesAsync(db, chargeIds, cancellationToken);
 
         return new NibrsArresteeSource(type, codes.Count == 1 ? codes[0] : null, codes, person.Age, person.Sex, person.Race, person.Ethnicity);
@@ -69,9 +75,10 @@ public static class NibrsArresteeSources
         chargeIds ??= await db.CitationChargeLinks.AsNoTracking().Where(l => l.CitationId == citation.Id).Select(l => l.ChargeId).ToListAsync(cancellationToken);
 
         var date = NibrsArresteeLoader.LocalDate(citation, settings);
+        var names = db.Access.CanReadNames;
         var person = citation.DefendantNameId is null ? Nobody : snapshot is not null
-            ? await DescriptorsAsync(db, snapshot.SourceNameId ?? citation.DefendantNameId, snapshot.NameType, snapshot.SexId, snapshot.RaceId, snapshot.DateOfBirth, date, cancellationToken)
-            : await NameDescriptorsAsync(db, citation.DefendantNameId, date, cancellationToken);
+            ? await DescriptorsAsync(db, names ? snapshot.SourceNameId ?? citation.DefendantNameId : null, snapshot.NameType, snapshot.SexId, snapshot.RaceId, snapshot.DateOfBirth, date, cancellationToken)
+            : names ? await NameDescriptorsAsync(db, citation.DefendantNameId, date, cancellationToken) : Nobody;
         var codes = await ChargeCodesAsync(db, chargeIds, cancellationToken);
 
         return new NibrsArresteeSource(null, codes.Count == 1 ? codes[0] : null, codes, person.Age, person.Sex, person.Race, person.Ethnicity);
@@ -176,9 +183,8 @@ public static class NibrsArresteeSources
 /// suggestion take the new one. What the officer entered is kept. The change raises the record's
 /// NIBRS event, so the audit trail shows it.
 /// </summary>
-/// <remarks>The suggestions are those the saving user is shown
-/// (<see cref="NibrsArrestReports.ForReader"/>): without name.read, none of the person's descriptors,
-/// so a save never copies name data for a user who may not read it.
+/// <remarks>The suggestions hold nothing from the name index for a saving user who may not read names
+/// (<see cref="NibrsArresteeSources.ForArrestAsync"/>), so a save never copies name data for them.
 /// </remarks>
 public sealed class NibrsArresteeRefill
 {
@@ -194,13 +200,13 @@ public sealed class NibrsArresteeRefill
     public static async Task<NibrsArresteeRefill> CaptureAsync(IApplicationDbContext db, Arrest arrest, CancellationToken cancellationToken)
     {
         var settings = await AgencyNibrsSettings.GetAsync(db, arrest.AgencyId, cancellationToken);
-        return new NibrsArresteeRefill(settings, NibrsArrestReports.ForReader(await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, cancellationToken), db.Access));
+        return new NibrsArresteeRefill(settings, await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, cancellationToken));
     }
 
     public static async Task<NibrsArresteeRefill> CaptureAsync(IApplicationDbContext db, Citation citation, CancellationToken cancellationToken)
     {
         var settings = await AgencyNibrsSettings.GetAsync(db, citation.AgencyId, cancellationToken);
-        return new NibrsArresteeRefill(settings, NibrsArrestReports.ForReader(await NibrsArresteeSources.ForCitationAsync(db, citation, settings, cancellationToken), db.Access));
+        return new NibrsArresteeRefill(settings, await NibrsArresteeSources.ForCitationAsync(db, citation, settings, cancellationToken));
     }
 
     /// <param name="chargeIdsToAdd">Charges this save links, not yet saved.</param>
@@ -216,7 +222,7 @@ public sealed class NibrsArresteeRefill
             chargeIds = stored.Except(chargeIdsToRemove ?? []).Union(chargeIdsToAdd ?? []).ToList();
         }
 
-        var now = NibrsArrestReports.ForReader(await NibrsArresteeSources.ForArrestAsync(db, arrest, _settings, cancellationToken, chargeIds), db.Access);
+        var now = await NibrsArresteeSources.ForArrestAsync(db, arrest, _settings, cancellationToken, chargeIds);
         var current = arrest.NibrsArrestee;
         var filled = NibrsArresteeSources.Fill(current, now, _before);
         if (NibrsArresteeDetails.ChangedElements(current, filled).Count > 0)
@@ -235,7 +241,7 @@ public sealed class NibrsArresteeRefill
             chargeIds = stored.Except(chargeIdsToRemove ?? []).Union(chargeIdsToAdd ?? []).ToList();
         }
 
-        var now = NibrsArrestReports.ForReader(await NibrsArresteeSources.ForCitationAsync(db, citation, _settings, cancellationToken, chargeIds), db.Access);
+        var now = await NibrsArresteeSources.ForCitationAsync(db, citation, _settings, cancellationToken, chargeIds);
         var current = citation.NibrsArrestee;
         var filled = NibrsArresteeSources.Fill(current, now, _before);
         if (NibrsArresteeDetails.ChangedElements(current, filled).Count > 0)

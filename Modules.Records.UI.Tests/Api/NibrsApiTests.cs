@@ -904,6 +904,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.BadRequest, (await holder.PutAsync($"/api/v1/citations/{citation}/nibrs", new { typeOfArrest = "O" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await holder.PutAsync($"/api/v1/arrests/{arrest}/nibrs", new { sex = "Q" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await holder.PutAsync($"/api/v1/arrests/{arrest}/nibrs", new { armedWith = new object?[] { null } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await holder.PutAsync($"/api/v1/arrests/{arrest}/nibrs", new { armedWith = (object?)null })).StatusCode);
 
         // The link flag: the arrest's incident, then one that is not linked (404), then no answer at all (400).
         Assert.Equal(HttpStatusCode.NoContent, (await holder.PutAsync($"/api/v1/arrests/{arrest}/nibrs/links/{incident}", new { reportAsArrestee = false })).StatusCode);
@@ -977,7 +978,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
-    public async Task AnArrestsBlankDescriptors_AreFilledOnlyForAReaderOfNames()
+    public async Task AnArrestsDescriptors_TakeNothingFromTheNameIndex_ForAWriterWithoutNameRead()
     {
         // An agency whose Officer role writes arrests but does not read names.
         var agency = Guid.NewGuid();
@@ -985,29 +986,48 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.NameRead).ToArray());
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var withoutNames = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var notHispanic = await host.AddPicklistItemAsync(agency, PicklistTypes.Ethnicity, "N", "Not Hispanic or Latino");
 
-        // Born in 1985: 41 on the arrest's date, 20 Nov 2026.
-        var born = await JsonAsync(await supervisor.PostAsync("/api/v1/names",
-            new { nameType = "Person", lastOrBusinessName = "Marsh", firstName = "Eli", dateOfBirth = "1985-03-02" }), HttpStatusCode.Created);
-        var arrest = await CreateArrestAsync(supervisor, born.GetProperty("name").GetProperty("id").GetGuid());
+        // Born in 1985: 41 on the arrest's date, 20 Nov 2026. The arrest's snapshot of the person keeps the date of
+        // birth (shown to every reader of the arrest); the ethnicity is read from the name record.
+        var born = await JsonAsync(await supervisor.PostAsync("/api/v1/names", new
+        {
+            nameType = "Person", lastOrBusinessName = "Marsh", firstName = "Eli", dateOfBirth = "1985-03-02", ethnicityId = notHispanic,
+        }), HttpStatusCode.Created);
+        var nameId = born.GetProperty("name").GetProperty("id").GetGuid();
+        var arrest = await CreateArrestAsync(supervisor, nameId);
         var blank = new { typeOfArrest = "O", arrestOffenseCode = "90C" };
 
+        // Without name.read the view shows no descriptor suggestion, and a save fills only from the arrest's own record:
+        // the age from the snapshot, never the name record's ethnicity.
         Assert.Equal(JsonValueKind.Null, (await ArresteeAsync(withoutNames, "arrests", arrest)).GetProperty("suggestions").GetProperty("age").ValueKind);
         Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PutAsync($"/api/v1/arrests/{arrest}/nibrs", blank)).StatusCode);
-        Assert.Equal(JsonValueKind.Null, (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details").GetProperty("age").ValueKind);
+        var filled = (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details");
+        Assert.Equal("41", filled.GetProperty("age").GetString());
+        Assert.Equal(JsonValueKind.Null, filled.GetProperty("ethnicity").ValueKind);
 
-        // Nor does the arrest's own save, which keeps the NIBRS fields in step with the record.
-        var nameId = born.GetProperty("name").GetProperty("id").GetGuid();
+        // A reader of names gets the ethnicity too.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/arrests/{arrest}/nibrs", blank)).StatusCode);
+        Assert.Equal("N", (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details").GetProperty("ethnicity").GetString());
+
+        // The arrest's own save by the writer without name.read keeps a followed age in step with the arrest date
+        // (35 in 2020), keeps the ethnicity it may not read as it is, and reads nothing new from the name.
         Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PostAsync($"/api/v1/arrests/{arrest}/lock")).StatusCode);
-        var saved = await withoutNames.PutAsync($"/api/v1/arrests/{arrest}", new { nameId, arrestedAt = "2026-11-20T15:00:00" });
+        var saved = await withoutNames.PutAsync($"/api/v1/arrests/{arrest}", new { nameId, arrestedAt = "2020-11-20T15:00:00" });
         Assert.True(saved.IsSuccessStatusCode, $"{(int)saved.StatusCode} {await saved.Content.ReadAsStringAsync()}");
         Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.DeleteAsync($"/api/v1/arrests/{arrest}/lock")).StatusCode);
         var afterSave = (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details");
-        Assert.Equal(JsonValueKind.Null, afterSave.GetProperty("age").ValueKind);
-        Assert.Equal(JsonValueKind.Null, afterSave.GetProperty("ethnicity").ValueKind);
+        Assert.Equal("35", afterSave.GetProperty("age").GetString());
+        Assert.Equal("N", afterSave.GetProperty("ethnicity").GetString());
 
-        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/arrests/{arrest}/nibrs", blank)).StatusCode);
-        Assert.Equal("41", (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details").GetProperty("age").GetString());
+        // With no snapshot every descriptor would come from the name record: none for the writer without name.read.
+        var unsnapshotted = await CreateArrestAsync(supervisor, nameId);
+        await host.RemoveArrestSnapshotAsync(unsnapshotted);
+        Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PutAsync($"/api/v1/arrests/{unsnapshotted}/nibrs", blank)).StatusCode);
+        var nothing = (await ArresteeAsync(supervisor, "arrests", unsnapshotted)).GetProperty("details");
+        Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (nothing.GetProperty("age").ValueKind, nothing.GetProperty("ethnicity").ValueKind));
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/arrests/{unsnapshotted}/nibrs", blank)).StatusCode);
+        Assert.Equal("41", (await ArresteeAsync(supervisor, "arrests", unsnapshotted)).GetProperty("details").GetProperty("age").GetString());
     }
 
     [Fact]
