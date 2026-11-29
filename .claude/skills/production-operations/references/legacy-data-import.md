@@ -106,7 +106,9 @@ appearance on a report.
   records that already exist (specification, D11 and D12).
 - Queue probable matches for human review; do not merge on name and date of birth alone
   (twins, juniors, common names).
-- Keep every alias, prior address and identifier as history on the surviving record.
+- Keep every alias, prior address and identifier as history on the record the conversion
+  creates. For a person the index already held, they are proposed to that record, not
+  written to it (specification, D13).
 - Preserve the descriptors as they were on each event in the event's snapshot
   (`ArrestNameSnapshot`, `CitationNameSnapshot`), not just on the master record.
 - A wrong merge joins two people's histories and is far worse than a missed merge. When
@@ -159,7 +161,9 @@ the archive.
   single import event per record (or none) plus a read-model rebuild at the end, and
   record the import batch id on each row for audit.
 - **Tenant fields are set explicitly** (`JurisdictionId`, `AgencyId`) and verified; a
-  background import has no signed-in user for the query filters to rely on.
+  background import cannot rely on a signed-in user's query filters, so it names its
+  agency in every query and acts as the person who started it (specification, "The acting
+  scope").
 - **Batch and commit in chunks.** Each chunk commits its records together with their
   legacy-key links, so a stopped run resumes without loading a row twice. The database is
   PostgreSQL since the 1.6D cutover, so a load runs beside normal use.
