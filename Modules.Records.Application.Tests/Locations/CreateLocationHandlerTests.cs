@@ -3,6 +3,7 @@ using Modules.Records.Application.Locations.DomainEventHandlers;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Tests.Infrastructure;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 
@@ -177,7 +178,7 @@ public sealed class CreateLocationHandlerTests
     }
 
     [Fact]
-    public async Task ProjectionHandler_Handle_DetailsUpdatedEvent_UpdatesReadModel()
+    public async Task ProjectionHandler_Handle_DetailsUpdatedEvent_UpdatesReadModel_FromTheLocation()
     {
         // Arrange
         await using var db     = TestDbContextFactory.Create();
@@ -196,11 +197,16 @@ public sealed class CreateLocationHandlerTests
         db.LocationReadModels.Add(readModel);
         await db.SaveChangesAsync(CancellationToken.None);
 
+        location.UpdateDetails("New St", "New City", "100", null, null, null, stateId, null, "62700",
+            null, null, null, "Updated location", null, new UserModificationContext(Guid.NewGuid()));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        // The event names the location; what it carries (here an older version) is not copied.
         var handler = new LocationProjectionHandler(db);
         var evt = new LocationDetailsUpdatedDomainEvent(
             location.Id,
-            "100", null, "New St", null, null, "New City",
-            stateId, null, "62700", null, null, null, "Updated location", null);
+            "1", null, "Older St", null, null, "Older City",
+            null, null, "00000", null, null, null, "An older save", null);
 
         // Act
         await handler.Handle(evt, CancellationToken.None);
@@ -221,7 +227,10 @@ public sealed class CreateLocationHandlerTests
     {
         // Arrange
         await using var db = TestDbContextFactory.Create();
-        var locationId     = Guid.NewGuid();
+        var location       = new Location(TestJurisdictionId, "Elm St", "Capital");
+        db.Locations.Add(location);
+        await db.SaveChangesAsync(CancellationToken.None);
+        var locationId     = location.Id;
 
         var readModel = LocationReadModel.Create(
             locationId, 1, TestJurisdictionId,
@@ -229,6 +238,9 @@ public sealed class CreateLocationHandlerTests
             null, null, null, null, null, null, null, null,
             DateTime.UtcNow, Guid.NewGuid());
         db.LocationReadModels.Add(readModel);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        location.SoftDelete(Guid.NewGuid());
         await db.SaveChangesAsync(CancellationToken.None);
 
         var handler = new LocationProjectionHandler(db);

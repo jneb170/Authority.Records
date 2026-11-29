@@ -2,13 +2,14 @@ name: Demo reset
 
 # Returns the public demo to its seeded state every night (roadmap item 0.1), so the
 # next visitor sees the curated dataset instead of what earlier visitors changed, with
-# dates that stay relative to today. On the server, deploy/aws/deploy.sh reset sets
-# app.db and the uploaded mugshots aside and restarts the app; migrations and the demo
-# seeder then build the dataset again. Accounts (auth.db) are kept. If the app does not
-# come back healthy, the script puts the earlier data back and this run fails.
+# dates that stay relative to today. On the server, deploy/aws/deploy.sh reset sets the
+# records database (authority_app; app.db before the 1.6D cutover) and the uploaded mugshots
+# aside and restarts the app; migrations and the demo seeder then build the dataset again.
+# Accounts (authority_auth; auth.db before the cutover) are kept. If the app does not come
+# back healthy, the script puts the earlier data back and this run fails.
 #
 # Afterwards the site is checked as a visitor, as after a deploy. If that check fails
-# (for example, the app came up but the seeder did not fill app.db), deploy.sh undo-reset
+# (for example, the app came up but the seeder did not fill the records), deploy.sh undo-reset
 # puts the earlier data back. A failed run is the alert: GitHub emails the owner.
 #
 # 09:07 UTC is 03:07 in Texas in winter and 04:07 in summer. GitHub may start scheduled

@@ -1,0 +1,95 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+
+namespace Modules.Records.Application.ReadModels;
+
+/// <summary>
+/// Runs a record's read-model sync until the row it wrote is the record's latest state. A sync reads the record, then
+/// writes its row; another save of the record can commit in between, and its own sync can write first, so the slower
+/// sync would leave the older state in the row until the outbox's later delivery. So after writing, the record's
+/// <c>Version</c> (persisted, one more for every event) is read again: if it has moved since the sync read the record,
+/// the sync runs again. A row another sync added first (two first deliveries of one record at once) is detached and the
+/// sync runs again, as a refresh of that row.
+/// </summary>
+internal static class RecordReadModelSync
+{
+    /// <summary>How many times a sync runs before it fails, and leaves its event to the outbox's later delivery.</summary>
+    public const int MaxAttempts = 3;
+
+    /// <param name="db">The projection's context.</param>
+    /// <param name="stage">
+    /// Reads the record and stages its row (added, refreshed or removed), without saving. Returns the record's
+    /// <c>Version</c> it read (null when the record is not visible, and nothing was staged) and the row it staged, if any.
+    /// </param>
+    /// <param name="currentVersion">The record's <c>Version</c> now (null when it is not visible).</param>
+    /// <param name="cancellationToken">The projection's token.</param>
+    public static async Task RunAsync(
+        IApplicationDbContext db,
+        Func<CancellationToken, Task<(long? Version, object? Row)>> stage,
+        Func<CancellationToken, Task<long?>> currentVersion,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var (version, row) = await stage(cancellationToken);
+            try
+            {
+                // Also saves what the caller staged before it (a link handler's link row).
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (row is not null && attempt < MaxAttempts)
+            {
+                // Only a failure of this row is retried: another sync added or removed it in between. A failure of a
+                // row the caller staged (a link), or any other, is the caller's to handle, and is thrown at once.
+                if (!await IsThisRowsOwnAsync(db, ex, row, cancellationToken))
+                    throw;
+                // Forget ours and read the row as it is now.
+                db.Detach(row);
+                continue;
+            }
+
+            if (version is null)
+                return;
+            if (await currentVersion(cancellationToken) == version)
+                return;
+            if (attempt >= MaxAttempts)
+            {
+                // Still moving after the last attempt: fail, so the event is left to the outbox, whose later delivery
+                // writes the record as it stands then, rather than leave this row behind it.
+                throw new InvalidOperationException(
+                    $"The record changed during each of {MaxAttempts} read-model syncs; its event is left to the outbox.");
+            }
+            // The record moved on while this sync wrote it: read the row afresh and write the record's newer state.
+            if (row is not null)
+                db.Detach(row);
+        }
+    }
+
+    /// <summary>
+    /// Whether a failed save failed on the sync's own row, because another sync wrote it first.
+    /// <list type="bullet">
+    /// <item>An update or a delete that matched no row (the other sync removed it) is reported by EF itself, for the
+    /// one command whose count was off, so the entries it names are exact on every provider.</item>
+    /// <item>A key conflict (the other sync added the row) is the database's error, and what it names is not: a
+    /// provider that sends each command by itself (SQLite) names the failing row, and one that sends the save as a
+    /// batch (PostgreSQL) names every row of a batch of more than one command. So the database is asked instead
+    /// whether the row this sync was adding is there now.</item>
+    /// </list>
+    /// </summary>
+    private static async Task<bool> IsThisRowsOwnAsync(
+        IApplicationDbContext db, DbUpdateException failure, object row, CancellationToken cancellationToken)
+    {
+        if (failure is DbUpdateConcurrencyException)
+            return failure.Entries.Any(entry => ReferenceEquals(entry.Entity, row));
+        try
+        {
+            return await db.AddedRowIsInDatabaseAsync(row, cancellationToken);
+        }
+        catch (Exception)
+        {
+            // The question could not be asked (the connection is gone, or the token cancelled): the save's own
+            // failure is the one the caller should see.
+            return false;
+        }
+    }
+}

@@ -1,16 +1,17 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Incidents.DomainEventHandlers;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Application.Arrests.DomainEventHandlers;
 
 /// <summary>
-/// The link read model, and the incident's count of live arrests (roadmap 1.3, D30): a deleted arrest keeps its link but
-/// leaves the count, and comes back to it when restored. The count is recomputed from the links each time, so every
-/// handler here is idempotent.
+/// Keeps the incident–arrest link rows, and the incident row's count of live arrests (roadmap 1.3, D30): a deleted
+/// arrest keeps its link but leaves the count, and comes back to it when restored. The count is not incremented or
+/// decremented here: the incident's row is written again from the incident and its links as they stand
+/// (<see cref="IncidentReadModelSync"/>), so an event delivered again, late or out of order cannot miscount.
 /// </summary>
 public sealed class IncidentArrestLinkProjectionHandler :
     INotificationHandler<ArrestLinkedToIncidentDomainEvent>,
@@ -45,8 +46,8 @@ public sealed class IncidentArrestLinkProjectionHandler :
                 linkedAtUtc: notification.OccurredOnUtc));
         }
 
-        await LiveIncidentLinks.RefreshCountsAsync(_dbContext, [notification.IncidentId], cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // Saves the link row with the incident's.
+        await IncidentReadModelSync.SyncAsync(_dbContext, notification.IncidentId, cancellationToken);
     }
 
     public async Task Handle(ArrestUnlinkedFromIncidentDomainEvent notification, CancellationToken cancellationToken)
@@ -56,18 +57,18 @@ public sealed class IncidentArrestLinkProjectionHandler :
         if (readModel is not null)
             _dbContext.IncidentArrestLinkReadModels.Remove(readModel);
 
-        await LiveIncidentLinks.RefreshCountsAsync(_dbContext, [notification.IncidentId], cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // Saves the link row's removal with the incident's.
+        await IncidentReadModelSync.SyncAsync(_dbContext, notification.IncidentId, cancellationToken);
     }
 
     // A deleted arrest leaves the count of every incident it is linked to; a restored one comes back to it.
     public Task Handle(ArrestSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
-        => RefreshIncidentsOfAsync(notification.ArrestId, cancellationToken);
+        => SyncIncidentsOfAsync(notification.ArrestId, cancellationToken);
 
     public Task Handle(ArrestRestoredDomainEvent notification, CancellationToken cancellationToken)
-        => RefreshIncidentsOfAsync(notification.ArrestId, cancellationToken);
+        => SyncIncidentsOfAsync(notification.ArrestId, cancellationToken);
 
-    private async Task RefreshIncidentsOfAsync(Guid arrestId, CancellationToken cancellationToken)
+    private async Task SyncIncidentsOfAsync(Guid arrestId, CancellationToken cancellationToken)
     {
         var incidentIds = await _dbContext.IncidentArrestLinks
             .AsNoTracking()
@@ -75,10 +76,8 @@ public sealed class IncidentArrestLinkProjectionHandler :
             .Select(l => l.IncidentId)
             .Distinct()
             .ToListAsync(cancellationToken);
-        if (incidentIds.Count == 0)
-            return;
 
-        await LiveIncidentLinks.RefreshCountsAsync(_dbContext, incidentIds, cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var incidentId in incidentIds)
+            await IncidentReadModelSync.SyncAsync(_dbContext, incidentId, cancellationToken);
     }
 }

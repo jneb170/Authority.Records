@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Shared.Infrastructure.Identity;
@@ -149,6 +150,96 @@ public sealed class PostgresDatabaseStartupTests
     }
 
     /// <summary>The host's startup path with its real provider options, on two new databases and an import file.</summary>
+    // Since the cutover (1.6D PR 6) the start migrates. EF's migrator reads its history table to learn whether it exists,
+    // and logged that read, failing on a new database, as an error on every first start; the smoke job fails on any.
+    [PostgresFact]
+    public async Task AFirstStart_MigratesBothDatabases_AndLogsNoError()
+    {
+        var errors = new ErrorLog();
+        using var logs = LoggerFactory.Create(builder => builder.AddProvider(errors).SetMinimumLevel(LogLevel.Information));
+        await using var host = new ImportingStart(logs);
+
+        await host.StartAsync();
+
+        Assert.Empty(errors.Messages);
+        Assert.Equal("1", await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
+        Assert.Equal("1", await host.ScalarAsync(host.AuthName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
+    }
+
+    // A first migration that failed leaves only the (empty) history table: the next start migrates, rather than
+    // taking it for a database EnsureCreated built and refusing it.
+    [PostgresFact]
+    public async Task ADatabaseHoldingOnlyAnEmptyHistory_IsMigrated_ByTheNextStart()
+    {
+        await using var host = new ImportingStart();
+        foreach (var name in new[] { host.AppName, host.AuthName })
+        {
+            await host.CreateDatabaseAsync(name);
+            await host.ExecuteAsync(name,
+                "CREATE TABLE \"__EFMigrationsHistory\" (\"MigrationId\" character varying(150) PRIMARY KEY, \"ProductVersion\" character varying(32) NOT NULL)");
+        }
+
+        await host.StartAsync();
+
+        Assert.Equal("1", await host.ScalarAsync(host.AppName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
+        Assert.Equal("0", await host.UsersAsync());
+    }
+
+    // A database EnsureCreated built before the cutover has every table but no history: migrating it would fail half way
+    // on the first CREATE TABLE. The start refuses it, and creates nothing in it (no history table).
+    [PostgresFact]
+    public async Task ADatabaseBuiltFromTheModel_BeforeTheCutover_IsRefused_AndLeftAsItWas()
+    {
+        await using var host = new ImportingStart();
+        await host.BuildFromTheModelAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(host.StartAsync);
+
+        Assert.Contains($"'{host.AppName}' (AppDbContext) has tables but no applied migrations", error.Message);
+        Assert.Equal("none", await host.ScalarAsync(host.AppName,
+            "SELECT coalesce(to_regclass('public.\"__EFMigrationsHistory\"')::text, 'none')"));
+    }
+
+    // Both contexts keep their history under one table name, so two connection strings that reach one database under
+    // different names (localhost and 127.0.0.1) show as the records' migration in the accounts' history. Stood in for
+    // here by writing that row, since the test server has one spelling.
+    [PostgresFact]
+    public async Task AnAccountsDatabase_HoldingTheRecordsMigrations_IsRefused_AsOneDatabaseUnderTwoNames()
+    {
+        await using var host = new ImportingStart();
+        await host.StartAsync();
+        var records = await host.ScalarAsync(host.AppName, "SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\"");
+        await host.ExecuteAsync(host.AuthName,
+            $"INSERT INTO \"__EFMigrationsHistory\" VALUES ('{records}', '10.0.15')");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(host.StartAsync);
+
+        Assert.Contains($"'{host.AuthName}' (AuthDbContext) holds AppDbContext's migrations", error.Message);
+        Assert.Contains("PostgresAuthConnection", error.Message);
+    }
+
+    private sealed class ErrorLog : ILoggerProvider
+    {
+        public List<string> Messages { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
+
+        public void Dispose() { }
+
+        private sealed class Logger(ErrorLog log, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (IsEnabled(logLevel))
+                    lock (log.Messages) log.Messages.Add($"{category}: {formatter(state, exception)}");
+            }
+        }
+    }
+
     private sealed class ImportingStart : IAsyncDisposable
     {
         private readonly NpgsqlConnectionStringBuilder _server = new(PostgresTestServer.ConnectionString!) { Pooling = false };
@@ -156,7 +247,7 @@ public sealed class PostgresDatabaseStartupTests
         private readonly IConfiguration _configuration;
         private readonly ServiceProvider _services;
 
-        public ImportingStart()
+        public ImportingStart(ILoggerFactory? efLogs = null)
         {
             var suffix = Guid.NewGuid().ToString("N");
             AppName = $"authority_test_{suffix}_app";
@@ -176,12 +267,14 @@ public sealed class PostgresDatabaseStartupTests
             {
                 var options = new DbContextOptionsBuilder<AppDbContext>();
                 Shared.Infrastructure.DependencyInjection.ConfigureProvider(options, DatabaseProvider.Postgres, isAuth: false, _configuration);
+                if (efLogs is not null) options.UseLoggerFactory(efLogs);
                 return new AppDbContext(options.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
             });
             services.AddScoped(_ =>
             {
                 var options = new DbContextOptionsBuilder<AuthDbContext>();
                 Shared.Infrastructure.DependencyInjection.ConfigureProvider(options, DatabaseProvider.Postgres, isAuth: true, _configuration);
+                if (efLogs is not null) options.UseLoggerFactory(efLogs);
                 return new AuthDbContext(options.Options);
             });
             _services = services.BuildServiceProvider();
@@ -192,6 +285,14 @@ public sealed class PostgresDatabaseStartupTests
         public string AuthName { get; }
 
         public Task StartAsync() => PostgresDatabaseStartup.PrepareAsync(_services, _configuration, NullLogger.Instance);
+
+        /// <summary>Both databases as a start before the cutover left them: built from the model, with no history.</summary>
+        public async Task BuildFromTheModelAsync()
+        {
+            using var scope = _services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+            await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreatedAsync();
+        }
 
         public async Task WriteFileAsync(string sql)
         {
@@ -239,6 +340,23 @@ public sealed class PostgresDatabaseStartupTests
             await connection.OpenAsync();
             await using var command = new NpgsqlCommand(sql, connection);
             await command.ExecuteNonQueryAsync();
+        }
+
+        public async Task<string?> ScalarAsync(string database, string sql)
+        {
+            await using var connection = new NpgsqlConnection(On(database));
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            return (string?)await command.ExecuteScalarAsync();
+        }
+
+        public async Task CreateDatabaseAsync(string name)
+        {
+            await using var connection = new NpgsqlConnection(Maintenance(_server));
+            await connection.OpenAsync();
+            await using var create = new NpgsqlCommand(
+                $"CREATE DATABASE \"{name}\" TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER icu ICU_LOCALE 'en-US'", connection);
+            await create.ExecuteNonQueryAsync();
         }
 
         private string On(string database) => new NpgsqlConnectionStringBuilder(_server.ConnectionString) { Database = database }.ConnectionString;

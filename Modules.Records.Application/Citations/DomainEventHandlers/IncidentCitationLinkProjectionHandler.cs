@@ -1,16 +1,17 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Incidents.DomainEventHandlers;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Application.Citations.DomainEventHandlers;
 
 /// <summary>
-/// The link read model, and the incident's count of live citations (roadmap 1.3, D30): a deleted citation keeps its link
-/// but leaves the count, and comes back to it when restored. The count is recomputed from the links each time, so every
-/// handler here is idempotent.
+/// Keeps the incident–citation link rows, and the incident row's count of live citations (roadmap 1.3, D30): a deleted
+/// citation keeps its link but leaves the count, and comes back to it when restored. The count is not incremented or
+/// decremented here: the incident's row is written again from the incident and its links as they stand
+/// (<see cref="IncidentReadModelSync"/>), so an event delivered again, late or out of order cannot miscount.
 /// </summary>
 public sealed class IncidentCitationLinkProjectionHandler :
     INotificationHandler<CitationLinkedToIncidentDomainEvent>,
@@ -45,8 +46,8 @@ public sealed class IncidentCitationLinkProjectionHandler :
                 linkedAtUtc: notification.OccurredOnUtc));
         }
 
-        await LiveIncidentLinks.RefreshCountsAsync(_dbContext, [notification.IncidentId], cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // Saves the link row with the incident's.
+        await IncidentReadModelSync.SyncAsync(_dbContext, notification.IncidentId, cancellationToken);
     }
 
     public async Task Handle(CitationUnlinkedFromIncidentDomainEvent notification, CancellationToken cancellationToken)
@@ -56,18 +57,18 @@ public sealed class IncidentCitationLinkProjectionHandler :
         if (readModel is not null)
             _dbContext.IncidentCitationLinkReadModels.Remove(readModel);
 
-        await LiveIncidentLinks.RefreshCountsAsync(_dbContext, [notification.IncidentId], cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // Saves the link row's removal with the incident's.
+        await IncidentReadModelSync.SyncAsync(_dbContext, notification.IncidentId, cancellationToken);
     }
 
     // A deleted citation leaves the count of every incident it is linked to; a restored one comes back to it.
     public Task Handle(CitationSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
-        => RefreshIncidentsOfAsync(notification.CitationId, cancellationToken);
+        => SyncIncidentsOfAsync(notification.CitationId, cancellationToken);
 
     public Task Handle(CitationRestoredDomainEvent notification, CancellationToken cancellationToken)
-        => RefreshIncidentsOfAsync(notification.CitationId, cancellationToken);
+        => SyncIncidentsOfAsync(notification.CitationId, cancellationToken);
 
-    private async Task RefreshIncidentsOfAsync(Guid citationId, CancellationToken cancellationToken)
+    private async Task SyncIncidentsOfAsync(Guid citationId, CancellationToken cancellationToken)
     {
         var incidentIds = await _dbContext.IncidentCitationLinks
             .AsNoTracking()
@@ -75,10 +76,8 @@ public sealed class IncidentCitationLinkProjectionHandler :
             .Select(l => l.IncidentId)
             .Distinct()
             .ToListAsync(cancellationToken);
-        if (incidentIds.Count == 0)
-            return;
 
-        await LiveIncidentLinks.RefreshCountsAsync(_dbContext, incidentIds, cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        foreach (var incidentId in incidentIds)
+            await IncidentReadModelSync.SyncAsync(_dbContext, incidentId, cancellationToken);
     }
 }

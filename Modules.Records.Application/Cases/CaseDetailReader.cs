@@ -49,10 +49,11 @@ internal static class CaseDetailReader
             .OrderByDescending(a => a.AssessedOnUtc)
             .ToListAsync(cancellationToken);
 
-        var reportedBy = await db.Incidents.AsNoTracking()
+        var incidentFacts = await db.Incidents.AsNoTracking()
             .Where(i => i.Id == source.IncidentId)
-            .Select(i => (Guid?)i.CreatedBy)
+            .Select(i => new { i.CreatedBy, i.ExceptionalClearance, i.ExceptionalClearanceDate })
             .FirstOrDefaultAsync(cancellationToken);
+        var reportedBy = (Guid?)incidentFacts?.CreatedBy;
 
         var userIds = source.Assignments
             .SelectMany(a => new[] { a.FromUserId, a.ToUserId, (Guid?)a.ByUserId })
@@ -232,7 +233,12 @@ internal static class CaseDetailReader
             clock.Today,
             screeningDto,
             solvability,
-            approval);
+            approval,
+            // The incident's own data: for a reader of incidents (roadmap 1.3). A case reader always is one (CanReadCases
+            // needs incident.read); the check keeps the field from outrunning that rule if it ever changes.
+            access.CanReadIncidents && incidentFacts?.ExceptionalClearance is { } code
+                ? new CaseIncidentClearanceDto(code, incidentFacts.ExceptionalClearanceDate)
+                : null);
     }
 
     /// <summary>

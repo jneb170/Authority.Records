@@ -13,6 +13,8 @@ using Microsoft.Extensions.Logging;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.UI.Endpoints;
+using Modules.Records.UI.Tests.Postgres;
+using Npgsql;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Outbox;
@@ -21,8 +23,10 @@ using Shared.Infrastructure.Persistence;
 namespace Modules.Records.UI.Tests.Health;
 
 /// <summary>
-/// <c>GET /health/live</c> and <c>GET /health/ready</c> (issue #129) over a test server with the
-/// production checks against in-memory SQLite databases migrated the way the app migrates them.
+/// <c>GET /health/live</c> and <c>GET /health/ready</c> (issue #129) over a test server with the production checks.
+/// Most run against in-memory SQLite databases built from the model, as the tests build SQLite since the 1.6D cutover;
+/// the migration check's tests run on PostgreSQL, the one provider with a migration set (they need a server, see
+/// <see cref="PostgresFactAttribute"/>).
 /// </summary>
 public sealed class ReadinessEndpointTests : IAsyncLifetime
 {
@@ -50,6 +54,7 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
     private readonly ApplicationActivityTracker _activity = new();
     private readonly OutboxProcessorStatus _processor = new();
     private WebApplication? _app;
+    private readonly List<string> _postgresDatabases = new();
 
     [Fact]
     public async Task Live_IsHealthy_WithoutTouchingTheDatabases()
@@ -78,12 +83,24 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
         Assert.Equal("Healthy", checks[HealthEndpoints.OutboxCheck]);
     }
 
-    [Fact]
+    [PostgresFact]
+    public async Task Ready_MigratedPostgresDatabases_ReportNoPendingMigrations()
+    {
+        var client = await StartAsync(Databases.Migrated, onPostgres: true);
+
+        var response = await client.GetAsync(HealthEndpoints.ReadyPath);
+        var checks = await ChecksAsync(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Healthy", checks[HealthEndpoints.MigrationsCheck]);
+    }
+
+    [PostgresFact]
     public async Task Ready_UnmigratedDatabase_Returns503()
     {
         // Created from the model without the migrations history, as a database whose migrations
         // were never run looks to EF.
-        var client = await StartAsync(Databases.CreatedWithoutMigrations);
+        var client = await StartAsync(Databases.CreatedWithoutMigrations, onPostgres: true);
 
         var response = await client.GetAsync(HealthEndpoints.ReadyPath);
         var checks = await ChecksAsync(response);
@@ -203,11 +220,11 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(HealthEndpoints.ReadyPath)).StatusCode);
     }
 
-    [Fact]
+    [PostgresFact]
     public async Task Health_KeepsItsContract_WhenReadinessFails()
     {
         // /health checks the databases only: the deploy relies on its body and status.
-        var client = await StartAsync(Databases.CreatedWithoutMigrations, revision: "abc123");
+        var client = await StartAsync(Databases.CreatedWithoutMigrations, revision: "abc123", onPostgres: true);
 
         var response = await client.GetAsync(HealthEndpoints.Path);
 
@@ -217,7 +234,8 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
 
     private enum Databases { None, CreatedWithoutMigrations, Migrated }
 
-    private async Task<HttpClient> StartAsync(Databases databases, string? maxOutboxLag = null, string? revision = null)
+    private async Task<HttpClient> StartAsync(
+        Databases databases, string? maxOutboxLag = null, string? revision = null, bool onPostgres = false)
     {
         _appConnection.Open();
         _authConnection.Open();
@@ -232,10 +250,22 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
 
         var services = builder.Services;
         services.AddHttpContextAccessor();
-        services.AddDbContext<AppDbContext>(o => o.UseSqlite(_appDatabase)
-            .ReplaceService<IMigrationsAssembly, SqliteMigrationsAssembly>(), ServiceLifetime.Transient);
-        services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_authDatabase)
-            .ReplaceService<IMigrationsAssembly, SqliteMigrationsAssembly>());
+        if (onPostgres)
+        {
+            var app = NewPostgresDatabase("app");
+            var auth = NewPostgresDatabase("auth");
+            services.AddDbContext<AppDbContext>(o => o.UseNpgsql(app)
+                .ReplaceService<IMigrationsAssembly, PostgresMigrationsAssembly>(), ServiceLifetime.Transient);
+            services.AddDbContext<AuthDbContext>(o => o.UseNpgsql(auth)
+                .ReplaceService<IMigrationsAssembly, PostgresMigrationsAssembly>());
+        }
+        else
+        {
+            services.AddDbContext<AppDbContext>(o => o.UseSqlite(_appDatabase)
+                .ReplaceService<IMigrationsAssembly, SqliteMigrationsAssembly>(), ServiceLifetime.Transient);
+            services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_authDatabase)
+                .ReplaceService<IMigrationsAssembly, SqliteMigrationsAssembly>());
+        }
         services.AddScoped<ITenantProvider, HttpTenantProvider>();
         services.AddScoped<IDomainEventDispatcher, NoOpDomainEventDispatcher>();
         services.AddSingleton<IApplicationActivityTracker>(_activity);
@@ -256,13 +286,22 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
         {
             var appDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var authDb = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-            if (databases == Databases.Migrated)
+            if (databases == Databases.Migrated && onPostgres)
             {
                 await appDb.Database.MigrateAsync();
                 await authDb.Database.MigrateAsync();
             }
+            else if (databases == Databases.Migrated)
+            {
+                // SQLite has no migration set since the 1.6D cutover: the schema comes from the model, as for the
+                // host on SQLite (Program.cs), and nothing is ever pending.
+                await appDb.Database.EnsureCreatedAsync();
+                await authDb.Database.EnsureCreatedAsync();
+            }
             else if (databases == Databases.CreatedWithoutMigrations)
             {
+                if (!onPostgres)
+                    throw new NotSupportedException("Only PostgreSQL has a migration set to leave unapplied.");
                 await appDb.Database.EnsureCreatedAsync();
                 await authDb.Database.EnsureCreatedAsync();
             }
@@ -291,12 +330,23 @@ public sealed class ReadinessEndpointTests : IAsyncLifetime
 
     public Task InitializeAsync() => Task.CompletedTask;
 
+    /// <summary>A connection string to a PostgreSQL database that does not exist yet; dropped on dispose.</summary>
+    private string NewPostgresDatabase(string name)
+    {
+        var database = $"authority_test_{Guid.NewGuid():N}_{name}";
+        _postgresDatabases.Add(database);
+        return new NpgsqlConnectionStringBuilder(PostgresTestServer.ConnectionString) { Database = database, Pooling = false }
+            .ConnectionString;
+    }
+
     public async Task DisposeAsync()
     {
         if (_app is not null)
             await _app.DisposeAsync();
         _appConnection.Dispose();
         _authConnection.Dispose();
+        foreach (var database in _postgresDatabases)
+            await PostgresTestServer.DropAsync(database);
     }
 
     private sealed class MovableTime(DateTimeOffset start) : TimeProvider

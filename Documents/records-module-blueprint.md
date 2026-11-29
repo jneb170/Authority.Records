@@ -121,8 +121,8 @@ A typical read model includes:
 
 Also add:
 
-- a `Create(...)` factory method
-- mutation methods like `ApplyDetailsChanged`, `ApplyStatusChange`, `ApplyDeleted`, `ApplyRestored`, `ApplyLockAcquired`, `ApplyLockReleased`
+- a `From(aggregate, ...)` factory and a `Refresh(aggregate, ...)` method that copy every column from the record as
+  it stands: the one mapping the projection and the read-model rebuild both use (see `IncidentReadModel.From`)
 - `ToDto()` mapping so query handlers stay thin
 
 Projection handlers belong under `Modules.Records.Application\<Module>\DomainEventHandlers`.
@@ -130,9 +130,11 @@ Projection handlers belong under `Modules.Records.Application\<Module>\DomainEve
 Projection handler rules:
 
 - implement `INotificationHandler<TEvent>` for each domain event the read model cares about
-- keep handlers idempotent
+- keep handlers idempotent and order-safe: use the event only to find the record, and write the whole row from the
+  record as it stands through one `XReadModelSync.SyncAsync` (see `IncidentReadModelSync`), never from the event's
+  payload, because the outbox can deliver an event again, late or out of order
 - save the read model immediately after each change
-- update lock/state/delete flags from domain events rather than recomputing ad hoc in UI code
+- keep lock, state and delete flags in the read model rather than recomputing them ad hoc in UI code
 
 If the module has relationship read models, add dedicated projection handlers for them too.
 

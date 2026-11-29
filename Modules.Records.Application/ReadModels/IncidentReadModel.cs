@@ -1,5 +1,6 @@
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.ReadModels;
@@ -79,6 +80,61 @@ public sealed class IncidentReadModel
     }
 
     /// <summary>
+    /// The row for <paramref name="incident"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
+    /// from the incident to its row: the projection (<c>IncidentReadModelSync</c>) and the read-model rebuild both use
+    /// it, so the two cannot drift. The counts are the incident's links (<c>IncidentArrestLinks</c>,
+    /// <c>IncidentCitationLinks</c>) as they stand.
+    /// </summary>
+    public static IncidentReadModel From(Incident incident, int arrestCount, int citationCount)
+    {
+        var readModel = new IncidentReadModel { Id = incident.Id };
+        readModel.Refresh(incident, arrestCount, citationCount);
+        return readModel;
+    }
+
+    /// <summary>
+    /// Copies every column from <paramref name="incident"/> as it stands, so a late or repeated event cannot put older
+    /// content back. A deleted incident keeps its row, flagged <see cref="IsDeleted"/>.
+    /// </summary>
+    public void Refresh(Incident incident, int arrestCount, int citationCount)
+    {
+        RecordNumber   = incident.RecordNumber;
+        JurisdictionId = incident.JurisdictionId;
+        AgencyId       = incident.AgencyId;
+        OwningUnitId   = incident.OwningUnitId;
+        IncidentNum    = incident.IncidentNum;
+        LocalNum       = incident.LocalNum;
+        Description    = incident.Description;
+        CFSNum         = incident.CFSNum;
+        Status         = incident.Status.ToString();
+        IsDeleted      = incident.IsDeleted;
+        IsLocked       = incident.IsLocked;
+        LockedByUserId = incident.IsLocked ? incident.LockedByUserId : null;
+        ArrestCount    = arrestCount;
+        CitationCount  = citationCount;
+        CreatedBy      = incident.CreatedBy;
+        ModifiedBy     = RecordEdits.LastEditedBy(incident);
+        CreatedAtUtc   = incident.CreatedAt;
+        UpdatedAtUtc   = incident.ModifiedAt ?? incident.CreatedAt;
+        LocationId     = incident.LocationId;
+        OccurredOn     = incident.OccurredOn;
+        OccurredOnOffsetMinutes = incident.OccurredOnOffsetMinutes;
+        TimeZoneId     = incident.TimeZoneId;
+        ReviewStatus   = incident.ReviewStatus;
+
+        // A voided incident from before the void columns were all written still reads as voided (#122).
+        var voided = incident.Status == RecordStatus.Voided;
+        VoidReason     = voided ? incident.VoidReason ?? string.Empty : incident.VoidReason;
+        VoidedAtUtc    = voided ? incident.VoidedAtUtc ?? incident.ModifiedAt ?? incident.CreatedAt : incident.VoidedAtUtc;
+        VoidedByUserId = voided ? incident.VoidedByUserId ?? Guid.Empty : incident.VoidedByUserId;
+
+        var reopened = incident.ReopenedAtUtc.HasValue;
+        ReopenReason     = reopened ? incident.ReopenReason ?? string.Empty : incident.ReopenReason;
+        ReopenedAtUtc    = incident.ReopenedAtUtc;
+        ReopenedByUserId = reopened ? incident.ReopenedByUserId ?? Guid.Empty : incident.ReopenedByUserId;
+    }
+
+    /// <summary>
     /// The incident as the reader may see it: the counts of linked arrests and citations are withheld (null) from a
     /// reader who cannot read that record type (roadmap 1.3), so the list neither tells them what they cannot open
     /// nor says "none" when there are some.
@@ -131,46 +187,7 @@ public sealed class IncidentReadModel
 
     public void ApplyStatusChange(string status)           { Status = status; UpdatedAtUtc = DateTime.UtcNow; }
 
-    /// <summary>Copies the incident's review state (roadmap 1.1). Idempotent; not an edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
-    public void ApplyReviewStatus(string reviewStatus) => ReviewStatus = reviewStatus;
-    public void ApplyVoided(string reason, DateTime voidedAtUtc, Guid voidedByUserId)
-    {
-        Status         = nameof(RecordStatus.Voided);
-        VoidReason     = reason;
-        VoidedAtUtc    = voidedAtUtc;
-        VoidedByUserId = voidedByUserId;
-        UpdatedAtUtc   = DateTime.UtcNow;
-    }
-
-    public void ApplyReopened(string reason, DateTime reopenedAtUtc, Guid reopenedByUserId)
-    {
-        ReopenReason     = reason;
-        ReopenedAtUtc    = reopenedAtUtc;
-        ReopenedByUserId = reopenedByUserId;
-        UpdatedAtUtc     = DateTime.UtcNow;
-    }
-
-    public void ApplyDeleted()                             { IsDeleted = true;  UpdatedAtUtc = DateTime.UtcNow; }
-    public void ApplyRestored()                            { IsDeleted = false; UpdatedAtUtc = DateTime.UtcNow; }
-
-    /// <summary>
-    /// The counts of live arrests and citations linked to the incident (roadmap 1.3, D30: a deleted one is not counted),
-    /// as <c>LiveIncidentLinks</c> counts them. Set, never stepped, so a replayed event changes nothing; an unchanged
-    /// count leaves <see cref="UpdatedAtUtc"/> as it was.
-    /// </summary>
-    public void ApplyLinkCounts(int arrestCount, int citationCount)
-    {
-        if (ArrestCount == arrestCount && CitationCount == citationCount)
-            return;
-        ArrestCount = arrestCount;
-        CitationCount = citationCount;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
+    public void IncrementArrestCount()                     { ArrestCount++; UpdatedAtUtc = DateTime.UtcNow; }
     // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
     public void ApplyLockAcquired(Guid userId)             { IsLocked = true;  LockedByUserId = userId; }
-    public void ApplyLockReleased()                        { IsLocked = false; LockedByUserId = null; }
-
-    /// <summary>Copies the record's owning unit (roadmap 1.3).</summary>
-    public void ApplyOwningUnit(Guid? unitId) => OwningUnitId = unitId;
 }

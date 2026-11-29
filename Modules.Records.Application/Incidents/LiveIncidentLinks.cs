@@ -25,28 +25,6 @@ internal static class LiveIncidentLinks
         join link in db.IncidentCitationLinks.AsNoTracking() on citation.Id equals link.CitationId
         select link;
 
-    /// <summary>
-    /// Sets the counts of live arrests and citations on the read models of <paramref name="incidentIds"/>, from the
-    /// links as they stand, so the projection is idempotent whatever event asks and however often. The caller saves.
-    /// </summary>
-    public static async Task RefreshCountsAsync(
-        IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
-    {
-        if (incidentIds.Count == 0)
-            return;
-
-        var readModels = await db.IncidentReadModels
-            .Where(i => incidentIds.Contains(i.Id))
-            .ToListAsync(cancellationToken);
-        if (readModels.Count == 0)
-            return;
-
-        var arrests = await CountByIncidentAsync(Arrests(db).Where(l => incidentIds.Contains(l.IncidentId)).Select(l => l.IncidentId), cancellationToken);
-        var citations = await CountByIncidentAsync(Citations(db).Where(l => incidentIds.Contains(l.IncidentId)).Select(l => l.IncidentId), cancellationToken);
-        foreach (var readModel in readModels)
-            readModel.ApplyLinkCounts(arrests.GetValueOrDefault(readModel.Id), citations.GetValueOrDefault(readModel.Id));
-    }
-
     /// <summary>How many of <paramref name="incidentIds"/> name each incident, in one query.</summary>
     public static Task<Dictionary<Guid, int>> CountByIncidentAsync(IQueryable<Guid> incidentIds, CancellationToken cancellationToken) =>
         incidentIds

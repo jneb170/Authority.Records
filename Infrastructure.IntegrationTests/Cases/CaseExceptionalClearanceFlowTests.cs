@@ -4,8 +4,10 @@ using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
 using Modules.Records.Application.Cases.Commands.CloseCase;
 using Modules.Records.Application.Cases.Commands.ReopenCase;
+using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Cases.Commands.RequestCaseClosure;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -21,6 +23,13 @@ public sealed partial class CaseManagementFlowTests
     private static readonly DateOnly ClearedOn = new(2026, 7, 1);
 
     private static CaseClearanceInput Declined => new("B", ClearedOn, ConditionsConfirmed: true);
+
+    /// <summary>What the incident's NIBRS view tells the acting user about changing its clearance directly.</summary>
+    private async Task<(string? Set, string? Remove)> ClearanceRefusalsAsync(Guid incidentId)
+    {
+        var admin = (await Send(new GetIncidentNibrsQuery(incidentId))).Administrative;
+        return (admin.ClearanceSetRefusal, admin.ClearanceRemoveRefusal);
+    }
 
     private async Task<Incident> IncidentAsync(Guid incidentId)
     {
@@ -161,11 +170,19 @@ public sealed partial class CaseManagementFlowTests
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new SetExceptionalClearanceCommand(incident.Id, "D", ClearedOn, true, "The victim refused to testify.")));
         Assert.Equal("nibrs.clearance.case-open", ex.Code);
+        // The incident's NIBRS view says so beforehand, so the page does not offer the form.
+        Assert.Equal((ex.Message, (string?)null), await ClearanceRefusalsAsync(incident.Id));
+
+        // A reader who may not clear is told nothing: the page offers them nothing to refuse.
+        ActAsWithPermissions(Sergeant, AgencyA,
+            RolePermissions.For(RoleNames.Records).Where(p => p != Permissions.IncidentClear), RoleNames.Records);
+        Assert.Equal((null, null), await ClearanceRefusalsAsync(incident.Id));
 
         // Once the case is closed, the records unit can correct the clearance directly.
         ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ProsecutionDeclined, "The DA declined."));
         ActAs(Sergeant, AgencyA, RoleNames.Records);
+        Assert.Equal((null, null), await ClearanceRefusalsAsync(incident.Id));
         await Send(new SetExceptionalClearanceCommand(incident.Id, "B", ClearedOn, true, "The DA declined for a reason other than probable cause."));
         Assert.Equal("B", (await IncidentAsync(incident.Id)).ExceptionalClearance);
     }
@@ -182,6 +199,7 @@ public sealed partial class CaseManagementFlowTests
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new RemoveExceptionalClearanceCommand(incident.Id, "Changed my mind.")));
         Assert.Equal("nibrs.clearance.own-case", ex.Code);
+        Assert.Equal((ex.Message, ex.Message), await ClearanceRefusalsAsync(incident.Id));
         Assert.Equal("B", (await IncidentAsync(incident.Id)).ExceptionalClearance);
     }
 
@@ -249,13 +267,28 @@ public sealed partial class CaseManagementFlowTests
         await Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined by the DA.", Declined));
         await Send(new ReopenCaseCommand(caseId, "New witness came forward."));
 
+        // The reopened case says the incident is still cleared, so the page can point to removing it.
+        var reopened = (await Send(new GetCaseByIncidentQuery(incident.RecordNumber)))!;
+        Assert.Equal(("B", ClearedOn), (reopened.IncidentClearance!.Code, reopened.IncidentClearance.Date));
+        Assert.StartsWith("B = Prosecution Declined", reopened.IncidentClearance.Label);
+
+        // The clearance is the incident's own data, and a role without incident.read reads no case at all (roadmap 1.3:
+        // case.read counts only with incident.read), by its incident's number or by its own id, so it never sees it.
+        ActAsWithPermissions(Sergeant, AgencyA,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentRead), RoleNames.Supervisor);
+        Assert.Null(await Send(new GetCaseByIncidentQuery(incident.RecordNumber)));
+        Assert.Null(await Send(new Modules.Records.Application.Cases.Queries.GetCaseById.GetCaseByIdQuery(caseId)));
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+
         ActAs(Sergeant, AgencyA, RoleNames.Records);
         var ex = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new SetExceptionalClearanceCommand(incident.Id, "D", ClearedOn, true, "The victim refused to testify.")));
         Assert.Equal("nibrs.clearance.case-open", ex.Code);
+        Assert.Equal((ex.Message, (string?)null), await ClearanceRefusalsAsync(incident.Id));
 
         await Send(new RemoveExceptionalClearanceCommand(incident.Id, "The case was reopened: a witness came forward."));
         Assert.Null((await IncidentAsync(incident.Id)).ExceptionalClearance);
+        Assert.Null((await Send(new GetCaseByIncidentQuery(incident.RecordNumber)))!.IncidentClearance);
     }
 
     [Fact]
@@ -307,8 +340,16 @@ public sealed partial class CaseManagementFlowTests
             Send(new CloseCaseCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.", Declined)));
         Assert.Equal("record.voided", ex.Code);
 
+        // Nor is a request for it accepted, which no approver could approve.
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        ex = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RequestCaseClosureCommand(caseId, CaseDispositions.ClearedExceptionally, "Declined.", Declined)));
+        Assert.Equal("record.voided", ex.Code);
+
         await using var check = CreateDb();
-        Assert.NotEqual(CaseStatus.Closed, (await check.Cases.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == caseId)).Status);
+        var unchanged = await check.Cases.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == caseId);
+        Assert.NotEqual(CaseStatus.Closed, unchanged.Status);
+        Assert.Null(unchanged.PendingClosureRequest);
     }
 
     [Fact]

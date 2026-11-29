@@ -4,6 +4,7 @@
    roadmap 1.3). Both policies apply, and PageRefusal answers a role without incident.read as not found. *@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Modules.Records.Application.Abstractions.Permissions.IncidentRead)]
 @using Modules.Records.UI.Authorization
+@using Modules.Records.Application.Cases
 @inject ICaseService CaseService
 @inject IIncidentService IncidentService
 @inject IAgencyClock Clock
@@ -199,6 +200,27 @@ else
             </div>
         </div>
 
+        @if (_case.IncidentClearance is { } stillCleared && Enum.TryParse<CaseStatus>(_case.Summary.Status, out var caseStatus) && CaseStatuses.IsOpen(caseStatus))
+        {
+            <div class="alert alert-warning small mb-3" role="status" data-testid="case-incident-still-cleared">
+                <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                The incident is cleared exceptionally (@stillCleared.Label, on @stillCleared.Date?.ToString("yyyy-MM-dd")) while this case is open;
+                reopening a case does not remove it.
+                @if (!IncidentClearanceMayChange)
+                {
+                    <span>The incident is @IncidentEndState, so its clearance can no longer be changed.</span>
+                }
+                else if (CanClearIncident)
+                {
+                    <span>If it no longer holds, remove it in the <a href="/incidents/@RecordNumber#nibrs-section">incident's NIBRS section</a>.</span>
+                }
+                else
+                {
+                    <span>A holder of the clearance permission can remove it in the incident's NIBRS section.</span>
+                }
+            </div>
+        }
+
         @if (_case.Approval?.Pending is { } pending)
         {
             <div class="alert alert-info case-approval-banner mb-3" role="status">
@@ -207,9 +229,19 @@ else
                     @(pending.RequestedByName ?? "Unknown user") asked to @(pending.Kind == CaseClosureRequests.Suspend ? "suspend" : "close") this case:
                     @pending.DispositionLabel
                 </div>
+                @if (pending.ExceptionalClearanceLabel is { } clearanceAsked)
+                {
+                    <div class="small mb-1" data-testid="case-pending-clearance">
+                        The incident is cleared exceptionally on approval: @clearanceAsked, on @pending.ExceptionalClearanceDate?.ToString("yyyy-MM-dd").
+                        @if (IsManager && !CanClearIncident)
+                        {
+                            <span>Approving it needs the clearance permission, which your role does not hold.</span>
+                        }
+                    </div>
+                }
                 <div class="small text-muted mb-1">@Clock.Format(pending.RequestedAtUtc, Clock.DateTimePattern, withZone: true) · waiting for a supervisor</div>
                 <div class="case-reason">@pending.Reason</div>
-                @if (CanApprove && ApprovalNeedsArrests)
+                @if (StandsApart && ApprovalNeedsArrests)
                 {
                     <div class="small mt-2">
                         <i class="bi bi-person-lock me-1" aria-hidden="true"></i>
@@ -217,7 +249,7 @@ else
                         You can return the request.
                     </div>
                 }
-                else if (!CanApprove && IsManager && !SelfApproval)
+                else if (!StandsApart && IsManager && !SelfApproval)
                 {
                     <div class="small mt-2">
                         <i class="bi bi-person-lock me-1" aria-hidden="true"></i>
@@ -430,6 +462,18 @@ else
                                     }
                                 </select>
                             </FormField>
+                            @if (_dispositionCode is CaseDispositions.ClearedExceptionally or CaseDispositions.ProsecutionDeclined
+                                 && ClosingChoices(s.Status).Any(c => c.Code == CaseDispositions.ClearedExceptionally))
+                            {
+                                <div class="record-field-span-full small text-muted" data-testid="case-declined-hint">
+                                    A prosecutor's decline for a reason other than lack of probable cause is reported by closing as
+                                    "Cleared by exceptional means" with reason B. "Prosecution declined" closes the case without clearing the incident.
+                                </div>
+                            }
+                            @if (_dispositionCode == CaseDispositions.ClearedExceptionally)
+                            {
+                                <ExceptionalClearanceFields Form="_closeClearance" IdPrefix="case-clearance" Today="DateOnly.FromDateTime(Clock.Today)" />
+                            }
                         }
                         @if (_action is CaseAction.Suspend or CaseAction.Close or CaseAction.ScreenOut or CaseAction.Approve && s.OpenTaskCount > 0)
                         {
@@ -873,6 +917,7 @@ else
     private Guid? _unitId;
     private CaseStatus _newStatus = CaseStatus.Active;
     private string? _dispositionCode;
+    private ExceptionalClearanceForm _closeClearance = new();
     private string? _reason;
 
     private IReadOnlyList<PicklistItemDto> _activityTypes = [];
@@ -914,8 +959,16 @@ else
     private bool MustAskForApproval => IsPrimary && !SelfApproval;
 
     /// <summary>A supervisor who neither works the case nor asked, unless the agency allows self-approval.</summary>
-    private bool CanApprove => IsManager && _case?.Approval?.Pending is { } p &&
-                               (SelfApproval || (!IsPrimary && p.RequestedByUserId != _currentUserId));
+    private bool StandsApart => _case?.Approval?.Pending is { } p &&
+                                CaseClosureChoices.StandsApart(IsManager, SelfApproval, IsPrimary, p.RequestedByUserId == _currentUserId);
+
+    /// <summary>Approving a closure that clears the incident exceptionally clears it, which needs incident.clear (roadmap 1.2).</summary>
+    private bool CanApprove => _case?.Approval?.Pending is { } p &&
+                               CaseClosureChoices.MayApprove(StandsApart, p.ExceptionalClearanceCode is not null, CanClearIncident);
+
+    /// <summary>Any supervisor but the one who asked sends the request back, as the server allows.</summary>
+    private bool CanReturn => _case?.Approval?.Pending is { } p &&
+                              CaseClosureChoices.MayReturn(IsManager, p.RequestedByUserId == _currentUserId);
 
     /// <summary>
     /// A closure asked for as "Cleared by arrest", which turns on the incident's arrests: a supervisor who cannot read
@@ -1007,7 +1060,7 @@ else
             var screening = _case.Summary.AwaitingScreening;
             var pending = _case.Approval?.Pending is not null;
             if (CanApprove && !ApprovalNeedsArrests) list.Add(CaseAction.Approve);
-            if (CanApprove) list.Add(CaseAction.ReturnRequest);
+            if (CanReturn) list.Add(CaseAction.ReturnRequest);
             if (CanWithdraw) list.Add(CaseAction.Withdraw);
             if (IsManager && screening) list.Add(CaseAction.ScreenIn);
             if (IsManager && screening) list.Add(CaseAction.ScreenOut);
@@ -1032,6 +1085,7 @@ else
         _action = action;
         _reason = null;
         _dispositionCode = null;
+        _closeClearance = new ExceptionalClearanceForm { Date = _case?.Today };
         _unitId = _case?.Summary.AssignedUnitId;
         _assigneeRaw = string.Empty;
         _newStatus = CaseStatuses.Working.FirstOrDefault(x => x.ToString() != _case?.Summary.Status);
@@ -1041,11 +1095,16 @@ else
         _editingSolvability = false;
 
         // Asking again after a return starts from what was asked before.
-        if (action is CaseAction.Suspend or CaseAction.Close && _case?.Approval?.Returned is { } returned &&
+        if (action is CaseAction.Suspend or CaseAction.Close && _case is { Approval.Returned: { } returned } &&
             returned.Kind == (action == CaseAction.Suspend ? CaseClosureRequests.Suspend : CaseClosureRequests.Close))
         {
             _dispositionCode = returned.Disposition;
             _reason = returned.Reason;
+            if (returned.ExceptionalClearanceCode is { } code)
+                _closeClearance = new ExceptionalClearanceForm { Code = code, Date = returned.ExceptionalClearanceDate ?? _case.Today };
+            // A disposition this user is not offered (their role changed since) is not chosen for them.
+            if (action == CaseAction.Close && ClosingChoices(_case.Summary.Status).All(c => c.Code != _dispositionCode))
+                _dispositionCode = null;
         }
 
         if (action == CaseAction.AssignTask)
@@ -1183,12 +1242,12 @@ else
                     await CaseService.SuspendAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty);
                     done = "Case suspended.";
                     break;
-                case CaseAction.Close when MustAskForApproval:
-                    await CaseService.RequestClosureAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty);
+                case CaseAction.Close when ClosureAsksForApproval:
+                    await CaseService.RequestClosureAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty, CloseClearance());
                     done = "Closure sent for approval. The case stays on your list until a supervisor decides.";
                     break;
                 case CaseAction.Close:
-                    await CaseService.CloseAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty);
+                    await CaseService.CloseAsync(id, _dispositionCode ?? string.Empty, _reason ?? string.Empty, CloseClearance());
                     done = "Case closed.";
                     break;
                 case CaseAction.Approve:
@@ -1386,17 +1445,30 @@ else
         }
     }
 
-    // "Closed at intake" is recorded by screening a case out, not chosen here. "Cleared by
-    // exceptional means" needs the NIBRS reason, date and four conditions, which this dialog does
-    // not ask for yet (roadmap 1.2, PR 7), so it is not offered until it does.
     private IEnumerable<(string Code, string Label)> ClosingChoices(string status) =>
-        CaseDispositions.Closing.Where(d =>
-            d.Code != CaseDispositions.ClosedAtIntake &&
-            d.Code != CaseDispositions.ClearedExceptionally &&
-            // Only for a reader of arrests (roadmap 1.3), whom the server lets choose it; to anyone else the incident's
-            // arrests are withheld (IncidentHasLinkedArrest is false for them too).
-            (d.Code != CaseDispositions.ClearedByArrest
-             || (CurrentUser.HasPermission(Permissions.ArrestRead) && _case?.IncidentHasLinkedArrest == true)));
+        CaseClosureChoices.For(_case?.IncidentHasLinkedArrest, CanClearIncident, IsPrimary, IncidentClearanceMayChange);
+
+    /// <summary>The incident's exceptional clearance may still change: not voided, archived or deleted, as the server requires.</summary>
+    private bool IncidentClearanceMayChange =>
+        _incident is { IsDeleted: false, IsVoided: false } && _incident.Status != nameof(RecordStatus.Archived);
+
+    /// <summary>Why the incident's clearance no longer changes, for the still-cleared banner.</summary>
+    private string IncidentEndState => _incident switch
+    {
+        { IsVoided: true } => "voided",
+        { IsDeleted: true } => "deleted",
+        _ => "archived",
+    };
+
+    private bool CanClearIncident => CurrentUser.HasPermission(Permissions.IncidentClear);
+
+    /// <summary>The closure goes to a supervisor (CaseClosureChoices.AsksForApproval).</summary>
+    private bool ClosureAsksForApproval => CaseClosureChoices.AsksForApproval(MustAskForApproval, _dispositionCode, CanClearIncident);
+
+    /// <summary>The NIBRS clearance the closure asks for: with "Cleared by exceptional means" only.</summary>
+    private CaseClearanceInput? CloseClearance() => _dispositionCode == CaseDispositions.ClearedExceptionally
+        ? new CaseClearanceInput(_closeClearance.Code ?? string.Empty, _closeClearance.Date ?? default, _closeClearance.ConditionsConfirmed)
+        : null;
 
     private void StartSolvability()
     {
@@ -1462,7 +1534,8 @@ else
         CaseAction.AssignTask   => "Assign task",
         CaseAction.ScreenIn     => "Screen in",
         CaseAction.ScreenOut    => "Close at intake",
-        CaseAction.Suspend or CaseAction.Close when MustAskForApproval => "Send for approval",
+        CaseAction.Suspend when MustAskForApproval => "Send for approval",
+        CaseAction.Close when ClosureAsksForApproval => "Send for approval",
         CaseAction.ReturnRequest => "Return to investigator",
         _ => ActionLabel(a),
     };
@@ -1504,8 +1577,11 @@ else
         CaseAction.Assign       => "The primary investigator is the one person accountable for the case. The previous assignment stays in the history.",
         CaseAction.Unassign     => "For a transfer, leave or a mistaken assignment. The case goes back to the unassigned queue with its unit.",
         CaseAction.ChangeStatus => "Pending statuses keep the case on the investigator's list while they wait on someone else.",
-        CaseAction.Suspend or CaseAction.Close when MustAskForApproval =>
+        CaseAction.Suspend when MustAskForApproval =>
             "A supervisor approves this before it takes effect. Until then the case stays on your list and you keep working it; you can withdraw the request.",
+        CaseAction.Close when ClosureAsksForApproval =>
+            "A supervisor approves this before it takes effect. Until then the case stays on your list and you keep working it; you can withdraw the request."
+            + (MustAskForApproval ? "" : " Closing as \"Cleared by exceptional means\" clears the incident, so a holder of the clearance permission approves it."),
         CaseAction.Approve      => _case?.Approval?.Pending?.Kind == CaseClosureRequests.Suspend
             ? "The case is suspended with the reason the investigator gave, recorded as approved by you. It returns to them if reopened. Open tasks stop the approval."
             : CurrentUser.HasPermission(Permissions.ArrestRead)
@@ -1516,8 +1592,8 @@ else
         CaseAction.Suspend      => "Stops work on a case with no workable leads. It leaves the caseload and returns to the same investigator if reopened. Record the victim notification in the explanation.",
         // A reader who cannot read arrests is not told one could be linked (roadmap 1.3): arrests are withheld from them.
         CaseAction.Close        => _case?.IncidentHasLinkedArrest == true || !CurrentUser.HasPermission(Permissions.ArrestRead)
-            ? "Ends the case. The disposition is the agency's record; it does not report a NIBRS clearance."
-            : "Ends the case. \"Cleared by arrest\" is available once an arrest is linked to the incident.",
+            ? "Ends the case. The disposition is the agency's record; only \"Cleared by exceptional means\" also clears the incident in NIBRS (DE 4 and DE 5)."
+            : "Ends the case. \"Cleared by arrest\" is available once an arrest is linked to the incident; only \"Cleared by exceptional means\" also clears the incident in NIBRS.",
         CaseAction.Reopen       => "Returns the case to its last investigator, or to the unassigned queue if they can no longer hold cases.",
         _                       => string.Empty,
     };

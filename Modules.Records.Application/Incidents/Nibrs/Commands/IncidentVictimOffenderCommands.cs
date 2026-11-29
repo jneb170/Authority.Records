@@ -14,7 +14,8 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// record (age as of the incident date); what the officer entered is kept. Returns the victim id.
 /// <paramref name="OpenedNameId"/> is the name the victim was linked to when the form was opened;
 /// when given, the save is refused if the link has since moved to someone else (see
-/// <see cref="IncidentNibrsSupport.EnsureLinkUnchangedAsync"/>).
+/// <see cref="IncidentNibrsSupport.EnsureLinkUnchangedAsync"/>). Linking a name, or moving the link, needs
+/// name.read (<see cref="IncidentNibrsSupport.EnsureMayLinkAsync"/>).
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
@@ -33,6 +34,15 @@ public sealed class SaveIncidentVictimValidator : AbstractValidator<SaveIncident
         RuleFor(x => x.Details.VictimType)
             .Must(NibrsCodes.VictimType.Contains).WithMessage("Choose the type of victim.")
             .When(x => x.Details is not null);
+        When(x => x.Details is not null, () =>
+        {
+            RuleFor(x => x.Details.OffenseCodes).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleFor(x => x.Details.Circumstances).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleFor(x => x.Details.Injuries).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleFor(x => x.Details.Relationships).Must(NibrsListShape.HasNoNull).WithMessage(NibrsListShape.Message);
+            RuleForEach(x => x.Details.Relationships).Must(r => r is null || !string.IsNullOrWhiteSpace(r.Code))
+                .WithMessage("Choose the victim's relationship to the offender (DE 35).");
+        });
     }
 }
 
@@ -46,10 +56,15 @@ public sealed class SaveIncidentVictimHandler(
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
         var existing = request.VictimId is { } existingId ? incident.Victims.FirstOrDefault(v => v.Id == existingId) : null;
+        // A victim the request names that is not on the incident is refused as the domain refuses it (the lock first,
+        // then nibrs.victim.not-found) before any name is checked or read.
+        if (request.VictimId is { } named && named != Guid.Empty && existing is null)
+            incident.UpdateVictim(named, details, context);
         var stored = existing?.Details;
         if (existing is not null)
             await IncidentNibrsSupport.EnsureLinkUnchangedAsync(db, incident, existing.NameId, request.OpenedNameId, $"Victim {existing.SequenceLabel}", cancellationToken);
-        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored);
+        var fromName = await IncidentNibrsSupport.EnsureMayLinkAsync(db, incident, details.NameId, existing?.NameId, cancellationToken);
+        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored, fromName);
 
         Guid id;
         if (request.VictimId is { } victimId && victimId != Guid.Empty)
@@ -125,10 +140,14 @@ public sealed class SaveIncidentOffenderHandler(
         var incident = await IncidentNibrsSupport.LoadAsync(db, tenant, request.IncidentId, cancellationToken);
         var details = request.Details.NameId == Guid.Empty ? request.Details with { NameId = null } : request.Details;
         var existing = request.OffenderId is { } existingId ? incident.Offenders.FirstOrDefault(o => o.Id == existingId) : null;
+        // As for a victim: an offender not on the incident is refused before any name is checked or read.
+        if (request.OffenderId is { } named && named != Guid.Empty && existing is null)
+            incident.UpdateOffender(named, details, context);
         var stored = existing?.Details;
         if (existing is not null)
             await IncidentNibrsSupport.EnsureLinkUnchangedAsync(db, incident, existing.NameId, request.OpenedNameId, $"Offender {existing.SequenceLabel}", cancellationToken);
-        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored);
+        var fromName = await IncidentNibrsSupport.EnsureMayLinkAsync(db, incident, details.NameId, existing?.NameId, cancellationToken);
+        details = await IncidentNibrsSupport.PrefillAsync(db, incident, details, cancellationToken, stored, fromName);
 
         Guid id;
         if (request.OffenderId is { } offenderId && offenderId != Guid.Empty)

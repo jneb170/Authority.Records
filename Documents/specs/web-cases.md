@@ -87,8 +87,9 @@ The inventory below was taken on 2026-11-27 from the files named at the top.
 | `/incidents/{n}/case` | Breadcrumb, "Case File", print. No case: "No case is open on this incident" and Open case (supervisor, not a Draft report). Summary card; approval banner; an action toolbar opening one inline form at a time; solvability; tasks; activity log; report and supplements; filings (`#filing`); history |
 | Incident page | `CasePanel`: the case's status, investigator, last activity, due work, filing and approval lines, "Open case file", or Open case for a supervisor |
 
-The classic page does **not** offer exceptional clearance ("Cleared by exceptional means" is taken out of
-its close choices; roadmap 1.2 PR 7). Neither does this item (see [Not in this item](#not-in-this-item)).
+The classic page offers exceptional clearance since roadmap 1.2 PR 7a ("Cleared by exceptional means" with
+the reason, date and four conditions in its close and request-closure dialogs). This item does not (see
+[Not in this item](#not-in-this-item)).
 
 ## The API (what the screens may call)
 
@@ -360,9 +361,9 @@ server's words.
    `CaseScreening`, `SolvabilityFactors`, `CaseFilings`), shows an unknown code as itself, and is deleted
    when the endpoint lands. Picklists (activity types, offices, checklist items) and units come from the
    API already.
-5. **No exceptional clearance on close.** The classic page leaves it out of its close choices; it is a
-   NIBRS clearance (roadmap 1.2) with conditions and `incident.clear`, so asking for it belongs to the NIBRS
-   track's screen work, not to parity. A request that already carries one (sent through the API) is shown
+5. **No exceptional clearance on close.** The classic page offers it since roadmap 1.2 PR 7a, but it is a
+   NIBRS clearance with conditions and `incident.clear`, so the React close dialog gets it with the NIBRS
+   track's React screen work, not with parity. A request that already carries one (sent through the API) is shown
    with its code and date, and approved only by a holder of `incident.clear`, as the server requires.
 6. **The arrests card is added** to the case page (with `arrest.read`) although the classic page has
    none; the investigator's first link out is to the arrest, and the filing form already lists them.
