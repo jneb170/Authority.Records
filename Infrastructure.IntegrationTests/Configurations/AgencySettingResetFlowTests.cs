@@ -90,7 +90,10 @@ public sealed class AgencySettingResetFlowTests : IDisposable
 
         Assert.DoesNotContain(ConfigurationKeys.ReadModelRebuildSchedule, settings.Keys);
         Assert.Equal("RetiredKey", Assert.Single(view.UnrecognisedKeys).Key);
-        Assert.All(settings.Values, s => Assert.True(s.CanChange));
+        // Every setting is the administrator's, except the one that needs a stricter permission: what readers without the
+        // sealed-warrant permission see of sealed warrants (roadmap 1.16) is changed only by one who holds it.
+        Assert.All(settings.Values.Where(s => s.Key != ConfigurationKeys.SealedWarrantNotice), s => Assert.True(s.CanChange));
+        Assert.False(settings[ConfigurationKeys.SealedWarrantNotice].CanChange);
     }
 
     [Fact]
