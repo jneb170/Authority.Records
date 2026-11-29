@@ -49,7 +49,9 @@ logged in the output log, `RecordOutput`), `records.pseudonym` for recording a v
 Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
-`audit.read`, `demo.test-data`, `super.audit-read` and `super.jurisdictions` for the Super role, and
+`audit.read`, `import.prepare`, `import.staged-data` and `import.load` for the legacy import (3.2, module `legacy-import`;
+Admin prepares and loads, Records prepares and reads the staged rows; `import.staged-data` is restricted access, since raw
+extracts hold juvenile, sealed and sensitive records), `demo.test-data`, `super.audit-read` and `super.jurisdictions` for the Super role, and
 `jurisdiction.agency-setup` (1.26) for a jurisdiction admin: the Admin role of a user with no home agency,
 whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`). The jurisdiction-level ones
 (`Permissions.IsJurisdictionLevel`: `super.*` and `jurisdiction.*`) are in no module and no agency role.
@@ -89,7 +91,10 @@ row in `app.db` (`GetAgencyModulesQuery`, `SetAgencyModuleCommand`, `GET`/`PUT /
 a module switched off, or one its module depends on (cases needs incidents), takes its permissions from everyone in
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
-demo agency on each start, and a bad key stops the start. A new permission area must join a module:
+demo agency on each start, and a bad key stops the start. One module is the other way round: legacy import
+(`legacy-import`, roadmap 3.2) is off until an agency switches it on (`ModuleInfo.OnByDefault` is false for it alone), a
+module's first stored row starts from its default so that switching it on is a change and is audited, and the demo
+never switches it on. A new permission area must join a module:
 `ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.

@@ -15,4 +15,5 @@ The files carry the problems real extracts have, on purpose:
 | `incidents.csv` | A narrative with line breaks, quotes and an SSN typed into free text; a reused report number; a status code with two spellings |
 | `names-windows-1252.csv` | Saved in Windows-1252, as old exports are: read as UTF-8 it is invalid |
 
-Each slice of the import extends this folder with what it needs.
+The tests stage these as the files of an extract (what was read from the old system at one
+time). Each slice of the import extends this folder with what it needs.
