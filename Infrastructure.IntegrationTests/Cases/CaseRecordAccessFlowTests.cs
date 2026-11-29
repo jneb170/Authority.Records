@@ -153,6 +153,34 @@ public sealed partial class CaseManagementFlowTests
         }
     }
 
+    [Fact]
+    public async Task An_activity_entry_on_a_case_the_user_may_not_see_is_not_found_as_one_that_does_not_exist_is()
+    {
+        var (incident, caseId) = await AssignedToDetectiveAAsync();
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        await Send(new Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems.SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var entryId = await Send(new Modules.Records.Application.Cases.Commands.LogCaseActivity.LogCaseActivityCommand(
+            caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "Interview", null));
+
+        // The incident is deleted: its case is hidden from a supervisor who may not see deleted incidents (D30).
+        await using (var db = CreateDb())
+            await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incident.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(i => i.IsDeleted, true));
+
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
+        _actor.Withheld = [Permissions.IncidentDelete];
+        var hidden = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(
+            new Modules.Records.Application.Cases.Commands.StrikeCaseActivity.StrikeCaseActivityCommand(entryId, "Entered on the wrong case")));
+        var unknown = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(
+            new Modules.Records.Application.Cases.Commands.StrikeCaseActivity.StrikeCaseActivityCommand(Guid.NewGuid(), "Entered on the wrong case")));
+        Assert.Equal(unknown.Message, hidden.Message);
+
+        await using (var db = CreateDb())
+            Assert.False(await db.CaseActivities.IgnoreQueryFilters().Where(a => a.Id == entryId).Select(a => a.StruckOnUtc != null).SingleAsync());
+        _actor.Withheld = [];
+    }
+
     private bool CurrentUserHolds(string permission)
     {
         using var scope = _provider.CreateScope();
