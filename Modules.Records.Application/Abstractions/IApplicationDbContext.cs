@@ -116,6 +116,16 @@ public interface IApplicationDbContext
     void Detach<TEntity>(TEntity entity) where TEntity : class;
 
     /// <summary>
+    /// Whether a row this context was adding when its save failed is in the database now: another writer added it
+    /// first (two first deliveries of one record at once). A failed save writes nothing, so a row found is the other
+    /// writer's. A read-model sync asks, rather than read it off the failure, because the failure does not say
+    /// reliably which row it was about: a provider that sends a save as one batch (PostgreSQL) names every row of the
+    /// batch when it carried more than one command. False for a row that was not being added, and for a context
+    /// that cannot tell (the default), so that the failure goes to the caller.
+    /// </summary>
+    Task<bool> AddedRowIsInDatabaseAsync(object row, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>
     /// Lets the next save change children of an incident that is waiting for review (roadmap 1.1), without
     /// counting as a change to the report. Only for the exemptions listed in <see cref="ReviewFreezeExemptions"/>,
     /// such as a name merge moving a report's links to the surviving record.
