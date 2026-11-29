@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
 
@@ -130,6 +131,72 @@ public sealed class NameReadModel
         };
     }
 
+    /// <summary>
+    /// The row for <paramref name="name"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from a
+    /// name to its row: the projection (<c>NameReadModelSync</c>) and the read-model rebuild both use it, so the two
+    /// cannot drift. <paramref name="primaryMugshotUrl"/> is the photo the name's lists show
+    /// (<c>MugshotPreviews</c>).
+    /// </summary>
+    public static NameReadModel From(Name name, string? primaryMugshotUrl)
+    {
+        var readModel = new NameReadModel { Id = name.Id };
+        readModel.Refresh(name, primaryMugshotUrl);
+        return readModel;
+    }
+
+    /// <summary>
+    /// Copies every column from <paramref name="name"/> as it stands, so a late or repeated event cannot put older
+    /// content back. A deleted name has no row; the caller removes it.
+    /// </summary>
+    public void Refresh(Name name, string? primaryMugshotUrl)
+    {
+        RecordNumber          = name.RecordNumber;
+        JurisdictionId        = name.JurisdictionId;
+        AgencyId              = name.AgencyId;
+        NameType              = name.NameType;
+        LastOrBusinessName    = name.LastOrBusinessName;
+        FirstName             = name.FirstName;
+        MiddleName            = name.MiddleName;
+        SexId                 = name.SexId;
+        RaceId                = name.RaceId;
+        DateOfBirth           = name.DateOfBirth;
+        DriversLicenseNumber  = name.DriversLicenseNumber;
+        DriversLicenseStateId = name.DriversLicenseStateId;
+        HeightInches          = name.HeightInches;
+        WeightLbs             = name.WeightLbs;
+        HairColorId           = name.HairColorId;
+        EyeColorId            = name.EyeColorId;
+        SuffixId              = name.SuffixId;
+        PlaceOfBirth          = name.PlaceOfBirth;
+        FbiNumber             = name.FbiNumber;
+        LocalNumber           = name.LocalNumber;
+        PrimaryPhone          = name.PrimaryPhone;
+        PrimaryPhoneExtension = name.PrimaryPhoneExtension;
+        WorkPhone             = name.WorkPhone;
+        WorkPhoneExtension    = name.WorkPhoneExtension;
+        OtherPhone            = name.OtherPhone;
+        OtherPhoneExtension   = name.OtherPhoneExtension;
+        SocialSecurityNumber  = name.SocialSecurityNumber;
+        IsCitizen             = name.IsCitizen;
+        DeceasedDate          = name.DeceasedDate;
+        IsLocked              = name.IsLocked;
+        LockedByUserId        = name.IsLocked ? name.LockedByUserId : null;
+        CreatedBy             = name.CreatedBy;
+        ModifiedBy            = RecordEdits.LastEditedBy(name);
+        CreatedAtUtc          = name.CreatedAt;
+        UpdatedAtUtc          = name.ModifiedAt ?? name.CreatedAt;
+        PrimaryLocationId     = name.PrimaryLocationId;
+        SecondaryLocationId   = name.SecondaryLocationId;
+        PrimaryMugshotUrl     = primaryMugshotUrl;
+        EthnicityId               = name.EthnicityId;
+        SkinToneId                = name.SkinToneId;
+        IsUnidentified            = name.IsUnidentified;
+        FingerprintClassification = name.FingerprintClassification;
+        ModusOperandi             = name.ModusOperandi;
+        MergedIntoNameId      = name.MergedIntoNameId;
+        MergedAtUtc           = name.MergedIntoNameId.HasValue ? name.MergedAtUtc : null;
+    }
+
     public void ApplyDetailsChanged(
         string nameType,
         string lastOrBusinessName,
@@ -193,12 +260,6 @@ public sealed class NameReadModel
         LockedByUserId = userId;
     }
 
-    public void ApplyLockReleased()
-    {
-        IsLocked       = false;
-        LockedByUserId = null;
-    }
-
     public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
     {
         ModifiedBy   = modifiedBy;
@@ -210,38 +271,6 @@ public sealed class NameReadModel
         PrimaryLocationId   = primaryLocationId;
         SecondaryLocationId = secondaryLocationId;
         UpdatedAtUtc        = DateTime.UtcNow;
-    }
-
-    /// <summary>The name-index fields added for LEITSC section 2, copied from the name.</summary>
-    public void ApplyIndexDetail(
-        Guid? ethnicityId,
-        Guid? skinToneId,
-        bool isUnidentified,
-        string? fingerprintClassification,
-        string? modusOperandi)
-    {
-        EthnicityId               = ethnicityId;
-        SkinToneId                = skinToneId;
-        IsUnidentified            = isUnidentified;
-        FingerprintClassification = fingerprintClassification;
-        ModusOperandi             = modusOperandi;
-    }
-
-    /// <summary>The current description, after a dated description was recorded.</summary>
-    public void ApplyDescriptors(int? heightInches, int? weightLbs, Guid? hairColorId, Guid? eyeColorId, Guid? skinToneId)
-    {
-        HeightInches = heightInches;
-        WeightLbs    = weightLbs;
-        HairColorId  = hairColorId;
-        EyeColorId   = eyeColorId;
-        SkinToneId   = skinToneId;
-    }
-
-    /// <summary>The name was retired into <paramref name="survivorNameId"/>, or put back (null) by an unmerge.</summary>
-    public void ApplyMerge(Guid? survivorNameId, DateTime? mergedAtUtc)
-    {
-        MergedIntoNameId = survivorNameId;
-        MergedAtUtc = survivorNameId.HasValue ? mergedAtUtc : null;
     }
 
     public void ApplyPrimaryMugshot(string? primaryMugshotUrl)

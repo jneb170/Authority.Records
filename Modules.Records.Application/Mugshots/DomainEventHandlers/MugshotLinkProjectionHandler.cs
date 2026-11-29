@@ -1,6 +1,8 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.DomainEventHandlers;
+using Modules.Records.Application.Names.DomainEventHandlers;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
@@ -39,7 +41,7 @@ public sealed class MugshotLinkProjectionHandler :
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        await UpdateOwnerPreviewAsync(notification.JurisdictionId, notification.OwnerType, notification.OwnerId, cancellationToken);
+        await UpdateOwnerPreviewAsync(notification.OwnerType, notification.OwnerId, cancellationToken);
     }
 
     public async Task Handle(MugshotOwnerPrimaryChangedDomainEvent notification, CancellationToken cancellationToken)
@@ -54,7 +56,7 @@ public sealed class MugshotLinkProjectionHandler :
 
         readModel.ApplyPrimaryChanged(notification.IsPrimary);
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await UpdateOwnerPreviewAsync(notification.JurisdictionId, notification.OwnerType, notification.OwnerId, cancellationToken);
+        await UpdateOwnerPreviewAsync(notification.OwnerType, notification.OwnerId, cancellationToken);
     }
 
     public async Task Handle(MugshotUnlinkedFromOwnerDomainEvent notification, CancellationToken cancellationToken)
@@ -68,55 +70,17 @@ public sealed class MugshotLinkProjectionHandler :
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        await UpdateOwnerPreviewAsync(notification.JurisdictionId, notification.OwnerType, notification.OwnerId, cancellationToken);
+        await UpdateOwnerPreviewAsync(notification.OwnerType, notification.OwnerId, cancellationToken);
     }
 
-    private async Task UpdateOwnerPreviewAsync(Guid jurisdictionId, string ownerType, Guid ownerId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The owner's row, with the photo its lists show, written from the owner and its links as they stand (the
+    /// owner type's read-model sync), so a link event delivered again, late or out of order cannot show an old photo.
+    /// </summary>
+    private Task UpdateOwnerPreviewAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken) => ownerType switch
     {
-        var primaryLink = await _dbContext.MugshotLinkReadModels
-            .AsNoTracking()
-            .Where(l => l.JurisdictionId == jurisdictionId && l.OwnerType == ownerType && l.OwnerId == ownerId)
-            .OrderByDescending(l => l.IsPrimary)
-            .ThenBy(l => l.DisplayOrder)
-            .ThenBy(l => l.LinkedAtUtc)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        string? primaryUrl = null;
-
-        if (primaryLink is not null)
-        {
-            primaryUrl = await _dbContext.MugshotReadModels
-                .AsNoTracking()
-                .Where(m => m.Id == primaryLink.MugshotId && m.JurisdictionId == jurisdictionId)
-                .Select(m => m.PublicUrl)
-                .FirstOrDefaultAsync(cancellationToken);
-        }
-
-        switch (ownerType)
-        {
-            case MugshotOwnerTypes.Name:
-                var name = await _dbContext.NameReadModels
-                    .FirstOrDefaultAsync(n => n.Id == ownerId, cancellationToken);
-                if (name is null)
-                {
-                    return;
-                }
-
-                name.ApplyPrimaryMugshot(primaryUrl);
-                await _dbContext.SaveChangesAsync(cancellationToken);
-                break;
-
-            case MugshotOwnerTypes.Arrest:
-                var arrest = await _dbContext.ArrestReadModels
-                    .FirstOrDefaultAsync(a => a.Id == ownerId, cancellationToken);
-                if (arrest is null)
-                {
-                    return;
-                }
-
-                arrest.ApplyPrimaryMugshot(primaryUrl);
-                await _dbContext.SaveChangesAsync(cancellationToken);
-                break;
-        }
-    }
+        MugshotOwnerTypes.Name => NameReadModelSync.SyncAsync(_dbContext, ownerId, cancellationToken),
+        MugshotOwnerTypes.Arrest => ArrestReadModelSync.SyncAsync(_dbContext, ownerId, cancellationToken),
+        _ => Task.CompletedTask,
+    };
 }
