@@ -166,6 +166,10 @@ make the reason and legal basis mandatory.
 | Service attempts | Date, officer, address tried, result |
 | Service | Arrest link, date, serving officer, how confirmed with the court |
 
+In Authority.Records the local warrant file is roadmap 1.16 (`Documents/specs/1.16-warrants.md`): the `Warrant`
+record with these fields, its status changed only by recorded entries, and the active warrants shown on the name
+record and in name lists, cautions first.
+
 An active warrant drives a caution flag on the name record. Warrant status has to be
 right in real time: an arrest on a recalled warrant is a false arrest. That means a
 single authoritative status, immediate recall processing, and confirmation with the

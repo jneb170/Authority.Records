@@ -55,6 +55,8 @@ public static class DeletedRecordCatalog
             "The vehicle index (1.9), shared like names (D29); a deleted vehicle is shown to no one yet, and restored by vehicle.delete, by id."),
         new("ProtectionOrder", Kind.Record, Permissions.ProtectionOrderDelete, Agency, null,
             "An order entered by mistake (1.18); restored by protection-order.delete, by id. No list or read shows a deleted order yet."),
+        new("Warrant", Kind.Record, Permissions.WarrantDelete, Agency, null,
+            "A warrant entered in error with nothing recorded on it (1.16, D25); restored by warrant.delete, by id. No list or read shows a deleted warrant yet."),
 
         // Parts of a record type, seen with it.
         new("IncidentReadModel", Kind.PartOf, null, null, "Incident", "The incident's projection; it keeps deleted incidents, filtered by WhereVisibleTo."),

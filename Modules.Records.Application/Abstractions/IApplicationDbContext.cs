@@ -36,6 +36,7 @@ public interface IApplicationDbContext
     DbSet<VehiclePersonLink> VehiclePersonLinks { get; }
     DbSet<VehicleStatusEntry> VehicleStatusEntries { get; }
     DbSet<ProtectionOrder> ProtectionOrders { get; }
+    DbSet<Warrant> Warrants { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
     DbSet<Narrative> Narratives { get; }

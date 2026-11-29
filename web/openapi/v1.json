@@ -10170,6 +10170,13 @@
           "recordNumber": {
             "format": "int64",
             "type": "integer"
+          },
+          "warrants": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [

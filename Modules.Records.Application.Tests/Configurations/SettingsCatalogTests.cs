@@ -422,6 +422,12 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.PropertyStolenNotice, null }, { ConfigurationKeys.PropertyStolenNotice, " AgencyName " }, { ConfigurationKeys.PropertyStolenNotice, "Everything" },
         { ConfigurationKeys.ProtectionOrderExpiringSoonDays, null }, { ConfigurationKeys.ProtectionOrderExpiringSoonDays, " 30 " },
         { ConfigurationKeys.ProtectionOrderExpiringSoonDays, "0" }, { ConfigurationKeys.ProtectionOrderExpiringSoonDays, "91" },
+        { ConfigurationKeys.WarrantFirstValidationDays, null }, { ConfigurationKeys.WarrantFirstValidationDays, " 60 " },
+        { ConfigurationKeys.WarrantFirstValidationDays, "29" }, { ConfigurationKeys.WarrantFirstValidationDays, "91" },
+        { ConfigurationKeys.WarrantValidationMonths, null }, { ConfigurationKeys.WarrantValidationMonths, "6" },
+        { ConfigurationKeys.WarrantValidationMonths, "0" }, { ConfigurationKeys.WarrantValidationMonths, "13" },
+        { ConfigurationKeys.SealedWarrantNotice, null }, { ConfigurationKeys.SealedWarrantNotice, " RestrictedNotice " },
+        { ConfigurationKeys.SealedWarrantNotice, " Hidden " }, { ConfigurationKeys.SealedWarrantNotice, "Shown" },
         { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
         { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
@@ -449,6 +455,12 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.PropertyStolenNotice: Assert.Equal(PropertyStolenNoticeModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.ProtectionOrderExpiringSoonDays:
                 Assert.Equal(Modules.Records.Application.ProtectionOrders.ProtectionOrderSettings.ExpiringSoonDays(stored).ToString(), resolved); break;
+            case ConfigurationKeys.WarrantFirstValidationDays:
+                Assert.Equal(Modules.Records.Application.Warrants.WarrantSettings.FirstValidationDays(stored).ToString(), resolved); break;
+            case ConfigurationKeys.WarrantValidationMonths:
+                Assert.Equal(Modules.Records.Application.Warrants.WarrantSettings.ValidationMonths(stored).ToString(), resolved); break;
+            case ConfigurationKeys.SealedWarrantNotice:
+                Assert.Equal(Modules.Records.Application.Warrants.WarrantSettings.SealedNotice(stored), resolved); break;
             case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
             // Read by the restriction stamper in the persistence layer (roadmap 1.3), which always keeps the floor.
             case ConfigurationKeys.JuvenileRestrictionRoles:

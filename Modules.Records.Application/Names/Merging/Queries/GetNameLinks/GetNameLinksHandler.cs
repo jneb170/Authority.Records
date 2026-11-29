@@ -87,6 +87,20 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             $"/app/protection-orders/{p.RecordNumber}",
             p.IssuedOn.ToDateTime(TimeOnly.MinValue))));
 
+        // Warrant subjects (roadmap 1.16): the reader's agency's warrants they can see (sealed ones only with the
+        // sealed-warrant permission, D21).
+        var warrantSubjects = await _db.Warrants
+            .AsNoTracking()
+            .WhereVisibleTo(access)
+            .Where(w => w.SubjectNameId == request.NameId)
+            .Select(w => new { w.Id, w.RecordNumber, w.WarrantNumber, w.IssuedOn })
+            .ToListAsync(cancellationToken);
+        links.AddRange(warrantSubjects.Select(w => new NameLinkDto(
+            NameLinkRecordTypes.WarrantSubject, w.Id,
+            $"Wanted person on warrant {w.RecordNumber} ({w.WarrantNumber})",
+            $"/app/warrants/{w.RecordNumber}",
+            w.IssuedOn.ToDateTime(TimeOnly.MinValue))));
+
         // NIBRS victims and offenders. The agency filter limits them to the reader's agency, and they are part of an
         // incident (roadmap 1.3). A two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.
         var victims = await _db.Incidents

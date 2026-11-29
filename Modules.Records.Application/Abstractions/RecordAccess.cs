@@ -42,6 +42,8 @@ public sealed class RecordAccess
         bool protectionOrders,
         bool release,
         bool property,
+        bool warrants,
+        bool sealedWarrants,
         DeletedRecordTypes deleted,
         RecordRestrictions qualifies = AllRestrictions,
         IQueryable<RestrictedRecord>? restrictedRecords = null,
@@ -58,6 +60,8 @@ public sealed class RecordAccess
         CanReadProtectionOrders = protectionOrders;
         CanReadRelease = release;
         CanReadProperty = property;
+        CanReadWarrants = warrants;
+        CanReadSealedWarrants = warrants && sealedWarrants;
         _deleted = deleted;
         Qualifies = qualifies;
         RestrictedRecords = restrictedRecords;
@@ -101,7 +105,8 @@ public sealed class RecordAccess
     /// </summary>
     public RecordAccess WithRestrictionSources(IQueryable<RestrictedRecord> restrictedRecords, IQueryable<RecordAccessGrant> grants) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
-            CanReadProtectionOrders, CanReadRelease, CanReadProperty, _deleted, Qualifies, restrictedRecords, grants);
+            CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, _deleted, Qualifies,
+            restrictedRecords, grants);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -118,6 +123,12 @@ public sealed class RecordAccess
 
     /// <summary>The agency's protection orders (roadmap 1.18): the module switched on and <see cref="Permissions.ProtectionOrderRead"/> held.</summary>
     public bool CanReadProtectionOrders { get; }
+
+    /// <summary>The agency's warrants (roadmap 1.16): the module switched on and <see cref="Permissions.WarrantRead"/> held.</summary>
+    public bool CanReadWarrants { get; }
+
+    /// <summary>Sealed warrants too (roadmap 1.16, D21): <see cref="Permissions.WarrantConfidential"/> held as well.</summary>
+    public bool CanReadSealedWarrants { get; }
 
     /// <summary>The public information request log and release copies (roadmap 1.19, <see cref="Permissions.ReleaseRead"/>).</summary>
     public bool CanReadRelease { get; }
@@ -181,6 +192,8 @@ public sealed class RecordAccess
             hasPermission(Permissions.ProtectionOrderRead),
             hasPermission(Permissions.ReleaseRead),
             hasPermission(Permissions.PropertyRead),
+            hasPermission(Permissions.WarrantRead),
+            hasPermission(Permissions.WarrantConfidential),
             deleted,
             qualifies);
     }
@@ -191,7 +204,7 @@ public sealed class RecordAccess
     /// without the permission.
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
-        new(agencyId, userId, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
+        new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
             RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal);
 
     /// <summary>
