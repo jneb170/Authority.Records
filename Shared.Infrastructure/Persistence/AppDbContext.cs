@@ -529,6 +529,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
             // Not the caller's token: the events are delivered, and this only records that. A token of its own, as
             // each event's dispatch has, so that a database that does not answer cannot hold the save for longer.
             using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
+            // The ids go as one array parameter on PostgreSQL. SQLite, the tests' database, takes one parameter per
+            // id and at most about 32,000 of them: a save with more events than that would fail the mark there,
+            // which is caught below, and the processor would deliver them.
             await OutboxMessages
                 .Where(m => ids.Contains(m.Id)
                             && m.ProcessedOnUtc == null

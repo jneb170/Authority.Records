@@ -239,13 +239,22 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
           (The conductor had allowed the tracker's first reads to look past the agency filter; that alone could not
           have marked the other agency's report, because the reads after them are agency-filtered too.) The
           tracker's first reads now come before its "nothing accepted" check, which in a request sees one agency's
-          report rows only: one or two reads by id more for an agency with no accepted report.
+          report rows only: one or two reads by id more for an agency with no accepted report. And since it asks
+          before that check, an event that names a record the request cannot place is delivered once more by the
+          processor even where no agency has an accepted report (a merge or a link across agencies; an event that
+          names a record no longer there at all), to no effect. Both accepted (the NIBRS session's review and the
+          independent review named them as nits).
         - Known and older, not closed here (code review, 2026-11-29): a domain event's outbox row is stamped with
           the saving scope's tenant, not its aggregate's own jurisdiction (a notice's row takes the record's own).
           A save that raised events for a record of another jurisdiction than its scope's would be delivered in the
           scope's jurisdiction by the save and by the processor alike, and projected by neither; the mark changes
           nothing there. No production path saves events across tenants. Which jurisdiction an event's outbox row
           and audit row carry is an audit-trail question, for its own change.
+        - Seen by the independent review, older and not made worse (the two deliveries always behaved alike, so
+          nothing relied on the second): a deleted case keeps its row as it was, because the case's sync reads
+          the case through the soft-delete filter; and the tracker handles no event of a name's details, though a
+          person's age, sex and race feed the arrestee segments of every agency's reports (only the record's NIBRS
+          view, which recomputes, shows that change). For the case-management and NIBRS tracks.
         - Tests. A delivered event is marked and not delivered again; the events before a failed one are marked and
           only the rest is delivered by the processor; an event a handler left is delivered again and the events
           after it are not (`PostCommitCancellationTests`). On both databases (`ProjectionReplayTests`): a delivered
