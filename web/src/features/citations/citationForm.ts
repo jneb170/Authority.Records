@@ -173,7 +173,11 @@ function storedChoice(c: Citation, zone: string): CitationFormValues['issueDateC
   return undefined;
 }
 
-const calendar = (value: string | null | undefined) => wallClockParts(value)?.date || null;
+/**
+ * The date part of a read's date-time. A value that cannot be parsed goes back as read, so the server refuses it (400)
+ * rather than the save clearing a date nobody changed.
+ */
+const calendar = (value: string | null | undefined) => wallClockParts(value)?.date || value || null;
 
 /**
  * The PUT body. A save replaces every part it carries, and a part left out (null) is cleared: the officer, vehicle,

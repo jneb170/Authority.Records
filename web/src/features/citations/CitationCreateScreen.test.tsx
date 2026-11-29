@@ -190,6 +190,16 @@ describe('a new citation', () => {
     expect(screen.getByText(/so this citation is not linked to the incident you came from/)).toBeInTheDocument();
   });
 
+  it('never fills in a time of day for a past date when "Time unknown" is unticked', async () => {
+    mount();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Time unknown' }));
+    const day = screen.getByLabelText(/Issue date and time/);
+    await userEvent.clear(day);
+    await userEvent.type(day, '2026-11-20');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Time unknown' }));
+    expect(screen.getByLabelText(/Issue date and time/)).toHaveValue('');
+  });
+
   it('says so to a role that cannot create citations', () => {
     user = { userId: 'me', permissions: ['citation.read'] };
     mount();

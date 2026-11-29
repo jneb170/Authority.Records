@@ -207,8 +207,9 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
       refusal ? (
         <p className={styles.muted}>{refusal}</p>
       ) : (
-        // Citations are created in the classic view until the React create screen lands; it links the new citation
-        // to this report as the classic incident page's "Add Citation" does.
+        // The classic create links the new citation to this report, as the classic incident page's "Add Citation"
+        // does. The React create (/app/citations/new?incident=) exists; this link moves to it with the citation
+        // links (web-citations spec, PR 8).
         <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/citations/create`}>
           <ExternalLink aria-hidden="true" />
           Add citation (classic view)

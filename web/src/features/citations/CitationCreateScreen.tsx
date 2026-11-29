@@ -396,16 +396,13 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 isSelected={timeUnknown.value}
                 onChange={(on) => {
                   timeUnknown.onChange(on);
-                  // A date and time becomes its date, and back; never a midnight nobody entered.
+                  // A date and time becomes its date. Back again, today's date takes the time now; any other date leaves the
+                  // time to be typed, so no time of day is recorded that nobody entered.
                   const v = form.getValues('issueDate');
                   const now = toLocalInput(Date.now(), zone);
-                  setValue(
-                    'issueDate',
-                    on ? v.slice(0, 10) : /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}${now.slice(10)}` : now,
-                    {
-                      shouldDirty: true,
-                    },
-                  );
+                  setValue('issueDate', on ? v.slice(0, 10) : v === now.slice(0, 10) || !v ? now : '', {
+                    shouldDirty: true,
+                  });
                   setValue('issueDateChoice', undefined);
                 }}
               />
@@ -435,6 +432,18 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
           {defendant && (
             <p className={styles.linkRow}>
               <strong>{defendant.label}</strong>
+              <Button
+                variant="quiet"
+                onPress={() => {
+                  setDefendant(undefined);
+                  setValue('defendantNameId', '', { shouldDirty: true });
+                  say(`${defendant.label} is no longer the defendant.`);
+                  requestAnimationFrame(() => document.getElementById(fieldId(formId, 'defendantNameId'))?.focus());
+                }}
+              >
+                <Trash2 aria-hidden="true" />
+                Remove {defendant.label}
+              </Button>
               <span className={styles.muted}>
                 Their details are copied from the name record when the citation is created.
               </span>
