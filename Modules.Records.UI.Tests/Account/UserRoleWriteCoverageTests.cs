@@ -81,7 +81,8 @@ public sealed partial class UserRoleWriteCoverageTests
         }
         finally
         {
-            Directory.Delete(parent, recursive: true);
+            if (Directory.Exists(parent))
+                Directory.Delete(parent, recursive: true);
         }
     }
 
@@ -105,7 +106,7 @@ public sealed partial class UserRoleWriteCoverageTests
     private static List<string> RoleWritingFiles(string root)
     {
         // The same walk as Directory.EnumerateFiles(root, "*.cs", AllDirectories), except that it never enters an agent's
-        // worktree, so a worktree removed while the scan runs cannot break it.
+        // worktree: the worktree's files are never listed, and a worktree removed while the scan runs cannot break it.
         var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), EnumerationOptions)
         {
             ShouldIncludePredicate = (ref FileSystemEntry entry) =>
@@ -115,7 +116,7 @@ public sealed partial class UserRoleWriteCoverageTests
         };
         return files
             .Select(path => Relative(root, path))
-            .Where(path => !IsBuildOutput(path) && !IsAgentWorktree(path) && !IsTestProject(path))
+            .Where(path => !IsBuildOutput(path) && !IsTestProject(path))
             .Where(path => RoleWrite().IsMatch(File.ReadAllText(Path.Combine(root, path))))
             .ToList();
     }
@@ -124,6 +125,7 @@ public sealed partial class UserRoleWriteCoverageTests
     {
         RecurseSubdirectories = true,
         AttributesToSkip = 0, // hidden folders such as .claude and .github are scanned
+        IgnoreInaccessible = false, // a folder the scan cannot read fails the test rather than going unchecked
     };
 
     // Judged on the path below the root, so a checkout that itself sits under a folder named bin or obj is still scanned.
