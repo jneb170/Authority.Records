@@ -42,5 +42,6 @@ public sealed record ImportFileStagingFailedDomainEvent(
 public sealed record ImportFileRemovedDomainEvent(Guid FileId, Guid ProjectId, string SourceTable, string FileName) : DomainEvent;
 
 /// <summary>Staged rows of a file were emptied after staging: by an exclusion rule added later, or by hand.</summary>
+/// <param name="ReasonCode">One of the fixed exclusion reasons, never text someone typed.</param>
 public sealed record ImportStagedRowsEmptiedDomainEvent(
-    Guid FileId, Guid ProjectId, string SourceTable, long Count, string Reason) : DomainEvent;
+    Guid FileId, Guid ProjectId, string SourceTable, long Count, string ReasonCode) : DomainEvent;

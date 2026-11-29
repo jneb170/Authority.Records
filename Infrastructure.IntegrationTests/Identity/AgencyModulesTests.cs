@@ -67,7 +67,9 @@ public sealed class AgencyModulesTests : IDisposable
         var modules = await Send(new GetAgencyModulesQuery());
 
         Assert.Equal(ModuleCatalog.All.Select(m => m.Key), modules.Select(m => m.Key));
-        Assert.All(modules, m => Assert.True(m.IsSwitchedOn && m.IsEnabled));
+        // Every module but the one that is off until an agency switches it on (legacy import, roadmap 3.2).
+        Assert.All(modules, m => Assert.Equal(ModuleCatalog.Find(m.Key)!.OnByDefault, m.IsSwitchedOn && m.IsEnabled));
+        Assert.Equal([ModuleCatalog.LegacyImport], modules.Where(m => !m.IsSwitchedOn).Select(m => m.Key));
         Assert.All(modules, m => Assert.Equal(0, m.Version));
         Assert.Contains(Permissions.ArrestWrite, modules.Single(m => m.Key == ModuleCatalog.Arrests).Permissions);
     }

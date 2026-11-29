@@ -402,7 +402,7 @@ internal static partial class AuditLogEntryFactory
                     Truncate($"Extract file \"{removed.FileName}\" of the source table \"{removed.SourceTable}\" removed; its staged rows were deleted.", AuditMessageMaxLength));
             case ImportStagedRowsEmptiedDomainEvent emptied:
                 return new AuditLogMetadata("Warning", AuditSubjects.ImportFile, "RowsEmptied",
-                    Truncate($"{emptied.Count:N0} staged row(s) of the source table \"{emptied.SourceTable}\" emptied ({emptied.Reason}).", AuditMessageMaxLength));
+                    Truncate($"{emptied.Count:N0} staged row(s) of the source table \"{emptied.SourceTable}\" emptied ({emptied.ReasonCode}).", AuditMessageMaxLength));
         }
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
