@@ -405,16 +405,34 @@ tighten or loosen that.
 - **The lock's expiry:** `lockExpiresAtUtc` says when a live lock lapses unless renewed, by
   the reader's agency timeout; null when no live lock is held.
 
-## NIBRS (roadmap 1.2 PR 6a)
+## NIBRS (roadmap 1.2 PRs 6a and 6b)
 
 - **Routes under the incident** (`NibrsApiEndpoints`): `GET /incidents/{id}/nibrs`, `PUT .../cargo-theft`,
   `PUT .../clearance` and `POST .../clearance/removal`, `PUT .../texas/family-violence`, `POST`, `PUT`, `DELETE
   .../texas/sexual-assault[/{lineId}]` (the body is the line as the view answers it, so a client puts back what it read),
-  `POST .../acceptance` and `POST .../deletion`; and `GET /nibrs/queue`. The arrest and citation routes are PR 6b.
+  `POST .../acceptance` and `POST .../deletion`; and `GET /nibrs/queue`. #181's segments: `POST .../offenses`,
+  `.../victims`, `.../offenders` (201 with the id), `PUT` and `DELETE` on `.../{childId}`, `POST .../offenses/from-charges`
+  and `POST .../offenders/unknown`.
+- **Routes under an arrest or a citation:** `GET`, `PUT /arrests/{id}/nibrs` (the arrestee details as the view answers
+  them), `PUT .../links/{incidentId}` (`{ reportAsArrestee }`), `POST .../acceptance` and `POST .../deletion` for the
+  Group B report kept under the record; the same under `/citations/{id}/nibrs`.
+- **A child the route names** that is not there is a 404 `not-found`: an offense, victim, offender or Segment 9 line not
+  on the incident (the domain's `*NotFoundCode`), the empty id (the saves read it as "add"), and an incident not linked
+  to the arrest or citation or out of the caller's reach (`NibrsArresteeErrors.LinkNotFoundCode`). The link flag of a
+  voided or archived incident is the 422 its links get (`incident.link.voided`, `incident.link.archived`).
+- **Names:** linking a victim or an offender to a name, or moving the link, needs name.read; without it the save is the
+  422 a name that does not exist gets, and keeping the link copies nothing from the name. An arrest's or citation's
+  suggestions hold nothing from the name index for a writer without name.read (the record's own snapshot, no
+  ethnicity), on its NIBRS save and on its own save. The rules are the handlers'.
+- **Group B acceptance** under `/arrests` or `/citations` needs every record of the apprehension (a 403 before any
+  "not reported here"), since the answer would say which record is the primary.
+- **List entries:** a null entry in a NIBRS list (offense codes, weapons, relationships, injuries) is a 400.
 - **Locks:** the segment answers follow the NIBRS segments' rules (`Incident.EnsureCanEditNibrs`: free on a draft
   nobody holds, the caller's lock after); the clearance takes no lock but is refused while another user holds it
   (`record.locked`); acceptance and deletion write the report's state, not the incident, and take none. Every lock
-  refusal is the incident's lock conflict (`IncidentApiEndpoints.Locked`).
+  refusal is the incident's lock conflict (`IncidentApiEndpoints.Locked`). An arrest's or a citation's NIBRS data follows
+  that record's edit rules (`EnsureCanChangeNibrs`), with its own lock conflict (`ArrestApiEndpoints.Locked`,
+  `CitationApiEndpoints.Locked`); the incident's lock is not needed for the link flag.
 - **What the view gives:** the query's gates, unchanged: an arrestee's details only for a reader who may open its
   arrests and citations, `currentFingerprint` only for a holder of `nibrs.report` who may open every arrestee.
 - **The confirmation number** (`reference`) travels in the acceptance's body only: the acceptance answers 204 and echoes
