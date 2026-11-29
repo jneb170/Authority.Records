@@ -373,8 +373,7 @@ internal static partial class AuditLogEntryFactory
         {
             case CourtOrderLoggedDomainEvent logged:
                 return new AuditLogMetadata("Warning", AuditSubjects.CourtOrder, "Logged",
-                    $"Court order {CourtOrders.FormatNumber(logged.Year, logged.Number)} logged ({CourtOrders.StatusLabel(logged.Status).ToLowerInvariant()})" +
-                    (logged.DueOn is { } due ? $", to be worked by {due:MM/dd/yyyy}." : "."));
+                    $"Court order {CourtOrders.FormatNumber(logged.Year, logged.Number)} logged ({CourtOrders.StatusLabel(logged.Status).ToLowerInvariant()}).");
             case CourtOrderChangedDomainEvent changed:
                 return new AuditLogMetadata("Information", AuditSubjects.CourtOrder, "Changed",
                     Truncate($"Court order {CourtOrders.FormatNumber(changed.Year, changed.Number)}: {changed.What}.", AuditMessageMaxLength));

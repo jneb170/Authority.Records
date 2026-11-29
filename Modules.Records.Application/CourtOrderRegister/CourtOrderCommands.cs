@@ -416,7 +416,7 @@ public sealed class LogCourtOrderValidator : AbstractValidator<LogCourtOrderComm
             .WithMessage("A petition notice has no receipt of an order. Give the day the order was received, or leave this out.");
         RuleFor(x => x.Matters).Must(m => m is null || m.Count <= CourtOrders.MaxMatters)
             .WithMessage($"An order lists at most {CourtOrders.MaxMatters} matters.");
-        RuleForEach(x => x.Matters).ChildRules(CourtOrderValidation.Matter);
+        RuleForEach(x => x.Matters).NotNull().ChildRules(CourtOrderValidation.Matter);
     }
 }
 

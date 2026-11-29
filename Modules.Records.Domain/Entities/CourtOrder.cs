@@ -271,7 +271,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             order.AddMatterCore(matter, today);
 
         order.MarkContentChanged();
-        order.AddDomainEvent(new CourtOrderLoggedDomainEvent(order.Id, year, number, order.Status, order.DueOn));
+        order.AddDomainEvent(new CourtOrderLoggedDomainEvent(order.Id, year, number, order.Status));
         return order;
     }
 
@@ -367,6 +367,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         EnsureBeforeCarryOut();
         var matter = _matters.FirstOrDefault(m => m.Id == matterId)
             ?? throw new DomainException("court-order.matter", "That matter is not on this order.");
+        if (_matters.Count == 1 && Status is CourtOrders.Scoped or CourtOrders.Confirmed)
+            throw new DomainException("court-order.matter", "A scope that was declared complete needs a matter to be judged against. Reopen the scope, or add the right matter first.");
         _matters.Remove(matter);
         ClearProposedClose();
         MarkContentChanged();
@@ -419,6 +421,9 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.status", "Only a received order whose scope is still open can be declared complete.");
         if (_scopeLines.Count == 0)
             throw new DomainException("court-order.scope", "No record is on this order. If the agency holds none, close it as no records.");
+        // A scope is judged against the matters the order lists (D4: one or more), so it cannot be declared without one.
+        if (_matters.Count == 0)
+            throw new DomainException("court-order.matter", "List the arrest or conduct the order covers before declaring its scope complete.");
         SetStatus(CourtOrders.Scoped);
         ScopedAtUtc = nowUtc;
         ScopedByUserId = byUserId;

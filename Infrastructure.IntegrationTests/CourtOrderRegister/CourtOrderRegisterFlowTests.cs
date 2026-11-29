@@ -238,6 +238,253 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public void Each_request_asks_for_its_own_permission()
+    {
+        // The roles baseline cannot tell the four apart (only Records holds any of them), so this pins each request's.
+        var expected = new Dictionary<Type, string>
+        {
+            [typeof(GetCourtOrdersQuery)] = Permissions.CourtOrderRead,
+            [typeof(GetCourtOrderQuery)] = Permissions.CourtOrderRead,
+            [typeof(GetCourtOrderKindsQuery)] = Permissions.CourtOrderRead,
+            [typeof(LogCourtOrderCommand)] = Permissions.CourtOrderWrite,
+            [typeof(UpdateCourtOrderCommand)] = Permissions.CourtOrderWrite,
+            [typeof(RecordCourtOrderReceiptCommand)] = Permissions.CourtOrderWrite,
+            [typeof(SetCourtOrderDueDateCommand)] = Permissions.CourtOrderWrite,
+            [typeof(AddCourtOrderMatterCommand)] = Permissions.CourtOrderWrite,
+            [typeof(RemoveCourtOrderMatterCommand)] = Permissions.CourtOrderWrite,
+            [typeof(AddCourtOrderScopeLineCommand)] = Permissions.CourtOrderWrite,
+            [typeof(ChangeCourtOrderScopeLineCommand)] = Permissions.CourtOrderWrite,
+            [typeof(RemoveCourtOrderScopeLineCommand)] = Permissions.CourtOrderWrite,
+            [typeof(DeclareCourtOrderScopeCompleteCommand)] = Permissions.CourtOrderWrite,
+            [typeof(ReopenCourtOrderScopeCommand)] = Permissions.CourtOrderWrite,
+            [typeof(HoldCourtOrderCommand)] = Permissions.CourtOrderWrite,
+            [typeof(ReleaseCourtOrderHoldCommand)] = Permissions.CourtOrderWrite,
+            [typeof(ProposeCourtOrderCloseCommand)] = Permissions.CourtOrderWrite,
+            [typeof(CancelCourtOrderCloseCommand)] = Permissions.CourtOrderWrite,
+            [typeof(ConfirmCourtOrderScopeCommand)] = Permissions.CourtOrderConfirm,
+            [typeof(ConfirmCourtOrderCloseCommand)] = Permissions.CourtOrderConfirm,
+        };
+        var actual = typeof(GetCourtOrderQuery).Assembly.GetTypes()
+            .Where(t => t.Namespace == typeof(GetCourtOrderQuery).Namespace
+                && t.GetInterfaces().Any(i => i == typeof(MediatR.IRequest) || (i.IsGenericType && i.GetGenericTypeDefinition() == typeof(MediatR.IRequest<>))))
+            .ToDictionary(t => t, t => string.Join(",", t.GetCustomAttributes(typeof(RequiresPermissionAttribute), false)
+                .Cast<RequiresPermissionAttribute>().Select(a => a.Permission)));
+        Assert.Equal(
+            expected.OrderBy(e => e.Key.Name).Select(e => $"{e.Key.Name}: {e.Value}"),
+            actual.OrderBy(e => e.Key.Name).Select(e => $"{e.Key.Name}: {e.Value}"));
+    }
+
+    [Fact]
+    public async Task A_write_or_a_confirmation_alone_does_not_do_the_others_work()
+    {
+        var (arrestId, _) = await ArrestAsync();
+        var logged = await LogAsync();
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Remove));
+
+        // Someone who may only confirm cannot work the order.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.CourtOrderWrite])));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ReopenCourtOrderScopeCommand(logged.Id, null)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new HoldCourtOrderCommand(logged.Id, null, CourtOrders.AdviserReview)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ReleaseCourtOrderHoldCommand(logged.Id, null)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.Withdrawn, "Denied.")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new CancelCourtOrderCloseCommand(logged.Id, null)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetCourtOrderDueDateCommand(logged.Id, null, Today.AddDays(5), null)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RemoveCourtOrderMatterCommand(logged.Id, null, Guid.NewGuid())));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Remove)));
+
+        // And someone who works the order cannot confirm it.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.CourtOrderConfirm])));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        var scoped = await GetAsync(logged.Id);
+        ActAs(Supervisor, AgencyA);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(scoped.ScopeVersion))));
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+    }
+
+    [Fact]
+    public async Task A_case_a_name_and_an_incident_are_in_reach_only_with_their_own_read()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var caseId = await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(incidentId));
+        var nameId = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var logged = await LogAsync();
+
+        async Task Refused(string permission, string recordType, Guid recordId, Guid? person = null)
+        {
+            ActWith(new HashSet<string>(Clerk.Except([permission])));
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new AddCourtOrderScopeLineCommand(
+                logged.Id, null, recordType, recordId, person is null ? CourtOrders.Remove : CourtOrders.Obliterate, person, person is null ? null : "Shared report.")));
+            Assert.Equal("Record not found.", refused.Message);
+            ActWith(Clerk);
+        }
+
+        await Refused(Permissions.CaseRead, CourtOrders.CaseRecord, caseId);
+        await Refused(Permissions.IncidentRead, CourtOrders.IncidentRecord, incidentId);
+        await Refused(Permissions.NameRead, CourtOrders.NameRecord, nameId);
+        // The person a line names is a name record too.
+        await Refused(Permissions.NameRead, CourtOrders.IncidentRecord, incidentId, nameId);
+
+        // Another agency's clerk reaches neither the case nor the incident.
+        ActAs(UserB, AgencyB);
+        var theirs = await LogAsync();
+        foreach (var (type, id) in new[] { (CourtOrders.CaseRecord, caseId), (CourtOrders.IncidentRecord, incidentId) })
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Send(new AddCourtOrderScopeLineCommand(theirs.Id, null, type, id, CourtOrders.Remove)));
+        ActAs(UserA, AgencyA);
+
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.CaseRecord, caseId, CourtOrders.Remove));
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Obliterate, nameId, "Shared report."));
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.NameRecord, nameId, CourtOrders.Remove));
+        Assert.All((await GetAsync(logged.Id)).ScopeLines, l => Assert.True(l.Readable));
+    }
+
+    [Fact]
+    public async Task The_registers_read_does_not_open_the_records_an_order_names()
+    {
+        var (arrestId, nameId) = await ArrestAsync();
+        var incidentId = await CreateIncidentAsync();
+        var logged = await LogAsync();
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Retain, null, "Paragraph 6 names the co-defendant.", true));
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Obliterate, nameId, "Shared report."));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+
+        // A second person who cannot read arrests sees that a line is there, and nothing of it.
+        ActAs(Supervisor, AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.ArrestRead])));
+        var order = await GetAsync(logged.Id);
+        Assert.Equal(2, order.ScopeLines.Count);
+        var hidden = order.ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord);
+        Assert.False(hidden.Readable);
+        Assert.Null(hidden.RecordId);
+        Assert.Null(hidden.RecordNumber);
+        Assert.Null(hidden.Note);
+        Assert.Empty(hidden.AllowedDispositions);
+        Assert.True(order.ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord).Readable);
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(order.ScopeLines), [arrestId.ToString(), "Paragraph 6"]);
+
+        // An approval names what it approves: they cannot confirm a scope they cannot read.
+        Assert.False(order.CanBeConfirmedByCaller);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion))));
+        Assert.Equal("court-order.scope.unreadable", refused.Code);
+
+        // Without the name index's read, the person a line names is not shown either.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.NameRead])));
+        var noNames = await GetAsync(logged.Id);
+        var incidentLine = noNames.ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord);
+        Assert.False(incidentLine.Readable);
+        Assert.Null(incidentLine.PersonNameId);
+        Assert.False(noNames.CanBeConfirmedByCaller);
+
+        ActWith(Clerk);
+        var full = await GetAsync(logged.Id);
+        Assert.All(full.ScopeLines, l => Assert.True(l.Readable));
+        Assert.True(full.CanBeConfirmedByCaller);
+        await Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(full.ScopeVersion)));
+        ActAs(UserA, AgencyA);
+    }
+
+    [Fact]
+    public async Task A_juvenile_report_is_in_reach_only_of_a_clerk_who_may_see_juvenile_records()
+    {
+        // 1.3: a report with a juvenile suspect is seen by a holder of restricted.juvenile or by someone who took part.
+        var incidentId = await CreateIncidentAsync();
+        var nameId = await CreateNameAsync("Young", "Sam", DateTime.UtcNow.Date.AddYears(-14).AddDays(-10));
+        var roleId = await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect");
+        await Send(new Modules.Records.Application.Involvements.Commands.LinkNameInvolvement.LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentId, nameId, roleId));
+        var logged = await LogAsync(CourtOrderKinds.TexasJuvenileSealing);
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Seal));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+
+        // A clerk who took no part and does not hold restricted.juvenile: the record is not found, the line is hidden.
+        ActAs(Supervisor, AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedJuvenile])));
+        var other = await LogAsync(CourtOrderKinds.TexasJuvenileSealing);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new AddCourtOrderScopeLineCommand(other.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Seal)));
+        Assert.Equal("Record not found.", refused.Message);
+        var order = await GetAsync(logged.Id);
+        Assert.False(Assert.Single(order.ScopeLines).Readable);
+        Assert.False(order.CanBeConfirmedByCaller);
+
+        ActWith(Clerk);
+        Assert.True(Assert.Single((await GetAsync(logged.Id)).ScopeLines).Readable);
+        ActAs(UserA, AgencyA);
+    }
+
+    [Fact]
+    public async Task A_line_whose_record_is_gone_can_still_be_taken_out()
+    {
+        var nameId = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var logged = await LogAsync();
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.NameRecord, nameId, CourtOrders.Remove));
+        var lineId = Assert.Single((await GetAsync(logged.Id)).ScopeLines).Id;
+
+        // As another order's carry-out will leave it: no row at all.
+        await using (var db = CreateDb())
+            await db.Names.IgnoreQueryFilters().Where(n => n.Id == nameId).ExecuteDeleteAsync();
+
+        var gone = Assert.Single((await GetAsync(logged.Id)).ScopeLines);
+        Assert.False(gone.Readable);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Remove, null, null, null)));
+        await Send(new RemoveCourtOrderScopeLineCommand(logged.Id, null, lineId));
+        Assert.Empty((await GetAsync(logged.Id)).ScopeLines);
+    }
+
+    [Fact]
+    public async Task A_hold_or_a_reopening_does_not_let_the_same_person_confirm_and_a_changed_order_is_confirmed_again()
+    {
+        var (arrestId, _) = await ArrestAsync();
+        var logged = await LogAsync();
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Remove));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+
+        await Send(new HoldCourtOrderCommand(logged.Id, null, CourtOrders.AdviserReview));
+        await Send(new ReleaseCourtOrderHoldCommand(logged.Id, null));
+        var version = Guid.Parse((await GetAsync(logged.Id)).ScopeVersion);
+        var own = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, version)));
+        Assert.Equal("court-order.second-person", own.Code);
+        await Send(new ReopenCourtOrderScopeCommand(logged.Id, null));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        version = Guid.Parse((await GetAsync(logged.Id)).ScopeVersion);
+        own = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, version)));
+        Assert.Equal("court-order.second-person", own.Code);
+
+        // The second person read one order; the clerk then makes it another person's. What they read is stale.
+        var read = await GetAsync(logged.Id);
+        await Send(new UpdateCourtOrderCommand(
+            logged.Id, null, Court, CauseNumber, "Example", null, null, "Someone Else", new DateOnly(1990, 4, 12), null, false, null));
+        ActAs(Supervisor, AgencyA);
+        var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(read.ScopeVersion))));
+        Assert.Equal("court-order.scope.stale", stale.Code);
+        await Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse((await GetAsync(logged.Id)).ScopeVersion)));
+
+        // And after the confirmation, the same correction takes it back.
+        ActAs(UserA, AgencyA);
+        await Send(new UpdateCourtOrderCommand(
+            logged.Id, null, Court, CauseNumber, "Example", null, null, SubjectName, new DateOnly(1990, 4, 12), null, false, null));
+        var back = await GetAsync(logged.Id);
+        Assert.Equal(CourtOrders.Scoped, back.Status);
+        Assert.Null(back.Confirmed);
+    }
+
+    [Fact]
+    public async Task A_records_unit_of_one_may_confirm_its_own_close_once_the_agency_says_so()
+    {
+        var logged = await LogAsync();
+        await Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.NoRecords, "Searched by name and date of birth."));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CourtOrderConfirmation, CourtOrders.SameUserMayConfirm));
+        var proposed = await GetAsync(logged.Id);
+        Assert.True(proposed.CloseCanBeConfirmedByCaller);
+        await Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.NoRecords, Guid.Parse(proposed.Version)));
+        Assert.Equal(CourtOrders.NoRecords, (await GetAsync(logged.Id)).Status);
+    }
+
+    [Fact]
     public async Task A_scope_is_confirmed_by_a_second_person_at_the_version_they_read()
     {
         var (arrestId, _) = await ArrestAsync();
@@ -424,6 +671,11 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
     [Fact]
     public async Task Validation_refuses_what_the_form_must_not_send()
     {
+        // A null matter is refused as a mistake in the form, not left to fail in the handler.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new LogCourtOrderCommand(
+            CourtOrderKinds.TexasExpunction, Court, CauseNumber, "Example", null, null, SubjectName, null, null,
+            ReceivedOn: Today, ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail, HearingOn: null, Matters: [null!])));
+
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => LogAsync(kind: ""));
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new LogCourtOrderCommand(
             CourtOrderKinds.TexasExpunction, Court, null, null, null, null, SubjectName, null,

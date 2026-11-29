@@ -180,7 +180,8 @@ public sealed class CourtOrderTests
             .Where(t => t.Name.StartsWith("CourtOrder", StringComparison.Ordinal) && t.Name.EndsWith("DomainEvent", StringComparison.Ordinal))
             .ToList();
         Assert.True(events.Count >= 3);
-        string[] own = ["OrderId", "Year", "Number", "Status", "DueOn", "What", "From", "To"];
+        // No date: one counted from the receipt by the kind's rule would say which kind of order it is.
+        string[] own = ["OrderId", "Year", "Number", "Status", "What", "From", "To"];
         string[] inherited = typeof(DomainEvent).GetProperties().Select(p => p.Name).ToArray();
         Assert.All(events, e => Assert.All(e.GetProperties().Select(p => p.Name), name => Assert.Contains(name, own.Concat(inherited))));
     }
@@ -388,6 +389,24 @@ public sealed class CourtOrderTests
     }
 
     [Fact]
+    public void A_declared_scope_always_has_a_matter_to_be_judged_against()
+    {
+        var order = Log();
+        var only = order.Matters.Single().Id;
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Remove, null, null, null, Clerk, Now);
+
+        order.RemoveMatter(only); // while the scope is open, the matters can be typed again
+        Assert.Equal("court-order.matter", Code(() => order.DeclareScopeComplete(Clerk, Now)));
+
+        var matter = order.AddMatter(new CourtOrderMatterDetails("Theft of property", new DateOnly(2025, 3, 9), null, null, null, null), Today);
+        order.DeclareScopeComplete(Clerk, Now);
+        Assert.Equal("court-order.matter", Code(() => order.RemoveMatter(matter)));
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now);
+        Assert.Equal("court-order.matter", Code(() => order.RemoveMatter(matter)));
+        Assert.Equal(CourtOrders.Confirmed, order.Status);
+    }
+
+    [Fact]
     public void A_records_unit_of_one_may_confirm_its_own_scope_when_the_agency_allows_it()
     {
         var order = Scoped();
@@ -453,7 +472,7 @@ public sealed class CourtOrderTests
             o => o.Update(Details() with { CauseNumber = "CR-2025-99999" }, null, Today),
             o => o.Update(Details(returnOnly: true), null, Today),
             o => o.AddMatter(new CourtOrderMatterDetails("Criminal trespass", new DateOnly(2025, 3, 9), null, null, null, null), Today),
-            o => o.RemoveMatter(o.Matters.First().Id),
+            o => { var extra = o.AddMatter(new CourtOrderMatterDetails("Evading arrest", new DateOnly(2025, 3, 9), null, null, null, null), Today); o.Confirm(o.ScopeVersion, Supervisor, true, Now); o.ClearDomainEvents(); o.RemoveMatter(extra); },
         })
         {
             var order = Scoped();

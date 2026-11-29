@@ -87,7 +87,10 @@ public static class CourtOrderStoreCatalog
         new("CitationChargeLinks", CourtOrderStoreClass.PartOf, Citations),
         new("CitationOfficerProfiles", CourtOrderStoreClass.PartOf, Citations),
         new("CitationTexasDetails", CourtOrderStoreClass.PartOf, Citations),
-        new("CitationOffenseDetails", CourtOrderStoreClass.PartOf, Citations, "NarrativeOtherViolations", "AcceptedBondNotes"),
+        // The two signature texts are short, and are a typed name: the defendant's is the wrongly named person's under
+        // an order to re-identify (D17).
+        new("CitationOffenseDetails", CourtOrderStoreClass.PartOf, Citations, "NarrativeOtherViolations", "AcceptedBondNotes",
+            "DefendantSignatureText", "ComplainantSignatureText"),
         new("CitationViolationFlags", CourtOrderStoreClass.PartOf, Citations),
         new("CitationVehicles", CourtOrderStoreClass.PartOf, Citations),
 
