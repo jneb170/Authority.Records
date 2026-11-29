@@ -94,8 +94,14 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
   - Accepted cost: a record's save now syncs its row once more at commit and once more from the outbox (the notice
     after the save's own events, whose handlers have usually just written the same row), and writes one more outbox
     row. The second sync finds nothing to change and writes nothing.
-  - [ ] Tell the Incidents (web) track: the narrative editor takes its base version from the list, so a lagging list
-        row will get 409 `concurrency`, which its screen should word as "someone saved meanwhile".
+  - [x] Tell the Incidents (web) track: the narrative editor takes its base version from the list, so a lagging list
+        row will get 409 `concurrency`, which its screen should word as "someone saved meanwhile". Done on the React
+        screens (Incidents web track, 2026-11-29). The narrative editor takes its version from the narrative's own
+        read (`GET /narratives/{id}`) and tells a newer save by its text, not its version. A refused save reads the
+        narrative again and offers it, or, when the text read back is the one the typing began from or one the
+        editor's own save replaced, keeps the typed text and asks for the save again. The name screen tells a newer
+        read by the query's count of reads, and the shared title for `concurrency` is "Someone saved this record
+        meanwhile" (frontend-conventions, "Versions from lists and lagging copies").
   - One PostgreSQL migration (`AddReadModelContentVersion`): six `uuid NOT NULL DEFAULT` zero columns. Existing rows
     keep the zero until their record's next event (or, for the four types it writes, a rebuild), and meanwhile are
     given the record's version as before.

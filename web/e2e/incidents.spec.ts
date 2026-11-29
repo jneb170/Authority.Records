@@ -128,7 +128,7 @@ test('a save over a version saved meanwhile is refused, and the newest version c
   expect(elsewhere.status(), await elsewhere.text()).toBeLessThan(300);
 
   await page.getByRole('button', { name: /^Save/ }).click();
-  await expect(page.getByText('Someone else changed this record')).toBeVisible();
+  await expect(page.getByText('Someone saved this record meanwhile')).toBeVisible();
   await expect(description).toHaveValue('Changed on screen, not saved yet.');
   await page.getByRole('button', { name: 'Discard my changes and show the newest version' }).click();
   await expect(description).toHaveValue('Saved elsewhere meanwhile.');
@@ -185,7 +185,7 @@ test('a newer read landing while editing keeps the edit, and the save over it is
 
   // The edit began from the version before that save: saving it is refused, not saved over the other change.
   await page.getByRole('button', { name: /^Save/ }).click();
-  await expect(page.getByText('Someone else changed this record')).toBeVisible();
+  await expect(page.getByText('Someone saved this record meanwhile')).toBeVisible();
   noErrors();
 });
 
@@ -225,7 +225,7 @@ test('Save cannot be pressed again while the save is still refreshing the report
   release();
   await expect(page.getByText('Saved.')).toBeVisible();
   expect(puts).toHaveLength(1);
-  await expect(page.getByText('Someone else changed this record')).toHaveCount(0);
+  await expect(page.getByText('Someone saved this record meanwhile')).toHaveCount(0);
   noErrors();
 });
 

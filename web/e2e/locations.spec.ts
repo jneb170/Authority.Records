@@ -123,7 +123,7 @@ test('a newer read landing while editing keeps the edit, and the save over it is
 
   // The edit began from the version before that save: saving it is refused, not saved over the other change.
   await page.getByRole('button', { name: /^Save/ }).click();
-  await expect(page.getByText(/Someone else saved this location after you started editing/)).toBeVisible();
+  await expect(page.getByText(/Someone saved this location after you started editing/)).toBeVisible();
   await expect(comments).toHaveValue('Changed on screen, not saved yet.');
   noErrors();
 });
