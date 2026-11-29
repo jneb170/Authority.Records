@@ -244,3 +244,24 @@ export const incidentSearchQuery = (term: string) =>
     enabled: term.length > 0,
     staleTime: 30_000,
   });
+
+/**
+ * The list as filtered and sorted, every page of it, as CSV (POST /arrests/export). The filters go in the body, as
+ * the list's search sends them, never in the URL; the page is not sent (an export reads every page).
+ */
+export const exportArrestList = (params: ArrestListParams) => () =>
+  api.POST('/api/v1/arrests/export', {
+    body: {
+      suspectContains: params.q || undefined,
+      arrestedFrom: params.from || undefined,
+      arrestedTo: params.to || undefined,
+      status: params.status || undefined,
+      sort: params.sort,
+      descending: params.desc,
+    },
+    parseAs: 'blob',
+  });
+
+/** The arrest's report as a PDF with the agency's default sections (POST /arrests/{id}/report). */
+export const printArrestReport = (id: string) => () =>
+  api.POST('/api/v1/arrests/{id}/report', { params: { path: { id } }, body: null, parseAs: 'blob' });

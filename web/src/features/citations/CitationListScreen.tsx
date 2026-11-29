@@ -11,6 +11,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
+import { ExportCsvButton } from '../../components/DownloadButtons';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
@@ -23,6 +24,7 @@ import {
   CitationSort,
   citationListQuery,
   displayNamesQuery,
+  exportCitationList,
   snapshotName,
   type Citation,
   type CitationListParams,
@@ -158,12 +160,21 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
         title="Citations"
         meta={total !== undefined ? `${total.toLocaleString()} citation records` : 'Citation records'}
         actions={
-          canCreate && (
-            <Link className={styles.primaryLink} to="/citations/new" search={{}}>
-              New citation
-              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </Link>
-          )
+          <>
+            {/* The list as filtered and sorted now, the description search included. */}
+            <ExportCsvButton
+              user={user}
+              readPermission={Permissions.citationRead}
+              exportList={exportCitationList(params, description)}
+              fallbackName="citations.csv"
+            />
+            {canCreate && (
+              <Link className={styles.primaryLink} to="/citations/new" search={{}}>
+                New citation
+                {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+              </Link>
+            )}
+          </>
         }
       />
       {settingsError !== undefined && settingsError !== null && (

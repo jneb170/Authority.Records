@@ -110,6 +110,21 @@ describe('the citation list', () => {
     permissions = ['citation.read'];
   });
 
+  it('offers the CSV export only with records.export and citation.read', async () => {
+    permissions = ['citation.read', 'name.read'];
+    const { unmount } = mount();
+    await screen.findByText('Reyes, Ana M');
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();
+    unmount();
+    permissions = ['records.export'];
+    const second = mount();
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();
+    second.unmount();
+    permissions = ['citation.read', 'name.read', 'records.export'];
+    mount();
+    expect(await screen.findByRole('button', { name: 'Export to CSV' })).toBeInTheDocument();
+  });
+
   it('shows the defendant as cited, from the snapshot, and says when none was recorded', async () => {
     permissions = ['citation.read', 'name.read'];
     const { container } = mount();

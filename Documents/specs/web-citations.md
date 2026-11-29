@@ -43,7 +43,7 @@ listed under [Build on what exists](#build-on-what-exists).
 - [ ] **PR 7. Issue and delete.** The issue checklist before Issue, Issue under the lock, delete for a draft with
       Undo on the list.
 - [ ] **PR 8. Narratives, print and export.** The shared `NarrativesSection`; the state's printed citation (a link
-      to the classic print page); the list's CSV export. The incident screen's citation links move to
+      to the classic print page); the list's CSV export (built, Export to CSV on the list). The incident screen's citation links move to
       `/app/citations/by-number/…` (with the Incidents (web) session), and the location screen's own `unlessDeleted`
       moves to `web/src/api/deletedRecords.ts`.
 - [ ] **Item finished.** `ARCHITECTURE.md` and the conventions skill if a pattern changed; report to the conductor

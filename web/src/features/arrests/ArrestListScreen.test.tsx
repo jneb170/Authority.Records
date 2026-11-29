@@ -43,8 +43,9 @@ vi.mock('../../api/agency', () => ({
     error: null,
   }),
 }));
+let permissions = ['arrest.read'];
 vi.mock('../../auth/session', () => ({
-  useCurrentUser: () => ({ userId: 'me', permissions: ['arrest.read'] }),
+  useCurrentUser: () => ({ userId: 'me', permissions }),
   hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
 }));
 vi.mock('./api', async (original) => ({
@@ -75,6 +76,27 @@ const asked = () =>
     url: nav.search({}),
     replace: nav.replace,
   }));
+
+describe('the arrest list export', () => {
+  beforeEach(() => {
+    permissions = ['arrest.read'];
+  });
+  it('offers the CSV export only with records.export and arrest.read', async () => {
+    permissions = ['arrest.read'];
+    const { unmount } = mount();
+    await screen.findByRole('heading', { name: 'Arrests' });
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();
+    unmount();
+    permissions = ['records.export'];
+    const second = mount();
+    await screen.findByRole('heading', { name: 'Arrests' });
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();
+    second.unmount();
+    permissions = ['arrest.read', 'records.export'];
+    mount();
+    expect(await screen.findByRole('button', { name: 'Export to CSV' })).toBeInTheDocument();
+  });
+});
 
 describe('the arrest list filters', () => {
   beforeEach(() => navigate.mockClear());
