@@ -1201,6 +1201,16 @@
             },
             "type": "array"
           },
+          "incidentClearance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseIncidentClearanceDto"
+              }
+            ]
+          },
           "incidentHasLinkedArrest": {
             "type": [
               "null",
@@ -1754,6 +1764,31 @@
           "reason",
           "byUserId",
           "byName"
+        ],
+        "type": "object"
+      },
+      "CaseIncidentClearanceDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "date"
         ],
         "type": "object"
       },
@@ -6710,6 +6745,18 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "clearanceRemoveRefusal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearanceSetRefusal": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "clearedByArrest": {
