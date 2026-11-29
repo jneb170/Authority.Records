@@ -12,6 +12,7 @@ using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
@@ -19,6 +20,7 @@ using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Outbox;
 
 namespace Infrastructure.IntegrationTests.Nibrs;
 
@@ -405,6 +407,47 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
         ActWith(null);
         Assert.Equal(full.CurrentFingerprint, records.CurrentFingerprint);
         Assert.Contains("Arrestee", records.ChangeSummary);
+    }
+
+    [Fact]
+    public async Task A_name_link_moved_on_an_incidents_victim_is_tracked_when_the_outbox_delivers_it_again()
+    {
+        // An accepted robbery whose victim is a person of the name index.
+        var incidentId = await OpenRobberyAsync();
+        var retired = await CreateNameAsync("Karter", "Marcus", Dob);
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        var victimId = await VictimIdAsync(incidentId);
+        await Send(new SaveIncidentVictimCommand(incidentId, victimId, Victim("40") with { NameId = retired }));
+        await AcceptIncidentAsync(incidentId);
+
+        // The merge moves the victim's link and raises NameLinkMovedDomainEvent, which names the incident only as its
+        // aggregate. Delivered in process, it finds the report as accepted: the link is not report data.
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+
+        // The victim's age then changes in the store with no event of its own, so only a delivery of the merge's event
+        // can find the report changed.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE IncidentVictims SET Age = '41' WHERE Id = {0}", victimId));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+
+        // The event as the outbox keeps it, read back as the outbox processor reads it, and delivered again: the
+        // incident (its aggregate id) survives the round trip, so the tracker marks the report.
+        IDomainEvent redelivered;
+        await using (var db = CreateDb())
+        {
+            var message = await db.OutboxMessages
+                .Where(m => m.Type.Contains(nameof(NameLinkMovedDomainEvent)) && m.Content.Contains(victimId.ToString()))
+                .SingleAsync();
+            Assert.True(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly).TryGet(message.Type, out var type));
+            redelivered = (IDomainEvent)System.Text.Json.JsonSerializer.Deserialize(message.Content, type!)!;
+        }
+        var moved = Assert.IsType<NameLinkMovedDomainEvent>(redelivered);
+        Assert.Equal((NameLinkRecordTypes.IncidentVictim, victimId, incidentId), (moved.RecordType, moved.RecordId, moved.AggregateId));
+
+        await Publish(moved);
+        var stored = await StoredAsync(NibrsReportSourceKind.Incident, incidentId);
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, stored!.Status);
     }
 
     [Fact]
