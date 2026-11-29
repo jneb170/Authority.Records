@@ -83,6 +83,9 @@ public static class PermissionCatalog
         new(Permissions.AdminRoles, "Administration", "Change which permissions each role holds, and which modules the agency uses"),
         new(Permissions.AdminOrg, "Administration", "Manage units, shifts and who is assigned where"),
         new(Permissions.AuditRead, "Administration", "Read the audit log"),
+        new(Permissions.ImportPrepare, "Legacy import", "Prepare a conversion from the old records system: projects, staged files and their profiles, exclusion rules"),
+        new(Permissions.ImportStagedData, "Legacy import", "Read the staged rows of a legacy import: the old system's raw records, including juvenile, sealed and sensitive ones"),
+        new(Permissions.ImportLoad, "Legacy import", "Approve a conversion's mappings, load its records and sign it off"),
         new(Permissions.DemoTestData, "Administration", "Generate test records (demo only)"),
     ];
 

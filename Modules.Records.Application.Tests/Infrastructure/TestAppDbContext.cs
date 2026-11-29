@@ -117,6 +117,12 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
         // Unused here, and its JSON-converted values need the production mapping.
 
         modelBuilder.Ignore<NameProposedUpdate>();
+
+        // Unused here; their composite keys are in the production mapping (legacy import, roadmap 3.2).
+
+        modelBuilder.Ignore<Modules.Records.Domain.Entities.Import.ImportStagedRow>();
+
+        modelBuilder.Ignore<Modules.Records.Domain.Entities.Import.ImportColumnProfile>();
         modelBuilder.Entity<Location>(b =>
         {
             b.HasKey(l => l.Id);

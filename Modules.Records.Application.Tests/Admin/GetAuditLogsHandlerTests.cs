@@ -298,6 +298,12 @@ public sealed class GetAuditLogsHandlerTests
             // Unused here, and its JSON-converted values need the production mapping.
 
             modelBuilder.Ignore<NameProposedUpdate>();
+
+            // Unused here; their composite keys are in the production mapping (legacy import, roadmap 3.2).
+
+            modelBuilder.Ignore<Modules.Records.Domain.Entities.Import.ImportStagedRow>();
+
+            modelBuilder.Ignore<Modules.Records.Domain.Entities.Import.ImportColumnProfile>();
             modelBuilder.Entity<IncidentReadModel>(builder =>
             {
                 builder.HasKey(x => x.Id);
