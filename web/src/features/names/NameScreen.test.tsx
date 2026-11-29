@@ -44,6 +44,7 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve(Object.fromEntries(ids.map((id) => [id, 'D. Reyes']))),
     enabled: ids.length > 0,
   }),
+  nameMugshotsQuery: (id: string) => ({ queryKey: ['names', 'mugshots', id], queryFn: () => Promise.resolve([]) }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
 }));
 
@@ -79,6 +80,21 @@ function show(name: Name) {
 }
 
 describe('NameScreen', () => {
+  it('shows the photo card to a reader and not to a user without records.read', async () => {
+    const { unmount } = show(base);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Photos' })).toBeInTheDocument();
+    unmount();
+    const saved = user.permissions;
+    user.permissions = saved.filter((p) => p !== 'records.read');
+    try {
+      show(base);
+      await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+      expect(screen.queryByRole('heading', { name: 'Photos' })).toBeNull();
+    } finally {
+      user.permissions = saved;
+    }
+  });
+
   it('shows the SSN exactly as the API returns it', async () => {
     const { container } = show(base);
     expect(await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' })).toBeInTheDocument();

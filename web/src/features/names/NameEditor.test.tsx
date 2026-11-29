@@ -101,6 +101,7 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve({}),
     enabled: ids.length > 0,
   }),
+  nameMugshotsQuery: (id: string) => ({ queryKey: ['names', 'mugshots', id], queryFn: () => Promise.resolve([]) }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   saveName: (...args: unknown[]) => saveName(...args) as unknown,
   readName: (...args: unknown[]) => readName(...args) as unknown,
