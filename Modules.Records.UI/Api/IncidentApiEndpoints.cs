@@ -323,7 +323,8 @@ public static class IncidentApiEndpoints
             : TypedResults.NoContent();
     }
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Incident, id, async ct =>
+    /// <summary>The incident's lock as its read reports it, for a lock refusal (also the NIBRS segments', <c>NibrsApiEndpoints</c>).</summary>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Incident, id, async ct =>
         await sender.Send(new GetIncidentByIdQuery(id), ct) is { } incident
             ? new LockState(incident.IsLocked, incident.LockedByUserId)
             : null);

@@ -109,7 +109,13 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
 function AppNavLink({ to, children }: { to: string; children: ReactNode }) {
   const close = useCloseNavDrawer();
   return (
-    <Link to={to} className={frameStyles.navLink} activeProps={{ 'aria-current': 'page' }} onClick={close}>
+    <Link
+      to={to}
+      className={frameStyles.navLink}
+      activeOptions={to === '/' ? { exact: true, includeSearch: false } : undefined}
+      activeProps={{ 'aria-current': 'page' }}
+      onClick={close}
+    >
       {children}
     </Link>
   );

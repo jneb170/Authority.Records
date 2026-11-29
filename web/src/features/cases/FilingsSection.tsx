@@ -1,7 +1,7 @@
 // The case's filings with the prosecutor (GET /cases/{id}/filings), read only: each filing with its state, charges,
 // decision, the disclosures sent and what the prosecutor has not received yet (CaseFilingsSection.razor). The packet of
-// each disclosure, and a draft's preview, open as the classic PDF page until a PDF route exists under /api/v1
-// (Documents/specs/web-cases.md, API gap 3); the links show only where the server would build it.
+// each disclosure, and a draft's preview, download as a PDF from POST /filings/{id}/packet/pdf (each one logged on the
+// filing); the buttons show only where the server would build the packet.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AgencySettings } from '../../api/agency';
@@ -9,10 +9,18 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { DownloadPdfButton } from '../../components/DownloadButtons';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { claimFocus } from '../../layout/focusHeading';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { caseFilingsQuery, filingRoutes, type CaseDetail, type CaseFiling, type CaseFilings } from './api';
+import {
+  caseFilingsQuery,
+  filingRoutes,
+  printFilingPacket,
+  type CaseDetail,
+  type CaseFiling,
+  type CaseFilings,
+} from './api';
 import { caseRoles } from './caseActions';
 import type { StepContext } from './CaseSteps';
 import { useDoneMessage } from './CaseWorkItems';
@@ -35,9 +43,19 @@ const sameCharges = (f: CaseFiling) =>
   f.charges.length === f.acceptedCharges.length &&
   f.charges.every((c, i) => c.chargeId === f.acceptedCharges[i]?.chargeId && c.counts === f.acceptedCharges[i]?.counts);
 
-/** The classic packet page (FilingPacketPdf.cshtml): a disclosure as sent, or a draft's live preview. */
-export const packetHref = (filingId: string, disclosure?: number) =>
-  `/cases/filings/${filingId}/packet${disclosure !== undefined ? `?disclosure=${disclosure}` : ''}`;
+/** A filing's packet as a PDF from the API: a disclosure as sent, or a draft's live preview. Each one is logged. */
+function PacketButton({ filingId, disclosure, label }: { filingId: string; disclosure?: number; label: string }) {
+  return (
+    <DownloadPdfButton
+      inline
+      label={label}
+      busyLabel="Preparing the packet…"
+      failure="Could not print the packet"
+      send={printFilingPacket(filingId, disclosure)}
+      fallbackName={`filing-packet${disclosure !== undefined ? `-disclosure-${disclosure}` : '-draft-preview'}.pdf`}
+    />
+  );
+}
 
 export function FilingsSection({
   caseId,
@@ -61,14 +79,17 @@ export function FilingsSection({
   // The case's investigator or a supervisor, working cases (CaseFilingsSection.razor, CanWork); the server decides.
   const { isSupervisor, isPrimary, works } = caseRoles(user, detail);
   const canWork = works && (isSupervisor || isPrimary);
-  // ExportFilingPacketCommand needs case.work, and building a packet everything it carries (FilingPacketBuilder).
-  const mayOpenPacket = [
-    Permissions.caseWork,
-    Permissions.caseRead,
-    Permissions.nameRead,
-    Permissions.locationRead,
-    Permissions.recordsRead,
-  ].every((p) => hasPermission(user, p));
+  // ExportFilingPacketCommand needs case.work as the case's investigator or a supervisor (CaseCommandSupport), and
+  // building a packet everything it carries (FilingPacketBuilder).
+  const mayOpenPacket =
+    canWork &&
+    [
+      Permissions.caseWork,
+      Permissions.caseRead,
+      Permissions.nameRead,
+      Permissions.locationRead,
+      Permissions.recordsRead,
+    ].every((p) => hasPermission(user, p));
 
   // A queue row for a case to file links here with #filing: once the section is on the page, its heading takes the
   // focus (claimFocus, so the page's h1 does not take it back and scroll the view to the top).
@@ -256,11 +277,7 @@ export function FilingsSection({
                 </p>
               )}
               {f.status === 'Draft' && mayOpenPacket && !f.namesHiddenArrest && (
-                <p>
-                  <a href={packetHref(f.id)} target="_blank" rel="noopener">
-                    Preview packet (PDF, opens in a new tab)
-                  </a>
-                </p>
+                <PacketButton filingId={f.id} label="Preview packet (PDF)" />
               )}
               {f.disclosures.length > 0 && (
                 <div>
@@ -270,17 +287,14 @@ export function FilingsSection({
                       const name = d.isSupplemental ? `Disclosure ${d.number}` : 'Filing packet';
                       return (
                         <li key={d.number}>
-                          {mayOpenPacket ? (
-                            <a href={packetHref(f.id, d.number)} target="_blank" rel="noopener">
-                              {name} (PDF, opens in a new tab)
-                            </a>
-                          ) : (
-                            name
-                          )}{' '}
+                          {name}{' '}
                           <span className={styles.muted}>
                             ({day(d.disclosedAtUtc)}, {d.itemCount} {d.itemCount === 1 ? 'item' : 'items'}, certified by{' '}
                             {d.certifiedByName ?? 'Unknown user'})
                           </span>
+                          {mayOpenPacket && (
+                            <PacketButton filingId={f.id} disclosure={d.number} label={`${name} (PDF)`} />
+                          )}
                         </li>
                       );
                     })}

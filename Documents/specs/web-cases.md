@@ -330,9 +330,9 @@ the unsaved-changes guard while a form has input.
   prosecutor asked for, optional task with type and due date), declined (reason).
 - **Prosecutor's number** (filed or accepted), **Discard** (draft, confirm), **Refile** (returned, not
   refiled).
-- **Packet:** each disclosure sent, and a draft's preview, as a PDF. Until a PDF route exists under
-  `/api/v1` (gap 3) these are links to the classic `/cases/filings/{id}/packet?disclosure=N` (a full page
-  load with the same cookie, `case.work`).
+- **Packet:** each disclosure sent, and a draft's preview, as a PDF: a download button that posts to
+  `POST /api/v1/filings/{id}/packet/pdf` (with `disclosureNumber`, or without it for the preview), each one
+  logged on the filing (gap 3, done).
 - A filing with `namesHiddenArrest` shows the classic sentence and no action.
 
 ### Module switched off
@@ -380,8 +380,9 @@ written until the endpoint is on `master`.
    and `DisclosureLaw(...)` that the classic page shows beside the checkbox
    (`AgencyStateProfile.FilingStatementStatute`, `CaseFilingDisclosureLaw`), e.g. a
    `certificationStatement` on `CaseFilingsDto`. Until then the checkbox cites no statute.
-3. **The filing packet as a PDF under `/api/v1`** (the Data track's, 1.7, as every print): today
-   `POST /filings/{id}/packet` answers the packet as JSON, and the PDF is the classic Razor page.
+3. **The filing packet as a PDF under `/api/v1`** (the Data track's, 1.7, as every print): done.
+   `POST /filings/{id}/packet/pdf` sends the export command the classic Razor page sends and answers its PDF;
+   the Filings section's packet buttons use it.
 4. **The allowed steps on `CaseDetailDto`** (nice to have): the screen mirrors the classic page's rules in
    `caseActions.ts`; the server's own list would remove the copy, as API PR 9 does for arrests.
 5. **Approve and return name the request**: done in #352 (`requestId` on `approve-closure` and

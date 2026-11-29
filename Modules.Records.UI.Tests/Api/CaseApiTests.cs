@@ -1,3 +1,4 @@
+using System.Text;
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
@@ -226,10 +227,33 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         // A draft's packet is a preview; filing sends the first disclosure, a later one the rest.
         var preview = await JsonAsync(await investigator.PostAsync($"{filingUrl}/packet", new { }));
         Assert.True(preview.GetProperty("isPreview").GetBoolean());
+        var previewPdf = await investigator.PostAsync($"{filingUrl}/packet/pdf");
+        Assert.True(previewPdf.StatusCode == HttpStatusCode.OK, await previewPdf.Content.ReadAsStringAsync());
+        Assert.EndsWith("-draft-preview.pdf", previewPdf.Content.Headers.ContentDisposition?.FileNameStar ?? previewPdf.Content.Headers.ContentDisposition?.FileName);
         Assert.Equal(1, (await JsonAsync(await investigator.PostAsync($"{filingUrl}/file",
             new { method = CaseFilings.Email, certified = true }))).GetProperty("disclosureNumber").GetInt32());
         var sent = await JsonAsync(await investigator.PostAsync($"{filingUrl}/packet", new { disclosureNumber = 1 }));
         Assert.False(sent.GetProperty("isPreview").GetBoolean());
+
+        // The packet as a PDF (1.7): the same export, each logged on the filing, an attachment never cached; the
+        // antiforgery token is needed, as for every print.
+        var exported = await host.FilingExportCountAsync(filing);
+        var pdf = await investigator.PostAsync($"{filingUrl}/packet/pdf", new { disclosureNumber = 1 });
+        Assert.True(pdf.StatusCode == HttpStatusCode.OK, await pdf.Content.ReadAsStringAsync());
+        Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", pdf.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.EndsWith("-filing-1-disclosure-1.pdf", pdf.Content.Headers.ContentDisposition?.FileNameStar ?? pdf.Content.Headers.ContentDisposition?.FileName);
+        Assert.Contains("no-store", pdf.Headers.CacheControl?.ToString() ?? "");
+        Assert.Equal("%PDF", Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync(), 0, 4));
+        Assert.Equal(exported + 1, await host.FilingExportCountAsync(filing));
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(
+            await investigator.SendAsync(HttpMethod.Post, $"{filingUrl}/packet/pdf", null, withToken: false), HttpStatusCode.BadRequest)));
+        // Another investigator may not print this case's packet; a disclosure never sent is refused. Neither is logged.
+        using var otherInvestigator = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Investigator));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await otherInvestigator.PostAsync($"{filingUrl}/packet/pdf", new { disclosureNumber = 1 }), HttpStatusCode.Forbidden)));
+        await Problem.ReadAsync(await investigator.PostAsync($"{filingUrl}/packet/pdf", new { disclosureNumber = 99 }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(exported + 1, await host.FilingExportCountAsync(filing));
         Assert.Equal("District Attorney", sent.GetProperty("prosecutorOffice").GetString());
         Assert.DoesNotContain("socialSecurityNumber", sent.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
@@ -326,6 +350,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             await otherAgency.PostAsync($"/api/v1/filings/{filing}/decision", new { decision = CaseFilings.Accepted }),
             await otherAgency.PostAsync($"/api/v1/filings/{filing}/case-number", new { prosecutorCaseNumber = "x" }),
             await otherAgency.PostAsync($"/api/v1/filings/{filing}/packet", new { }),
+            await otherAgency.PostAsync($"/api/v1/filings/{filing}/packet/pdf", new { }),
             await otherAgency.DeleteAsync($"/api/v1/filings/{filing}"),
         })
         {
@@ -391,6 +416,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             await limited.PostAsync($"/api/v1/filings/{Guid.NewGuid()}/decision", new { }),
             await limited.PostAsync($"/api/v1/filings/{Guid.NewGuid()}/case-number", new { }),
             await limited.PostAsync($"/api/v1/filings/{Guid.NewGuid()}/packet", new { }),
+            await limited.PostAsync($"/api/v1/filings/{Guid.NewGuid()}/packet/pdf", new { }),
             // case.supervise only: an officer may not open, assign, reopen or read the caseload.
             await officer.PostAsync($"/api/v1/incidents/{opened.IncidentId}/case"),
             await officer.GetAsync("/api/v1/cases/caseload"),
@@ -467,6 +493,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(JsonValueKind.String, (await JsonAsync(await admin.GetAsync($"{caseUrl}/filings"))).GetProperty("filings")[0]
             .GetProperty("defendantName").ValueKind);
         await Problem.ReadAsync(await namesBlind.PostAsync($"/api/v1/filings/{filingId}/packet", new { }), HttpStatusCode.UnprocessableEntity);
+        await Problem.ReadAsync(await namesBlind.PostAsync($"/api/v1/filings/{filingId}/packet/pdf", new { }), HttpStatusCode.UnprocessableEntity);
         Assert.True((await JsonAsync(await admin.PostAsync($"/api/v1/filings/{filingId}/packet", new { }))).GetProperty("isPreview").GetBoolean());
     }
 
@@ -495,6 +522,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         foreach (var response in new[]
         {
             await narrativesBlind.PostAsync($"/api/v1/filings/{filingId}/packet", new { }),
+            await narrativesBlind.PostAsync($"/api/v1/filings/{filingId}/packet/pdf", new { }),
             await narrativesBlind.PostAsync($"/api/v1/filings/{filingId}/file", new { method = CaseFilings.Email, certified = true }),
         })
         {
@@ -618,6 +646,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             "/api/v1/cases/{caseId}/request-closure", "/api/v1/cases/{caseId}/activity", "/api/v1/cases/{caseId}/tasks",
             "/api/v1/cases/{caseId}/filings", "/api/v1/case-tasks/{taskId}", "/api/v1/case-tasks/{taskId}/complete",
             "/api/v1/case-activities/{activityId}/strike", "/api/v1/filings/{filingId}", "/api/v1/filings/{filingId}/packet",
+            "/api/v1/filings/{filingId}/packet/pdf",
             "/api/v1/incidents/by-number/{recordNumber}/case", "/api/v1/incidents/{id}/case",
         })
             Assert.True(paths.TryGetProperty(path, out _), path);

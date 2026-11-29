@@ -1,23 +1,29 @@
 name: Accessibility
 
-# Runs the axe-core crawl (scripts/demo-browser/a11y.js), then the React app's Playwright tests (web/e2e), on every
-# pull request to master and on every push to master, so a break made by two PRs that were each green alone shows on
-# master itself, with a result for every merge
-# (issue #132). It starts a local, production-equivalent instance of the app on this
-# runner (scripts/run-local-demo.sh: published UI host, Production environment, SQLite,
-# seeded demo data), signs in as a demo visitor and as the local admin, and checks the
-# main pages at desktop and phone width, including the create and Modify forms.
+# Runs the axe-core crawl (scripts/demo-browser/a11y.js) and the React app's Playwright tests (web/e2e) on
+# ready-for-review pull requests with non-doc changes and on pushes to master (coalesced to one run at a time),
+# so a break made by two PRs that were each green alone shows on master itself (issue #132). Draft PRs and
+# docs/assistant-config-only PRs skip the crawl; marking a draft PR ready triggers it via `ready_for_review`.
 #
-# The job fails when a serious or critical violation is not covered by
-# scripts/demo-browser/a11y-baseline.json, or when a page cannot be crawled. Minor and
-# moderate findings are reported but don't fail it. The report is uploaded either way.
+# To keep wall-clock time low on 2-vCPU runners, `publish` builds web/ and publishes Modules.Records.UI once
+# as a short-lived workflow artifact, and three parallel runners each start one isolated production-equivalent
+# instance (scripts/run-local-demo.sh --fresh --no-publish: Production environment, SQLite, seeded demo data)
+# to run `Accessibility (desktop)`, `Accessibility (phone)`, and `Front-end end-to-end tests` (`web/e2e`).
+# `Accessibility crawl` aggregates their outcomes as the single required status check.
 #
-# Nothing here touches the live demo: the instance, its databases and the admin's
+# Each crawl job signs in as a demo visitor and as the local admin and checks the main pages, including the
+# create and Modify forms. It fails when a serious or critical violation is not covered by
+# scripts/demo-browser/a11y-baseline.json, or when a page cannot be crawled. Minor and moderate findings are
+# reported but don't fail it. The report is uploaded either way.
+#
+# Nothing here touches the live demo: the instances, their databases and the admin's
 # password exist only on the runner.
 
 on:
   pull_request:
     branches: [ main, master ]
+    # Include ready_for_review so the crawl runs automatically when a draft PR is marked ready.
+    types: [ opened, synchronize, reopened, ready_for_review ]
   push:
     branches: [ main, master ]
   workflow_dispatch:
@@ -26,9 +32,7 @@ permissions:
   contents: read
 
 # A pull request keeps one run, its newest (a new push cancels the one in progress). Pushes to master share one group
-# that is never cancelled: one run goes on while the newest push waits, and the pushes in between are skipped. A
-# 14-minute crawl per merge kept four or five master runs going at once and starved the runners (2026-11-27), so
-# master now gets a result about every fifteen minutes, which still narrows a breaking merge to two or three commits.
+# that is never cancelled: one run goes on while the newest push waits, and the pushes in between are skipped.
 concurrency:
   group: a11y-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -37,47 +41,234 @@ env:
   DOTNET_VERSION: '10.0.x'
 
 jobs:
-  crawl:
-    name: Accessibility crawl
+  # Skip the crawl + e2e job on draft PRs (it runs once the PR is marked ready_for_review) and on
+  # docs/assistant-config-only PRs. Non-PR events (master pushes, workflow_dispatch) always run so
+  # a docs-only push coalesced behind a queued code push on master can never skip crawling that code.
+  # Uses a job-level `if:` so the required check reports Skipped rather than staying pending forever.
+  changes:
+    name: Changes
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        with:
+          fetch-depth: 2
+
+      - name: Decide whether to run the crawl
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$IS_DRAFT" = "true" ]; then
+            echo "Draft PR: Accessibility crawl will run when the PR is marked ready for review."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed_file="$(mktemp)"
+          trap 'rm -f "$changed_file"' EXIT
+          git diff --no-renames --name-only HEAD^1 HEAD > "$changed_file"
+
+          if [ ! -s "$changed_file" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Changed files:"
+          cat "$changed_file"
+          DOCS_RE='^(\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
+          if [ -n "$(grep -vE "$DOCS_RE" "$changed_file" || true)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Docs/assistant-config only: skipping Accessibility crawl."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Build web/ and publish Modules.Records.UI once, then share the output across the parallel crawl and e2e runners.
+  publish:
+    name: Publish demo app
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      playwright_version: ${{ steps.pw-version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
 
-      # The runner context is not available in workflow-level env, so the work directory
-      # (publish output, databases, app log, report) is set here for the later steps.
       - name: Set the demo work directory
-        run: echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
+        run: |
+          install -d -m 700 "$RUNNER_TEMP/authority-demo"
+          echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
 
       - name: Setup .NET ${{ env.DOTNET_VERSION }}
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      # The React app in web/ is built by run-local-demo.sh and checked at /app (Documents/specs/frontend-shell.md).
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Install Playwright and axe-core
+      - name: Read Playwright version from web/package-lock.json
+        id: pw-version
         run: |
-          npm install --no-save --no-package-lock playwright@1.63.0
+          set -euo pipefail
+          ver="$(node -e "const lock = require('./web/package-lock.json'); const v = lock.packages?.['node_modules/playwright']?.version; if (!v || !/^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$/.test(v)) { console.error('Unexpected playwright version in web/package-lock.json:', v); process.exit(1); } process.stdout.write(v);")"
+          echo "Playwright version: $ver"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Build web and publish app
+        run: scripts/run-local-demo.sh --publish-only
+
+      - name: Upload published app
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-pub
+          path: ${{ env.DEMO_WORK_DIR }}/pub
+          retention-days: 3
+
+  # Desktop and phone axe-core crawls each run on their own runner so a 2-vCPU runner is never saturated.
+  a11y:
+    name: Accessibility (${{ matrix.viewport }})
+    needs: [changes, publish]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [desktop, phone]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set the demo work directory
+        run: |
+          install -d -m 700 "$RUNNER_TEMP/authority-demo"
+          echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+
+      - name: Download published app
+        uses: actions/download-artifact@v8
+        with:
+          name: demo-pub
+          path: ${{ env.DEMO_WORK_DIR }}/pub
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ needs.publish.outputs.playwright_version }}
+
+      - name: Install Playwright and axe-core
+        env:
+          PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
           npx playwright install --with-deps chromium
-          (cd scripts/demo-browser && npm ci)
-          (cd web && npm ci --no-audit --no-fund)
+          (cd scripts/demo-browser && npm ci --no-audit --no-fund)
 
       - name: Start the app
-        run: scripts/run-local-demo.sh --fresh
+        run: scripts/run-local-demo.sh --fresh --no-publish
 
-      - name: Crawl
+      - name: Crawl (${{ matrix.viewport }})
+        env:
+          A11Y_VIEWPORTS: ${{ matrix.viewport }}
         run: node scripts/demo-browser/a11y.js
 
-      # The React app's end-to-end tests, against the same instance (web/e2e, web/playwright.config.ts). The crawl
-      # has enrolled the local admin's second factor by now; the sign-in test accepts either step for that account.
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: a11y-report-${{ matrix.viewport }}
+          path: |
+            ${{ env.DEMO_WORK_DIR }}/a11y/report.json
+            ${{ env.DEMO_WORK_DIR }}/a11y/report.txt
+          if-no-files-found: ignore
+
+      - name: Show the app log
+        if: failure()
+        run: tail -n 200 "$DEMO_WORK_DIR/app.log" || true
+
+      - name: Stop the app
+        if: always()
+        run: scripts/run-local-demo.sh --stop || true
+
+  # The React app's Playwright end-to-end suite runs in parallel with the axe crawls on its own runner.
+  e2e:
+    name: Front-end end-to-end tests
+    needs: [changes, publish]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set the demo work directory
+        run: |
+          install -d -m 700 "$RUNNER_TEMP/authority-demo"
+          echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Download published app
+        uses: actions/download-artifact@v8
+        with:
+          name: demo-pub
+          path: ${{ env.DEMO_WORK_DIR }}/pub
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ needs.publish.outputs.playwright_version }}
+
+      - name: Install web dependencies and Playwright browser
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Start the app
+        run: scripts/run-local-demo.sh --fresh --no-publish
+
       - name: Front-end end-to-end tests
-        if: success() || failure()
         working-directory: web
         run: npx playwright test
 
@@ -91,16 +282,6 @@ jobs:
             web/test-results
           if-no-files-found: ignore
 
-      - name: Upload the report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: a11y-report
-          path: |
-            ${{ env.DEMO_WORK_DIR }}/a11y/report.json
-            ${{ env.DEMO_WORK_DIR }}/a11y/report.txt
-          if-no-files-found: ignore
-
       - name: Show the app log
         if: failure()
         run: tail -n 200 "$DEMO_WORK_DIR/app.log" || true
@@ -108,3 +289,24 @@ jobs:
       - name: Stop the app
         if: always()
         run: scripts/run-local-demo.sh --stop || true
+
+  # Required status check on master: stays Skipped when `changes` skips the run (draft or docs-only PR),
+  # and runs (never Skipped) to fail loudly if any of publish, a11y (desktop/phone), or e2e fails.
+  crawl:
+    name: Accessibility crawl
+    needs: [changes, publish, a11y, e2e]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all accessibility and e2e jobs passed
+        env:
+          PUBLISH: ${{ needs.publish.result }}
+          A11Y: ${{ needs.a11y.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "publish=$PUBLISH a11y=$A11Y e2e=$E2E"
+          if [ "$PUBLISH" != "success" ] || [ "$A11Y" != "success" ] || [ "$E2E" != "success" ]; then
+            echo "::error::One or more accessibility/e2e jobs did not succeed."
+            exit 1
+          fi

@@ -138,6 +138,17 @@ export const exportCaseQueue = (params: Pick<CaseQueueParams, 'queue' | 'search'
 export const printCaseReport = (caseId: string) => () =>
   api.POST('/api/v1/cases/{caseId}/report', { params: { path: { caseId } }, body: {}, parseAs: 'blob' });
 
+/**
+ * The filing packet as a PDF (ExportFilingPacketCommand, logged on the filing): a disclosure's packet as it was sent, or,
+ * without a number, a draft's preview built from the record now.
+ */
+export const printFilingPacket = (filingId: string, disclosureNumber?: number) => () =>
+  api.POST('/api/v1/filings/{filingId}/packet/pdf', {
+    params: { path: { filingId } },
+    body: disclosureNumber === undefined ? {} : { disclosureNumber },
+    parseAs: 'blob',
+  });
+
 /** Opens the case on an incident (case.supervise): 201 with the case, or `{ id }` only for a role that cannot read it. */
 export const openCase = (incidentId: string) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/case', { params: { path: { id: incidentId } } }));

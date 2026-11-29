@@ -59,7 +59,11 @@ public static class RecordsApi
         });
 
         // Enumerations that first reach the API as strings (the API skill, "Enums"), in bodies, reads and the document.
-        services.ConfigureHttpJsonOptions(options => ProtectionOrderApiEndpoints.AddJsonConverters(options.SerializerOptions));
+        services.ConfigureHttpJsonOptions(options =>
+        {
+            ProtectionOrderApiEndpoints.AddJsonConverters(options.SerializerOptions);
+            NibrsApiEndpoints.AddJsonConverters(options.SerializerOptions);
+        });
 
         services.AddOpenApi(ApiRoutes.DocumentName, options =>
         {
@@ -217,6 +221,7 @@ public static class RecordsApi
         api.MapConfigurationApi();
         api.MapAgencySetupApi();
         api.MapOutputApi();
+        api.MapNibrsApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)
