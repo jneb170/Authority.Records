@@ -145,7 +145,21 @@ public sealed class AuditLogReadModel
         SessionId ??= sessionId is null ? null : Truncate(sessionId, 64);
     }
 
-    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..(max - 1)] + "…";
+    /// <summary>
+    /// Cuts a value to its column's length. PostgreSQL enforces the length (SQLite never did), and a change row is
+    /// saved with the change it describes, so a value left too long would refuse the user's save (22001).
+    /// </summary>
+    private static string Truncate(string value, int max)
+    {
+        if (value.Length <= max)
+            return value;
+
+        // Never between the two halves of a character outside the basic plane: Npgsql refuses half of one.
+        var cut = max - 1;
+        if (char.IsHighSurrogate(value[cut - 1]))
+            cut--;
+        return value[..cut] + "…";
+    }
 
     public static AuditLogReadModel Create(
         Guid id,
@@ -169,19 +183,19 @@ public sealed class AuditLogReadModel
             Id = id,
             EventId = eventId,
             EventType = eventType,
-            Severity = severity,
+            Severity = Truncate(severity, 32),
             OccurredOnUtc = occurredOnUtc,
             JurisdictionId = jurisdictionId,
             AgencyId = agencyId,
             AggregateId = aggregateId,
             AggregateVersion = aggregateVersion,
-            RecordType = recordType,
-            ActionType = actionType,
+            // Every column with a length is cut here, whoever built the row: a message can quote a setting's value
+            // or a typed reason, and an account's name has no limit.
+            RecordType = Truncate(recordType, 64),
+            ActionType = Truncate(actionType, 64),
             UserId = userId,
-            // An account's name has no length limit and this column has one, which PostgreSQL enforces: without the
-            // cut, every audited save by a user whose name is longer than the column would be refused (22001).
             UserDisplayName = userDisplayName is null ? null : Truncate(userDisplayName, 256),
-            Message = message,
+            Message = Truncate(message, 512),
             Payload = payload
         };
     }
