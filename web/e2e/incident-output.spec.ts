@@ -79,10 +79,10 @@ test('a report lists its linked arrests and citations, and each row opens its re
       top.citationCount + 1,
     );
   else await expect(citations.getByText('No citations are linked to this report.')).toBeVisible();
-  await expect(page.getByRole('region', { name: 'People' }).getByRole('link')).toHaveAttribute(
-    'href',
-    /^\/incidents\/\d+$/,
-  );
+  // The People card lists the linked arrests' people in this app (spec web-incidents, PR 5b), not a classic-view link.
+  const people = page.getByRole('region', { name: 'People' });
+  await expect(people.getByRole('heading', { name: 'From the linked arrests and citations' })).toBeVisible();
+  await expect(people.getByRole('link', { name: /classic view/ })).toHaveCount(0);
 
   await table.getByRole('row').nth(1).click();
   await expect(page).toHaveURL(/\/app\/arrests\/[0-9a-f-]{36}$/);

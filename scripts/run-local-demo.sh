@@ -11,7 +11,9 @@
 #   scripts/run-local-demo.sh --postgres # PostgreSQL instead of SQLite (roadmap 1.6D)
 #   scripts/run-local-demo.sh --stop     # stop the instance running from DEMO_WORK_DIR
 #   scripts/run-local-demo.sh --sdk-only # only install the .NET 10 SDK if missing; start nothing
-#   scripts/run-local-demo.sh --no-web   # do not build the React app in web/ (served at /app/)
+#   scripts/run-local-demo.sh --no-web       # do not build the React app in web/ (served at /app/)
+#   scripts/run-local-demo.sh --no-publish   # reuse an existing $DEMO_WORK_DIR/pub (implies --no-web)
+#   scripts/run-local-demo.sh --publish-only # build web/ and publish to $DEMO_WORK_DIR/pub, then exit
 #
 # Environment overrides:
 #   DEMO_WORK_DIR       working dir for publish output, data, logs (default /tmp/authority-demo)
@@ -45,6 +47,8 @@ POSTGRES=0
 STOP=0
 SDK_ONLY=0
 NO_WEB=0
+NO_PUBLISH=0
+PUBLISH_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) FRESH=1 ;;
@@ -52,6 +56,8 @@ for arg in "$@"; do
     --stop) STOP=1 ;;
     --sdk-only) SDK_ONLY=1 ;;
     --no-web) NO_WEB=1 ;;
+    --no-publish) NO_PUBLISH=1; NO_WEB=1 ;;
+    --publish-only) PUBLISH_ONLY=1 ;;
     -h|--help) sed -n '2,/^set -euo pipefail/{/^set -euo pipefail/d;p;}' "$0"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -128,8 +134,14 @@ if [[ -k "$WORK" || -n "$(find "$WORK" -maxdepth 0 \( -perm -o+w -o -perm -g+w \
   echo "$WORK is a shared directory; set DEMO_WORK_DIR to a directory of your own inside it." >&2; exit 1
 fi
 chmod 700 "$WORK"   # one made by an earlier run may be readable by others
-echo "Publishing Modules.Records.UI to $WORK/pub…"
-dotnet publish "$ROOT/Modules.Records.UI" -c Release -o "$WORK/pub" -nologo -v quiet >/dev/null
+if [[ "$NO_PUBLISH" == 1 ]]; then
+  [[ -f "$WORK/pub/Modules.Records.UI.dll" ]] || { echo "ERROR: --no-publish requires $WORK/pub/Modules.Records.UI.dll to exist." >&2; exit 1; }
+  echo "Reusing published app in $WORK/pub"
+else
+  echo "Publishing Modules.Records.UI to $WORK/pub…"
+  dotnet publish "$ROOT/Modules.Records.UI" -c Release -o "$WORK/pub" -nologo -v quiet >/dev/null
+fi
+if [[ "$PUBLISH_ONLY" == 1 ]]; then exit 0; fi
 
 # 4. Data directories (equivalent of the Docker volumes).
 if [[ "$FRESH" == 1 && -d "$WORK/data" ]]; then

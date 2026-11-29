@@ -1276,6 +1276,50 @@ Each merge deployed. The sprint stays paused; the three sessions unsubscribed an
 Left parked on purpose: #354's re-land (it shares a branch with the unreviewed 4b, #375),
 #344 and #340 (reviews that would not fit), and the cutover (#362).
 
+## 2026-11-27 15:55 to 22:10: an Opus day
+
+The owner gave the rest of the day to Opus 5.5 and Sonnet 5.5 work on the parked drafts,
+four sessions at a time, with the conductor on Opus 5.5 at `high` and the owner's
+"merge when clean": the conductor merged each PR itself, one at a time, only when its
+three required checks were green on a head that held current master, or, where master
+had moved, after checking that the newer commits shared no file with it, or after a
+local trial merge (typecheck, the affected web tests, all API tests and the OpenAPI
+snapshot) where they did. Every merge deployed, and every deploy passed its checks.
+
+Merged, in order:
+
+| PR | What |
+|---|---|
+| #377 | The Fable queue (this file) |
+| #356 | Cases in React: the specification |
+| #370 | A switched-off module says so instead of "Page not found" |
+| #344 | Vehicle matching and search, owners and status history (1.9 PRs 2b and 3; a migration that only adds two tables) |
+| #371 | Property items name their vehicle record (D24; adds columns, rebuilds `PropertyItems` on SQLite, ran against the demo data cleanly) |
+| #372 | Issuing release copies (1.19 PR 3b; adds one table) |
+| #379 | `ReleaseRequestFlowTests` gives each test incident a unique number (it had failed master once) |
+| #378 | Cases in React: the read screens |
+| #380 | Cases in React: steps and the work log (one screen-only timing case left, in its body) |
+| #374 | Amendments enforced after approval (1.1 PR 3c) |
+| #381 | Cases in React: filings |
+| #369 | Audit of every account change, refused password changes, typed reasons masked (1.4 PR 4b part 2) |
+| #382 | Citations to page parity over HTTP (1.25 PR 11a) |
+| #383 | The incident report's arrests and citations in React (Incidents PR 5a) |
+| #367 | Protection orders in React (1.18 PRs 5a to 5c) |
+| #384 | Typed search text out of web addresses on the React screens |
+| #385 | A lock's release survives the next page load (found by the protection orders crawl) |
+| #387 | Persons on an incident over HTTP (1.25 slice F, 13a) |
+| #386 | NIBRS over HTTP: the incident endpoints and the work queue (1.2 PR 6a) |
+| #388 | The case filing packet PDF over HTTP (1.7) |
+
+Stopped at 22:00 by the owner and parked as drafts with "Resume here" notes:
+- **#390** NIBRS over HTTP, 6b: arrest and citation `/nibrs` and the segment writes. Review round 1 fixed, round 2 not run.
+- **#391** Home in React. Reviewed; local unit, e2e and axe checks green; CI not read.
+- **#389** Incidents in React PR 5b: the people section, served by #387. Left: CI on its head and one full local e2e run.
+- **#393** Report approval PR 6: supplement review (server, API and Blazor; its migration only adds). Reviewed; CI not read. The React half is not started.
+
+Each draft has a "Resume here" note at the top of its body. Resume each on the model its
+track used (Opus 5.5: `xhigh` for NIBRS, `high` for the React screens).
+
 ## The Fable queue (start it by saying "start the Fable queue")
 
 The owner wants the work that most needs Fable 5.2 done on Fable days, and everything
