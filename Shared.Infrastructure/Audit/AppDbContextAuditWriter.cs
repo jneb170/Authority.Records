@@ -48,8 +48,8 @@ internal sealed class AppDbContextAuditWriter(
 
     public async Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
     {
-        // Not the caller's scope, which may already be disposed (see the remarks). Identity's services are built in it
-        // only on a cache miss, so a read whose actor's name is cached builds none.
+        // Not the caller's scope, which may already be disposed (see the remarks). The accounts database is read in it
+        // only on a cache miss, so a read whose actor's name is cached opens no accounts context.
         await using var scope = scopes.CreateAsyncScope();
         if (!names.TryGetCached(entry.UserId, out var displayName))
             displayName = await names.GetAsync(entry.UserId, scope.ServiceProvider.GetService<IUserLookupService>(), cancellationToken);

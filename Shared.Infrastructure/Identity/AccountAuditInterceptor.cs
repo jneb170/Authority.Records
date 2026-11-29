@@ -111,10 +111,10 @@ public sealed class AccountAuditInterceptor(IServiceProvider services) : SaveCha
             return;
         _pending.Remove(context);
 
-        // A scope of its own, as the audit writer's own lookups have: writing builds an AppDbContext, whose interceptor
-        // reads the scope's modification context, which takes its user when it is first built. Built here, in a scope
-        // that has not yet said who is acting (the demo seeder creates its accounts, then acts as one), it would keep
-        // no user for the rest of that scope.
+        // A scope of its own for the writer, which builds its AppDbContext in one too: nothing that writing the rows needs
+        // may be built in this scope, which may not yet have said who is acting (the demo seeder creates its accounts,
+        // then acts as one). An AppDbContext's interceptor reads the scope's modification context, which takes its user
+        // when it is first built, so one built here would keep no user for the rest of the scope.
         AsyncServiceScope scope;
         IAuditWriter? writer;
         try

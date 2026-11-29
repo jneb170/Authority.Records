@@ -427,6 +427,27 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_command_cut_short_by_its_circuit_closing_after_its_save_says_its_change_was_saved()
+    {
+        // The tab closed after the commit, and the disposed scope broke what the handler did next: the change rows are in
+        // the trail, so the cancelled access row must say the change was saved.
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            Behavior<ChangeThing, Unit>(callerLeft: true).Handle(new ChangeThing(Guid.NewGuid()), _ =>
+            {
+                AuditScope.Current!.MarkChangeRowsWritten();
+                ReadThroughADisposedScope();
+                return Task.FromResult(Unit.Value);
+            }, default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Cancelled, entry.Outcome);
+        Assert.EndsWith(AuditMessages.ChangesCommitted, entry.Message);
+        using var payload = JsonDocument.Parse(entry.Payload);
+        Assert.True(payload.RootElement.GetProperty("ChangesCommitted").GetBoolean());
+        Assert.True(payload.RootElement.GetProperty("CallerLeft").GetBoolean());
+    }
+
+    [Fact]
     public async Task A_refusal_keeps_its_outcome_when_the_caller_left()
     {
         // A refused attempt is what the security officer looks for, so closing the tab at that moment must not hide it.
