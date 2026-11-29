@@ -30,7 +30,8 @@ Each fact in the reference files carries one of three tags:
 
 Still unverified: which trial court hears which level, the 2025 constitutional bail
 amendment, DPS forms and tracking number formats, the DWI, DNA, sexual assault kit and
-victim notification duties, and anything about juvenile sealing conditions.
+victim notification duties, and the conditions under which juvenile records are sealed (what an
+agency does on receiving a sealing order was read on 2026-11-29: Family Code 58.259).
 
 Consequences:
 

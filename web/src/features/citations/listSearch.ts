@@ -55,5 +55,7 @@ declare module '@tanstack/history' {
   interface HistoryState {
     /** The list's description search, kept in the history entry rather than the URL. */
     citationDescription?: string;
+    /** The record number of a citation just created, shown on its record ("Citation #n created."). */
+    citationCreated?: number;
   }
 }

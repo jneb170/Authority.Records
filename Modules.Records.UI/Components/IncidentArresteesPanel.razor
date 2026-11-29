@@ -1,0 +1,89 @@
+@using Modules.Records.Application.Nibrs.Arrestees
+@using Modules.Records.Domain.Common.Nibrs
+
+@*
+    The incident's Arrestee Segments (NIBRS DE 40 to 52, roadmap 1.2 PR 7b), read-only: they come from the arrests and
+    citations linked to the incident and reported as its arrestees, and are corrected on those records. A row whose
+    apprehension holds a record the reader may not open shows only its sequence number and DE 44, as the query gives it
+    (specification, "What each view shows to whom"). Each row lists its own findings.
+*@
+@if (Arrestees.Count > 0)
+{
+    <h6 class="mt-3 mb-1 small text-uppercase text-muted">Arrestees</h6>
+    <ul class="list-unstyled mb-0" data-testid="nibrs-arrestees">
+        @foreach (var a in Arrestees)
+        {
+            <li class="border-bottom py-1 small" data-testid="nibrs-arrestee">
+                @if (a.CanOpen)
+                {
+                    <div class="d-flex flex-wrap gap-2 align-items-baseline">
+                        <span class="fw-semibold">Arrestee @a.SequenceLabel</span>
+                        @foreach (var record in a.Records ?? [])
+                        {
+                            <a href="@Href(record)">@KindLabel(record.Kind) @record.Number</a>
+                        }
+                        <span class="text-muted">@Describe(a)</span>
+                    </div>
+                    @if (a.Details?.ArrestOffenseCode is { } offense)
+                    {
+                        <div>Arrest offense (DE 45): @OffenseName(offense)</div>
+                    }
+                }
+                else
+                {
+                    <div>
+                        <span class="fw-semibold">Arrestee @a.SequenceLabel</span>:
+                        <span class="text-muted">reported from a record you cannot open. @MultipleLabel(a.MultipleArresteeIndicator)</span>
+                    </div>
+                }
+                @foreach (var f in FindingsOf(a))
+                {
+                    var error = f.Severity == NibrsFindingSeverity.Error;
+                    <div class="d-flex gap-2 ms-2" data-testid="nibrs-arrestee-finding">
+                        <i class="bi @(error ? "bi-x-circle-fill text-danger" : "bi-exclamation-triangle-fill text-warning") mt-1" aria-hidden="true"></i>
+                        <span><span class="visually-hidden">@(error ? "Error: " : "Warning: ")</span>@f.Message <span class="text-muted">(@NibrsRules.Describe(f.ErrorNumber))</span></span>
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+    <div class="small text-muted mt-1">Arrestees come from the linked arrests and citations: correct them there.</div>
+}
+
+@code {
+    /// <summary>The incident's Arrestee Segments as the NIBRS view gives them to this reader.</summary>
+    [Parameter] public IReadOnlyList<IncidentArresteeDto> Arrestees { get; set; } = [];
+
+    /// <summary>The incident's findings; the Arrestee ones are shown under their row.</summary>
+    [Parameter] public IReadOnlyList<NibrsFinding> Findings { get; set; } = [];
+
+    private IEnumerable<NibrsFinding> FindingsOf(IncidentArresteeDto a) =>
+        a.CanOpen && a.RecordId is { } id
+            ? Findings.Where(f => f.Segment == "Arrestee" && f.ItemId == id)
+            : [];
+
+    private static string Href(NibrsArrestRecordDto record) =>
+        record.Kind == NibrsArrestSourceKind.Arrest ? $"arrests/{record.RecordNumber}" : $"citations/{record.RecordNumber}";
+
+    private static string KindLabel(NibrsArrestSourceKind kind) => kind == NibrsArrestSourceKind.Arrest ? "Arrest" : "Citation";
+
+    private static string OffenseName(string code) => NibrsOffenses.Find(code) is { } o ? $"{o.Code} {o.Name}" : code;
+
+    private static string MultipleLabel(string code) =>
+        NibrsCodes.MultipleArresteeSegments.MeaningOf(code) is { } meaning ? $"DE 44: {meaning}." : "";
+
+    /// <summary>DE 41 to 44 in a line: the transaction number, the date, the type of arrest and DE 44.</summary>
+    private static string Describe(IncidentArresteeDto a)
+    {
+        var parts = new List<string>();
+        if (a.TransactionNumber is { Length: > 0 } number)
+            parts.Add($"transaction {number}");
+        if (a.ArrestDate is { } date)
+            parts.Add($"arrested {date:yyyy-MM-dd}");
+        if (NibrsCodes.TypeOfArrest.MeaningOf(a.TypeOfArrest) is { } type)
+            parts.Add(type.ToLowerInvariant());
+        if (NibrsCodes.MultipleArresteeSegments.MeaningOf(a.MultipleArresteeIndicator) is { } multiple)
+            parts.Add($"DE 44: {multiple}");
+        return string.Join(" · ", parts);
+    }
+}

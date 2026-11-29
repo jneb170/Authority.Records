@@ -202,15 +202,23 @@ describe('the citation list', () => {
     expect(navigate.mock.calls[0]?.[0].search({})).toMatchObject({ from: '2026-11-01', page: 1 });
   });
 
-  it('flags issued rows under the "needs correction" filter, and offers New only with citation.write', async () => {
-    mount({ ...params, issued: 'correction' });
-    expect(await screen.findByText('Needs correction')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /New citation/ })).not.toBeInTheDocument();
+  it('flags an issued row that needs correction, on any filter, and offers New only with citation.write', async () => {
+    const first = rows[0] ?? {};
+    rows[0] = { ...first, needsCorrection: true };
+    try {
+      mount();
+      expect(await screen.findByText('Needs correction')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /New citation/ })).not.toBeInTheDocument();
+    } finally {
+      // Restored even when an assertion fails, so the other tests see the rows as declared.
+      rows[0] = first;
+    }
   });
 
   it('offers New citation with citation.write', async () => {
     permissions = ['citation.read', 'citation.write'];
     mount();
-    expect(await screen.findByRole('link', { name: /New citation/ })).toHaveAttribute('href', '/citations/create');
+    // The React create screen now, not the classic page (the router's Link is replaced in this test).
+    expect(await screen.findByRole('link', { name: /New citation/ })).toBeInTheDocument();
   });
 });

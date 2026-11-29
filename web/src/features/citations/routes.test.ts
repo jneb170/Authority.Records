@@ -15,8 +15,24 @@ const user = (...permissions: string[]) => ({ userId: 'u', permissions, roles: [
 const guard = (route: (typeof citationRoutes)[number], u: CurrentUser) => () =>
   (route.options.beforeLoad as unknown as (a: { context: { user: CurrentUser } }) => void)({ context: { user: u } });
 
+const pathOf = (r: (typeof citationRoutes)[number]) => (r.options as { path?: string }).path;
+const readRoutes = citationRoutes.filter((r) => pathOf(r) !== '/citations/new');
+
 describe('the citation routes', () => {
-  it.each(citationRoutes.map((r) => [(r.options as { path?: string }).path, r] as const))(
+  it('/citations/new needs citation.write, not citation.read, as the classic create does', () => {
+    const create = citationRoutes.find((r) => pathOf(r) === '/citations/new');
+    if (!create) throw new Error('No /citations/new route');
+    let thrown: unknown;
+    try {
+      guard(create, user('citation.read', 'incident.read'))();
+    } catch (e) {
+      thrown = e;
+    }
+    expect(isNotFound(thrown)).toBe(true);
+    expect(guard(create, user('citation.write'))).not.toThrow();
+  });
+
+  it.each(readRoutes.map((r) => [pathOf(r), r] as const))(
     '%s is not found without citation.read, and opens with it',
     (_path, route) => {
       let thrown: unknown;
