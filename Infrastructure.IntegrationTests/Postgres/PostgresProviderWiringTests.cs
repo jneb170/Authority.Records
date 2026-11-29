@@ -21,13 +21,36 @@ public sealed class PostgresProviderWiringTests
     [InlineData("postgres", DatabaseProvider.Postgres)]
     [InlineData("PostgreSQL", DatabaseProvider.Postgres)]
     [InlineData("Npgsql", DatabaseProvider.Postgres)]
-    [InlineData("", DatabaseProvider.SqlServer)]
-    [InlineData("Oracle", DatabaseProvider.SqlServer)]
+    [InlineData(" Postgres ", DatabaseProvider.Postgres)]
+    [InlineData("", DatabaseProvider.Postgres)]
+    [InlineData(null, DatabaseProvider.Postgres)]
     [InlineData("Sqlite", DatabaseProvider.Sqlite)]
-    [InlineData("SqlServer", DatabaseProvider.SqlServer)]
-    [InlineData(null, DatabaseProvider.SqlServer)]
+    [InlineData("sqlite", DatabaseProvider.Sqlite)]
     public void TheProvider_ComesFromDefaultDatabaseProvider(string? value, DatabaseProvider expected) =>
         Assert.Equal(expected, DatabaseProviderResolver.Resolve(Configuration(("DefaultDatabaseProvider", value))));
+
+    // SQL Server has no migration set since the cutover, so nothing would build or check its schema: refused, naming
+    // the item, rather than started on (spec section 9). Before the cutover an unknown value meant SQL Server too.
+    [Theory]
+    [InlineData("SqlServer")]
+    [InlineData("sqlserver")]
+    public void SqlServer_IsRefused_NamingTheRoadmapItem(string value)
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => DatabaseProviderResolver.Resolve(Configuration(("DefaultDatabaseProvider", value))));
+        Assert.Contains("1.6D", error.Message);
+        Assert.Contains("PostgresAppConnection", error.Message);
+    }
+
+    [Theory]
+    [InlineData("Oracle")]
+    [InlineData("MySql")]
+    public void AnUnknownProvider_IsRefused(string value)
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => DatabaseProviderResolver.Resolve(Configuration(("DefaultDatabaseProvider", value))));
+        Assert.Contains(value, error.Message);
+    }
 
     [Fact]
     public void EachContext_HasItsOwnConnectionString()
@@ -92,7 +115,7 @@ public sealed class PostgresProviderWiringTests
     }
 
     [Fact]
-    public void ThePostgresContexts_UseNpgsql_AndSeeNoMigrationsFromTheOtherSets()
+    public void ThePostgresContexts_UseNpgsql_AndTheirMigrationSetMatchesTheModel()
     {
         var configuration = Configuration(
             ("ConnectionStrings:PostgresAppConnection", "Host=127.0.0.1;Port=1;Database=none"),
@@ -110,15 +133,19 @@ public sealed class PostgresProviderWiringTests
         Assert.True(app.Database.IsNpgsql());
         Assert.True(auth.Database.IsNpgsql());
 
-        // The SQLite and SQL Server migrations are compiled into the same assembly. A PostgreSQL
-        // context must not see them: MigrateAsync() would run SQLite DDL against PostgreSQL. The
-        // PostgreSQL set is empty until the cutover.
-        Assert.Empty(app.Database.GetMigrations());
-        Assert.Empty(auth.Database.GetMigrations());
+        // The guard from the 1.6D cutover (Documents/specs/1.6D-postgresql.md, section 5): a PR that changes the
+        // model adds a migration to the PostgreSQL set (the runbook's "Migrations" section), or this fails. No
+        // connection is needed.
+        Assert.NotEmpty(app.Database.GetMigrations());
+        Assert.NotEmpty(auth.Database.GetMigrations());
+        Assert.False(app.Database.HasPendingModelChanges(),
+            "AppDbContext's model has changed since its last PostgreSQL migration: add one (runbook, \"Migrations\").");
+        Assert.False(auth.Database.HasPendingModelChanges(),
+            "AuthDbContext's model has changed since its last PostgreSQL migration: add one (runbook, \"Migrations\").");
     }
 
     [Fact]
-    public void TheOtherProviders_StillSeeTheirOwnMigrations()
+    public void Sqlite_HasNoMigrationSet_SinceTheCutover()
     {
         var configuration = Configuration(
             ("ConnectionStrings:SqliteAppConnection", "Data Source=:memory:"),
@@ -130,8 +157,9 @@ public sealed class PostgresProviderWiringTests
         using var app = new AppDbContext(
             appOptions.Options, new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid()), new TestDomainEventDispatcher());
 
+        // SQLite is for the tests only, and builds its schema from the model (Program.cs, and EnsureCreated in the
+        // fixtures). A SQLite migration added to the assembly would be ignored by both.
         Assert.True(app.Database.IsSqlite());
-        Assert.NotEmpty(app.Database.GetMigrations());
-        Assert.False(app.Database.HasPendingModelChanges(), "The SQLite migration set no longer matches the model.");
+        Assert.Empty(app.Database.GetMigrations());
     }
 }
