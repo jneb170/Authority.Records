@@ -1,5 +1,4 @@
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.DomainEvents;
@@ -61,34 +60,6 @@ public sealed class VehicleProjectionHandler :
     public Task Handle(LockOverriddenDomainEvent<Vehicle> notification, CancellationToken cancellationToken) =>
         RefreshAsync(notification.AggregateId, cancellationToken);
 
-    private async Task RefreshAsync(Guid vehicleId, CancellationToken cancellationToken)
-    {
-        // Filters off: the row follows the aggregate whatever the reader's agency, and a deleted vehicle must be
-        // seen to remove its row.
-        var vehicle = await _dbContext.Vehicles
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Include(v => v.Plates)
-            .FirstOrDefaultAsync(v => v.Id == vehicleId, cancellationToken);
-        var readModel = await _dbContext.VehicleReadModels
-            .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(r => r.Id == vehicleId, cancellationToken);
-
-        if (vehicle is null || vehicle.IsDeleted)
-        {
-            if (readModel is null)
-                return;
-            _dbContext.VehicleReadModels.Remove(readModel);
-        }
-        else if (readModel is null)
-        {
-            _dbContext.VehicleReadModels.Add(VehicleReadModel.From(vehicle));
-        }
-        else
-        {
-            readModel.Refresh(vehicle);
-        }
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
+    private Task RefreshAsync(Guid vehicleId, CancellationToken cancellationToken) =>
+        VehicleReadModelSync.SyncAsync(_dbContext, vehicleId, cancellationToken);
 }

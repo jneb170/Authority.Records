@@ -1,11 +1,14 @@
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Application.Mugshots.DomainEventHandlers;
 
+/// <summary>
+/// Keeps the photo rows. An event only names the photo: its row is written from the photo as it stands
+/// (<see cref="MugshotReadModelSync"/>), so the outbox delivering an event again, late or out of order can neither
+/// bring back a deleted photo nor remove a restored one.
+/// </summary>
 public sealed class MugshotProjectionHandler :
     INotificationHandler<MugshotCreatedDomainEvent>,
     INotificationHandler<MugshotSoftDeletedDomainEvent>,
@@ -18,87 +21,12 @@ public sealed class MugshotProjectionHandler :
         _dbContext = dbContext;
     }
 
-    public async Task Handle(MugshotCreatedDomainEvent notification, CancellationToken cancellationToken)
-    {
-        var exists = await _dbContext.MugshotReadModels
-            .AnyAsync(m => m.Id == notification.MugshotId, cancellationToken);
+    public Task Handle(MugshotCreatedDomainEvent notification, CancellationToken cancellationToken)
+        => MugshotReadModelSync.SyncAsync(_dbContext, notification.MugshotId, cancellationToken);
 
-        if (exists)
-        {
-            return;
-        }
+    public Task Handle(MugshotSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
+        => MugshotReadModelSync.SyncAsync(_dbContext, notification.MugshotId, cancellationToken);
 
-        var mugshot = await _dbContext.Mugshots
-            .AsNoTracking()
-            .FirstOrDefaultAsync(m => m.Id == notification.MugshotId, cancellationToken);
-
-        if (mugshot is null)
-        {
-            return;
-        }
-
-        _dbContext.MugshotReadModels.Add(MugshotReadModel.Create(
-            mugshot.Id,
-            mugshot.JurisdictionId,
-            mugshot.AgencyId,
-            mugshot.FileName,
-            mugshot.ContentType,
-            mugshot.FileSizeBytes,
-            mugshot.StoragePath,
-            mugshot.PublicUrl,
-            mugshot.CapturedAtUtc,
-            mugshot.CreatedBy,
-            mugshot.CreatedAt));
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task Handle(MugshotSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
-    {
-        var readModel = await _dbContext.MugshotReadModels
-            .FirstOrDefaultAsync(m => m.Id == notification.MugshotId, cancellationToken);
-
-        if (readModel is null)
-        {
-            return;
-        }
-
-        _dbContext.MugshotReadModels.Remove(readModel);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task Handle(MugshotRestoredDomainEvent notification, CancellationToken cancellationToken)
-    {
-        var exists = await _dbContext.MugshotReadModels
-            .AnyAsync(m => m.Id == notification.MugshotId, cancellationToken);
-
-        if (exists)
-        {
-            return;
-        }
-
-        var mugshot = await _dbContext.Mugshots
-            .AsNoTracking()
-            .FirstOrDefaultAsync(m => m.Id == notification.MugshotId, cancellationToken);
-
-        if (mugshot is null)
-        {
-            return;
-        }
-
-        _dbContext.MugshotReadModels.Add(MugshotReadModel.Create(
-            mugshot.Id,
-            mugshot.JurisdictionId,
-            mugshot.AgencyId,
-            mugshot.FileName,
-            mugshot.ContentType,
-            mugshot.FileSizeBytes,
-            mugshot.StoragePath,
-            mugshot.PublicUrl,
-            mugshot.CapturedAtUtc,
-            mugshot.CreatedBy,
-            mugshot.CreatedAt));
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
+    public Task Handle(MugshotRestoredDomainEvent notification, CancellationToken cancellationToken)
+        => MugshotReadModelSync.SyncAsync(_dbContext, notification.MugshotId, cancellationToken);
 }

@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common.Primitives;
+
 namespace Modules.Records.Application.ReadModels;
 
 /// <summary>
@@ -29,41 +31,35 @@ public sealed class InvolvementReadModel
     {
     }
 
-    public static InvolvementReadModel Create(
-        Guid id,
-        Guid jurisdictionId,
-        Guid agencyId,
-        string indexType,
-        Guid indexEntryId,
-        string ownerType,
-        Guid ownerId,
-        Guid roleId,
-        DateTime? involvedOn,
-        int sequenceNumber,
-        DateTime linkedAtUtc,
-        Guid linkedByUserId) => new()
+    /// <summary>
+    /// The row for <paramref name="involvement"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
+    /// from an involvement to its row: the projection (<c>InvolvementReadModelSync</c>) and the read-model rebuild
+    /// both use it, so the two cannot drift.
+    /// </summary>
+    public static InvolvementReadModel From(InvolvementLink involvement)
     {
-        Id = id,
-        JurisdictionId = jurisdictionId,
-        AgencyId = agencyId,
-        IndexType = indexType,
-        IndexEntryId = indexEntryId,
-        OwnerType = ownerType,
-        OwnerId = ownerId,
-        RoleId = roleId,
-        InvolvedOn = involvedOn,
-        SequenceNumber = sequenceNumber,
-        LinkedAtUtc = linkedAtUtc,
-        LinkedByUserId = linkedByUserId
-    };
+        var readModel = new InvolvementReadModel { Id = involvement.Id };
+        readModel.Refresh(involvement);
+        return readModel;
+    }
 
-    /// <summary>The involvement now points at another index entry (a name merge, unmerge or relink).</summary>
-    public void ApplyIndexEntryMoved(Guid indexEntryId) => IndexEntryId = indexEntryId;
-
-    public void ApplyUpdated(Guid roleId, DateTime? involvedOn, int sequenceNumber)
+    /// <summary>
+    /// Copies every column from <paramref name="involvement"/> as it stands: the index entry it points at now (a name
+    /// merge, an unmerge or a relink moves it), its role, date and sequence number. An unlinked involvement has no
+    /// row; the caller removes it.
+    /// </summary>
+    public void Refresh(InvolvementLink involvement)
     {
-        RoleId = roleId;
-        InvolvedOn = involvedOn;
-        SequenceNumber = sequenceNumber;
+        JurisdictionId = involvement.JurisdictionId;
+        AgencyId = involvement.AgencyId;
+        IndexType = involvement.IndexType;
+        IndexEntryId = involvement.IndexEntryId;
+        OwnerType = involvement.OwnerType;
+        OwnerId = involvement.OwnerId;
+        RoleId = involvement.RoleId;
+        InvolvedOn = involvement.InvolvedOn;
+        SequenceNumber = involvement.SequenceNumber;
+        LinkedAtUtc = involvement.LinkedAtUtc;
+        LinkedByUserId = involvement.LinkedByUserId;
     }
 }

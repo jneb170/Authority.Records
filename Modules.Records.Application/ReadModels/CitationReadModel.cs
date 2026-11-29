@@ -31,41 +31,20 @@ public sealed class CitationReadModel
     public Guid?  ModifiedBy    { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
+
+    /// <summary>
+    /// The citation's content version when this row was copied from it (<c>CitationReadModelSync</c>, and the rebuild). An
+    /// answer built from the row carries it, and <c>RecordVersionBehavior</c> checks it against the record's: a row
+    /// left behind is told by its older version, and a save made from its content is refused rather than written
+    /// over the newer save. Empty on a row written before the column
+    /// existed, until the citation's next event or a rebuild.
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
     public Guid? CourtId { get; private set; }
     public string CitationNum { get; private set; } = string.Empty;
     public Guid? LocationId { get; private set; }
 
     private CitationReadModel() { } // EF
-
-    public static CitationReadModel Create(
-        Guid id,
-        long recordNumber,
-        Guid jurisdictionId,
-        Guid agencyId,
-        string description,
-        DateTime issueDate,
-        DateTime createdAtUtc,
-        Guid createdBy,
-        string citationNum = "")
-    {
-        return new CitationReadModel
-        {
-            Id = id,
-            RecordNumber = recordNumber,
-            JurisdictionId = jurisdictionId,
-            AgencyId = agencyId,
-            Description = description,
-            IssueDate = issueDate,
-            IsIssued = false,
-            IsLocked = false,
-            LockedByUserId = null,
-            CreatedBy = createdBy,
-            ModifiedBy = null,
-            CreatedAtUtc = createdAtUtc,
-            UpdatedAtUtc = createdAtUtc,
-            CitationNum = citationNum
-        };
-    }
 
     /// <summary>
     /// The row for <paramref name="citation"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
@@ -104,26 +83,10 @@ public sealed class CitationReadModel
         ModifiedBy                = RecordEdits.LastEditedBy(citation);
         CreatedAtUtc              = citation.CreatedAt;
         UpdatedAtUtc              = citation.ModifiedAt ?? citation.CreatedAt;
+        ContentVersion = citation.ContentVersion;
         CourtId                   = citation.CourtId;
         CitationNum               = citation.CitationNum;
         LocationId                = citation.LocationId;
-    }
-
-    public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
-    {
-        ModifiedBy   = modifiedBy;
-        UpdatedAtUtc = modifiedAt ?? createdAtFallback ?? UpdatedAtUtc;
-    }
-    public void ApplyLocationChanged(Guid? locationId) { LocationId = locationId; UpdatedAtUtc = DateTime.UtcNow; }
-
-    /// <summary>The #134 columns, copied from the citation. Not a user edit, so <see cref="UpdatedAtUtc"/> stays.</summary>
-    public void ApplyRecordedTime(DateTime? issuedAtUtc, short? issuedAtOffsetMinutes, string? timeZoneId, string? courtAppearanceTimeZoneId, bool issuedAtTimeUnknown)
-    {
-        IssuedAtUtc = issuedAtUtc;
-        IssuedAtOffsetMinutes = issuedAtOffsetMinutes;
-        TimeZoneId = timeZoneId;
-        CourtAppearanceTimeZoneId = courtAppearanceTimeZoneId;
-        IssuedAtTimeUnknown = issuedAtTimeUnknown;
     }
 
     public CitationDto ToDto(
@@ -141,7 +104,7 @@ public sealed class CitationReadModel
         Description, RecordTimeZone.StoredWallClock(IssueDate, IssuedAtUtc, IssuedAtOffsetMinutes), IsIssued, IsLocked, LockedByUserId,
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, CourtId, CitationNum, LocationId, atTimeOfName, officerProfile, vehicle, texasDetails, offenseDetails, violationFlags,
         RecordTimes.ZoneLabel(IssuedAtUtc, IssuedAtOffsetMinutes, TimeZoneId), IssuedAtTimeUnknown,
-        CourtAppearanceZoneLabel(offenseDetails?.CourtAppearanceDateTime));
+        CourtAppearanceZoneLabel(offenseDetails?.CourtAppearanceDateTime)) { Version = ContentVersion };
 
     /// <summary>
     /// The court appearance is a future appointment kept as wall-clock time plus its zone (#134), so its label is the
@@ -151,18 +114,4 @@ public sealed class CitationReadModel
         => courtAppearance is { } wallClock && AgencyTimeZone.TryFind(CourtAppearanceTimeZoneId, out var zone)
             ? AgencyLocalTime.FromLocal(wallClock, zone).ZoneLabel
             : null;
-
-    public void ApplyDetailsChanged(string description, DateTime issueDate, Guid? courtId, string citationNum, Guid? defendantNameId)
-    {
-        Description  = description;
-        IssueDate    = issueDate;
-        CourtId      = courtId;
-        CitationNum  = citationNum;
-        DefendantNameId = defendantNameId;
-        UpdatedAtUtc = DateTime.UtcNow;
-    }
-
-    public void ApplyIssued() { IsIssued = true; UpdatedAtUtc = DateTime.UtcNow; }
-    // Taking or releasing the lock is not an edit: UpdatedAtUtc and ModifiedBy keep describing the last change.
-    public void ApplyLockAcquired(Guid userId) { IsLocked = true; LockedByUserId = userId; }
 }

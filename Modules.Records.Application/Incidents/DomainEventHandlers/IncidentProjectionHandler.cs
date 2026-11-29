@@ -20,6 +20,7 @@ public sealed class IncidentProjectionHandler :
     INotificationHandler<IncidentReopenedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Incident>>,
+    INotificationHandler<RecordContentChangedDomainEvent<Incident>>,
     INotificationHandler<LockReleasedDomainEvent<Incident>>,
     INotificationHandler<IncidentReviewSubmittedDomainEvent>,
     INotificationHandler<IncidentReviewWithdrawnDomainEvent>,
@@ -78,6 +79,11 @@ public sealed class IncidentProjectionHandler :
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     public Task Handle(LockReleasedDomainEvent<Incident> notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.AggregateId, cancellationToken);
+
+    // Every save that gives the incident a new content version, whatever its other events said or left out (a change
+    // kept in another table): the row takes the new version with the content it belongs to.
+    public Task Handle(RecordContentChangedDomainEvent<Incident> notification, CancellationToken cancellationToken)
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     private Task SyncAsync(Guid incidentId, CancellationToken cancellationToken)

@@ -41,6 +41,15 @@ public sealed class NameReadModel
     public Guid? ModifiedBy { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
+
+    /// <summary>
+    /// The name's content version when this row was copied from it (<c>NameReadModelSync</c>, and the rebuild). An
+    /// answer built from the row carries it, and <c>RecordVersionBehavior</c> checks it against the record's: a row
+    /// left behind is told by its older version, and a save made from its content is refused rather than written
+    /// over the newer save. Empty on a row written before the column
+    /// existed, until the name's next event or a rebuild.
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
     public Guid? PrimaryLocationId { get; private set; }
     public Guid? SecondaryLocationId { get; private set; }
     public string? PrimaryMugshotUrl { get; private set; }
@@ -57,79 +66,6 @@ public sealed class NameReadModel
     public DateTime? MergedAtUtc { get; private set; }
 
     private NameReadModel() { } // EF
-
-    public static NameReadModel Create(
-        Guid id,
-        long recordNumber,
-        Guid jurisdictionId,
-        Guid agencyId,
-        string nameType,
-        string lastOrBusinessName,
-        string? firstName,
-        string? middleName,
-        Guid? sexId,
-        Guid? raceId,
-        DateTime? dateOfBirth,
-        string? driversLicenseNumber,
-        Guid? driversLicenseStateId,
-        int? heightInches,
-        int? weightLbs,
-        Guid? hairColorId,
-        Guid? eyeColorId,
-        Guid? suffixId,
-        string? placeOfBirth,
-        string? fbiNumber,
-        string? localNumber,
-        string? socialSecurityNumber,
-        bool isCitizen,
-        DateTime? deceasedDate,
-        DateTime createdAtUtc,
-        Guid createdBy,
-        string? primaryPhone = null,
-        string? primaryPhoneExtension = null,
-        string? workPhone = null,
-        string? workPhoneExtension = null,
-        string? otherPhone = null,
-        string? otherPhoneExtension = null)
-    {
-        return new NameReadModel
-        {
-            Id                    = id,
-            RecordNumber          = recordNumber,
-            JurisdictionId        = jurisdictionId,
-            AgencyId              = agencyId,
-            NameType              = nameType,
-            LastOrBusinessName    = lastOrBusinessName,
-            FirstName             = firstName,
-            MiddleName            = middleName,
-            SexId                 = sexId,
-            RaceId                = raceId,
-            DateOfBirth           = dateOfBirth,
-            DriversLicenseNumber  = driversLicenseNumber,
-            DriversLicenseStateId = driversLicenseStateId,
-            HeightInches          = heightInches,
-            WeightLbs             = weightLbs,
-            HairColorId           = hairColorId,
-            EyeColorId            = eyeColorId,
-            SuffixId              = suffixId,
-            PlaceOfBirth          = placeOfBirth,
-            FbiNumber             = fbiNumber,
-            LocalNumber           = localNumber,
-            PrimaryPhone          = primaryPhone,
-            PrimaryPhoneExtension = primaryPhoneExtension,
-            WorkPhone             = workPhone,
-            WorkPhoneExtension    = workPhoneExtension,
-            OtherPhone            = otherPhone,
-            OtherPhoneExtension   = otherPhoneExtension,
-            SocialSecurityNumber  = socialSecurityNumber,
-            IsCitizen             = isCitizen,
-            DeceasedDate          = deceasedDate,
-            IsLocked              = false,
-            CreatedBy             = createdBy,
-            CreatedAtUtc          = createdAtUtc,
-            UpdatedAtUtc          = createdAtUtc,
-        };
-    }
 
     /// <summary>
     /// The row for <paramref name="name"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from a
@@ -185,6 +121,7 @@ public sealed class NameReadModel
         ModifiedBy            = RecordEdits.LastEditedBy(name);
         CreatedAtUtc          = name.CreatedAt;
         UpdatedAtUtc          = name.ModifiedAt ?? name.CreatedAt;
+        ContentVersion = name.ContentVersion;
         PrimaryLocationId     = name.PrimaryLocationId;
         SecondaryLocationId   = name.SecondaryLocationId;
         PrimaryMugshotUrl     = primaryMugshotUrl;
@@ -195,88 +132,6 @@ public sealed class NameReadModel
         ModusOperandi             = name.ModusOperandi;
         MergedIntoNameId      = name.MergedIntoNameId;
         MergedAtUtc           = name.MergedIntoNameId.HasValue ? name.MergedAtUtc : null;
-    }
-
-    public void ApplyDetailsChanged(
-        string nameType,
-        string lastOrBusinessName,
-        string? firstName,
-        string? middleName,
-        Guid? sexId,
-        Guid? raceId,
-        DateTime? dateOfBirth,
-        string? driversLicenseNumber,
-        Guid? driversLicenseStateId,
-        int? heightInches,
-        int? weightLbs,
-        Guid? hairColorId,
-        Guid? eyeColorId,
-        Guid? suffixId,
-        string? placeOfBirth,
-        string? fbiNumber,
-        string? localNumber,
-        string? socialSecurityNumber,
-        bool isCitizen,
-        DateTime? deceasedDate,
-        string? primaryPhone = null,
-        string? primaryPhoneExtension = null,
-        string? workPhone = null,
-        string? workPhoneExtension = null,
-        string? otherPhone = null,
-        string? otherPhoneExtension = null)
-    {
-        NameType              = nameType;
-        LastOrBusinessName    = lastOrBusinessName;
-        FirstName             = firstName;
-        MiddleName            = middleName;
-        SexId                 = sexId;
-        RaceId                = raceId;
-        DateOfBirth           = dateOfBirth;
-        DriversLicenseNumber  = driversLicenseNumber;
-        DriversLicenseStateId = driversLicenseStateId;
-        HeightInches          = heightInches;
-        WeightLbs             = weightLbs;
-        HairColorId           = hairColorId;
-        EyeColorId            = eyeColorId;
-        SuffixId              = suffixId;
-        PlaceOfBirth          = placeOfBirth;
-        FbiNumber             = fbiNumber;
-        LocalNumber           = localNumber;
-        PrimaryPhone          = primaryPhone;
-        PrimaryPhoneExtension = primaryPhoneExtension;
-        WorkPhone             = workPhone;
-        WorkPhoneExtension    = workPhoneExtension;
-        OtherPhone            = otherPhone;
-        OtherPhoneExtension   = otherPhoneExtension;
-        SocialSecurityNumber  = socialSecurityNumber;
-        IsCitizen             = isCitizen;
-        DeceasedDate          = deceasedDate;
-        UpdatedAtUtc          = DateTime.UtcNow;
-    }
-
-    public void ApplyLockAcquired(Guid userId)
-    {
-        IsLocked       = true;
-        LockedByUserId = userId;
-    }
-
-    public void ApplyModifiedAudit(Guid? modifiedBy, DateTime? modifiedAt, DateTime? createdAtFallback = null)
-    {
-        ModifiedBy   = modifiedBy;
-        UpdatedAtUtc = modifiedAt ?? createdAtFallback ?? UpdatedAtUtc;
-    }
-
-    public void ApplyLocationChanged(Guid? primaryLocationId, Guid? secondaryLocationId)
-    {
-        PrimaryLocationId   = primaryLocationId;
-        SecondaryLocationId = secondaryLocationId;
-        UpdatedAtUtc        = DateTime.UtcNow;
-    }
-
-    public void ApplyPrimaryMugshot(string? primaryMugshotUrl)
-    {
-        PrimaryMugshotUrl = primaryMugshotUrl;
-        UpdatedAtUtc = DateTime.UtcNow;
     }
 
     public NameDto ToDto() => new(
@@ -290,5 +145,5 @@ public sealed class NameReadModel
         SocialSecurityNumber, IsCitizen, DeceasedDate,
         PrimaryLocationId, SecondaryLocationId, PrimaryMugshotUrl,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
-        MergedIntoNameId, MergedAtUtc);
+        MergedIntoNameId, MergedAtUtc) { Version = ContentVersion };
 }

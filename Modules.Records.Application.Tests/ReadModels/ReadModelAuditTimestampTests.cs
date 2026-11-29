@@ -1,146 +1,122 @@
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.Tests.ReadModels;
 
+/// <summary>
+/// "Last updated" on a row is its record's: when the record was last modified, and when it was created while it has
+/// no modification time (a record from before the audit stamped one). It is never the moment a projection ran.
+/// Each row is written from its record (<c>From</c>, <c>Refresh</c>), so the rule is tested there.
+/// </summary>
 public sealed class ReadModelAuditTimestampTests
 {
+    private static readonly DateTime CreatedAt = new(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime ModifiedAt = new(2026, 3, 4, 9, 30, 0, DateTimeKind.Utc);
+
     [Fact]
-    public void IncidentReadModel_ApplyModifiedAudit_Uses_CreatedAt_When_ModifiedAt_Is_Null()
+    public void An_incidents_row_shows_when_the_incident_was_created_until_it_is_modified()
     {
-        var createdAt = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
-        var model = IncidentReadModel.Create(
-            Guid.NewGuid(),
-            10018,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            new IncidentDetails { IncidentNum = "INC-10018", LocalNum = "", Description = "Test", CFSNum = "" },
-            RecordStatus.Open,
-            createdAt,
-            Guid.NewGuid());
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Guid.NewGuid(),
+            AgencyId = Guid.NewGuid(),
+            Details = new IncidentDetails { IncidentNum = "INC-10018", LocalNum = "", Description = "Test", CFSNum = "" },
+        });
+        Stamp(incident, CreatedAt, modifiedAt: null);
 
-        model.ApplyLocationChanged(Guid.NewGuid());
-        model.ApplyOccurredOnChanged(createdAt.AddDays(-1));
-        model.IncrementArrestCount();
-        model.ApplyModifiedAudit(null, null, createdAt);
+        var row = IncidentReadModel.From(incident, arrestCount: 1, citationCount: 0);
+        Assert.Equal(CreatedAt, row.CreatedAtUtc);
+        Assert.Equal(CreatedAt, row.UpdatedAtUtc);
 
-        Assert.Equal(createdAt, model.UpdatedAtUtc);
+        Stamp(incident, CreatedAt, ModifiedAt);
+        row.Refresh(incident, arrestCount: 1, citationCount: 0);
+        Assert.Equal(ModifiedAt, row.UpdatedAtUtc);
     }
 
     [Fact]
-    public void ArrestReadModel_ApplyModifiedAudit_Uses_CreatedAt_When_ModifiedAt_Is_Null()
+    public void An_arrests_row_shows_when_the_arrest_was_created_until_it_is_modified()
     {
-        var createdAt = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
-        var model = ArrestReadModel.Create(
-            Guid.NewGuid(),
-            20018,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            createdAt,
-            createdAt,
-            Guid.NewGuid(),
-            "AR-20018");
+        var arrest = new ArrestFactory().Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CreatedAt, "AR-20018");
+        Stamp(arrest, CreatedAt, modifiedAt: null);
 
-        model.ApplyDetailsChanged(Guid.NewGuid(), createdAt, null, "AR-20018", null);
-        model.ApplyLocationChanged(Guid.NewGuid());
-        model.ApplyPrimaryMugshot("/mugshots/test.jpg");
-        model.ApplyModifiedAudit(null, null, createdAt);
+        var row = ArrestReadModel.From(arrest, "/mugshots/test.jpg");
+        Assert.Equal(CreatedAt, row.CreatedAtUtc);
+        Assert.Equal(CreatedAt, row.UpdatedAtUtc);
 
-        Assert.Equal(createdAt, model.UpdatedAtUtc);
+        Stamp(arrest, CreatedAt, ModifiedAt);
+        row.Refresh(arrest, "/mugshots/test.jpg");
+        Assert.Equal(ModifiedAt, row.UpdatedAtUtc);
     }
 
     [Fact]
-    public void CitationReadModel_ApplyModifiedAudit_Uses_CreatedAt_When_ModifiedAt_Is_Null()
+    public void A_citations_row_shows_when_the_citation_was_created_until_it_is_modified()
     {
-        var createdAt = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
-        var model = CitationReadModel.Create(
-            Guid.NewGuid(),
-            30018,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            "Test citation",
-            createdAt,
-            createdAt,
-            Guid.NewGuid(),
-            "CT-30018");
+        var citation = new Citation(Guid.NewGuid(), Guid.NewGuid(), "Test citation", CreatedAt, "CT-30018");
+        Stamp(citation, CreatedAt, modifiedAt: null);
 
-        model.ApplyDetailsChanged("Updated citation", createdAt, null, "CT-30018", Guid.NewGuid());
-        model.ApplyLocationChanged(Guid.NewGuid());
-        model.ApplyIssued();
-        model.ApplyModifiedAudit(null, null, createdAt);
+        var row = CitationReadModel.From(citation);
+        Assert.Equal(CreatedAt, row.CreatedAtUtc);
+        Assert.Equal(CreatedAt, row.UpdatedAtUtc);
 
-        Assert.Equal(createdAt, model.UpdatedAtUtc);
+        Stamp(citation, CreatedAt, ModifiedAt);
+        row.Refresh(citation);
+        Assert.Equal(ModifiedAt, row.UpdatedAtUtc);
     }
 
     [Fact]
-    public void NameReadModel_ApplyModifiedAudit_Uses_CreatedAt_When_ModifiedAt_Is_Null()
+    public void A_names_row_shows_when_the_name_was_created_until_it_is_modified()
     {
-        var createdAt = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
-        var model = NameReadModel.Create(
-            Guid.NewGuid(),
-            40018,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            NameTypes.Person,
-            "Example",
-            "Taylor",
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            false,
-            null,
-            createdAt,
-            Guid.NewGuid());
+        var name = new Name(Guid.NewGuid(), Guid.NewGuid(), NameTypes.Person, "Example", "Taylor", null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
+        Stamp(name, CreatedAt, modifiedAt: null);
 
-        model.ApplyLocationChanged(Guid.NewGuid(), Guid.NewGuid());
-        model.ApplyPrimaryMugshot("/mugshots/name.jpg");
-        model.ApplyModifiedAudit(null, null, createdAt);
+        var row = NameReadModel.From(name, "/mugshots/name.jpg");
+        Assert.Equal(CreatedAt, row.CreatedAtUtc);
+        Assert.Equal(CreatedAt, row.UpdatedAtUtc);
 
-        Assert.Equal(createdAt, model.UpdatedAtUtc);
+        Stamp(name, CreatedAt, ModifiedAt);
+        row.Refresh(name, "/mugshots/name.jpg");
+        Assert.Equal(ModifiedAt, row.UpdatedAtUtc);
     }
 
     [Fact]
-    public void LocationReadModel_ApplyModifiedAudit_Uses_CreatedAt_When_ModifiedAt_Is_Null()
+    public void A_locations_row_shows_when_the_location_was_created_until_it_is_modified()
     {
-        var createdAt = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
-        var model = LocationReadModel.Create(
-            id:             Guid.NewGuid(),
-            recordNumber:   50018,
-            jurisdictionId: Guid.NewGuid(),
-            streetNumber:   "123",
-            preDirectionId: null,
-            streetAddress:  "Main St",
-            streetTypeId:   null,
-            postDirectionId: null,
-            city:           "Springfield",
-            stateId:        null,
-            countryId:      null,
-            zip:            null,
-            aptSuite:       null,
-            coordinates:    null,
-            commonPlaceName: null,
-            comments:       null,
-            address:        "123 Main St, Springfield",
-            createdAtUtc:   createdAt,
-            createdBy:      Guid.NewGuid());
+        var location = new Location(Guid.NewGuid(), "Main St", "Springfield", "123");
+        Stamp(location, CreatedAt, modifiedAt: null);
 
-        model.ApplyDetailsChanged("123", null, "Main St", null, null, "Springfield", null, null, null, null, null, null, null, "123 Main St, Springfield");
-        model.ApplyModifiedAudit(null, null, createdAt);
+        var row = LocationReadModel.From(location);
+        Assert.Equal(CreatedAt, row.CreatedAtUtc);
+        Assert.Equal(CreatedAt, row.UpdatedAtUtc);
 
-        Assert.Equal(createdAt, model.UpdatedAtUtc);
+        Stamp(location, CreatedAt, ModifiedAt);
+        row.Refresh(location);
+        Assert.Equal(ModifiedAt, row.UpdatedAtUtc);
+    }
+
+    [Fact]
+    public void A_narratives_row_shows_when_the_narrative_was_created_until_it_is_modified()
+    {
+        var narrative = new Narrative(Guid.NewGuid(), "Officer narrative", "Text");
+        Stamp(narrative, CreatedAt, modifiedAt: null);
+
+        var row = NarrativeReadModel.From(narrative);
+        Assert.Equal(CreatedAt, row.CreatedAtUtc);
+        Assert.Equal(CreatedAt, row.UpdatedAtUtc);
+
+        Stamp(narrative, CreatedAt, ModifiedAt);
+        row.Refresh(narrative);
+        Assert.Equal(ModifiedAt, row.UpdatedAtUtc);
+    }
+
+    /// <summary>What the audit interceptor stamps at save in the application, set here without a database.</summary>
+    private static void Stamp(AggregateRoot record, DateTime createdAt, DateTime? modifiedAt)
+    {
+        typeof(AggregateRoot).GetProperty(nameof(AggregateRoot.CreatedAt))!.SetValue(record, createdAt);
+        typeof(AggregateRoot).GetProperty(nameof(AggregateRoot.ModifiedAt))!.SetValue(record, modifiedAt);
     }
 }

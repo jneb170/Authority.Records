@@ -1,0 +1,523 @@
+@using Microsoft.JSInterop
+@using Modules.Records.Application.Incidents.Nibrs.Queries
+@using Modules.Records.Domain.Common.Nibrs
+@using Modules.Records.Domain.Entities
+@using Modules.Records.UI.Helpers
+@using Modules.Records.UI.Services
+@inject IIncidentNibrsService NibrsService
+
+@*
+    The Texas sexual assault lines (DPS Segment 9; roadmap 1.2 PR 7b), shown only to a Texas agency: one line per victim
+    and offender, with its Texas sex offense codes. A line with 03, 06 or 08 carries its own victim and offender data
+    (the extended block, T-935); blank fields there are filled from the matching NIBRS victim and offender when saved.
+    The editor shows when the incident has 11A to 11D, 370 or 64A, or already has a line; otherwise "Add a Texas sexual
+    assault report" opens it, for a standalone 03 or 08 (T-942). The commands check every DPS rule; this only asks.
+*@
+@if (Lines.Count > 0 || Offers || CanModify)
+{
+    <h6 @ref="_heading" tabindex="-1" class="mt-3 mb-1 small text-uppercase text-muted">Sexual assault (Texas Segment 9)</h6>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger py-2 small mb-2" role="alert" data-testid="nibrs-texas-sexual-assault-error">@_error</div>
+    }
+
+    @if (Lines.Count > 0)
+    {
+        <ul class="list-unstyled mb-1" data-testid="nibrs-texas-sexual-assault">
+            @foreach (var line in Lines)
+            {
+                <li class="d-flex flex-wrap gap-2 align-items-baseline small border-bottom py-1">
+                    <span class="fw-semibold">@line.Label</span>
+                    <span>@CodesText(line.Line.Codes)</span>
+                    @if (line.Line.Extended is { } extended)
+                    {
+                        <span class="w-100 text-muted" data-testid="nibrs-texas-sexual-assault-extended">@ExtendedText(extended)</span>
+                    }
+                    @if (CanModify && _form is null)
+                    {
+                        <span class="ms-auto d-flex gap-1">
+                            <button type="button" class="btn btn-sm btn-outline-secondary py-0" disabled="@(_busy || Busy)"
+                                    aria-label="@($"Edit {line.Label}")" @onclick="() => StartEdit(line)">Edit</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger py-0" disabled="@(_busy || Busy)"
+                                    aria-label="@($"Remove {line.Label}")" @onclick="() => RemoveAsync(line.Id)">Remove</button>
+                        </span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    else if (Offers)
+    {
+        <div class="small text-muted mb-1">No line yet. DPS expects one for each victim and offender of a sexual assault.</div>
+    }
+
+    @if (CanModify && _form is null)
+    {
+        <button type="button" class="btn btn-sm btn-outline-primary mb-1" disabled="@(_busy || Busy)" @onclick="StartAdd">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>@(Lines.Count > 0 || Offers ? "Add a line" : "Add a Texas sexual assault report")
+        </button>
+        @if (Lines.Count == 0 && !Offers)
+        {
+            <div class="small text-muted">For an indecency by exposure (03) or a Group B indecent assault (08) with no Group A offense.</div>
+        }
+    }
+
+    @if (_form is { } form)
+    {
+        <div class="border rounded p-2 mb-2" data-testid="nibrs-texas-sexual-assault-form">
+            <div class="row g-2">
+                <div class="col-sm-6 col-md-3">
+                    <label class="form-label small mb-1" for="nibrs-seg9-victim">Victim number</label>
+                    <input @ref="_firstField" id="nibrs-seg9-victim" type="number" min="1" max="999" class="form-control form-control-sm"
+                           aria-describedby="nibrs-seg9-numbers-help" @bind="form.VictimSequenceNumber" />
+                </div>
+                <div class="col-sm-6 col-md-3">
+                    <label class="form-label small mb-1" for="nibrs-seg9-offender">Offender number</label>
+                    <input id="nibrs-seg9-offender" type="number" min="0" max="99" class="form-control form-control-sm"
+                           aria-describedby="nibrs-seg9-numbers-help" @bind="form.OffenderSequenceNumber" />
+                </div>
+                <div class="col-12 small text-muted" id="nibrs-seg9-numbers-help">@NumbersHelp</div>
+            </div>
+
+            <fieldset class="mt-2">
+                <legend class="form-label small mb-1">Texas sex offenses (up to @TexasNibrsCodes.MaxSexOffenseCodes)</legend>
+                @foreach (var offense in TexasNibrsCodes.SexOffense.Codes)
+                {
+                    var id = $"nibrs-seg9-code-{offense.Code}";
+                    <div class="form-check small">
+                        <input id="@id" type="checkbox" class="form-check-input" checked="@form.Codes.Contains(offense.Code)"
+                               @onchange="e => Toggle(form.Codes, offense.Code, e.Value is true)" />
+                        <label class="form-check-label" for="@id">@offense.Code = @offense.Meaning</label>
+                    </div>
+                }
+            </fieldset>
+
+            @if (form.IsExtended)
+            {
+                <div class="small text-muted mt-2">
+                    A line with 03, 06 or 08 carries its own victim and offender data. Blank fields are filled from the
+                    matching NIBRS victim and offender when you save. Fields already filled are kept, even when you change
+                    the numbers: clear them to take the new victim's or offender's.
+                </div>
+                <div class="row g-2 mt-1">
+                    @PersonFields("victim", "Victim", form.Victim, infant: true)
+                    @PersonFields("offender", "Offender", form.Offender, infant: false)
+                    <div class="col-sm-6 col-md-4">
+                        <label class="form-label small mb-1" for="nibrs-seg9-relationship">Relationship of the victim to the offender</label>
+                        <select id="nibrs-seg9-relationship" class="form-select form-select-sm" @bind="form.Relationship">
+                            <option value="">—</option>
+                            @foreach (var c in NibrsCodes.Relationship.Codes)
+                            {
+                                <option value="@c.Code">@c.Code = @c.Meaning</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-md-4">
+                        <label class="form-label small mb-1" for="nibrs-seg9-location">Location type</label>
+                        <select id="nibrs-seg9-location" class="form-select form-select-sm" @bind="form.LocationType">
+                            <option value="">—</option>
+                            @foreach (var c in NibrsCodes.LocationType.Codes)
+                            {
+                                <option value="@c.Code">@c.Meaning</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <fieldset class="mt-2">
+                    <legend class="form-label small mb-1">Weapons or force (up to @TexasNibrsCodes.MaxExtendedWeapons)</legend>
+                    <div class="row g-2">
+                        @for (var i = 0; i < TexasNibrsCodes.MaxExtendedWeapons; i++)
+                        {
+                            var index = i;
+                            <div class="col-md-4">
+                                <select id="nibrs-seg9-weapon-@index" aria-label="@($"Weapon or force {index + 1}")" class="form-select form-select-sm"
+                                        value="@form.Weapons[index]" @onchange="e => form.Weapons[index] = BlankToNull(e.Value as string)">
+                                    <option value="">—</option>
+                                    @foreach (var c in NibrsCodes.WeaponForce.Codes)
+                                    {
+                                        <option value="@c.Code">@c.Meaning</option>
+                                    }
+                                </select>
+                                @if (form.Weapons[index] is { } weapon && NibrsCodes.FirearmWeapons.Contains(weapon))
+                                {
+                                    <div class="form-check small">
+                                        <input id="nibrs-seg9-weapon-@index-automatic" type="checkbox" class="form-check-input"
+                                               checked="@form.Automatic[index]" @onchange="e => form.Automatic[index] = e.Value is true" />
+                                        <label class="form-check-label" for="nibrs-seg9-weapon-@index-automatic">Automatic</label>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </fieldset>
+
+                @CodeChecks("injury", $"Injuries (up to {TexasNibrsCodes.MaxExtendedInjuries})", NibrsCodes.Injury, form.Injuries)
+                @CodeChecks("using", $"Offender suspected of using (up to {TexasNibrsCodes.MaxExtendedSuspectedOfUsing})", NibrsCodes.OffenderSuspectedOfUsing, form.SuspectedOfUsing)
+                @CodeChecks("bias", $"Bias motivation (up to {TexasNibrsCodes.MaxExtendedBias})", NibrsCodes.BiasMotivation, form.BiasMotivations, scroll: true)
+            }
+
+            <div class="d-flex gap-2 mt-2">
+                <BusyButton Class="btn btn-sm btn-primary" OnClick="SaveAsync" BusyText="Saving…" Disabled="Busy">Save line</BusyButton>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="Cancel">Cancel</button>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public Guid IncidentId { get; set; }
+
+    /// <summary>The incident's Segment 9 lines.</summary>
+    [Parameter] public IReadOnlyList<IncidentTexasSexOffenseDto> Lines { get; set; } = [];
+
+    /// <summary>The incident has 11A to 11D, 370 or 64A, so a line is expected.</summary>
+    [Parameter] public bool Offers { get; set; }
+
+    /// <summary>The NIBRS victims and offenders, for the numbers' help: (sequence number, label).</summary>
+    [Parameter] public IReadOnlyList<(int Number, string Label)> Victims { get; set; } = [];
+
+    [Parameter] public IReadOnlyList<(int Number, string Label)> Offenders { get; set; } = [];
+
+    /// <summary>The reader may edit the incident's NIBRS data now.</summary>
+    [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>
+    /// A save is in flight elsewhere in the section, or another of its forms is open: the panel's buttons wait for it,
+    /// as the section's own controls do, and a form already open here keeps what was typed.
+    /// </summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Called after a line is saved or removed, so the section reads the incident again.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private LineForm? _form;
+    private string? _error;
+    private bool _busy;
+    private Guid? _shownFor;
+
+    private ElementReference _heading;
+    private ElementReference _firstField;
+    private bool? _focusForm;
+
+    protected override void OnParametersSet()
+    {
+        // Another incident in the same component: nothing typed for the last one is kept.
+        if (_shownFor != IncidentId)
+        {
+            _form = null;
+            _error = null;
+            _shownFor = IncidentId;
+        }
+        if (!CanModify)
+        {
+            _form = null;
+            _error = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusForm is not { } toForm)
+            return;
+        _focusForm = null;
+        try
+        {
+            await (toForm ? _firstField : _heading).FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            // The element is gone, or there is no browser to focus in (prerendering).
+        }
+    }
+
+    private string NumbersHelp
+    {
+        get
+        {
+            var victims = Victims.Count == 0 ? "none" : string.Join(", ", Victims.Select(v => v.Label));
+            var offenders = Offenders.Count == 0 ? "none" : string.Join(", ", Offenders.Select(o => o.Label));
+            return $"Use a NIBRS victim's and offender's numbers when the line is about them (victims: {victims}; offenders: {offenders}). "
+                   + "Otherwise give the line its own numbers: victim 1 to 999, offender 1 to 99, or 0 for an unknown offender.";
+        }
+    }
+
+    /// <summary>The extended block in a line, for a reader to review what goes to DPS without opening the editor.</summary>
+    private static string ExtendedText(TexasSexOffenseDetails e)
+    {
+        static string Person(string who, string? age, string? sex, string? race, string? ethnicity)
+        {
+            var parts = new List<string>();
+            if (age is not null) parts.Add($"age {age}");
+            if (NibrsCodes.Sex.MeaningOf(sex) is { } s) parts.Add(s.ToLowerInvariant());
+            if (NibrsCodes.Race.MeaningOf(race) is { } r) parts.Add(r);
+            if (NibrsCodes.Ethnicity.MeaningOf(ethnicity) is { } n) parts.Add(n);
+            return $"{who}: {(parts.Count == 0 ? "not described" : string.Join(", ", parts))}";
+        }
+
+        var parts = new List<string>
+        {
+            Person("Victim", e.VictimAge, e.VictimSex, e.VictimRace, e.VictimEthnicity),
+            Person("Offender", e.OffenderAge, e.OffenderSex, e.OffenderRace, e.OffenderEthnicity),
+        };
+        if (NibrsCodes.Relationship.MeaningOf(e.Relationship) is { } relationship) parts.Add($"relationship: {relationship}");
+        if (e.Weapons.Count > 0)
+            parts.Add("weapons: " + string.Join(", ", e.Weapons.Select(w => (NibrsCodes.WeaponForce.MeaningOf(w.Code) ?? w.Code) + (w.Automatic ? " (automatic)" : ""))));
+        if (e.Injuries.Count > 0) parts.Add("injuries: " + string.Join(", ", e.Injuries.Select(c => NibrsCodes.Injury.MeaningOf(c) ?? c)));
+        if (NibrsCodes.LocationType.MeaningOf(e.LocationType) is { } location) parts.Add($"location: {location}");
+        if (e.OffenderSuspectedOfUsing.Count > 0)
+            parts.Add("suspected of using: " + string.Join(", ", e.OffenderSuspectedOfUsing.Select(c => NibrsCodes.OffenderSuspectedOfUsing.MeaningOf(c) ?? c)));
+        if (e.BiasMotivations.Count > 0) parts.Add("bias: " + string.Join(", ", e.BiasMotivations.Select(c => NibrsCodes.BiasMotivation.MeaningOf(c) ?? c)));
+        return string.Join(" · ", parts);
+    }
+
+    private static string CodesText(IReadOnlyList<string> codes) =>
+        string.Join(", ", codes.Select(c => TexasNibrsCodes.SexOffense.MeaningOf(c) is { } meaning ? $"{c} = {meaning}" : c));
+
+    private void StartAdd()
+    {
+        // The first NIBRS victim and offender without a line yet (T-930 allows one line per pair), else the first.
+        var taken = Lines.Select(l => (l.Line.VictimSequenceNumber, l.Line.OffenderSequenceNumber)).ToHashSet();
+        var pairs = Victims.SelectMany(v => Offenders.Select(o => (Victim: v.Number, Offender: o.Number))).ToList();
+        var (victim, offender) = pairs.FirstOrDefault(pair => !taken.Contains(pair), pairs.FirstOrDefault((1, 1)));
+        _form = new LineForm { VictimSequenceNumber = victim, OffenderSequenceNumber = offender };
+        _error = null;
+        _focusForm = true;
+    }
+
+    private void StartEdit(IncidentTexasSexOffenseDto line)
+    {
+        _form = LineForm.From(line);
+        _error = null;
+        _focusForm = true;
+    }
+
+    private void Cancel()
+    {
+        _form = null;
+        _error = null;
+        _focusForm = false;
+    }
+
+    private Task SaveAsync()
+    {
+        // A blank number is not 0: 0 would save the line against the unknown offender (00), and is no victim at all.
+        if (_form is { VictimSequenceNumber: null } or { OffenderSequenceNumber: null })
+        {
+            _error = "Enter the victim's and the offender's numbers (0 for an unknown offender).";
+            return Task.CompletedTask;
+        }
+
+        return SaveLineAsync();
+    }
+
+    private Task SaveLineAsync() => RunAsync(async () =>
+    {
+        var line = _form!.ToLine();
+        if (_form.LineId is { } id)
+            await NibrsService.UpdateTexasSexOffenseAsync(IncidentId, id, line);
+        else
+            await NibrsService.AddTexasSexOffenseAsync(IncidentId, line);
+        _form = null;
+    });
+
+    private Task RemoveAsync(Guid lineId) => RunAsync(() => NibrsService.RemoveTexasSexOffenseAsync(IncidentId, lineId));
+
+    /// <summary>A refusal stays on the panel with the form open; a saved change reads the incident again.</summary>
+    private async Task RunAsync(Func<Task> send)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await send();
+            _focusForm = false;
+        }
+        catch (Exception ex)
+        {
+            _error = UiErrors.Describe(ex);
+            return;
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        await OnChanged.InvokeAsync();
+    }
+
+    private static string? BlankToNull(string? value) => string.IsNullOrEmpty(value) ? null : value;
+
+    private static void Toggle(HashSet<string> set, string code, bool on)
+    {
+        if (on) set.Add(code);
+        else set.Remove(code);
+    }
+
+    /// <summary>Ticking a value that stands alone (None, Unknown) clears the rest, and the reverse.</summary>
+    private static void ToggleExclusive(HashSet<string> set, string code, bool on, NibrsCodeList list)
+    {
+        if (on)
+        {
+            if (list.MutuallyExclusive.Contains(code))
+                set.Clear();
+            else
+                set.RemoveWhere(c => list.MutuallyExclusive.Contains(c));
+        }
+
+        Toggle(set, code, on);
+    }
+
+    private RenderFragment PersonFields(string who, string label, PersonForm person, bool infant) => __builder =>
+    {
+        var prefix = $"nibrs-seg9-{who}";
+        <fieldset class="col-12">
+        <legend class="form-label small mb-0">@label</legend>
+        <div class="row g-2">
+        <div class="col-sm-6 col-md-3">
+            <label class="form-label small mb-1" for="@prefix-age">@label age</label>
+            <input id="@prefix-age" class="form-control form-control-sm" maxlength="4"
+                   placeholder="@(infant ? "34, 2530, NN or 00" : "34, 2530 or 00")" @bind="person.Age" />
+        </div>
+        <div class="col-sm-6 col-md-3">
+            <label class="form-label small mb-1" for="@prefix-sex">@label sex</label>
+            <select id="@prefix-sex" class="form-select form-select-sm" @bind="person.Sex">
+                <option value="">—</option>
+                @foreach (var c in NibrsCodes.Sex.Codes)
+                {
+                    <option value="@c.Code">@c.Meaning</option>
+                }
+            </select>
+        </div>
+        <div class="col-sm-6 col-md-3">
+            <label class="form-label small mb-1" for="@prefix-race">@label race</label>
+            <select id="@prefix-race" class="form-select form-select-sm" @bind="person.Race">
+                <option value="">—</option>
+                @foreach (var c in NibrsCodes.Race.Codes)
+                {
+                    <option value="@c.Code">@c.Meaning</option>
+                }
+            </select>
+        </div>
+        <div class="col-sm-6 col-md-3">
+            <label class="form-label small mb-1" for="@prefix-ethnicity">@label ethnicity</label>
+            <select id="@prefix-ethnicity" class="form-select form-select-sm" @bind="person.Ethnicity">
+                <option value="">—</option>
+                @foreach (var c in NibrsCodes.Ethnicity.Codes)
+                {
+                    <option value="@c.Code">@c.Meaning</option>
+                }
+            </select>
+        </div>
+        </div>
+        </fieldset>
+    };
+
+    private RenderFragment CodeChecks(string name, string legend, NibrsCodeList list, HashSet<string> chosen, bool scroll = false) => __builder =>
+    {
+        <fieldset class="mt-2">
+            <legend class="form-label small mb-1">@legend</legend>
+            <div class="@(scroll ? "border rounded p-1 overflow-auto" : "")" style="@(scroll ? "max-height: 12rem" : null)">
+                @foreach (var c in list.Codes)
+                {
+                    var id = $"nibrs-seg9-{name}-{c.Code}";
+                    <div class="form-check small">
+                        <input id="@id" type="checkbox" class="form-check-input" checked="@chosen.Contains(c.Code)"
+                               @onchange="e => ToggleExclusive(chosen, c.Code, e.Value is true, list)" />
+                        <label class="form-check-label" for="@id">@c.Meaning</label>
+                    </div>
+                }
+            </div>
+        </fieldset>
+    };
+
+    private sealed class PersonForm
+    {
+        public string? Age { get; set; }
+        public string? Sex { get; set; }
+        public string? Race { get; set; }
+        public string? Ethnicity { get; set; }
+    }
+
+    private sealed class LineForm
+    {
+        public Guid? LineId { get; init; }
+        public int? VictimSequenceNumber { get; set; }
+        public int? OffenderSequenceNumber { get; set; }
+        public HashSet<string> Codes { get; } = [];
+        public PersonForm Victim { get; } = new();
+        public PersonForm Offender { get; } = new();
+        public string? Relationship { get; set; }
+        public string? LocationType { get; set; }
+        public string?[] Weapons { get; } = new string?[TexasNibrsCodes.MaxExtendedWeapons];
+        public bool[] Automatic { get; } = new bool[TexasNibrsCodes.MaxExtendedWeapons];
+        public HashSet<string> Injuries { get; } = [];
+        public HashSet<string> SuspectedOfUsing { get; } = [];
+        public HashSet<string> BiasMotivations { get; } = [];
+
+        public bool IsExtended => Codes.Any(TexasNibrsCodes.ExtendedCodes.Contains);
+
+        public static LineForm From(IncidentTexasSexOffenseDto dto)
+        {
+            var line = dto.Line;
+            var form = new LineForm
+            {
+                LineId = dto.Id,
+                VictimSequenceNumber = line.VictimSequenceNumber,
+                OffenderSequenceNumber = line.OffenderSequenceNumber,
+            };
+            form.Codes.UnionWith(line.Codes);
+            if (line.Extended is { } e)
+            {
+                (form.Victim.Age, form.Victim.Sex, form.Victim.Race, form.Victim.Ethnicity) = (e.VictimAge, e.VictimSex, e.VictimRace, e.VictimEthnicity);
+                (form.Offender.Age, form.Offender.Sex, form.Offender.Race, form.Offender.Ethnicity) = (e.OffenderAge, e.OffenderSex, e.OffenderRace, e.OffenderEthnicity);
+                form.Relationship = e.Relationship;
+                form.LocationType = e.LocationType;
+                for (var i = 0; i < e.Weapons.Count && i < form.Weapons.Length; i++)
+                {
+                    form.Weapons[i] = e.Weapons[i].Code;
+                    form.Automatic[i] = e.Weapons[i].Automatic;
+                }
+                form.Injuries.UnionWith(e.Injuries);
+                form.SuspectedOfUsing.UnionWith(e.OffenderSuspectedOfUsing);
+                form.BiasMotivations.UnionWith(e.BiasMotivations);
+            }
+            return form;
+        }
+
+        /// <summary>The line as the commands take it: the codes in order, and the extended block only for 03, 06 or 08.</summary>
+        public TexasSexOffenseLine ToLine()
+        {
+            static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            static IReadOnlyList<string> Ordered(HashSet<string> set, NibrsCodeList list) =>
+                list.Codes.Select(c => c.Code).Where(set.Contains).ToList();
+
+            TexasSexOffenseDetails? extended = null;
+            if (IsExtended)
+            {
+                extended = new TexasSexOffenseDetails
+                {
+                    VictimAge = Blank(Victim.Age),
+                    VictimSex = Blank(Victim.Sex),
+                    VictimRace = Blank(Victim.Race),
+                    VictimEthnicity = Blank(Victim.Ethnicity),
+                    OffenderAge = Blank(Offender.Age),
+                    OffenderSex = Blank(Offender.Sex),
+                    OffenderRace = Blank(Offender.Race),
+                    OffenderEthnicity = Blank(Offender.Ethnicity),
+                    Relationship = Blank(Relationship),
+                    LocationType = Blank(LocationType),
+                    Weapons = Weapons.Select((code, i) => (code, i)).Where(w => w.code is not null)
+                        .Select(w => new NibrsWeapon(w.code!, Automatic[w.i] && NibrsCodes.FirearmWeapons.Contains(w.code!))).ToList(),
+                    Injuries = Ordered(Injuries, NibrsCodes.Injury),
+                    OffenderSuspectedOfUsing = Ordered(SuspectedOfUsing, NibrsCodes.OffenderSuspectedOfUsing),
+                    BiasMotivations = Ordered(BiasMotivations, NibrsCodes.BiasMotivation),
+                };
+            }
+
+            return new TexasSexOffenseLine(VictimSequenceNumber ?? 0, OffenderSequenceNumber ?? 0,
+                Ordered(Codes, TexasNibrsCodes.SexOffense), extended);
+        }
+    }
+}
