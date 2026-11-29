@@ -190,7 +190,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     /// <summary>
     /// Changes with every change to the scope, and with a correction to what the order says (who, which court and
-    /// cause, its matters) once the scope is declared; a confirmation names the version it confirms (D32).
+    /// cause, its matters) once the scope is declared, which opens it again; a confirmation names the version it
+    /// confirms (D32).
     /// </summary>
     public Guid ScopeVersion { get; private set; }
 
@@ -367,8 +368,6 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         EnsureBeforeCarryOut();
         var matter = _matters.FirstOrDefault(m => m.Id == matterId)
             ?? throw new DomainException("court-order.matter", "That matter is not on this order.");
-        if (_matters.Count == 1 && Status is CourtOrders.Scoped or CourtOrders.Confirmed)
-            throw new DomainException("court-order.matter", "A scope that was declared complete needs a matter to be judged against. Reopen the scope, or add the right matter first.");
         _matters.Remove(matter);
         ClearProposedClose();
         MarkContentChanged();
@@ -753,22 +752,20 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         (Court, CauseNumber, County, SignedOn, SubjectName, SubjectDateOfBirth, Authority, ReturnOnly);
 
     /// <summary>
-    /// The second person confirms a scope against what the order says, so a correction to that, or to its matters,
-    /// makes the version they read stale (D32). A scope still waiting stays declared and is read again; a scope
-    /// already confirmed loses its confirmation and waits for it again, so nothing is carried out on a confirmation
-    /// given for another person or another case.
+    /// A scope is declared and confirmed against what the order says, so a correction to that, or to its matters,
+    /// opens a scope that was declared or confirmed again, as a change to the scope itself does (D32): it is declared
+    /// against the corrected order and confirmed by someone else. Otherwise the person who made the order about
+    /// someone else could confirm, alone, a scope nobody had judged against it.
     /// </summary>
     private void WhatTheOrderSaysChanged()
     {
         if (Status is not (CourtOrders.Scoped or CourtOrders.Confirmed))
             return;
         ScopeVersion = Guid.NewGuid();
-        if (Status != CourtOrders.Confirmed)
-            return;
-        ConfirmedAtUtc = null;
-        ConfirmedByUserId = null;
-        Status = CourtOrders.Scoped;
-        AddDomainEvent(new CourtOrderStatusChangedDomainEvent(Id, Year, Number, CourtOrders.Confirmed, Status));
+        ClearScopeSteps();
+        var from = Status;
+        Status = CourtOrders.Received;
+        AddDomainEvent(new CourtOrderStatusChangedDomainEvent(Id, Year, Number, from, Status));
     }
 
     private void ClearScopeSteps()

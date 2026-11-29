@@ -284,8 +284,8 @@ internal static class CourtOrderRules
     /// refusal.
     /// </summary>
     /// <param name="orGone">
-    /// Taking a line out is also open when its record no longer exists at all (another order removed it, for one):
-    /// otherwise nobody could, and the order could only be withdrawn.
+    /// Taking a line out is also open, to a caller who holds the record type's read, when its record no longer exists at
+    /// all (another order removed it, for one): otherwise nobody could, and the order could only be withdrawn.
     /// </param>
     public static async Task RequireLineRecordReadableAsync(
         IApplicationDbContext db, RecordAccess access, CourtOrder order, Guid lineId, CancellationToken cancellationToken,
@@ -295,12 +295,23 @@ internal static class CourtOrderRules
             return;
         // The same test as the order page's (ReadableLinesAsync): a line that names a person is not one for a caller
         // who cannot read name records, so what the page hides the caller cannot change or take out either.
-        if (line.PersonNameId is not null && !access.CanReadNames)
+        if (!CanReadType(access, line.RecordType) || (line.PersonNameId is not null && !access.CanReadNames))
             throw new InvalidOperationException("Record not found.");
         if (orGone && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken))
             return;
         await RecordNumberAsync(db, access, line.RecordType, line.RecordId, cancellationToken);
     }
+
+    /// <summary>The read permission of a scope line's record type, which every step on the line needs, whatever became of the record.</summary>
+    private static bool CanReadType(RecordAccess access, string recordType) => recordType switch
+    {
+        CourtOrders.ArrestRecord => access.CanReadArrests,
+        CourtOrders.CitationRecord => access.CanReadCitations,
+        CourtOrders.IncidentRecord => access.CanReadIncidents,
+        CourtOrders.CaseRecord => access.CanReadCases,
+        CourtOrders.NameRecord => access.CanReadNames,
+        _ => false,
+    };
 
     /// <summary>
     /// True while the record a line names still has a row in the caller's agency (a name record: in the shared index),
@@ -586,14 +597,20 @@ public sealed class LogCourtOrderHandler(IApplicationDbContext db, ITenantProvid
             ? new CourtOrderReceipt(receivedOn, request.ReceivedFrom!, request.ReceivedBy!)
             : null;
 
-        // Numbered like records requests (1.19): reserved in its own save, before anything else is tracked.
-        var (year, number) = await AgencyNumbers.ReserveAsync(db, tenant, zones, CourtOrders.SequenceKey, now, cancellationToken);
-        var order = CourtOrder.Log(
+        CourtOrder Build(int year, long number) => CourtOrder.Log(
             tenant.GetJurisdictionId(), agencyId, year, number, kind,
             CourtOrderRules.Details(request.Court, request.CauseNumber, request.County, request.SignedOn, request.FinalOn,
                 request.SubjectName, request.SubjectDateOfBirth, request.Authority, request.ReturnOnly),
             receipt, request.HearingOn, (request.Matters ?? []).Select(CourtOrderRules.Matter), settings.TargetDays, today,
             tenant.GetUserId(), now);
+
+        // The domain's own refusals (a date that has not come, no court, no authority) come before a number is taken:
+        // a refused entry must leave no gap in a sequence whose gaps are never explained (D25).
+        _ = Build(today.Year, 1);
+
+        // Numbered like records requests (1.19): reserved in its own save, before anything else is tracked.
+        var (year, number) = await AgencyNumbers.ReserveAsync(db, tenant, zones, CourtOrders.SequenceKey, now, cancellationToken);
+        var order = Build(year, number);
         db.CourtOrders.Add(order);
         await db.SaveChangesAsync(cancellationToken);
         return new LoggedCourtOrder(order.Id, order.DisplayNumber, order.Status, order.DueOn, order.DueBasis);

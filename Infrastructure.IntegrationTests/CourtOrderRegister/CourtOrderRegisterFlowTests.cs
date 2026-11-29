@@ -58,6 +58,9 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
     [Fact]
     public async Task A_logged_order_is_numbered_dated_and_read_back_and_its_trail_holds_nothing_of_the_person()
     {
+        // An entry the domain refuses (received on a day that has not come) takes no number: the first order is 000001.
+        var refused = await Assert.ThrowsAsync<DomainException>(() => LogAsync(receivedOn: Today.AddDays(30)));
+        Assert.Equal("court-order.date", refused.Code);
         var logged = await LogAsync();
 
         Assert.Matches(@"^CO-\d{4}-000001$", logged.Number);
@@ -338,7 +341,33 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.CaseRecord, caseId, CourtOrders.Remove));
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Obliterate, nameId, "Shared report."));
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.NameRecord, nameId, CourtOrders.Remove));
-        Assert.All((await GetAsync(logged.Id)).ScopeLines, l => Assert.True(l.Readable));
+        var all = await GetAsync(logged.Id);
+        Assert.All(all.ScopeLines, l => Assert.True(l.Readable));
+        var caseLine = all.ScopeLines.Single(l => l.RecordType == CourtOrders.CaseRecord).Id;
+        var nameLine = all.ScopeLines.Single(l => l.RecordType == CourtOrders.NameRecord).Id;
+        var incidentLine = all.ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord).Id;
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+
+        // The order page and the confirmation hold the same line: hidden from a reader without the type's read, who
+        // cannot confirm the scope either.
+        ActAs(Supervisor, AgencyA);
+        foreach (var (permission, hiddenLines) in new[]
+        {
+            (Permissions.CaseRead, new[] { caseLine }),
+            (Permissions.NameRead, new[] { nameLine, incidentLine }), // the incident's line names a person
+            (Permissions.IncidentRead, new[] { incidentLine, caseLine }), // a case is read through its incident
+        })
+        {
+            ActWith(new HashSet<string>(Clerk.Except([permission])));
+            var seen = await GetAsync(logged.Id);
+            Assert.Equal(hiddenLines.Order(), seen.ScopeLines.Where(l => !l.Readable).Select(l => l.Id).Order());
+            Assert.False(seen.CanBeConfirmedByCaller);
+            var refused = await Assert.ThrowsAsync<DomainException>(() =>
+                Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(seen.ScopeVersion))));
+            Assert.Equal("court-order.scope.unreadable", refused.Code);
+        }
+        ActWith(Clerk);
+        ActAs(UserA, AgencyA);
     }
 
     [Fact]
@@ -479,6 +508,11 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         Assert.False(gone.Readable);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Remove, null, null, null)));
+        // Only for someone who holds the record type's read: otherwise the answer would say whether the record exists.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.NameRead])));
+        var noRead = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemoveCourtOrderScopeLineCommand(logged.Id, null, lineId)));
+        Assert.Equal("Record not found.", noRead.Message);
+        ActWith(Clerk);
         await Send(new RemoveCourtOrderScopeLineCommand(logged.Id, null, lineId));
         Assert.Empty((await GetAsync(logged.Id)).ScopeLines);
     }
@@ -502,21 +536,37 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         own = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, version)));
         Assert.Equal("court-order.second-person", own.Code);
 
-        // The second person read one order; the clerk then makes it another person's. What they read is stale.
+        // The supervisor declares; the clerk then makes the order another person's and tries to confirm. Nobody has
+        // judged the scope against the order as it now reads, so the correction opened it again.
+        ActAs(Supervisor, AgencyA);
+        await Send(new ReopenCourtOrderScopeCommand(logged.Id, null));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         var read = await GetAsync(logged.Id);
+        ActAs(UserA, AgencyA);
+        Assert.True((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
         await Send(new UpdateCourtOrderCommand(
             logged.Id, null, Court, CauseNumber, "Example", null, null, "Someone Else", new DateOnly(1990, 4, 12), null, false, null));
+        var alone = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(read.ScopeVersion))));
+        Assert.Equal("court-order.status", alone.Code);
+        var opened = await GetAsync(logged.Id);
+        Assert.Equal(CourtOrders.Received, opened.Status);
+        Assert.Null(opened.Scoped);
+        Assert.Single(opened.ScopeLines);
+
+        // Declared against the corrected order by one person and confirmed by another.
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         ActAs(Supervisor, AgencyA);
-        var stale = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(read.ScopeVersion))));
-        Assert.Equal("court-order.scope.stale", stale.Code);
         await Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse((await GetAsync(logged.Id)).ScopeVersion)));
 
-        // And after the confirmation, the same correction takes it back.
+        // After the confirmation the same kind of correction opens it again; the day it became final does not.
         ActAs(UserA, AgencyA);
         await Send(new UpdateCourtOrderCommand(
-            logged.Id, null, Court, CauseNumber, "Example", null, null, SubjectName, new DateOnly(1990, 4, 12), null, false, null));
+            logged.Id, null, Court, CauseNumber, "Example", null, Today, "Someone Else", new DateOnly(1990, 4, 12), null, false, null));
+        Assert.Equal(CourtOrders.Confirmed, (await GetAsync(logged.Id)).Status);
+        await Send(new UpdateCourtOrderCommand(
+            logged.Id, null, Court, CauseNumber, "Example", null, Today, SubjectName, new DateOnly(1990, 4, 12), null, false, null));
         var back = await GetAsync(logged.Id);
-        Assert.Equal(CourtOrders.Scoped, back.Status);
+        Assert.Equal(CourtOrders.Received, back.Status);
         Assert.Null(back.Confirmed);
     }
 
