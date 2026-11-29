@@ -426,18 +426,22 @@ public sealed class RebuildReadModelsHandler
         {
             if (readRevisions.TryGetValue(now.Id, out var read) && read == new RecordRevision(now.Version, now.ContentVersion))
                 continue;
-            keysWrittenAgain = true;
             try
             {
-                await SettleMatchKeysAsync(now.Id, cancellationToken);
+                keysWrittenAgain |= await SettleMatchKeysAsync(now.Id, cancellationToken);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException)
+            catch (NameMatchKeysUnsettledException ex)
             {
+                // Only the sync's own "the name keeps moving" lets the rebuild go on to the next name. Any other
+                // failure (the database out of reach) is not about this name, and ends the rebuild here as it would
+                // anywhere else.
+                keysWrittenAgain = true;
                 (unsettled ??= []).Add(ex);
             }
         }
         // A duplicate scan that ran since step 2a asked for a full one read the keys this step has just replaced, and
-        // a pair it queued from them would stay queued, so the next scan looks at every name once more.
+        // a pair it queued from them would stay queued, so the next scan looks at every name once more. Not for a
+        // name whose keys were right already (one that was only locked, say).
         if (keysWrittenAgain)
             await NameDuplicateScanRequests.RequestFullScanNowAsync(_db, jid, cancellationToken);
         if (unsettled is not null)
@@ -475,18 +479,25 @@ public sealed class RebuildReadModelsHandler
     /// several attempts; a name still being saved after that throws, and the rebuild, once it has settled the other
     /// names, fails and says so rather than leave keys nothing would correct).
     /// </summary>
-    private async Task SettleMatchKeysAsync(Guid nameId, CancellationToken cancellationToken)
+    /// <returns>Whether any of the syncs wrote the name's keys.</returns>
+    private async Task<bool> SettleMatchKeysAsync(Guid nameId, CancellationToken cancellationToken)
     {
+        var wrote = false;
         for (var round = 1; ; round++)
         {
             try
             {
-                await NameMatchKeyReadModelSync.SyncAsync(_db, nameId, cancellationToken);
-                return;
+                return await NameMatchKeyReadModelSync.SyncAsync(_db, nameId, cancellationToken) || wrote;
             }
-            catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException && round < MaxAddAttempts)
+            catch (NameMatchKeysUnsettledException) when (round < MaxAddAttempts)
             {
-                // The name moved during every attempt of this round. Again, from the name as it stands now.
+                // The name moved during every attempt of this round, each of which wrote its keys. Again, from the
+                // name as it stands now.
+                wrote = true;
+            }
+            catch (DbUpdateException) when (round < MaxAddAttempts)
+            {
+                // Its last attempt lost to another writer of the set, and wrote nothing. Again.
             }
         }
     }

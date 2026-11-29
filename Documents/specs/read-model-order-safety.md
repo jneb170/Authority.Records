@@ -170,7 +170,13 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
           the rebuild only after every other name has had its turn (in the order of their ids), and when the step
           wrote any name's keys again the rebuild asks for the full duplicate scan once more, stored at once: a scan
           that finished since the first request read the keys just replaced, and wrote over that request (second
-          independent review, two nits). Two tests.
+          independent review, two nits). Two tests. Only the sync's own "the name keeps moving"
+          (`NameMatchKeysUnsettledException`) lets the rebuild go on to the next name: any other failure, such as the
+          database out of reach, ends it at once, as before; and a name whose keys were right already (one only
+          locked meanwhile) asks for no second scan (self-review of that fix). Two tests.
+        - Known and older, not closed here (same self-review): a full-scan request made in the instant a duplicate
+          scan is finishing can be written over by that scan's last save, which compares the count of requests
+          before it saves (`ScanNameDuplicatesHandler`). The next scan is then not a full one. For the Names track.
         - A case's row was not written again when a merge, an unmerge or a relink moved an arrest's person or a
           filing's defendant (`NameLinkMovedDomainEvent` is the only event of that), though a filing covers the
           arrests of its defendant: the case stayed in or out of "To file" until its next event. The case projection

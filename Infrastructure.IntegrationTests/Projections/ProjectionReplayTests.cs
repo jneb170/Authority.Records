@@ -1100,6 +1100,39 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
+    public async Task A_failure_that_is_not_a_name_being_saved_ends_the_rebuilds_last_step_at_once(string database)
+    {
+        Start(database);
+        var name = NewName("Rebuilt");
+        await SaveAsync(db => db.Names.Add(name));
+
+        // The name is renamed while the rebuild adds the keys, so the rebuild looks at its keys again at the end.
+        // That read fails as it does when the database is out of reach. This is not a name that keeps moving: the
+        // rebuild does not run the sync again, nor go on to other names, and reports the failure as it is.
+        var readsAfterTheFailure = 0;
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
+            async () =>
+            {
+                await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Okafor"));
+                _beforeReadModelRead.Arm(IsReadOfANamesKeys, () =>
+                {
+                    _beforeReadModelRead.Arm(IsReadOfANamesKeys, () => { readsAfterTheFailure++; return Task.CompletedTask; });
+                    throw new InvalidOperationException("The database is out of reach.");
+                });
+            });
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RebuildAsync);
+
+        Assert.Equal("The database is out of reach.", failure.Message);
+        Assert.Equal(0, readsAfterTheFailure);
+
+        static bool IsReadOfANamesKeys(string command) =>
+            command.Contains("FROM \"NameMatchKeyReadModels\"") && command.Contains("\"NameId\" = ");
+    }
+
+    [Theory, MemberData(nameof(Databases))]
     public async Task A_duplicate_scan_that_finished_before_the_rebuild_settled_a_names_keys_is_asked_for_again(string database)
     {
         Start(database);
@@ -1131,6 +1164,41 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.True(_beforeReadModelRead.Fired, "a scan finished between the rebuild's request and its last step");
         // The next scan looks at every name again, with the keys as the rebuild left them.
         Assert.Null(await ReadAsync(db => db.NameDuplicateScanStates
+            .Where(s => s.JurisdictionId == _jurisdictionId).Select(s => s.LastScanStartedAtUtc).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_name_only_locked_while_the_rebuild_ran_does_not_ask_for_a_second_full_scan(string database)
+    {
+        Start(database);
+        var name = NewName("Rebuilt");
+        var scanned = NameDuplicateScanState.For(_jurisdictionId);
+        scanned.Completed(DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(-1), namesScanned: 1, pairsFound: 0, pairsClosed: 0);
+        await SaveAsync(db => { db.Names.Add(name); db.NameDuplicateScanStates.Add(scanned); });
+
+        // As above, but the name is only locked while the rebuild adds its keys: the lock moves the name's version,
+        // so the rebuild looks at its keys again at the end, finds them right and writes nothing. The scan that
+        // finished in between read the keys as they still are, and is not made to run over every name again.
+        var scanStartedAtUtc = DateTime.UtcNow;
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
+            async () =>
+            {
+                await SaveAsync(async db => (await db.Names.SingleAsync(n => n.Id == name.Id)).AcquireLock(Context, LockTimeout));
+                _beforeReadModelRead.Arm(
+                    command => command.Contains("FROM \"NameMatchKeyReadModels\"") && command.Contains("\"NameId\" = "),
+                    () => SaveAsync(async db =>
+                    {
+                        var state = await db.NameDuplicateScanStates.SingleAsync(s => s.JurisdictionId == _jurisdictionId);
+                        Assert.Null(state.LastScanStartedAtUtc);
+                        state.Completed(scanStartedAtUtc, DateTime.UtcNow, namesScanned: 1, pairsFound: 0, pairsClosed: 0);
+                    }));
+            });
+        await RebuildAsync();
+
+        Assert.True(_beforeReadModelRead.Fired, "the rebuild looked at the locked name's keys again, after a scan had finished");
+        Assert.NotNull(await ReadAsync(db => db.NameDuplicateScanStates
             .Where(s => s.JurisdictionId == _jurisdictionId).Select(s => s.LastScanStartedAtUtc).SingleAsync()));
     }
 

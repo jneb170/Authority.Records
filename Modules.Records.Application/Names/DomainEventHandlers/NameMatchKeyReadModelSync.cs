@@ -21,8 +21,11 @@ namespace Modules.Records.Application.Names.DomainEventHandlers;
 /// </summary>
 internal static class NameMatchKeyReadModelSync
 {
-    public static async Task SyncAsync(IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken)
+    /// <returns>Whether this sync wrote the name's keys (false when they already matched the name).</returns>
+    /// <exception cref="NameMatchKeysUnsettledException">The name was saved during every attempt.</exception>
+    public static async Task<bool> SyncAsync(IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken)
     {
+        var wrote = false;
         for (var attempt = 1; ; attempt++)
         {
             // Deleted ones included, so that their keys are removed. The jurisdiction filter stays on.
@@ -36,7 +39,7 @@ internal static class NameMatchKeyReadModelSync
             // A name this context cannot see is no evidence that it was deleted (names are never removed): its keys,
             // if any, are left as they are.
             if (name is null)
-                return;
+                return wrote;
 
             IReadOnlyList<NameMatchKeyReadModel> desired = [];
             if (!name.IsDeleted && !name.IsRetired)
@@ -68,6 +71,7 @@ internal static class NameMatchKeyReadModelSync
                         throw;
                     continue;
                 }
+                wrote = true;
             }
 
             // The second look: the keys come from the name, its aliases, its other dates of birth and its
@@ -78,12 +82,12 @@ internal static class NameMatchKeyReadModelSync
                 .Select(n => (RecordRevision?)new RecordRevision(n.Version, n.ContentVersion))
                 .FirstOrDefaultAsync(cancellationToken);
             if (current == new RecordRevision(name.Version, name.ContentVersion))
-                return;
+                return wrote;
             if (attempt >= RecordReadModelSync.MaxAttempts)
             {
                 // Still moving after the last attempt: fail, so the event is left to the outbox, whose later
                 // delivery writes the keys of the name as it stands then.
-                throw new InvalidOperationException(
+                throw new NameMatchKeysUnsettledException(
                     $"The name changed during each of {RecordReadModelSync.MaxAttempts} syncs of its match keys; its event is left to the outbox.");
             }
             Forget(db, existing, desired);
@@ -99,3 +103,10 @@ internal static class NameMatchKeyReadModelSync
     private static bool SameKeys(IReadOnlyCollection<NameMatchKeyReadModel> a, IReadOnlyCollection<NameMatchKeyReadModel> b) =>
         a.Count == b.Count && a.Select(k => k.Signature()).ToHashSet().SetEquals(b.Select(k => k.Signature()));
 }
+
+/// <summary>
+/// A sync of a name's match keys gave up because the name was saved during each of its attempts: the keys it wrote
+/// last may be older than the name. Its own type, so that a caller with no event to leave to the outbox (the
+/// read-model rebuild) can tell this from a failure of the database and run the sync again.
+/// </summary>
+internal sealed class NameMatchKeysUnsettledException(string message) : InvalidOperationException(message);
