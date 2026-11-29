@@ -615,7 +615,160 @@ public sealed class WarrantFlowTests : MasterIndexHarness
 
         await using (var db = CreateDb())
             Assert.True(await db.Warrants.IgnoreQueryFilters().Where(w => w.Id == created.Id).Select(w => w.SubjectIsJuvenile).SingleAsync());
+
+        // D20, settled with the Permissions track (1.3): a warrant is never hidden because its subject is a juvenile. A
+        // directive to apprehend must be enforceable by any officer, so 1.3's computed Juvenile restriction covers
+        // incidents, arrests and citations, never Warrant. Every reader with warrant.read and nothing juvenile sees it
+        // on every path, and no warrant DTO carries the flag.
+        foreach (var role in new[] { Officer, Dispatcher })
+        {
+            ActWith(role);
+            Assert.False(Assert.Single(await Send(new GetWarrantsForNameQuery(child))).Restricted);
+            Assert.NotNull(await Send(new GetWarrantByIdQuery(created.Id)));
+            Assert.Contains(created.Id, (await Send(new GetWarrantsPageQuery())).Items.Select(i => i.Id));
+            Assert.Equal(1, Assert.Single(await Send(new GetActiveWarrantsForNamesQuery([child]))).ActiveCount);
+        }
+        foreach (var dto in new[] { typeof(WarrantDto), typeof(WarrantListItemDto), typeof(WarrantOnNameDto), typeof(ActiveWarrantMarkerDto) })
+            Assert.DoesNotContain(dto.GetProperties(), p => p.Name.Contains("Juvenile", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // ---- PR 3 review: the access and audit findings ----
+
+    [Fact]
+    public async Task A_sealed_warrant_never_supersedes_an_unsealed_one_from_either_side()
+    {
+        await SetAgencySettingAsync(AgencyA, ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.Hidden);
+        var subject = await CreateNameAsync("Sample", "Superseded");
+        var earlier = await CreateWarrantAsync(subject);
+        var later = await CreateWarrantAsync(subject);
+        ActWith(RecordsClerk);
+        await Send(new SealWarrantCommand(later.Id, SealReason));
+        var superseded = new WarrantStatusInput(WarrantStatusKind.Superseded, AgencyToday(), AgencyToday(), WarrantSource.Clerk,
+            SupersededByWarrantId: later.Id);
+
+        // Unsealed, the earlier warrant would tell every officer a later warrant exists that they cannot see.
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new RecordWarrantStatusCommand(earlier.Id, superseded)));
+        Assert.Equal("warrant.supersede.sealed", refused.Code);
+
+        // Sealed as well, it may be superseded; it cannot then be unsealed while the later one stays sealed.
+        await Send(new SealWarrantCommand(earlier.Id, SealReason));
+        await Send(new RecordWarrantStatusCommand(earlier.Id, superseded));
+        refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UnsealWarrantCommand(earlier.Id)));
+        Assert.Equal("warrant.unseal.superseded-by-sealed", refused.Code);
+
+        // From the other side: a warrant that supersedes an unsealed one cannot be sealed.
+        var first = await CreateWarrantAsync(subject);
+        var second = await CreateWarrantAsync(subject);
+        ActWith(RecordsClerk);
+        await Send(new RecordWarrantStatusCommand(first.Id, superseded with { SupersededByWarrantId = second.Id }));
+        refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SealWarrantCommand(second.Id, SealReason)));
+        Assert.Equal("warrant.seal.supersedes-unsealed", refused.Code);
+
+        // An officer sees the superseded warrant without any trace of a sealed one.
         ActWith(Officer);
-        Assert.Single(await Send(new GetWarrantsForNameQuery(child)));
+        Assert.Equal(second.Id, (await Send(new GetWarrantByIdQuery(first.Id)))!.History.StatusEntries.Single().SupersededBy!.Id);
+        Assert.DoesNotContain(await Send(new GetWarrantsForNameQuery(subject)), w => w.Id == earlier.Id || w.Id == later.Id);
+    }
+
+    [Fact]
+    public async Task Closing_and_confirming_follow_D23_recall_or_write_serve_or_recall()
+    {
+        var subject = await CreateNameAsync("Sample", "Matrix");
+        var reader = new HashSet<string>(Officer.Where(p => p != Permissions.WarrantServe));
+        var writeWithoutRecall = new HashSet<string>(RecordsClerk.Where(p => p != Permissions.WarrantRecall));
+        var confirmation = new WarrantConfirmationInput(DateTime.UtcNow.AddMinutes(-5), WarrantConfirmedWith.Court, WarrantConfirmationOutcome.Confirmed);
+        WarrantStatusInput Closing(WarrantStatusKind kind) => new(kind, AgencyToday(), AgencyToday(), WarrantSource.Clerk);
+
+        var first = await CreateWarrantAsync(subject);
+        ActWith(reader);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RecordWarrantConfirmationCommand(first.Id, confirmation)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RecordWarrantStatusCommand(first.Id, Closing(WarrantStatusKind.Recalled))));
+
+        // The dispatcher confirms a hit with the court, and holds recall, not serve.
+        ActWith(Dispatcher);
+        await Send(new RecordWarrantConfirmationCommand(first.Id, confirmation));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RecordWarrantStatusCommand(first.Id, Closing(WarrantStatusKind.Expired))));
+
+        // An edited role with write and no recall still closes warrants of every kind.
+        ActWith(writeWithoutRecall);
+        await Send(new RecordWarrantStatusCommand(first.Id, Closing(WarrantStatusKind.Quashed)));
+        var second = await CreateWarrantAsync(subject);
+        ActWith(writeWithoutRecall);
+        await Send(new RecordWarrantStatusCommand(second.Id, Closing(WarrantStatusKind.Expired)));
+        Assert.Equal(WarrantStatus.Expired, (await Send(new GetWarrantByIdQuery(second.Id)))!.Status);
+    }
+
+    [Fact]
+    public async Task Withdrawing_a_validation_needs_the_validate_permission()
+    {
+        var created = await CreateWarrantAsync(await CreateNameAsync("Sample", "Validated"));
+        ActWith(RecordsClerk);
+        var validation = await Send(new RecordWarrantValidationCommand(created.Id,
+            new(AgencyToday(), WarrantValidationContact.Court, WarrantValidationOutcome.NoLongerValid, Note: "Clerk says recalled")));
+        var options = await Send(new GetWarrantOptionsQuery());
+        var attempt = await Send(new RecordWarrantServiceAttemptCommand(created.Id,
+            new(DateTime.UtcNow.AddHours(-1), options.AttemptResults.First().Id, ByText: "Ofc. Sample")));
+
+        ActWith(new HashSet<string>(RecordsClerk.Where(p => p != Permissions.WarrantValidate)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new WithdrawWarrantEntryCommand(created.Id, WarrantHistoryKind.Validation, validation, "Wrong warrant")));
+        await Send(new WithdrawWarrantEntryCommand(created.Id, WarrantHistoryKind.ServiceAttempt, attempt, "Wrong warrant"));
+
+        ActWith(RecordsClerk);
+        await Send(new WithdrawWarrantEntryCommand(created.Id, WarrantHistoryKind.Validation, validation, "Wrong warrant"));
+        Assert.DoesNotContain(WarrantAttention.FoundNoLongerValid, (await Send(new GetWarrantByIdQuery(created.Id)))!.Attention);
+    }
+
+    [Fact]
+    public async Task The_audit_row_says_what_was_recorded_without_its_text_or_a_sealed_warrants_links()
+    {
+        var subject = await CreateNameAsync("Sample", "Coded");
+        var open = await CreateWarrantAsync(subject);
+        var sealedOne = await CreateWarrantAsync(subject);
+        ActWith(RecordsClerk);
+        await Send(new RecordWarrantStatusCommand(open.Id, new(WarrantStatusKind.Cancelled, AgencyToday(), AgencyToday(), WarrantSource.Clerk,
+            WarrantCancelReason.Duplicate, Note: "Same as the Elm Street warrant")));
+        await Send(new SealWarrantCommand(sealedOne.Id, SealReason));
+        var arrest = await ArrestAsync(subject, finalized: true);
+        await Send(new RecordWarrantServiceCommand(sealedOne.Id, ByArrest(arrest)));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AggregateId == open.Id || a.AggregateId == sealedOne.Id)
+            .Select(a => new { a.AggregateId, a.Message, a.Payload })
+            .ToListAsync();
+        Assert.Contains(rows, r => r.AggregateId == open.Id && r.Message == "Warrant closing entry recorded: cancelled, duplicate.");
+        Assert.Contains(rows, r => r.AggregateId == sealedOne.Id && r.Message == "Warrant service recorded: arrested.");
+        Assert.DoesNotContain(rows, r => (r.Message + r.Payload).Contains("Elm"));
+        Assert.DoesNotContain(rows, r => r.AggregateId == sealedOne.Id && (r.Payload ?? "").Contains(arrest.ToString()));
+    }
+
+    [Fact]
+    public async Task An_attempts_location_is_shown_only_to_a_reader_of_locations()
+    {
+        var created = await CreateWarrantAsync(await CreateNameAsync("Sample", "Tried"));
+        var location = await CreateLocationAsync("Elm St");
+        ActWith(Officer);
+        var options = await Send(new GetWarrantOptionsQuery());
+        await Send(new RecordWarrantServiceAttemptCommand(created.Id,
+            new(DateTime.UtcNow.AddHours(-1), options.AttemptResults.First().Id, ByText: "Ofc. Sample", LocationId: location)));
+
+        Assert.Equal(location, Assert.Single((await Send(new GetWarrantByIdQuery(created.Id)))!.History.Attempts).LocationId);
+        ActWith(new HashSet<string>(Officer.Where(p => p != Permissions.LocationRead)));
+        Assert.Null(Assert.Single((await Send(new GetWarrantByIdQuery(created.Id)))!.History.Attempts).LocationId);
+    }
+
+    [Fact]
+    public async Task A_deceased_subject_whose_name_was_deleted_is_on_the_worklist_as_on_the_warrant()
+    {
+        var subject = await CreateNameAsync("Sample", "Deceased");
+        var created = await CreateWarrantAsync(subject);
+        await using (var db = CreateDb())
+            await db.Names.IgnoreQueryFilters().Where(n => n.Id == subject)
+                .ExecuteUpdateAsync(n => n.SetProperty(x => x.DeceasedDate, DateTime.UtcNow.Date.AddDays(-3)).SetProperty(x => x.IsDeleted, true));
+
+        ActWith(RecordsClerk);
+        Assert.Contains(WarrantAttention.SubjectDeceased, (await Send(new GetWarrantByIdQuery(created.Id)))!.Attention);
+        Assert.Contains(created.Id, (await Send(new GetWarrantsPageQuery(NeedsAttentionOnly: true))).Items.Select(i => i.Id));
     }
 }

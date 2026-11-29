@@ -36,8 +36,18 @@ public sealed record WarrantSoftDeletedDomainEvent(Guid WarrantId, Guid DeletedB
 public sealed record WarrantRestoredDomainEvent(Guid WarrantId, Guid RestoredByUserId) : DomainEvent;
 
 /// <summary>
-/// An entry of the warrant's history was recorded or withdrawn (PR 3): its kind and id only, never its text, so the audit
-/// trail reads "Warrant service recorded."
+/// An entry of the warrant's history was recorded or withdrawn (PR 3). It carries the entry's coded facts, never its
+/// text, so the audit trail can tell a recall from a cancellation: <see cref="Outcome"/> is the closing kind, the service
+/// method, the confirmation's or validation's outcome or the state file entry's kind; <see cref="Qualifier"/> is the
+/// cancellation's reason, whom a confirmation was made with or whom a validation contacted (enum names both). The ids of
+/// the arrest that served it and of the warrant that supersedes it are left out when the warrant is sealed (D21), as every
+/// warrant event leaves out what ties a sealed warrant to a person or case. A withdrawal carries the kind and id only.
 /// </summary>
 public sealed record WarrantHistoryRecordedDomainEvent(
-    Guid WarrantId, WarrantHistoryKind Kind, Guid EntryId, WarrantHistoryAction Action, Guid ChangedByUserId) : DomainEvent;
+    Guid WarrantId, WarrantHistoryKind Kind, Guid EntryId, WarrantHistoryAction Action, Guid ChangedByUserId,
+    string? Outcome = null,
+    string? Qualifier = null,
+    bool LateRecall = false,
+    Guid? ArrestId = null,
+    Guid? SupersededByWarrantId = null,
+    Guid? AttemptResultId = null) : DomainEvent;

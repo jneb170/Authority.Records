@@ -17,12 +17,16 @@ namespace Modules.Records.Application.Warrants.Commands;
 // A warrant's history (roadmap 1.16, PR 3). None of these waits on the edit lock (D26). Each entry's text can name a
 // person or a place, so its input is omitted from the audit criteria; the change row names the entry kind only.
 
-/// <summary>Records a confirmation before service (D31), with the court, clerk, dispatch or the state file.</summary>
-[RequiresPermission(Permissions.WarrantServe)]
+/// <summary>
+/// Records a confirmation before service (D31), with the court, clerk, dispatch or the state file: with
+/// <see cref="Permissions.WarrantServe"/> or <see cref="Permissions.WarrantRecall"/> (D23; a dispatcher confirms hits and
+/// holds recall, not serve), checked in the handler because an attribute names one permission.
+/// </summary>
+[RequiresPermission(Permissions.WarrantRead)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record RecordWarrantConfirmationCommand(
     Guid WarrantId,
-    [property: AuditRedact(AuditMask.Omit)] WarrantConfirmationInput Input) : IRequest<Guid>
+    [property: AuditRedact(AuditMask.Omit)] WarrantConfirmationInput Input) : IRequest<Guid>, IRateLimitedCommand
 {
     public override string ToString() => $"{nameof(RecordWarrantConfirmationCommand)} {{ WarrantId = {WarrantId} }}";
 }
@@ -42,7 +46,7 @@ public sealed record RecordWarrantServiceAttemptCommand(
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record RecordWarrantLocateCommand(
     Guid WarrantId,
-    [property: AuditRedact(AuditMask.Omit)] WarrantLocateInput Input) : IRequest<Guid>
+    [property: AuditRedact(AuditMask.Omit)] WarrantLocateInput Input) : IRequest<Guid>, IRateLimitedCommand
 {
     public override string ToString() => $"{nameof(RecordWarrantLocateCommand)} {{ WarrantId = {WarrantId} }}";
 }
@@ -55,20 +59,21 @@ public sealed record RecordWarrantLocateCommand(
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record RecordWarrantServiceCommand(
     Guid WarrantId,
-    [property: AuditRedact(AuditMask.Omit)] WarrantServiceInput Input) : IRequest<Guid>
+    [property: AuditRedact(AuditMask.Omit)] WarrantServiceInput Input) : IRequest<Guid>, IRateLimitedCommand
 {
     public override string ToString() => $"{nameof(RecordWarrantServiceCommand)} {{ WarrantId = {WarrantId} }}";
 }
 
 /// <summary>
-/// Records a closing entry (D5): a recall or quash with <see cref="Permissions.WarrantRecall"/>, any other kind also
-/// with <see cref="Permissions.WarrantWrite"/> (checked in the handler).
+/// Records a closing entry (D5, D23): a recall or quash with <see cref="Permissions.WarrantRecall"/> or
+/// <see cref="Permissions.WarrantWrite"/>, any other kind with <see cref="Permissions.WarrantWrite"/>. Checked in the
+/// handler, before the warrant is looked up, because an attribute names one permission.
 /// </summary>
-[RequiresPermission(Permissions.WarrantRecall)]
+[RequiresPermission(Permissions.WarrantRead)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record RecordWarrantStatusCommand(
     Guid WarrantId,
-    [property: AuditRedact(AuditMask.Omit)] WarrantStatusInput Input) : IRequest<WarrantStatusResult>
+    [property: AuditRedact(AuditMask.Omit)] WarrantStatusInput Input) : IRequest<WarrantStatusResult>, IRateLimitedCommand
 {
     public override string ToString() => $"{nameof(RecordWarrantStatusCommand)} {{ WarrantId = {WarrantId}, Kind = {Input?.Kind} }}";
 }
@@ -81,7 +86,7 @@ public sealed record WarrantStatusResult(Guid EntryId, bool StateFileClearPendin
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record RecordWarrantSecondPartyCheckCommand(
     Guid WarrantId,
-    [property: AuditRedact(AuditMask.Omit)] string? Note = null) : IRequest<Guid>
+    [property: AuditRedact(AuditMask.Omit)] string? Note = null) : IRequest<Guid>, IRateLimitedCommand
 {
     public override string ToString() => $"{nameof(RecordWarrantSecondPartyCheckCommand)} {{ WarrantId = {WarrantId} }}";
 }
@@ -91,7 +96,7 @@ public sealed record RecordWarrantSecondPartyCheckCommand(
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record RecordWarrantValidationCommand(
     Guid WarrantId,
-    [property: AuditRedact(AuditMask.Omit)] WarrantValidationInput Input) : IRequest<Guid>
+    [property: AuditRedact(AuditMask.Omit)] WarrantValidationInput Input) : IRequest<Guid>, IRateLimitedCommand
 {
     public override string ToString() => $"{nameof(RecordWarrantValidationCommand)} {{ WarrantId = {WarrantId} }}";
 }
@@ -101,12 +106,16 @@ public sealed record RecordWarrantValidationCommand(
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record RecordWarrantStateFileEntryCommand(
     Guid WarrantId,
-    [property: AuditRedact(AuditMask.Omit)] WarrantStateFileEntryInput Input) : IRequest<Guid>
+    [property: AuditRedact(AuditMask.Omit)] WarrantStateFileEntryInput Input) : IRequest<Guid>, IRateLimitedCommand
 {
     public override string ToString() => $"{nameof(RecordWarrantStateFileEntryCommand)} {{ WarrantId = {WarrantId} }}";
 }
 
-/// <summary>Withdraws a history entry recorded in error, with a reason. A withdrawn service or closing reactivates the warrant.</summary>
+/// <summary>
+/// Withdraws a history entry recorded in error, with a reason. A withdrawn service or closing reactivates the warrant.
+/// Withdrawing a validation also needs <see cref="Permissions.WarrantValidate"/> (checked in the handler), since it can
+/// clear "do not act" and move the next validation's due date.
+/// </summary>
 [RequiresPermission(Permissions.WarrantWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record WithdrawWarrantEntryCommand(
@@ -200,6 +209,7 @@ public sealed class WarrantHistoryHandlers :
 
     public async Task<Guid> Handle(RecordWarrantConfirmationCommand request, CancellationToken cancellationToken)
     {
+        WarrantRules.EnsureAnyPermission(_user, Permissions.WarrantServe, Permissions.WarrantRecall);
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
         var id = warrant.RecordConfirmation(request.Input, _tenant.GetUserId(), DateTime.UtcNow);
         await _db.SaveChangesAsync(cancellationToken);
@@ -261,12 +271,25 @@ public sealed class WarrantHistoryHandlers :
 
     public async Task<WarrantStatusResult> Handle(RecordWarrantStatusCommand request, CancellationToken cancellationToken)
     {
-        if (request.Input.Kind is not (WarrantStatusKind.Recalled or WarrantStatusKind.Quashed))
+        // Before the lookup, so a caller who may not close a warrant learns nothing of it.
+        if (request.Input.Kind is WarrantStatusKind.Recalled or WarrantStatusKind.Quashed)
+            WarrantRules.EnsureAnyPermission(_user, Permissions.WarrantRecall, Permissions.WarrantWrite);
+        else
             WarrantRules.EnsurePermission(_user, Permissions.WarrantWrite);
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
-        if (request.Input.SupersededByWarrantId is { } laterId
-            && !await _db.Warrants.WhereVisibleTo(_db.Access).AnyAsync(w => w.Id == laterId, cancellationToken))
-            throw new InvalidOperationException(WarrantRules.NotFoundMessage);
+        if (request.Input.SupersededByWarrantId is { } laterId)
+        {
+            var laterIsSealed = await _db.Warrants.AsNoTracking().WhereVisibleTo(_db.Access)
+                .Where(w => w.Id == laterId)
+                .Select(w => (bool?)w.IsSealed)
+                .FirstOrDefaultAsync(cancellationToken)
+                ?? throw new InvalidOperationException(WarrantRules.NotFoundMessage);
+            // D21: an unsealed warrant superseded by a sealed one would tell every reader a later warrant exists that
+            // they cannot see. The caller can see the later warrant, so saying why tells them nothing new.
+            if (laterIsSealed && !warrant.IsSealed)
+                throw new DomainException("warrant.supersede.sealed",
+                    "The later warrant is sealed and this one is not. Seal this warrant first, or unseal the later one.");
+        }
 
         var agency = await WarrantAgency.ReadAsync(_db, warrant.AgencyId, cancellationToken);
         var id = warrant.RecordStatus(request.Input, _tenant.GetUserId(), agency.Today(DateTime.UtcNow));
@@ -304,6 +327,8 @@ public sealed class WarrantHistoryHandlers :
 
     public async Task Handle(WithdrawWarrantEntryCommand request, CancellationToken cancellationToken)
     {
+        if (request.Kind == WarrantHistoryKind.Validation)
+            WarrantRules.EnsurePermission(_user, Permissions.WarrantValidate);
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
         warrant.WithdrawEntry(request.Kind, request.EntryId, _tenant.GetUserId(), request.Reason);
         await _db.SaveChangesAsync(cancellationToken);

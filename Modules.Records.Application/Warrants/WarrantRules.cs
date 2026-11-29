@@ -38,6 +38,13 @@ internal static class WarrantRules
             throw new UnauthorizedAccessException(ForbiddenMessage);
     }
 
+    /// <summary>Refuses unless the caller holds one of the permissions (a request attribute names only one).</summary>
+    public static void EnsureAnyPermission(ICurrentUserContext user, params string[] permissions)
+    {
+        if (!permissions.Any(user.HasPermission))
+            throw new UnauthorizedAccessException(ForbiddenMessage);
+    }
+
     /// <summary>
     /// Checks the details against the agency's picklists, charge catalog and state, and resolves the subject to an active
     /// name (a merged name resolves to its survivor, as every name link does). A picklist value the warrant already holds

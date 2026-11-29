@@ -194,7 +194,9 @@ public sealed class GetWarrantsPageHandler : IRequestHandler<GetWarrantsPageQuer
             query = query.Where(StateClearPending);
         if (request.NeedsAttentionOnly)
         {
-            var names = _db.Names;
+            // The deceased flag is a protective read (D34, D36): deleted names count, as the presenter's flag reads them,
+            // so the worklist and the warrant agree.
+            var names = _db.Names.ReadToDecide(_db.Access);
             query = query.Where(w =>
                 w.StatusEntries.Any(s => s.WithdrawnAtUtc == null && s.IsLateRecall)
                 || (w.WarrantStatus == WarrantStatus.Active && (
@@ -388,7 +390,10 @@ public sealed class GetWarrantsForNameHandlers :
         for (var i = 0; i < MaxChain && frontier.Count > 0; i++)
         {
             var current = frontier;
+            // Read to decide (D36): only the mapping leaves this method, never a name, and a merged-away name counts
+            // whether or not it has since been deleted.
             var merged = await _db.Names.AsNoTracking()
+                .ReadToDecide(_db.Access)
                 .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId != null && current.Contains(n.MergedIntoNameId.Value))
                 .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value })
                 .ToListAsync(cancellationToken);

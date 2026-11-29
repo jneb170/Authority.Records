@@ -169,7 +169,8 @@ public sealed partial class Warrant
             Clean(input.WithWhom, WithWhomMaxLength, "Whom it was confirmed with"),
             Clean(input.Note, ShortNoteMaxLength, "The note"));
         _confirmations.Add(entry);
-        return Recorded(WarrantHistoryKind.Confirmation, entry.Id, userId);
+        return Recorded(WarrantHistoryKind.Confirmation, entry.Id, userId,
+            outcome: input.Outcome.ToString(), qualifier: input.With.ToString());
     }
 
     /// <summary>A service attempt (D16), while the warrant is active.</summary>
@@ -189,7 +190,7 @@ public sealed partial class Warrant
             Clean(input.AddressTried, PlaceMaxLength, "The address tried"), input.LocationId,
             Clean(input.Note, HistoryNoteMaxLength, "The note"));
         _serviceAttempts.Add(entry);
-        return Recorded(WarrantHistoryKind.ServiceAttempt, entry.Id, userId);
+        return Recorded(WarrantHistoryKind.ServiceAttempt, entry.Id, userId, attemptResultId: input.ResultId);
     }
 
     /// <summary>Another agency holds the person on this warrant (D33). The warrant stays active until pickup.</summary>
@@ -243,7 +244,7 @@ public sealed partial class Warrant
             Clean(input.Place, PlaceMaxLength, "The place of service"), input.ConfirmationId, note);
         _services.Add(entry);
         WarrantStatus = WarrantStatus.Served;
-        return Recorded(WarrantHistoryKind.Service, entry.Id, userId);
+        return Recorded(WarrantHistoryKind.Service, entry.Id, userId, outcome: input.Method.ToString(), arrestId: input.ArrestId);
     }
 
     /// <summary>
@@ -291,7 +292,8 @@ public sealed partial class Warrant
         _statusEntries.Add(entry);
         if (!lateRecall)
             WarrantStatus = StatusFor(input.Kind);
-        return Recorded(WarrantHistoryKind.Status, entry.Id, userId);
+        return Recorded(WarrantHistoryKind.Status, entry.Id, userId, outcome: input.Kind.ToString(),
+            qualifier: input.CancelReason?.ToString(), lateRecall: lateRecall, supersededByWarrantId: input.SupersededByWarrantId);
     }
 
     /// <summary>The second-party check (D17), by someone other than whoever entered or last changed what NCIC carries.</summary>
@@ -301,11 +303,14 @@ public sealed partial class Warrant
         EnsureActive("A second-party check");
         if (!KeepsStateFileEntry())
             throw Invalid("Another agency keeps this warrant's state file entry, so its check is theirs.");
-        var operatorUserId = _stateFileEntries
+        // The entry that stands in the state file: both whoever the entry names as its operator and whoever recorded it
+        // here are its makers, so neither may check it (an operator named by text, or a colleague named, hides no one).
+        var operative = _stateFileEntries
             .Where(e => !e.IsWithdrawn && e.Kind is WarrantStateFileEntryKind.Entered or WarrantStateFileEntryKind.Modified)
             .OrderBy(e => e.On).ThenBy(e => e.RecordedAtUtc)
-            .LastOrDefault()?.ByUserId;
-        if (userId == EnteredByUserId || userId == FactsLastEditedByUserId || (operatorUserId is { } op && op == userId))
+            .LastOrDefault();
+        if (userId == EnteredByUserId || userId == FactsLastEditedByUserId
+            || (operative is not null && (operative.ByUserId == userId || operative.RecordedByUserId == userId)))
             throw new DomainException("warrant.check.self",
                 "The second-party check is made by someone other than the person who entered or last changed the warrant.");
         if (StandingCheck() is not null)
@@ -336,7 +341,8 @@ public sealed partial class Warrant
             Clean(input.Contact, WithWhomMaxLength, "Whom was contacted"), Clean(input.Note, HistoryNoteMaxLength, "The note"));
         _validations.Add(entry);
         RecomputeValidationBase();
-        return Recorded(WarrantHistoryKind.Validation, entry.Id, userId);
+        return Recorded(WarrantHistoryKind.Validation, entry.Id, userId,
+            outcome: input.Outcome.ToString(), qualifier: input.ContactKind.ToString());
     }
 
     /// <summary>What a terminal operator did in the state file (D19), at any status. Sends nothing.</summary>
@@ -359,8 +365,12 @@ public sealed partial class Warrant
         var entry = new WarrantStateFileEntry(Id, userId, input.Kind, input.On, input.ByUserId, byText, number,
             Clean(input.Note, ShortNoteMaxLength, "The note"));
         _stateFileEntries.Add(entry);
+        // D17: a new entry or modification is a new record in the state file, so the check of the old one no longer
+        // stands, as after an edit of the facts.
+        if (input.Kind is WarrantStateFileEntryKind.Entered or WarrantStateFileEntryKind.Modified)
+            OnEntryFactsChanged(userId);
         RecomputeValidationBase();
-        return Recorded(WarrantHistoryKind.StateFileEntry, entry.Id, userId);
+        return Recorded(WarrantHistoryKind.StateFileEntry, entry.Id, userId, outcome: input.Kind.ToString());
     }
 
     // ---- Withdrawing ----
@@ -440,9 +450,15 @@ public sealed partial class Warrant
         _ => WarrantStatus.Cancelled,
     };
 
-    private Guid Recorded(WarrantHistoryKind kind, Guid entryId, Guid userId)
+    /// <summary>The event for a new entry: its coded facts, and its ids of other records only while the warrant is not sealed.</summary>
+    private Guid Recorded(WarrantHistoryKind kind, Guid entryId, Guid userId, string? outcome = null, string? qualifier = null,
+        bool lateRecall = false, Guid? arrestId = null, Guid? supersededByWarrantId = null, Guid? attemptResultId = null)
     {
-        AddDomainEvent(new WarrantHistoryRecordedDomainEvent(Id, kind, entryId, WarrantHistoryAction.Recorded, userId));
+        AddDomainEvent(new WarrantHistoryRecordedDomainEvent(Id, kind, entryId, WarrantHistoryAction.Recorded, userId,
+            outcome, qualifier, lateRecall,
+            ArrestId: IsSealed ? null : arrestId,
+            SupersededByWarrantId: IsSealed ? null : supersededByWarrantId,
+            AttemptResultId: attemptResultId));
         return entryId;
     }
 

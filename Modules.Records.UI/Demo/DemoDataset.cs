@@ -246,7 +246,7 @@ internal static partial class DemoDataset
     {
         try
         {
-            var disabled = DemoModules.Parse(sp.GetRequiredService<IConfiguration>()[DemoModules.ConfigKey]);
+            var disabled = DemoModules.Disabled(sp.GetRequiredService<IConfiguration>()[DemoModules.ConfigKey]);
             await DemoModules.ApplyAsync(sp.GetRequiredService<ISender>(), disabled, switchOff);
         }
         catch (Exception ex)

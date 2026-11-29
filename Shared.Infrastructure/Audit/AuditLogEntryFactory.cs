@@ -148,6 +148,31 @@ internal static partial class AuditLogEntryFactory
     private static string? Scrubbed(object? typed) =>
         typed is string text ? AuditCriteria.ScrubFreeText(text, TypedTextTokenizer) : typed?.ToString();
 
+    /// <summary>
+    /// A warrant history entry's coded facts as the row's description gives them (": recalled (late recall)",
+    /// ": still valid, with the court"), from the event's enum names only, never typed text.
+    /// </summary>
+    private static string WarrantHistoryFacts(WarrantHistoryRecordedDomainEvent history)
+    {
+        if (history.Outcome is null)
+            return string.Empty;
+        var text = ": " + WordsOf(history.Outcome);
+        if (history.Qualifier is { } qualifier)
+            text += history.Kind switch
+            {
+                Modules.Records.Domain.Warrants.WarrantHistoryKind.Confirmation => ", with " + WordsOf(qualifier),
+                Modules.Records.Domain.Warrants.WarrantHistoryKind.Validation => ", contact " + WordsOf(qualifier),
+                _ => ", " + WordsOf(qualifier),
+            };
+        if (history.LateRecall)
+            text += " (late recall)";
+        return text;
+    }
+
+    /// <summary>An enum name as words: "ReturnedUnserved" becomes "returned unserved".</summary>
+    private static string WordsOf(string name) =>
+        string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString()));
+
     /// <summary>The event as its row's payload, every typed-text property scrubbed as the message's is.</summary>
     public static string Payload(IDomainEvent domainEvent)
     {
@@ -776,7 +801,7 @@ internal static partial class AuditLogEntryFactory
                 };
                 var entryDone = warrantHistory.Action == Modules.Records.Domain.Warrants.WarrantHistoryAction.Withdrawn ? "withdrawn" : "recorded";
                 return new AuditLogMetadata("Information", "Warrant", $"{warrantHistory.Kind}{warrantHistory.Action}",
-                    $"Warrant {entryWord} {entryDone}.");
+                    $"Warrant {entryWord} {entryDone}{WarrantHistoryFacts(warrantHistory)}.");
             case WarrantSubjectMovedDomainEvent:
                 return new AuditLogMetadata("Information", "Warrant", "SubjectMoved",
                     "Warrant subject moved to another name by a name merge, unmerge or relink.");

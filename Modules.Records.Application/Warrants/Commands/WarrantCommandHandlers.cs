@@ -1,10 +1,12 @@
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.Warrants;
 
 namespace Modules.Records.Application.Warrants.Commands;
 
@@ -120,6 +122,15 @@ public sealed class SealWarrantHandlers : IRequestHandler<SealWarrantCommand>, I
     {
         WarrantRules.EnsurePermission(_user, Permissions.WarrantWrite);
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        // D21: an unsealed warrant superseded by this one would then tell every reader a later warrant exists that they
+        // cannot see. The caller holds warrant.confidential, so naming the reason tells them nothing new.
+        var supersedesUnsealed = await _db.Warrants.AsNoTracking()
+            .AnyAsync(w => !w.IsSealed && w.Id != warrant.Id && w.StatusEntries.Any(e =>
+                e.Kind == WarrantStatusKind.Superseded && e.SupersededByWarrantId == warrant.Id && e.WithdrawnAtUtc == null),
+                cancellationToken);
+        if (supersedesUnsealed && !warrant.IsSealed)
+            throw new DomainException("warrant.seal.supersedes-unsealed",
+                "This warrant supersedes a warrant that is not sealed. Seal that warrant first.");
         warrant.Seal(request.Reason, _modification);
         await _db.SaveChangesAsync(cancellationToken);
     }
@@ -128,6 +139,12 @@ public sealed class SealWarrantHandlers : IRequestHandler<SealWarrantCommand>, I
     {
         WarrantRules.EnsurePermission(_user, Permissions.WarrantWrite);
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
+        // The same rule from the other side: unsealed while the warrant that supersedes it stays sealed, it would show
+        // every reader a later warrant they cannot see.
+        if (warrant.IsSealed && warrant.StandingClosing() is { Kind: WarrantStatusKind.Superseded, SupersededByWarrantId: { } laterId }
+            && await _db.Warrants.AsNoTracking().AnyAsync(w => w.Id == laterId && w.IsSealed, cancellationToken))
+            throw new DomainException("warrant.unseal.superseded-by-sealed",
+                "The warrant that supersedes this one is sealed. Unseal that warrant first.");
         warrant.Unseal(_modification);
         await _db.SaveChangesAsync(cancellationToken);
     }

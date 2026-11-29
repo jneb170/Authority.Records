@@ -416,13 +416,13 @@ Modules.Records.Application.Incidents.Nibrs.Commands.RemoveTexasSexOffenseComman
 Modules.Records.Application.Warrants.Commands.AcquireWarrantLockCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.CreateWarrantCommand	Admin,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.LinkWarrantRecordsCommand	Admin,Records,Supervisor	warrants
-Modules.Records.Application.Warrants.Commands.RecordWarrantConfirmationCommand	Admin,Investigator,Officer,Records,Supervisor	warrants
+Modules.Records.Application.Warrants.Commands.RecordWarrantConfirmationCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.RecordWarrantLocateCommand	Admin,Investigator,Officer,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.RecordWarrantSecondPartyCheckCommand	Admin,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.RecordWarrantServiceAttemptCommand	Admin,Investigator,Officer,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.RecordWarrantServiceCommand	Admin,Investigator,Officer,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.RecordWarrantStateFileEntryCommand	Admin,Records,Supervisor	warrants
-Modules.Records.Application.Warrants.Commands.RecordWarrantStatusCommand	Admin,Dispatcher,Records,Supervisor	warrants
+Modules.Records.Application.Warrants.Commands.RecordWarrantStatusCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.RecordWarrantValidationCommand	Admin,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.ReleaseWarrantLockCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	warrants
 Modules.Records.Application.Warrants.Commands.RenewWarrantLockCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	warrants

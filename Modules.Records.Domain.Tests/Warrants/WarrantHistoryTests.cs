@@ -137,6 +137,45 @@ public sealed class WarrantHistoryTests
     }
 
     [Fact]
+    public void Whoever_recorded_the_state_file_entry_cannot_check_it_even_naming_someone_else_as_operator()
+    {
+        var warrant = Create();
+        var recorder = Guid.NewGuid();
+
+        // The recorder names the operator by text, or names a colleague: either way the entry is theirs.
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByText: "TCIC operator"), recorder, Today);
+        Assert.Throws<DomainException>(() => warrant.RecordSecondPartyCheck(recorder, null));
+
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Modified, Today, ByUserId: Officer), recorder, Today);
+        Assert.Throws<DomainException>(() => warrant.RecordSecondPartyCheck(recorder, null));
+        Assert.Throws<DomainException>(() => warrant.RecordSecondPartyCheck(Officer, null));
+
+        warrant.RecordSecondPartyCheck(Checker, null);
+        Assert.False(warrant.CheckPending());
+    }
+
+    [Fact]
+    public void A_new_state_file_entry_supersedes_the_standing_check()
+    {
+        var warrant = Create();
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByUserId: Officer), Officer, Today);
+        warrant.RecordSecondPartyCheck(Checker, null);
+        Assert.False(warrant.CheckPending());
+
+        // Cancelled and entered again by the person who checked the first entry: that check no longer stands, and the
+        // re-entry is theirs, so another person checks it.
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Cancelled, Today, ByUserId: Checker), Checker, Today);
+        Assert.False(warrant.CheckPending());
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByUserId: Checker), Checker, Today);
+        Assert.True(warrant.CheckPending());
+        Assert.NotNull(warrant.SecondPartyChecks.Single().SupersededAtUtc);
+        Assert.Throws<DomainException>(() => warrant.RecordSecondPartyCheck(Checker, null));
+
+        warrant.RecordSecondPartyCheck(Officer, null);
+        Assert.False(warrant.CheckPending());
+    }
+
+    [Fact]
     public void Another_agencys_warrant_has_no_check_or_validation_of_ours()
     {
         var warrant = Create(WarrantStateFileOwner.OtherAgency);

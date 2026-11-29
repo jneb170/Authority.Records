@@ -52,7 +52,7 @@ public static class PermissionCatalog
         new(Permissions.ProtectionOrderDelete, "Protection orders", "Delete and restore a protection order entered in error"),
         new(Permissions.WarrantRead, "Warrants", "View warrants, and the active warrants on a person's name record"),
         new(Permissions.WarrantServe, "Warrants", "Record a confirmation, a service attempt, a locate or the service of a warrant"),
-        new(Permissions.WarrantRecall, "Warrants", "Record that the court recalled or quashed a warrant"),
+        new(Permissions.WarrantRecall, "Warrants", "Record that the court recalled or quashed a warrant, and a confirmation with the court before service"),
         new(Permissions.WarrantWrite, "Warrants", "Enter and change warrants, close them and record their state file entries"),
         new(Permissions.WarrantValidate, "Warrants", "Record a warrant's second-party check and its validations"),
         new(Permissions.WarrantConfidential, "Warrants", "See and seal sealed warrants"),

@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -107,6 +108,11 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Single(warrants, w => w.StateFileOwner == Modules.Records.Domain.Warrants.WarrantStateFileOwner.OtherAgency);
         Assert.Equal(2, warrants.Count(w => w.WarrantStatus == Modules.Records.Domain.Warrants.WarrantStatus.Served));
         Assert.DoesNotContain(_host.Logs.Warnings, w => w.Contains("warrant", StringComparison.OrdinalIgnoreCase));
+
+        // Seeded with the module on, then switched off for the demo agency until its screens exist (DemoModules.WithoutScreens).
+        var module = await db.AgencyModules.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(m => m.AgencyId == warrants[0].AgencyId && m.ModuleKey == ModuleCatalog.Warrants);
+        Assert.False(module.IsEnabled);
     }
 
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>

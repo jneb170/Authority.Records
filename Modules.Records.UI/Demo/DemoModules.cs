@@ -15,6 +15,16 @@ internal static class DemoModules
     public const string ConfigKey = "Demo:DisabledModules";
 
     /// <summary>
+    /// Modules built on the server but with no screens yet: always switched off for the demo agency, whatever
+    /// <see cref="ConfigKey"/> says, so a visitor never meets a module they cannot use. Remove a key when its screens
+    /// merge. Warrants (roadmap 1.16) until its React screens (PR 5).
+    /// </summary>
+    public static readonly IReadOnlyList<string> WithoutScreens = [ModuleCatalog.Warrants];
+
+    /// <summary>The modules the demo agency has switched off: those configured, and those without screens.</summary>
+    public static IReadOnlyList<string> Disabled(string? value) => [.. Parse(value).Union(WithoutScreens, StringComparer.Ordinal)];
+
+    /// <summary>
     /// The configured keys. Throws for an unknown key or a core module, so a typo stops the demo from starting
     /// instead of silently leaving a module on.
     /// </summary>

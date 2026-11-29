@@ -22,6 +22,7 @@ internal sealed class WarrantPresenter
     private readonly DateOnly _today;
     private readonly WarrantAgency _agency;
     private readonly IReadOnlySet<Guid> _serviceNeedsReview;
+    private readonly bool _canReadLocations;
 
     private WarrantPresenter(
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
@@ -31,8 +32,10 @@ internal sealed class WarrantPresenter
         WarrantLinks links,
         DateOnly today,
         WarrantAgency agency,
-        IReadOnlySet<Guid> serviceNeedsReview)
+        IReadOnlySet<Guid> serviceNeedsReview,
+        bool canReadLocations)
     {
+        _canReadLocations = canReadLocations;
         _agency = agency;
         _serviceNeedsReview = serviceNeedsReview;
         _picklist = picklist;
@@ -99,7 +102,8 @@ internal sealed class WarrantPresenter
 
         var links = withLinks ? await WarrantLinks.LoadAsync(db, warrants, cancellationToken) : WarrantLinks.Empty;
         var needsReview = await ServiceNeedsReviewAsync(db, warrants, cancellationToken);
-        return new WarrantPresenter(picklist, charges, names, facts, links, agency.Today(nowUtc), agency, needsReview);
+        return new WarrantPresenter(picklist, charges, names, facts, links, agency.Today(nowUtc), agency, needsReview,
+            db.Access.CanReadLocations);
     }
 
     /// <summary>
@@ -303,7 +307,9 @@ internal sealed class WarrantPresenter
         w.Confirmations.OrderBy(c => c.ConfirmedAtUtc).Select(c => new WarrantConfirmationDto(
             c.Id, c.ConfirmedAtUtc, c.With, c.WithWhom, c.Outcome, c.Note, c.RecordedByUserId, c.RecordedAtUtc, WithdrawalOf(c))).ToList(),
         w.ServiceAttempts.OrderBy(a => a.AttemptedAtUtc).Select(a => new WarrantAttemptDto(
-            a.Id, a.AttemptedAtUtc, a.ResultId, Label(a.ResultId), a.ByUserId, a.ByText, a.AddressTried, a.LocationId, a.Note,
+            a.Id, a.AttemptedAtUtc, a.ResultId, Label(a.ResultId), a.ByUserId, a.ByText, a.AddressTried,
+            // A link to a location only for a caller who may read locations (D14), as every warrant link.
+            _canReadLocations ? a.LocationId : null, a.Note,
             a.RecordedByUserId, a.RecordedAtUtc, WithdrawalOf(a))).ToList(),
         w.Locates.OrderBy(l => l.RecordedAtUtc).Select(l => new WarrantLocateDto(
             l.Id, l.HoldingAgency, l.HeldSince, l.HoldingReference, l.Pickup, l.RecordedByUserId, l.RecordedAtUtc, WithdrawalOf(l))).ToList(),
