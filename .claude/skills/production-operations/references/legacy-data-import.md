@@ -100,8 +100,10 @@ original", never to a guess and never to blank.
 appearance on a report.
 
 - Normalise names, dates of birth and identifiers before comparing.
-- Auto-merge only on strong agreement: a matching state ID or driver licence number with
-  compatible name and date of birth, or exact name, date of birth and another identifier.
+- Link a legacy person to an existing one automatically only on strong agreement: a
+  matching state ID or driver licence number with compatible name and date of birth, or
+  exact name, date of birth and another identifier. The import links; it never merges two
+  records that already exist (specification, D11 and D12).
 - Queue probable matches for human review; do not merge on name and date of birth alone
   (twins, juniors, common names).
 - Keep every alias, prior address and identifier as history on the surviving record.
@@ -110,8 +112,8 @@ appearance on a report.
 - A wrong merge joins two people's histories and is far worse than a missed merge. When
   unsure, leave them separate and let records staff merge later.
 
-**Locations.** Parse and standardise addresses, geocode where possible, and keep the
-original text. Many legacy "addresses" are intersections, business names, mile markers or
+**Locations.** Parse and standardise addresses and keep the original text. Geocoding is not
+part of the import (specification, "Locations"); it can follow as its own pass. Many legacy "addresses" are intersections, business names, mile markers or
 "behind the school"; these become location records with the text preserved, not
 rejections.
 
@@ -198,8 +200,10 @@ Run at least two full rehearsals with reconciliation before the real one.
 3. Agency go or no-go against the agreed counts.
 4. Open the new system. Enter the gap's paper reports.
 5. Keep the old system available read-only for an agreed period, with named people who
-   may use it, and keep the final extract and staging database under retention as the
-   evidence of what was converted.
+   may use it. The agency keeps the final extract under its own retention; the product
+   keeps each file's hash, the counts and the outcomes as the evidence of what was
+   converted, and purges the staged copy after the retention the agency sets
+   (specification, D4 and D26).
 6. Record the conversion: date, extract hash, counts, exceptions, sign-off.
 
 Have a rollback decision point: if reconciliation fails on cutover day, the agency goes
