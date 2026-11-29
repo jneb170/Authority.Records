@@ -160,3 +160,65 @@ with enough demo data that it isn't empty.
 **Owns:** `web/src/features/nibrs/*`, `Modules.Records.UI/Demo/DemoNibrs.cs` (or a new demo file
 beside it), the test files for both, and one line each in `web/src/router.tsx`,
 `web/src/layout/navigation.tsx` and `scripts/demo-browser/a11y.js`.
+
+## Phase 2 briefs (from the audit, `Documents/ui-demo-audit-2026-11.md` in #417, and a specialist review of the home page)
+
+The specialist review, which drew on the records, investigations, analytics, permissions and UX
+skills, found that the home page should show **the work waiting for the person signed in**, not
+agency-wide counts, an agency activity feed or a pin map. Agency counts belong on an analytics page
+with defined measures, and the map belongs there too, after the showing. The owner agreed.
+
+## Brief E: the React home shows the work waiting, and the audit's small fixes (Sonnet 5.5, `medium`)
+
+**Do.**
+- **The home page** (`web/src/features/home/HomeScreen.tsx`):
+  - Remove the three "on the classic home page for now" placeholder sections (counts, recent
+    activity, the map), and their now-unused code.
+  - Keep the area tiles and the report review queues.
+  - Add a "Work waiting" block, shown only to holders of `case.read`, built from the existing
+    `GET /api/v1/cases/counts` (`CaseQueueCountsDto`: mine, my tasks, my overdue tasks, overdue,
+    unassigned, to screen, awaiting approval, returned requests, to file, stalled) and
+    `GET /api/v1/cases/my-tasks` (with a real row limit).
+  - Show each count as a link to its list, and hide a count of zero rather than showing a wall of
+    zeros. The React cases screens already call these routes (`web/src/features/cases/api.ts`):
+    reuse their queries.
+  - Do **not** read the record lists (`/incidents`, `/arrests`, `/citations`) to make counts: each
+    list read is audited as naming the records on its page (`Documents/specs/web-home.md`).
+  - Update the file's header comment and `Documents/specs/web-home.md` to say the three sections
+    were dropped from home by decision, and why (agency counts and the map go to a future analytics
+    page).
+- **Home's "New citation" card** goes to `/app/citations/new`. Check why it was left on the classic
+  route first, and say so in the PR.
+- **Sidebar** (`web/src/layout/navigation.tsx`): mark each entry that opens a classic page
+  ("Possible duplicate names", "Picklist items", "Charges", "Test data", and any other `href` entry)
+  with the external-link icon and a visually hidden "(classic view)". Brief D adds one line to this
+  file: whichever merges second takes master first.
+- **The arrest and citation screens:** their "Related records" links say they open the classic view.
+- **Tests:** Vitest for the work block (each count, zero hidden, no `case.read`, the links), the card
+  route and the sidebar markers. Also check whether `scripts/demo-browser/a11y.js` or the e2e tests
+  assert on the removed sections, and update them.
+
+**Owns:** `web/src/features/home/*`, `web/src/layout/navigation.tsx` (the markers; Brief D adds one
+route line), and the "Related records" labels in `web/src/features/{arrests,citations}/` (Brief B
+adds buttons there: whichever merges second takes master first). Also `Documents/specs/web-home.md`.
+
+## Brief F: demo visitors land on the React app (Opus 5.5, `xhigh`; starts after Brief E merges)
+
+**Do.**
+- Make "Explore the live demo" sign a visitor in and land them on `/app/` instead of the classic
+  home. Keep "Open the classic view" in the React sidebar.
+- Find where the demo sign-in sets its return URL (the classic login and demo endpoints in
+  `Modules.Records.UI`). Change only the demo visitor's landing:
+  - a deep link with its own `returnUrl`, a classic page or a React route, still goes where it
+    asked;
+  - a normal sign-in by a real account is unchanged.
+- It touches sign-in, so security-review it, and add tests for:
+  - the demo landing;
+  - a demo sign-in with a `returnUrl` (local only; no open redirect);
+  - an ordinary account's landing, unchanged.
+- Update the demo text that names the landing page, if any (the `run-demo` skill and
+  `scripts/demo-browser/check-deploy.js`, which signs in as a visitor after each deploy; it must
+  still pass).
+
+**Owns:** the demo sign-in endpoint and its tests, and `scripts/demo-browser/check-deploy.js` and
+`scripts/demo-browser/lib.js` if their expectations change.
