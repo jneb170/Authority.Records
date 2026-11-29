@@ -206,7 +206,9 @@ describe('the NIBRS work queue', () => {
     expect(screen.getByText(meta)).toBeInTheDocument();
   });
 
-  it('says a page past the end is empty, not the queue', async () => {
+  // The server reads a page past the end as the last page (ListPaging.ReadPageAsync), so an empty page with reports
+  // left happens only when reports leave the queue between its count and its read; it must not say the queue is empty.
+  it('says an empty page is empty, not the queue, while the count says reports remain', async () => {
     total = 3;
     mount({ page: 4 });
     expect(await screen.findByText('No reports on this page.')).toBeInTheDocument();

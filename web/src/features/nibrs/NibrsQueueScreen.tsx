@@ -130,6 +130,8 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
               rows={page?.items ?? []}
               rowKey={(i) => i.reportId}
               isLoading={isFetching}
+              // The server reads a page past the end as the last one, so this is only a page that emptied between the
+              // server's count and its read: never say the queue is empty while the count says otherwise.
               empty={page && page.totalCount > 0 ? 'No reports on this page.' : emptyText[view.tab]}
             />
             {page && (

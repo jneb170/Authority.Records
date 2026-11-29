@@ -1,14 +1,12 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.UI.Demo;
-using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
@@ -16,9 +14,10 @@ namespace Modules.Records.UI.Tests.Demo;
 
 /// <summary>
 /// The demo's NIBRS report states (roadmap 1.2 PR 9, <see cref="DemoNibrsReports"/>) through the real host: the first
-/// start fills the NIBRS work queue the React screen shows, every later start finds the states there and changes nothing,
-/// a database seeded before the step gets them on its next start, and a visitor's recorded deletion is kept. Its own
-/// seeded host, as the test removes and re-adds the states.
+/// start fills the NIBRS work queue the React screen shows, every later start (the demo seeder's path for a database
+/// seeded already, as after a manual deploy) finds the states there and changes nothing, a database seeded before the
+/// step gets them on its next start, a visitor's recorded deletion is kept, and an incident that no longer fits its story
+/// gets no state. Its own seeded host, as the test removes and re-adds the states.
 /// </summary>
 public sealed class DemoNibrsReportsTests(DemoDatasetSeedTests.SeededHost host) : IClassFixture<DemoDatasetSeedTests.SeededHost>
 {
@@ -51,14 +50,14 @@ public sealed class DemoNibrsReportsTests(DemoDatasetSeedTests.SeededHost host) 
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("NIBRS report state", StringComparison.Ordinal));
 
         // The next start finds them all and changes nothing: the same rows, the same change times.
-        await StartAgainAsync(jurisdictionId, agencyId);
+        await StartAgainAsync();
         Assert.Equal(first.Select(i => i.GetRawText()), (await QueueAsync(clerk)).Select(i => i.GetRawText()));
         Assert.Equal(4, (await StatesAsync()).Count);
 
         // A database seeded before the step (a manual deploy does not reset the demo) gets them on its next start.
         await InScopeAsync(db => db.NibrsReportStates.IgnoreQueryFilters().ExecuteDeleteAsync());
         Assert.Empty(await QueueAsync(clerk));
-        await StartAgainAsync(jurisdictionId, agencyId);
+        await StartAgainAsync();
         Assert.Equal(Seeded, Shape(await QueueAsync(clerk)));
         Assert.Equal(4, (await StatesAsync()).Count);
 
@@ -67,11 +66,24 @@ public sealed class DemoNibrsReportsTests(DemoDatasetSeedTests.SeededHost host) 
         var deletedOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
         var deletion = await clerk.PostAsync($"/api/v1/incidents/{trespass.GetProperty("sourceId").GetGuid()}/nibrs/deletion", new { deletedOn });
         Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
-        await StartAgainAsync(jurisdictionId, agencyId);
+        await StartAgainAsync();
         Assert.Equal(Seeded[..2], Shape(await QueueAsync(clerk)));
         Assert.Contains(("26-004421", NibrsReportStatus.Deleted), await StatesAsync());
+
+        // An incident a visitor changed so that it no longer fits its story gets no state: here the burglary and the
+        // trespass are voided, which neither the changed report nor the reclassified one allows.
+        await host.SetIncidentStatusAsync(await IncidentIdAsync("26-004512"), RecordStatus.Voided);
+        await host.SetIncidentStatusAsync(await IncidentIdAsync("26-004421"), RecordStatus.Voided);
+        await InScopeAsync(db => db.NibrsReportStates.IgnoreQueryFilters().ExecuteDeleteAsync());
+        await StartAgainAsync();
+        List<(string, NibrsReportStatus)> fitting = [("26-004102", NibrsReportStatus.Accepted), ("26-004530", NibrsReportStatus.ChangedSinceAcceptance)];
+        Assert.Equal(fitting, await StatesAsync());
+        Assert.Equal([Seeded[0]], Shape(await QueueAsync(clerk)));
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("NIBRS report state", StringComparison.Ordinal));
     }
+
+    private Task<Guid> IncidentIdAsync(string incidentNum) =>
+        InScopeAsync(db => db.Incidents.IgnoreQueryFilters().Where(i => i.IncidentNum == incidentNum).Select(i => i.Id).SingleAsync());
 
     private static async Task<List<JsonElement>> QueueAsync(Api.ApiClient client) =>
         (await JsonAsync(await client.GetAsync("/api/v1/nibrs/queue"))).GetProperty("items").EnumerateArray().ToList();
@@ -95,20 +107,12 @@ public sealed class DemoNibrsReportsTests(DemoDatasetSeedTests.SeededHost host) 
         return (jurisdiction.Id, agency.Id);
     }
 
-    /// <summary>The step as a later start runs it: in a scope signed in as the demo admin, as <c>DemoDataset.SeedAsync</c> does.</summary>
-    private async Task StartAgainAsync(Guid jurisdictionId, Guid agencyId)
-    {
-        using var scope = host.Services.CreateScope();
-        var sp = scope.ServiceProvider;
-        var admin = await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(DemoUserDefaults.AdminEmail)
-                    ?? throw new InvalidOperationException("The demo admin is missing.");
-        var principal = await sp.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(admin);
-        var hostAuth = (IHostEnvironmentAuthenticationStateProvider)sp.GetRequiredService<AuthenticationStateProvider>();
-        hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
-
-        var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoNibrsReportsTests));
-        await DemoNibrsReports.EnsureSafelyAsync(sp, sp.GetRequiredService<AppDbContext>(), jurisdictionId, agencyId, logger);
-    }
+    /// <summary>
+    /// The next start of the app: the demo seeder as <c>Program</c> runs it, which takes <c>DemoDataset.SeedAsync</c>'s
+    /// path for a database seeded already (a manual deploy) and runs every ensure step again.
+    /// </summary>
+    private Task StartAgainAsync() =>
+        DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoNibrsReportsTests)));
 
     private async Task<T> InScopeAsync<T>(Func<AppDbContext, Task<T>> work)
     {
