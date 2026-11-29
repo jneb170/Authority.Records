@@ -121,6 +121,55 @@ class Decide(unittest.TestCase):
         self.assertFalse(r.decide()[0])
 
 
+class MoreDecide(unittest.TestCase):
+    def test_any_needed_check_not_success_on_head_runs(self):
+        for name, state in (("Front end", FAIL), ("PostgreSQL smoke", SKIP), ("Accessibility crawl", ("in_progress", ""))):
+            head = all_gated(OK) | {name: state}
+            r = Repo({"head": head, "first": all_gated(OK)}, {}, ["web/src/a.ts", "Modules.Records.UI/x.cs"])
+            self.assertFalse(r.decide()[0], name)
+
+    def test_default_parent_lookup_uses_github_not_the_shallow_checkout(self):
+        calls = []
+        original = ms.gh_first_parent
+        ms.gh_first_parent = lambda repo, sha: calls.append((repo, sha)) or ("m0" if sha == "first" else None)
+        try:
+            checks = {"head": all_gated(OK), "first": all_gated(SKIP), "m0": all_gated(OK)}
+            r = Repo(checks, {}, ["x.cs"])
+            skip, why = ms.decide("o/r", run_git=r.git, checks=lambda s: checks.get(s, {}))
+        finally:
+            ms.gh_first_parent = original
+        self.assertTrue(skip, why)
+        self.assertEqual(calls, [("o/r", "first")])
+
+
+class Main(unittest.TestCase):
+    def _run(self, decider):
+        import os, tempfile
+        with tempfile.NamedTemporaryFile("r+", delete=False) as fh:
+            path = fh.name
+        old = os.environ.get("GITHUB_OUTPUT")
+        os.environ["GITHUB_OUTPUT"] = path
+        try:
+            self.assertEqual(ms.main(decider), 0)
+            return pathlib.Path(path).read_text()
+        finally:
+            if old is None:
+                del os.environ["GITHUB_OUTPUT"]
+            else:
+                os.environ["GITHUB_OUTPUT"] = old
+            os.unlink(path)
+
+    def test_writes_the_answer(self):
+        self.assertEqual(self._run(lambda repo: (True, "x")), "skip=true\n")
+
+    def test_an_error_fails_open_to_a_full_run(self):
+        import subprocess
+
+        def boom(repo):
+            raise subprocess.CalledProcessError(1, "gh")
+        self.assertEqual(self._run(boom), "skip=false\n")
+
+
 class PickLatest(unittest.TestCase):
     def test_highest_id_wins_whatever_the_order(self):
         runs = [{"id": 5, "name": "Accessibility crawl", "status": "completed", "conclusion": "skipped"},

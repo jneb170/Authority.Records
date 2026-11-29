@@ -144,9 +144,10 @@ policy.
 ## Always demo-ready
 
 Potential clients and employers may open the public demo at any time, for example from a
-LinkedIn profile, with no warning and nobody watching. So the demo must work and look
-presentable at every moment, even while the product is incomplete. This is a second rule
-for every item:
+LinkedIn profile, with no warning and nobody watching. So what the demo runs must work and
+look presentable, even while the product is incomplete. (Since 29 November 2026 nobody relies
+on it being current at every moment, so it deploys nightly rather than on every merge; see
+`Documents/dev-efficiency-plan.md`.) This is a second rule for every item:
 
 - **`master` is always demo-ready.** The demo deploys `master` nightly when it moved (or on demand).
   Unfinished features merge switched off for the demo agency (the "module switched off"
@@ -965,7 +966,7 @@ Not standard, each a small PR, each noticeable in a demo or to an officer.
 | 2.6 | Completeness checklist before submit | Fewer returned reports | Show required items, NIBRS findings and missing persons or offenses before submit | 1.1 |
 | 2.7 | Possible-duplicate warning on incident create | Two officers often write the same call | Warn on same location and overlapping time or same CFS number | none |
 | 2.8 | Hot-spot layer on the activity map | Analytics in the demo at little cost | A heat-map toggle on the existing Google map, aggregated server-side | none |
-| 2.9 | Maintenance banner and release notes | Every merge to master restarts the app today | Banner before a restart; "what's new" panel after | none |
+| 2.9 | Maintenance banner and release notes | Every deploy restarts the app (nightly, or one started by hand) | Banner before a restart; "what's new" panel after | none |
 
 ## Tier 3: Marketability multipliers
 

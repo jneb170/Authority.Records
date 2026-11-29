@@ -107,9 +107,13 @@ def gh_checks(repo: str, sha: str) -> Checks:
     return pick_latest([json.loads(line) for line in out.splitlines() if line.strip()])
 
 
-def first_parent(sha: str) -> str | None:
-    parents = git("rev-list", "--parents", "-n", "1", sha).split()[1:]
-    return parents[0] if parents else None
+def gh_first_parent(repo: str, sha: str) -> str | None:
+    """A commit's first parent, from GitHub: CI's checkouts are shallow (fetch-depth: 2), so git
+    cannot see past HEAD's parents."""
+    out = subprocess.check_output(
+        ["gh", "api", f"repos/{repo}/commits/{sha}", "--jq", ".parents[0].sha // \"\""], text=True
+    ).strip()
+    return out or None
 
 
 def parent_green(
@@ -146,9 +150,10 @@ def decide(
     repo: str,
     run_git: Callable[..., str] = git,
     checks: Callable[[str], Checks] | None = None,
-    parent: Callable[[str], str | None] = first_parent,
+    parent: Callable[[str], str | None] | None = None,
 ) -> tuple[bool, str]:
     checks = checks or (lambda sha: gh_checks(repo, sha))
+    parent = parent or (lambda sha: gh_first_parent(repo, sha))
     parents = run_git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
     if len(parents) != 2:
         return False, "HEAD is not a two-parent merge"
@@ -175,10 +180,10 @@ def decide(
     )
 
 
-def main() -> int:
+def main(decider: Callable[[str], tuple[bool, str]] = decide) -> int:
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     try:
-        skip, reason = decide(repo)
+        skip, reason = decider(repo)
     except (subprocess.CalledProcessError, OSError, ValueError) as exc:
         skip, reason = False, f"could not decide ({exc}); running the full suite"
     print(f"master-skip: {'skip' if skip else 'run'}: {reason}")

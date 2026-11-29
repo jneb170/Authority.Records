@@ -38,6 +38,8 @@ concurrency:
 jobs:
   decide:
     name: Did master move?
+    # A run started by hand from another branch does nothing: only master is tested and deployed.
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
