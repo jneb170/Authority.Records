@@ -41,9 +41,9 @@ public sealed class GetAgencyModulesHandler(IApplicationDbContext db, ITenantPro
             .Where(m => m.AgencyId == agencyId)
             .ToDictionaryAsync(m => m.ModuleKey, StringComparer.Ordinal, cancellationToken);
 
-        // As the resolver reads them: only a switchable module can be off.
+        // As the resolver reads them: only a switchable module can be off, and one never chosen takes its default.
         bool SwitchedOn(ModuleInfo module)
-            => !module.Switchable || !stored.TryGetValue(module.Key, out var row) || row.IsEnabled;
+            => module.IsSwitchedOn(stored.TryGetValue(module.Key, out var row) ? row.IsEnabled : null);
 
         var switchedOn = ModuleCatalog.All.ToDictionary(m => m.Key, SwitchedOn, StringComparer.Ordinal);
 

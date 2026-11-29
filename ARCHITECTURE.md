@@ -185,6 +185,12 @@ Entity
 - Issuing (`IssueReleaseCopyCommand`, `release.issue`) rebuilds the elements with the issuer's permissions and refuses anything undecided, unreadable to them, changed or newly protected; by default the issuer is not a preparer (`ReleaseIssueSeparation`). The PDF is drawn inside the command (`IReleaseCopyRenderer`, the 1.7 report document with a public header that names the agency, not a staff member) and stored as issued (`ReleaseCopyFile`, with its SHA-256), with the output log row (`RecordOutput.Release`) and the request's entry in one save. A withheld value never reaches the renderer.
 - Decisions keep a fingerprint of included content only; an element whose content or protection changed since it was decided is decided again. An element the law withholds, or one the preparer cannot read, has no value in a DTO; free text comes back as the preparer can already read it, for review, with the spans the copy will withhold marked. The copy is never the record: preparing it reads the incident and changes nothing.
 
+#### Legacy import (roadmap 3.2, `Entities/Import/`)
+- The staging half of the conversion of an agency's old records system (`Documents/specs/3.2-legacy-import.md`; slice 1 of its Progress list). Nothing here creates a record yet.
+- `ImportProject` is one legacy system of one agency; its `LegacySystem` name is the namespace of the old system's keys and never changes. `ImportExtract` is what was read from that system at one time (its `AsOfUtc` orders extracts whatever order files are uploaded in) and says, per source table, whether it holds the table in full or as a delta; a table's part may be several files. `ImportSourceFile` is one file: how it was read, its SHA-256, its counts, never its bytes.
+- `ImportStagedRow` (not an aggregate; key: file and row number) is a row exactly as the file had it, as a JSON array of text. It is written once and afterwards only emptied. `ImportExclusionRule` (a child of the project) keeps a matching row's content out of staging altogether: the row is staged with its position and the rule, and no content and no hash. `ImportColumnProfile` describes each column and keeps its values only for a column that repeats a few of them.
+- Events carry names of projects, tables and files, counts and hashes, never a staged value (`ImportDomainEvents.cs`).
+
 #### `Charge`
 - Reference-data aggregate used by incidents, arrests, and citations through explicit link records.
 - Tracks charge catalog fields such as `OffenseName`, `UcrCode`, `ChargeLevel`, `IsCitationEligible`, and activation state.
@@ -400,6 +406,12 @@ New code reads settings through `AgencySettings` (`ReadAsync`, then `Effective(k
 - The settings, picklists and roles (`IAgencyAudited`) file their audit rows under their own agency, not the actor's (`AppDbContext.ResolveAuditAgencyId`), so an agency set up by a jurisdiction admin has its own trail from the first row.
 - `DemoSeeder` applies the defaults to each other active agency of the demo jurisdiction with no state stored, so an agency set up on the demo survives the nightly reset of `app.db`.
 - The Agencies page (`Pages/Admin/Agencies.razor`) sets agencies up through `IAgencySetupService`; `/api/v1/agencies` serves the same requests.
+
+### Legacy import (`Import/`, roadmap 3.2)
+
+Slice 1 of `Documents/specs/3.2-legacy-import.md`: staging only. `Import/Intake/DelimitedTextReader` reads a delimited extract as a stream, row by row, hashing the bytes as received and decoding strictly (a byte-order mark wins over the declared encoding); it keeps what the file says and returns a malformed row as it is. `Import/Staging/ImportFileStager` writes the rows in batches, applies the project's exclusion rules before a row's content is written, profiles the columns in the same pass (`ColumnProfiler`) and records the file's hash; a file it cannot read ends `Failed` with no rows, and its failure message names lines and columns, never a value. `StagedRowEmptier` applies a rule added later to what is staged and computes the profile again. The requests are in `Import/ImportRequests.cs`: projects, extracts, staging and removing files, exclusion rules, a file's profile and a page of staged rows.
+
+Who may: `import.prepare` for everything but what staged rows say; `import.staged-data` (restricted access: Records by default, not Admin) for a page of staged rows and for the values in a profile; `import.load` is declared for the later slices. All three are in the `legacy-import` module, which is off until an agency switches it on. Every request of the area carries `IRefusedForDemoAccounts`, which `DemoRateLimitBehavior` refuses for a demo account before it looks at the request, so the public demo never takes a visitor's file. Limits are installation options (`ImportOptions`, the `Import` configuration section). There is no HTTP route or screen yet.
 
 ### Pipeline Behaviors (`Common/Behaviors/`)
 

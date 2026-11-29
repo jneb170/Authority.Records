@@ -55,4 +55,22 @@ public sealed class AgencyModuleTests
         Assert.Throws<ArgumentException>(() => AgencyModule.Create(Jurisdiction, Guid.Empty, "arrests"));
         Assert.Throws<ArgumentException>(() => AgencyModule.Create(Jurisdiction, Agency, new string('x', AgencyModule.ModuleKeyMaxLength + 1)));
     }
+
+    [Fact]
+    public void A_module_that_is_off_until_chosen_starts_off_and_switching_it_on_is_a_change()
+    {
+        // Legacy import (roadmap 3.2) is off until an agency switches it on: its first stored choice starts from off.
+        var module = AgencyModule.Create(Jurisdiction, Agency, "legacy-import", onUntilChosen: false);
+        Assert.False(module.IsEnabled);
+        Assert.Empty(module.DomainEvents);
+
+        // Limiting it to units switches nothing on by the way.
+        module.LimitToUnits([Guid.NewGuid()]);
+        Assert.False(module.IsEnabled);
+        module.ClearDomainEvents();
+
+        module.SetEnabled(true);
+        Assert.True(module.IsEnabled);
+        Assert.Single(module.DomainEvents); // so it reaches the audit trail
+    }
 }

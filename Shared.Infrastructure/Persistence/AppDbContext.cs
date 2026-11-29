@@ -15,6 +15,7 @@ using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Import;
 using Modules.Records.Domain.Entities.Organization;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Maintenance;
@@ -122,6 +123,11 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
     public DbSet<ReleaseCopyFile> ReleaseCopyFiles => Set<ReleaseCopyFile>();
+    public DbSet<ImportProject> ImportProjects => Set<ImportProject>();
+    public DbSet<ImportExtract> ImportExtracts => Set<ImportExtract>();
+    public DbSet<ImportSourceFile> ImportSourceFiles => Set<ImportSourceFile>();
+    public DbSet<ImportStagedRow> ImportStagedRows => Set<ImportStagedRow>();
+    public DbSet<ImportColumnProfile> ImportColumnProfiles => Set<ImportColumnProfile>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
     public DbSet<PropertyInvolvement> PropertyInvolvements => Set<PropertyInvolvement>();
@@ -1066,6 +1072,17 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<ReleaseCopyFile>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<ReleaseCopyFile>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // Staged legacy rows and their column profiles (roadmap 3.2): not AggregateRoots, so they get the
+        // jurisdiction and agency filters of the file they belong to by hand, named as theirs are.
+        modelBuilder.Entity<ImportStagedRow>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ImportStagedRow>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<ImportColumnProfile>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ImportColumnProfile>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // Who changed each incident report (roadmap 1.1): not an AggregateRoot, so it gets the jurisdiction and

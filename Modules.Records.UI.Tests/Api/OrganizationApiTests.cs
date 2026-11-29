@@ -456,7 +456,9 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
             var me = await JsonAsync(await outsideClient.GetAsync("/api/v1/auth/me"));
             var permissions = me.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()).ToList();
             // Limited to units, not switched off: the refusal stays forbidden and the module is not listed as off (1.3).
-            Assert.Empty(me.GetProperty("switchedOffModules").EnumerateArray());
+            // (Legacy import is listed for every agency that has not switched it on, roadmap 3.2.)
+            Assert.Equal([ModuleCatalog.LegacyImport],
+                me.GetProperty("switchedOffModules").EnumerateArray().Select(m => m.GetProperty("key").GetString()));
             Assert.DoesNotContain(Permissions.IncidentRead, permissions);
             Assert.DoesNotContain(Permissions.CaseRead, permissions); // cases depend on incidents
             Assert.Contains(Permissions.ArrestRead, permissions);

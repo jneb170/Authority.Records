@@ -1,8 +1,10 @@
 # Importing an agency's legacy records
 
-Nothing in this file is built yet. The design that implements it is
-`Documents/specs/3.2-legacy-import.md` (roadmap 3.2): read its Progress checklist for what
-exists, and where the two differ the specification wins. The only data-movement tool in the
+The design that implements this file is `Documents/specs/3.2-legacy-import.md` (roadmap
+3.2): read its Progress checklist for what exists, and where the two differ the
+specification wins. Built so far: staging (projects, extracts, files read verbatim into
+staging tables, exclusion rules at intake, column profiles). Mapping, dry runs and loading
+are not built. The only data-movement tool in the
 repository is `tools/Authority.Records.DataMigration`, which copied this application's own
 data from SQL Server to SQLite. This file is the approach for the different and harder job
 of loading another vendor's data.

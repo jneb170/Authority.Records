@@ -294,6 +294,46 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
             Handle(SampleCommand(), isDemo: true, options, () => { }, demoAccounts: [_demoUserId]));
     }
 
+    [Fact]
+    public async Task DemoUser_IsRefusedEveryLegacyImportRequest_ReadsIncluded()
+    {
+        // Roadmap 3.2: the public demo never takes a visitor's file, and shows no staged data either. Every request
+        // of the area carries the marker; the refusal comes before the request is measured or validated, so a
+        // stream in it is never touched.
+        var options = new DemoRateLimitOptions();
+        var importRequests = typeof(Modules.Records.Application.Import.IImportRequest).Assembly.GetTypes()
+            .Where(t => t.Namespace == "Modules.Records.Application.Import" && t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequest<>) || i == typeof(IRequest)))
+            .ToList();
+        Assert.True(importRequests.Count >= 10);
+        Assert.All(importRequests, t => Assert.True(typeof(IRefusedForDemoAccounts).IsAssignableFrom(t), $"{t.Name} is not refused for demo accounts."));
+
+        var nextCalled = false;
+        var stage = new Modules.Records.Application.Import.StageImportFileCommand(
+            Guid.NewGuid(), "Names", "names.csv", new ThrowingStream());
+        var ex = await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            RunBehavior<Modules.Records.Application.Import.StageImportFileCommand, Modules.Records.Application.Import.ImportFileDto>(
+                stage, null!, isDemo: true, options, () => nextCalled = true));
+        Assert.Contains("does not load legacy data", ex.Message);
+        Assert.False(nextCalled);
+
+        await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            RunBehavior<Modules.Records.Application.Import.GetImportProjectsQuery, IReadOnlyList<Modules.Records.Application.Import.ImportProjectDto>>(
+                new Modules.Records.Application.Import.GetImportProjectsQuery(), [], isDemo: true, options, () => nextCalled = true));
+        Assert.False(nextCalled);
+
+        // A real user is not touched by the behavior.
+        await RunBehavior<Modules.Records.Application.Import.GetImportProjectsQuery, IReadOnlyList<Modules.Records.Application.Import.ImportProjectDto>>(
+            new Modules.Records.Application.Import.GetImportProjectsQuery(), [], isDemo: false, options, () => nextCalled = true);
+        Assert.True(nextCalled);
+    }
+
+    /// <summary>A stream nobody may read: a refused request's file is never opened.</summary>
+    private sealed class ThrowingStream : MemoryStream
+    {
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("The file was read.");
+        public override long Length => throw new InvalidOperationException("The file was measured.");
+    }
+
     private static CreateIncidentCommand SampleCommand(string description = "test") =>
         new(new IncidentDetails { IncidentNum = "INC-1", LocalNum = "L-1", Description = description });
 

@@ -67,7 +67,8 @@ public sealed class ModuleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             // /auth/me says which modules are off, and why: cases is off because it needs incidents.
             var me = await (await clientB.GetAsync("/api/v1/auth/me")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
             var switchedOff = me.GetProperty("switchedOffModules").EnumerateArray().ToDictionary(m => m.GetProperty("key").GetString()!);
-            Assert.Equal([ModuleCatalog.Cases, ModuleCatalog.Incidents], switchedOff.Keys.Order(StringComparer.Ordinal));
+            // Legacy import (roadmap 3.2) is listed too: it is off until an agency switches it on.
+            Assert.Equal([ModuleCatalog.Cases, ModuleCatalog.Incidents, ModuleCatalog.LegacyImport], switchedOff.Keys.Order(StringComparer.Ordinal));
             Assert.Equal(JsonValueKind.Null, switchedOff[ModuleCatalog.Incidents].GetProperty("dependsOn").ValueKind);
             Assert.Equal(ModuleCatalog.Incidents, switchedOff[ModuleCatalog.Cases].GetProperty("dependsOn").GetString());
             Assert.Equal("Incidents", switchedOff[ModuleCatalog.Cases].GetProperty("dependsOnName").GetString());

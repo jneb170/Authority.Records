@@ -33,4 +33,9 @@
     <Compile Include="..\Modules.Records.Application.Tests\ReadModels\ReadModelRows.cs" Link="TestInfrastructure\ReadModelRows.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The legacy import's sample extracts (roadmap 3.2), read by the tests from the output folder. -->
+    <None Update="Import/SampleLegacy/*.csv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

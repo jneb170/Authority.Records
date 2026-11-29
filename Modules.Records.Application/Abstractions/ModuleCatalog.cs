@@ -10,13 +10,25 @@ namespace Modules.Records.Application.Abstractions;
 /// <param name="Switchable">False for a core module every other module needs, which stays on.</param>
 /// <param name="DependsOn">Modules it needs; switching one of them off switches this one off too.</param>
 /// <param name="Description">What it covers, in plain language.</param>
+/// <param name="OnByDefault">
+/// False for a module that is off until the agency switches it on (legacy import, which an agency uses once). Every
+/// other module is on until switched off.
+/// </param>
 public sealed record ModuleInfo(
     string Key,
     string Name,
     IReadOnlyList<string> Areas,
     bool Switchable,
     IReadOnlyList<string> DependsOn,
-    string Description);
+    string Description,
+    bool OnByDefault = true)
+{
+    /// <summary>
+    /// Whether the agency has the module switched on, given the choice it stored (null when it never chose). A core
+    /// module is always on.
+    /// </summary>
+    public bool IsSwitchedOn(bool? stored) => !Switchable || (stored ?? OnByDefault);
+}
 
 /// <summary>
 /// The fixed list of modules (roadmap 1.3, decision D5). Every agency permission belongs to exactly one module,
@@ -44,6 +56,7 @@ public static class ModuleCatalog
     public const string Administration = "administration";
     public const string Audit = "audit";
     public const string Release = "release";
+    public const string LegacyImport = "legacy-import";
 
     /// <summary>Every module, in the order the administrator sees them.</summary>
     public static readonly IReadOnlyList<ModuleInfo> All =
@@ -62,6 +75,7 @@ public static class ModuleCatalog
         new(Administration, "Administration", ["admin", "demo"], Switchable: false, [], "Users, roles, settings and reference data."),
         new(Audit, "Audit", ["audit"], Switchable: false, [], "The audit log."),
         new(Release, "Records release", ["release"], Switchable: true, [], "Public information requests, their deadlines and redacted release copies."),
+        new(LegacyImport, "Legacy import", ["import"], Switchable: true, [], "Loading the agency's records from its previous system. Off until the agency switches it on for its conversion.", OnByDefault: false),
     ];
 
     private static readonly IReadOnlyDictionary<string, ModuleInfo> ByKey =

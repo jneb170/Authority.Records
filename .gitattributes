@@ -11,6 +11,10 @@ deploy/aws/Caddyfile  text eol=lf
 deploy/aws/*.yml      text eol=lf
 deploy/aws/*.example  text eol=lf
 
+# The legacy import's sample extracts (roadmap 3.2) are test input, byte for byte: their CRLF line ends, and one
+# file's Windows-1252 bytes, are what the tests read.
+Infrastructure.IntegrationTests/Import/SampleLegacy/*.csv -text
+
 ###############################################################################
 # Set default behavior for command prompt diff.
 #

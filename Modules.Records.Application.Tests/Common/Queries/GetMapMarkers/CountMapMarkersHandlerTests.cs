@@ -264,6 +264,11 @@ public sealed class CountMapMarkersHandlerTests
         public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
         public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
         public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportProject> ImportProjects => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportExtract> ImportExtracts => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportSourceFile> ImportSourceFiles => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportStagedRow> ImportStagedRows => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportColumnProfile> ImportColumnProfiles => throw new NotImplementedException();
         public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
         public DbSet<NameReadModel>                 NameReadModels                 => throw new NotImplementedException();
         public DbSet<MugshotReadModel>              MugshotReadModels              => throw new NotImplementedException();
@@ -304,6 +309,12 @@ public sealed class CountMapMarkersHandlerTests
             // Unused here, and its JSON-converted values need the production mapping.
 
             modelBuilder.Ignore<NameProposedUpdate>();
+
+            // Unused here; their composite keys are in the production mapping (legacy import, roadmap 3.2).
+
+            modelBuilder.Ignore<Modules.Records.Domain.Entities.Import.ImportStagedRow>();
+
+            modelBuilder.Ignore<Modules.Records.Domain.Entities.Import.ImportColumnProfile>();
             modelBuilder.Entity<IncidentReadModel>().HasKey(x => x.Id);
             modelBuilder.Entity<ArrestReadModel>().HasKey(x => x.Id);
             modelBuilder.Entity<CitationReadModel>().HasKey(x => x.Id);

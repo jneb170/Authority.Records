@@ -37,6 +37,8 @@ public static class RolePermissions
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
         Permissions.AdminMaintenance, Permissions.AdminUsers, Permissions.AdminAgencies, Permissions.AdminRoles,
         Permissions.AdminOrg, Permissions.AuditRead,
+        // Legacy import (3.2): administration, though its module is off until an agency converts.
+        Permissions.ImportPrepare, Permissions.ImportLoad,
     ];
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ByRole =
@@ -55,7 +57,9 @@ public static class RolePermissions
             // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
                 Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
-                Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue]),
+                Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue,
+                // Legacy import (3.2): the records unit prepares a conversion and is who may read the raw staged rows.
+                Permissions.ImportPrepare, Permissions.ImportStagedData]),
             [RoleNames.Dispatcher] = Set(Reads),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
         };
@@ -82,7 +86,10 @@ public static class RolePermissions
         // A duty kept apart from administration (roadmap 1.19): preparing a public copy is the records unit's work.
         Permissions.ReleasePrepare,
         // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.
-        Permissions.ReleaseIssue);
+        Permissions.ReleaseIssue,
+        // Raw legacy extracts hold juvenile, sealed and sensitive records (roadmap 3.2, D25): read under a control
+        // of their own, apart from administration.
+        Permissions.ImportStagedData);
 
     /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)

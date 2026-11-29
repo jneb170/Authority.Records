@@ -54,6 +54,10 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         if (!_currentUser.IsDemoUser)
             return await next();
 
+        // Refused outright, before the request is measured or validated: the public demo never takes this.
+        if (request is IRefusedForDemoAccounts refused)
+            throw new DemoLimitExceededException(refused.DemoRefusal);
+
         EnforceWriteSize(request);
 
         if (request is IRateLimitedCommand)
