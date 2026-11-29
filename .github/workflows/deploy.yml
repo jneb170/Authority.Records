@@ -1,13 +1,25 @@
 name: Build & Deploy (AWS Lightsail)
 
 on:
+  # A push to master tests it (unless scripts/ci/master-skip.py finds the same tree already passed
+  # as a PR on top of a green master) but no longer deploys: the nightly run (nightly.yml) deploys
+  # master when it moved, and a manual run of this workflow deploys on demand (development
+  # efficiency plan, A5 and A6).
   push:
     branches: [ main, master ]
-  # Pull requests run only the build-and-test job, so a failing test blocks the
-  # merge as well as the deploy (issue #120).
+  # Pull requests run only the build-and-test jobs, so a failing test blocks the merge (issue
+  # #120). Draft PRs run only the Changes job: everything runs once the PR is marked ready
+  # (ready_for_review), as the Accessibility workflow does.
   pull_request:
     branches: [ main, master ]
-  workflow_dispatch:   # allow manual trigger from GitHub UI
+    types: [ opened, synchronize, reopened, ready_for_review ]
+  workflow_dispatch:   # tests and deploys master from the Actions tab
+  workflow_call:       # nightly.yml: test master in full, then deploy
+    inputs:
+      deploy:
+        description: Publish and deploy after the tests pass
+        type: boolean
+        default: false
 
 # Cancel superseded PR runs immediately; give each push/workflow_dispatch its own group
 # so a docs-only push can never evict a queued code push before it is built and tested.
@@ -30,23 +42,52 @@ jobs:
     name: Changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
     outputs:
       dotnet: ${{ steps.diff.outputs.dotnet }}
       web: ${{ steps.diff.outputs.web }}
       deploy: ${{ steps.diff.outputs.deploy }}
     steps:
       - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'push'
         with:
           fetch-depth: 2
+
+      # A merge to master whose tree already passed every needed check as a PR, on top of a
+      # green master, skips its tests (plan A5). Anything else answers skip=false.
+      - name: Already tested as a PR?
+        id: skip
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/master-skip.py
 
       - name: Classify changed files
         id: diff
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+          MASTER_SKIP: ${{ steps.skip.outputs.skip }}
         run: |
           set -euo pipefail
+          skip_all() {
+            echo "dotnet=false" >> "$GITHUB_OUTPUT"
+            echo "web=false" >> "$GITHUB_OUTPUT"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          }
+          if [ "$EVENT" = "pull_request" ] && [ "$IS_DRAFT" = "true" ]; then
+            echo "Draft PR: the build and tests run when the PR is marked ready for review."
+            skip_all
+            exit 0
+          fi
+          if [ "$MASTER_SKIP" = "true" ]; then
+            echo "This tree already passed as a PR on top of a green master: skipping the tests."
+            skip_all
+            exit 0
+          fi
           run_all() {
             echo "dotnet=true" >> "$GITHUB_OUTPUT"
             echo "web=true" >> "$GITHUB_OUTPUT"
@@ -90,14 +131,12 @@ jobs:
           # Non-runtime docs and assistant config. Note: Documents/charges.*.json and Documents/dps/**
           # are shipped into the app (Dockerfile / Modules.Records.UI.csproj) and are intentionally NOT excluded.
           DOCS_RE='^(\.claude/|\.agents/|\.github/copilot-instructions\.md$|Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$'
-          OTHER_WORKFLOWS_RE='^\.github/workflows/(a11y|postgres-smoke|demo-check|demo-reset|deploy-script)\.yml$'
+          OTHER_WORKFLOWS_RE='^\.github/workflows/(a11y|demo-check|demo-reset|deploy-script|nightly)\.yml$'
           grep -vE "$DOCS_RE" "$changed_file" > "$non_docs_file" || true
 
           if [ ! -s "$non_docs_file" ]; then
             echo "Docs/assistant-config only: skipping builds and deploy."
-            echo "dotnet=false" >> "$GITHUB_OUTPUT"
-            echo "web=false" >> "$GITHUB_OUTPUT"
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            skip_all
             exit 0
           fi
 
@@ -114,9 +153,7 @@ jobs:
               run_all
             else
               echo "Only non-deploy workflows changed: skipping builds and deploy."
-              echo "dotnet=false" >> "$GITHUB_OUTPUT"
-              echo "web=false" >> "$GITHUB_OUTPUT"
-              echo "deploy=false" >> "$GITHUB_OUTPUT"
+              skip_all
             fi
             exit 0
           fi
@@ -256,10 +293,10 @@ jobs:
           retention-days: 3
 
   # ─────────────────────────────────────────────
-  # Job 1b – Integration tests (sharded across 3 parallel runners, SQLite + PostgreSQL)
+  # Job 1b – Integration tests (sharded across 2 parallel runners, SQLite + PostgreSQL)
   # ─────────────────────────────────────────────
   integration-tests:
-    name: Integration tests (${{ matrix.shard }}/3)
+    name: Integration tests (${{ matrix.shard }}/2)
     needs: [changes, build]
     if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
@@ -267,7 +304,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
 
     steps:
       - uses: actions/checkout@v7
@@ -290,7 +327,7 @@ jobs:
           name: test-bin-integration
           path: Infrastructure.IntegrationTests/bin/Release/net10.0
 
-      - name: Run Integration tests (shard ${{ matrix.shard }}/3)
+      - name: Run Integration tests (shard ${{ matrix.shard }}/2)
         env:
           AUTHORITY_TEST_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
         run: |
@@ -298,13 +335,13 @@ jobs:
           test -n "$AUTHORITY_TEST_POSTGRES"
           python3 scripts/ci/run-test-shard.py \
             Infrastructure.IntegrationTests/bin/Release/net10.0/Infrastructure.IntegrationTests.dll \
-            ${{ matrix.shard }} 3 --strategy=balanced
+            ${{ matrix.shard }} 2 --strategy=balanced
 
   # ─────────────────────────────────────────────
-  # Job 1c – UI & API host tests (sharded across 4 parallel runners, SQLite + PostgreSQL)
+  # Job 1c – UI & API host tests (sharded across 2 parallel runners, SQLite + PostgreSQL)
   # ─────────────────────────────────────────────
   ui-tests:
-    name: UI tests (${{ matrix.shard }}/4)
+    name: UI tests (${{ matrix.shard }}/2)
     needs: [changes, build]
     if: ${{ !cancelled() && needs.changes.outputs.dotnet != 'false' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
@@ -312,7 +349,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
 
     steps:
       - uses: actions/checkout@v7
@@ -346,7 +383,7 @@ jobs:
           print("Verified all static web asset ContentRoots exist.")
           PY
 
-      - name: Run UI tests (shard ${{ matrix.shard }}/4)
+      - name: Run UI tests (shard ${{ matrix.shard }}/2)
         env:
           AUTHORITY_TEST_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
         run: |
@@ -354,7 +391,7 @@ jobs:
           test -n "$AUTHORITY_TEST_POSTGRES"
           python3 scripts/ci/run-test-shard.py \
             Modules.Records.UI.Tests/bin/Release/net10.0/Modules.Records.UI.Tests.dll \
-            ${{ matrix.shard }} 4 --strategy=round-robin
+            ${{ matrix.shard }} 2 --strategy=round-robin
 
   # ─────────────────────────────────────────────
   # Job 1 – Build & Test gate (required status check on master and gate for Publish Image)
@@ -430,7 +467,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes, build-and-test, front-end]
     # Implicit success() ensures changes, build-and-test, and front-end all passed (none skipped or failed).
-    if: github.event_name != 'pull_request' && needs.changes.outputs.deploy != 'false'
+    # Only a manual run or the nightly run deploys (plan A6); a push to master no longer does.
+    if: (github.event_name == 'workflow_dispatch' || inputs.deploy) && needs.changes.outputs.deploy != 'false'
     permissions:
       contents: read
       packages: write
@@ -505,7 +543,7 @@ jobs:
     name: Deploy to Lightsail
     runs-on: ubuntu-latest
     needs: publish-image
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || inputs.deploy
     environment: production
     permissions:
       contents: read

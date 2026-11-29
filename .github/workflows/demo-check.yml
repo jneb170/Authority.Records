@@ -1,19 +1,16 @@
 name: Demo check
 
-# The public demo can be opened at any time (by a prospective client or employer
-# following a link), so it is checked every hour the way a visitor uses it: /health,
-# "Explore the live demo", the incident list, one incident. A failed run is GitHub's
-# alert: it emails the owner and shows in the GitHub mobile app. For alerts within
-# minutes, also point an external uptime monitor at /health (see
-# Documents/aws-deployment-guide.md, "Monitoring and rollback").
+# Checks the public demo the way a visitor uses it: /health, "Explore the live demo", the
+# incident list, one incident. It runs only by hand from the Actions tab: the hourly schedule
+# was switched off (development efficiency plan, A7) because the nightly run's reset
+# (nightly.yml, demo-reset.yml) and every deploy run the same visitor check. To have it hourly
+# again, add back `schedule: - cron: '23 * * * *'`. For alerts within minutes, point an
+# external uptime monitor at /health (see Documents/aws-deployment-guide.md, "Monitoring and
+# rollback").
 #
 # Each run signs in one demo visitor account, which expires like any other.
-# GitHub turns scheduled workflows off after 60 days without repository activity;
-# re-enable it from the Actions tab if that happens.
 
 on:
-  schedule:
-    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions:

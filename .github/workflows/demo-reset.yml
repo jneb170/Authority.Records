@@ -12,13 +12,11 @@ name: Demo reset
 # (for example, the app came up but the seeder did not fill the records), deploy.sh undo-reset
 # puts the earlier data back. A failed run is the alert: GitHub emails the owner.
 #
-# 09:07 UTC is 03:07 in Texas in winter and 04:07 in summer. GitHub may start scheduled
-# runs late at busy times. To stop the nightly reset without editing this file, set the
-# repository variable DEMO_RESET to "off", in any case (a repository variable, not a
-# production-environment one: the job condition is checked before the environment's are
-# loaded). A run started by hand from the Actions tab ignores it.
-# GitHub turns scheduled workflows off after 60 days without repository activity;
-# re-enable it from the Actions tab if that happens.
+# The nightly run (nightly.yml, 09:07 UTC) calls this workflow last, after it has deployed
+# master if master moved, so a reset and a deploy never collide. To stop the nightly reset
+# without editing a file, set the repository variable DEMO_RESET to "off", in any case (a
+# repository variable, not a production-environment one: the job condition is checked before
+# the environment's are loaded). A run started by hand from the Actions tab ignores it.
 #
 # Uses the same secrets as the deploy job (production environment). It has its own
 # concurrency group on purpose: GitHub keeps one pending run per group, so sharing the
@@ -26,8 +24,7 @@ name: Demo reset
 # round. The host's lock (deploy.sh, .deploy.lock) keeps a reset and a deploy apart.
 
 on:
-  schedule:
-    - cron: '7 9 * * *'
+  workflow_call:   # nightly.yml
   workflow_dispatch:
 
 permissions:
