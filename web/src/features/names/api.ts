@@ -7,6 +7,7 @@ import type { components } from '../../api/schema.gen';
 
 export type Name = components['schemas']['NameDto'];
 export type NamesPage = components['schemas']['PagedResultOfNameDto'];
+export type Mugshot = components['schemas']['MugshotDto'];
 export type PicklistItem = components['schemas']['PicklistItemDto'];
 
 /** The list's filters, sort and page, as they appear in the URL (see routes.tsx). No identifier is ever one of them. */
@@ -213,4 +214,12 @@ export const exportNameList = (params: NameListParams, dobFrom: string | undefin
       descending: params.desc,
     },
     parseAs: 'blob',
+  });
+
+/** The name's photos, the primary first (GET /api/v1/names/{id}/mugshots, records.read). Display only here. */
+export const nameMugshotsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['names', 'mugshots', id],
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/{id}/mugshots', { signal, params: { path: { id } } })),
+    staleTime: 60_000,
   });
