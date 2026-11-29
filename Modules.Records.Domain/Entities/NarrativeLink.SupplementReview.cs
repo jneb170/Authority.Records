@@ -90,12 +90,8 @@ public sealed partial class NarrativeLink
                 "This supplement is approved, so it can't be changed. Write a new supplement to add to it or correct it.");
     }
 
-    /// <summary>
-    /// Submits the supplement for review, from <see cref="ReviewStatuses.NotSubmitted"/> or
-    /// <see cref="ReviewStatuses.Returned"/> whatever the agency's setting says now. The caller checks who may submit
-    /// it and that its text isn't empty.
-    /// </summary>
-    public SupplementReview SubmitSupplementForReview(Guid userId)
+    /// <summary>Refuses submission if this supplement is not in a submittable review state.</summary>
+    public void EnsureCanSubmitSupplement()
     {
         EnsureSupplement();
         if (ReviewStatus == ReviewStatuses.Pending)
@@ -104,6 +100,16 @@ public sealed partial class NarrativeLink
             Refuse("incident.supplement.approved", "This supplement is already approved.");
         if (ReviewStatus is not (ReviewStatuses.NotSubmitted or ReviewStatuses.Returned))
             Refuse("supplement.review.not-required", "This supplement doesn't need review.");
+    }
+
+    /// <summary>
+    /// Submits the supplement for review, from <see cref="ReviewStatuses.NotSubmitted"/> or
+    /// <see cref="ReviewStatuses.Returned"/> whatever the agency's setting says now. The caller checks who may submit
+    /// it and that its text isn't empty.
+    /// </summary>
+    public SupplementReview SubmitSupplementForReview(Guid userId)
+    {
+        EnsureCanSubmitSupplement();
 
         var review = new SupplementReview(Id, userId, DateTime.UtcNow);
         _supplementReviews.Add(review);

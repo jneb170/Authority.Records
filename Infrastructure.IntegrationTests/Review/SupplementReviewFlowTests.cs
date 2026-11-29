@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
@@ -9,6 +10,8 @@ using Modules.Records.Application.Incidents.Review.Supplements;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.RenewNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Domain.Common;
@@ -261,5 +264,108 @@ public sealed partial class IncidentReviewFlowTests
         await Send(new ApproveSupplementCommand(incident.Id, narrativeId, reviewId));
         await Send(new ArchiveIncidentCommand(incident.Id));
         Assert.Equal(RecordStatus.Archived, await StatusAsync(incident.Id));
+    }
+
+    [Fact]
+    public async Task Return_comments_are_hidden_from_readers_who_are_neither_authors_nor_reviewers()
+    {
+        var (incident, narrativeId) = await ApprovedWithSupplementAsync();
+        var reviewId = await Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId));
+
+        ActAsLieutenant();
+        await Send(new ReturnSupplementCommand(incident.Id, narrativeId, reviewId, "Add the witness callback time."));
+
+        // Officer has incident.read, did not write or submit the supplement, and does not hold incident.approve.
+        ActAsOfficer();
+        var asReader = await Send(new GetSupplementReviewQuery(incident.Id, narrativeId));
+        var readerEntry = Assert.Single(asReader.History);
+        Assert.Null(readerEntry.Comments);
+        Assert.True(readerEntry.CommentsHidden);
+
+        // Author and reviewer both see the comments.
+        ActAsSergeant();
+        var authorEntry = Assert.Single((await Send(new GetSupplementReviewQuery(incident.Id, narrativeId))).History);
+        Assert.Equal("Add the witness callback time.", authorEntry.Comments);
+        Assert.False(authorEntry.CommentsHidden);
+
+        ActAsLieutenant();
+        var reviewerEntry = Assert.Single((await Send(new GetSupplementReviewQuery(incident.Id, narrativeId))).History);
+        Assert.Equal("Add the witness callback time.", reviewerEntry.Comments);
+        Assert.False(reviewerEntry.CommentsHidden);
+    }
+
+    [Fact]
+    public async Task Soft_delete_and_lock_renewal_are_refused_while_frozen_and_concurrent_lock_loses_to_submit()
+    {
+        var (incident, narrativeId) = await ApprovedWithSupplementAsync();
+        var reviewId = await Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId));
+
+        var deletePending = await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteNarrativeCommand(narrativeId)));
+        Assert.Equal("supplement.review.pending", deletePending.Code);
+        var renewPending = await Assert.ThrowsAsync<DomainException>(() => Send(new RenewNarrativeLockCommand(narrativeId)));
+        Assert.Equal("supplement.review.pending", renewPending.Code);
+
+        // Withdraw, then stage two concurrent contexts: one submits while another acquires an edit lock on the same link.
+        await Send(new WithdrawSupplementReviewCommand(incident.Id, narrativeId, reviewId));
+
+        await using var lockDb = CreateDb();
+        await using var submitDb = CreateDb();
+        var mod = _provider.CreateScope().ServiceProvider.GetRequiredService<Modules.Records.Domain.Abstractions.IModificationContext>();
+
+        var lockedNarrative = await lockDb.Narratives.SingleAsync(n => n.Id == narrativeId);
+        // Pre-load the link in lockDb so its original RowVersion matches the pre-submit row.
+        _ = await lockDb.NarrativeLinks.SingleAsync(l => l.NarrativeId == narrativeId && l.IsSupplement);
+        var submitLink = await submitDb.NarrativeLinks.SingleAsync(l => l.NarrativeId == narrativeId && l.IsSupplement);
+
+        submitLink.SubmitSupplementForReview(Sergeant);
+        await submitDb.SaveChangesAsync();
+
+        // Save-time freeze touches the tracked link's RowVersion, so the racing lock save cannot land beside the submit.
+        lockedNarrative.AcquireLock(mod, TimeSpan.FromMinutes(10), AgencyA);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => lockDb.SaveChangesAsync());
+
+        // Approve, then confirm soft-delete and renew-lock are also refused once approved.
+        ActAsLieutenant();
+        var pendingId = (await SupplementLinkAsync(incident.Id, narrativeId)).PendingSupplementReview!.Id;
+        await Send(new ApproveSupplementCommand(incident.Id, narrativeId, pendingId));
+
+        ActAsSergeant();
+        var deleteApproved = await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteNarrativeCommand(narrativeId)));
+        Assert.Equal("incident.supplement.approved", deleteApproved.Code);
+        var renewApproved = await Assert.ThrowsAsync<DomainException>(() => Send(new RenewNarrativeLockCommand(narrativeId)));
+        Assert.Equal("incident.supplement.approved", renewApproved.Code);
+    }
+
+    [Fact]
+    public async Task Under_self_approval_a_writer_approves_their_own_supplement_with_a_warning_audit_while_a_submitter_only_cannot()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval);
+        var (incident, narrativeId) = await ApprovedWithSupplementAsync();
+
+        // Lieutenant didn't write or edit the supplement; submitting it makes them submitter-only, who still cannot decide it.
+        ActAsLieutenant();
+        var firstReviewId = await Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId));
+        Assert.Empty((await Send(new GetSupplementsAwaitingReviewQuery())).Items);
+        var submitterRefused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ApproveSupplementCommand(incident.Id, narrativeId, firstReviewId)));
+        Assert.Equal("supplement.review.submitter-approval", submitterRefused.Code);
+        await Send(new WithdrawSupplementReviewCommand(incident.Id, narrativeId, firstReviewId));
+
+        // Sergeant wrote the supplement: under SelfApproval they see it in their queue and approve it with a Warning audit row.
+        ActAsSergeant();
+        var secondReviewId = await Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId));
+        var queued = Assert.Single((await Send(new GetSupplementsAwaitingReviewQuery())).Items);
+        Assert.Equal(secondReviewId, queued.ReviewId);
+        await Send(new ApproveSupplementCommand(incident.Id, narrativeId, secondReviewId));
+
+        var link = await SupplementLinkAsync(incident.Id, narrativeId);
+        Assert.Equal(ReviewStatuses.Approved, link.ReviewStatus);
+        Assert.True(link.ApprovalWasSelf);
+        await using var db = CreateDb();
+        var audit = await db.AuditLogReadModels.AsNoTracking()
+            .Where(a => a.AggregateId == link.Id && a.ActionType == "ReviewApproved")
+            .SingleAsync();
+        Assert.Equal("Warning", audit.Severity);
+        Assert.Equal("Supplement self-approved.", audit.Message);
     }
 }

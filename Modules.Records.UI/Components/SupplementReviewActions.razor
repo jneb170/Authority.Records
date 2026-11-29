@@ -171,8 +171,10 @@ else if (_review is not null && _review.ReviewStatus != ReviewStatuses.NotRequir
         try
         {
             await action();
-            await LoadAsync();
-            await OnChanged.InvokeAsync(done);
+            if (OnChanged.HasDelegate)
+                await OnChanged.InvokeAsync(done);
+            else
+                await LoadAsync();
         }
         catch (Exception ex)
         {

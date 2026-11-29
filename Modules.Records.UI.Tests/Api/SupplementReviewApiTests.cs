@@ -162,6 +162,34 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
     }
 
     [Fact]
+    public async Task Non_supplement_narratives_return_404_and_approving_without_incident_read_returns_204()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Analyst, [Permissions.IncidentApprove]);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var lieutenant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var approverOnly = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
+        var (id, narrativeId) = await ApprovedWithSupplementAsync(officer, lieutenant, sergeant);
+
+        // A report narrative (non-supplement) is reviewed with the report, not at the supplement route.
+        var narratives = await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/narratives"));
+        var reportNarrativeId = narratives.EnumerateArray().First(n => !n.GetProperty("isSupplement").GetBoolean()).GetProperty("id").GetGuid();
+        var nonSupplementRoute = $"/api/v1/incidents/{id}/supplements/{reportNarrativeId}/review";
+        Assert.Equal(HttpStatusCode.NotFound, (await sergeant.GetAsync(nonSupplementRoute)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await sergeant.PostAsync($"{nonSupplementRoute}/submit")).StatusCode);
+
+        // A role with incident.approve but without incident.read approves with 204 No Content (no read-back).
+        var route = $"/api/v1/incidents/{id}/supplements/{narrativeId}/review";
+        var reviewId = (await JsonAsync(await sergeant.PostAsync($"{route}/submit"))).GetProperty("pendingReviewId").GetGuid();
+
+        var approved = await approverOnly.PostAsync($"{route}/approve", new { reviewId });
+        Assert.Equal(HttpStatusCode.NoContent, approved.StatusCode);
+        var after = await JsonAsync(await officer.GetAsync(route));
+        Assert.Equal("Approved", after.GetProperty("reviewStatus").GetString());
+    }
+
+    [Fact]
     public async Task OpenApiDocument_DescribesTheSupplementReviewRoutes()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));

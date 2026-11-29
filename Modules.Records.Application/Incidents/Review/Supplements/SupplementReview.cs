@@ -102,6 +102,8 @@ public sealed class SubmitSupplementForReviewHandler(
             throw new DomainException("supplement.review.submit-denied",
                 "Only the supplement's author, someone who changed it, or a supervisor can submit it for review.");
 
+        link.EnsureCanSubmitSupplement();
+
         // Tracked so the submitter's own lock (or an expired lock) is released with the submission, as for a report.
         var narrative = await db.Narratives.FirstOrDefaultAsync(n => n.Id == link.NarrativeId, cancellationToken)
             ?? throw new InvalidOperationException("Supplement not found.");

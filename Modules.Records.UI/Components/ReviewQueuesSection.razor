@@ -70,7 +70,7 @@
                             @foreach (var item in _supplements.Items)
                             {
                                 <tr>
-                                    <td><a href="@($"incidents/{item.RecordNumber}/case")">@item.Title</a></td>
+                                    <td><a href="@(CurrentUser.HasPermission(Permissions.CaseRead) ? $"incidents/{item.RecordNumber}/case" : $"incidents/{item.RecordNumber}")">@item.Title</a></td>
                                     <td>@(string.IsNullOrWhiteSpace(item.IncidentNum) ? $"#{item.RecordNumber}" : item.IncidentNum)</td>
                                     <td>@(item.WrittenByName ?? "—")</td>
                                     <td class="text-nowrap">@Clock.Format(item.SubmittedAtUtc, Clock.DateTimePattern, withZone: true)</td>

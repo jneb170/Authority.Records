@@ -83,12 +83,13 @@ public static class IncidentNarrativeGuard
 
         foreach (var link in allLinks.Where(l => l.OwnerType == NarrativeOwnerTypes.Incident))
         {
-            if (link.IsSupplement)
-                EnsureSupplementReviewAllowsChange(link.ReviewStatus);
-
             var incident = await LoadIncidentStateAsync(db, link.OwnerId, cancellationToken);
             if (incident is null)
+            {
+                if (link.IsSupplement)
+                    EnsureSupplementReviewAllowsChange(link.ReviewStatus);
                 continue;
+            }
 
             IncidentNarrativeRules.EnsureCanChange(incident.Status, link.IsSupplement);
 
@@ -96,6 +97,9 @@ public static class IncidentNarrativeGuard
             // IncidentNarrativeRules intends), but not edited.
             if (incident.IsDeleted && change == NarrativeChange.Edit)
                 throw new DomainException("incident.narrative.deleted", "This incident has been deleted, so its narratives can't be edited.");
+
+            if (link.IsSupplement)
+                EnsureSupplementReviewAllowsChange(link.ReviewStatus);
 
             // Past the rule above, a narrative on a closed report is a supplement, and only the case page writes there.
             if (incident.Status != RecordStatus.Closed && MayEditReport(currentUser))
