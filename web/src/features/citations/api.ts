@@ -212,3 +212,20 @@ export const citationLockRoutes = (id: string) => ({
   release: () => unwrap(() => api.DELETE('/api/v1/citations/{id}/lock', { params: { path: { id } } })),
   releaseUrl: `/api/v1/citations/${encodeURIComponent(id)}/lock`,
 });
+
+/**
+ * The list as filtered and sorted, every page of it, as CSV (POST /citations/export): the filters the list shows,
+ * the description search included, in the body and never in the URL.
+ */
+export const exportCitationList = (params: CitationListParams, description: string | undefined) => () =>
+  api.POST('/api/v1/citations/export', {
+    body: {
+      descriptionContains: description || undefined,
+      issuedFrom: params.from || undefined,
+      issuedTo: params.to || undefined,
+      ...issuedQuery(params.issued),
+      sort: params.sort,
+      descending: params.desc,
+    },
+    parseAs: 'blob',
+  });
