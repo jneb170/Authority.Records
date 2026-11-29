@@ -115,9 +115,18 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         - a slower sync that read a link before its unlink (or a narrative before its delete) left the row behind.
         A link that is gone has no row. A link this context cannot see but that exists is another jurisdiction's, and
         its row is left alone (`LinkPresence`). The rebuild writes link and photo rows with the same `From` mapping;
-        it still overwrites the incident link rows with its own, which are the same rows now. The link rows' copy of
-        the incident's number is filled from the incident itself; no list reads it (they take the number from the
-        incident's own row).
+        it still overwrites the incident link rows with its own, which are the same rows now. After adding them it
+        removes the rows of links removed and photos deleted since it read them, as it does for deleted names, arrests
+        and citations: a link unlinked between the rebuild's read and its write had its row added back, and no later
+        event of that link removed it (found in the code review of this change). The same review found that of two
+        links committed at once the slower incident sync left the lower count, a link moving neither of the incident's
+        versions: the incident's second look now counts its links again (`IncidentRowRevision`). A name's and an
+        arrest's photo had the same gap (two changes of one owner's photo links at once left the older photo on the
+        owner's row): their second look reads the photo again (`PhotoOwnerRevision`), and links that tie for an
+        owner's photo are told apart by id, so that two reads of the same links pick the same one
+        (`MugshotPreviews.PrimaryLink`). These were the two cases "The fix" below says the re-check did not cover.
+        The link rows' copy of the incident's number is filled from the incident itself; no list reads it (they take
+        the number from the incident's own row).
   - Give the state-based ones without it the `Version` re-check: cases, property items, involvements and name match
     keys.
   - Bring (c) back, with a test that a delivered event is not delivered again and a failed one is.
@@ -167,9 +176,10 @@ Cases, property items and involvements already re-read the aggregate on every ev
 
 **The outbox is unchanged** in PR A: every event is delivered again, which the state-based record projections make
 harmless. A row a slower, racing sync wrote from older state is corrected at once by the sync's re-check of the
-record's `Version`, and again by the redelivery. What it does not cover: a row that also depends on other
+record's `Version`, and again by the redelivery. What it did not cover in PR A: a row that also depends on other
 records (an incident's arrest and citation counts, a name's or an arrest's photo) changing in a race without the
-record's own `Version` moving; the next event of that record or a rebuild corrects it.
+record's own `Version` moving; the next event of that record or a rebuild corrected it. Since 2026-11-29 the sync's
+second look reads those too (`IncidentRowRevision`, `PhotoOwnerRevision`).
 
 ## Tests
 

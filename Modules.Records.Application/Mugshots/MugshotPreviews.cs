@@ -11,11 +11,16 @@ namespace Modules.Records.Application.Mugshots;
 /// </summary>
 internal static class MugshotPreviews
 {
-    /// <summary>The owner's primary link, else the first by display order, else the earliest linked.</summary>
+    /// <summary>
+    /// The owner's primary link, else the first by display order, else the earliest linked. Links that tie on all
+    /// three are told apart by id, so that two reads of the same links always pick the same one: a read-model sync
+    /// reads the photo twice and takes a different answer to mean that the links changed in between.
+    /// </summary>
     public static MugshotLink? PrimaryLink(IEnumerable<MugshotLink> links) => links
         .OrderByDescending(l => l.IsPrimary)
         .ThenBy(l => l.DisplayOrder)
         .ThenBy(l => l.LinkedAtUtc)
+        .ThenBy(l => l.Id)
         .FirstOrDefault();
 
     /// <summary>The address of the owner's preview photo, or null when it has none (or its photo was deleted).</summary>

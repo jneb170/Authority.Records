@@ -433,7 +433,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// locked database ends at the provider's command timeout), and a handler's own save starts a dispatch with a
     /// timeout of its own. When an event fails (a handler error, or the cancelled token), it and the events after it are left to
     /// the outbox processor rather than dispatched here out of order: a later event's handler may read what the failed
-    /// one should have written (a link projection copies the incident's number from the incident's read model). The
+    /// one should have written (the projection of a name link's move updates the involvement row that the
+    /// involvement's own event wrote, and does nothing when that row is missing). The
     /// processor delivers them in <c>OccurredOnUtc</c> order. Nothing is lost: every outbox row was written in the same
     /// transaction, and none is marked processed here.
     /// </summary>

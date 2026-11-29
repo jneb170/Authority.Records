@@ -247,6 +247,15 @@ public sealed class RebuildReadModelsHandler
         }).ToList();
 
         await AddRebuiltRowsAsync(_db.IncidentArrestLinkReadModels, arrestLinkReadModels, row => row.Id, jid, cancellationToken, replacePresent: true);
+        // As for the names: a link removed since the read above is among the rows just added, and its unlink, delivered
+        // while the rows were cleared, found no row to remove. An unlink that commits after this finds the row and
+        // removes it itself. A link is removed from its table when it is unlinked, so its row is one with no link.
+        var arrestLinkIds = _db.IncidentArrestLinks
+            .Where(l => l.JurisdictionId == jid)
+            .Select(l => l.Id);
+        await _db.IncidentArrestLinkReadModels
+            .Where(r => r.JurisdictionId == jid && !arrestLinkIds.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 7. Rebuild Citation Links ────────────────────────────────────────
         var citationLinks = await _db.IncidentCitationLinks
@@ -261,6 +270,13 @@ public sealed class RebuildReadModelsHandler
         }).ToList();
 
         await AddRebuiltRowsAsync(_db.IncidentCitationLinkReadModels, citationLinkReadModels, row => row.Id, jid, cancellationToken, replacePresent: true);
+        // As for the arrest links: a link removed since the read above has no row.
+        var citationLinkIds = _db.IncidentCitationLinks
+            .Where(l => l.JurisdictionId == jid)
+            .Select(l => l.Id);
+        await _db.IncidentCitationLinkReadModels
+            .Where(r => r.JurisdictionId == jid && !citationLinkIds.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 8. Rebuild Mugshots ────────────────────────────────────────────────
         // Read again: the ones read at the start, for the names' and arrests' photos, are the oldest data the rebuild
@@ -276,11 +292,26 @@ public sealed class RebuildReadModelsHandler
         var mugshotReadModels = mugshots.Select(MugshotReadModel.From).ToList();
 
         await AddRebuiltRowsAsync(_db.MugshotReadModels, mugshotReadModels, row => row.Id, jid, cancellationToken);
+        // As for the names: a photo deleted since the read above has no row.
+        var deletedMugshots = _db.Mugshots
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(m => m.JurisdictionId == jid && m.IsDeleted)
+            .Select(m => m.Id);
+        await _db.MugshotReadModels
+            .Where(r => r.JurisdictionId == jid && deletedMugshots.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 9. Rebuild Mugshot Links ──────────────────────────────────────────
         var mugshotLinkReadModels = mugshotLinks.Select(MugshotLinkReadModel.From).ToList();
 
         await AddRebuiltRowsAsync(_db.MugshotLinkReadModels, mugshotLinkReadModels, row => row.Id, jid, cancellationToken);
+        // As for the arrest links: a photo unlinked since the read above has no link row.
+        var mugshotLinkIds = _db.MugshotLinks
+            .Where(l => l.JurisdictionId == jid)
+            .Select(l => l.Id);
+        await _db.MugshotLinkReadModels
+            .Where(r => r.JurisdictionId == jid && !mugshotLinkIds.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 10. Rebuild involvements (every index, every agency) ─────────────
         // Unlinked involvements are soft-deleted and stay out of the read model.
@@ -368,10 +399,13 @@ public sealed class RebuildReadModelsHandler
     /// <list type="bullet">
     /// <item>is kept by default. Its projection wrote it after the rebuild cleared the rows, from the record, the source
     /// tables or the newest event as they stood then: at least as new as what the rebuild read, or corrected by the
-    /// outbox's ordered second delivery. (A record's sync also checks that it wrote the record's latest state.)</item>
+    /// outbox's ordered second delivery. (A record's, a link's and a photo's sync also checks that it wrote the latest
+    /// state.)</item>
     /// <item>is overwritten with the rebuild's with <paramref name="replacePresent"/>, for the incident–arrest and
-    /// incident–citation links. Their projection copies the incident's number from its read model, which the rebuild
-    /// cleared, so a link copied in between names no incident, and nothing later rewrites a link row that exists.</item>
+    /// incident–citation links. Their projection used to copy the incident's number from its read model, which the
+    /// rebuild cleared, so a link copied in between named no incident. It reads the incident itself now
+    /// (<c>IncidentArrestLinkReadModelSync</c>, <c>IncidentCitationLinkReadModelSync</c>) and writes the row the
+    /// rebuild writes, so the overwrite changes nothing a reader sees.</item>
     /// </list>
     /// </summary>
     /// <param name="keyOf">The value of <paramref name="keyColumn"/> on a rebuilt row.</param>

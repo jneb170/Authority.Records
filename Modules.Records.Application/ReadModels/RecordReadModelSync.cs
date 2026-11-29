@@ -8,11 +8,13 @@ namespace Modules.Records.Application.ReadModels;
 /// Runs a record's read-model sync until the row it wrote is the record's latest state. A sync reads the record, then
 /// writes its row; another save of the record can commit in between, and its own sync can write first, so the slower
 /// sync would leave the older state in the row until the outbox's later delivery. So after writing, the record's
-/// revision is read again (<see cref="RecordRevision"/> for a record; for a link or a photo, what its own sync
-/// names): if it has moved since the sync read the record, the sync runs again. A row another sync added first (two
-/// first deliveries of one record at once) is detached and the sync runs again, as a refresh of that row. So is a row
-/// another sync wrote after this one read it: a save writes only the columns that differ from the row as read, which
-/// is right only on that row, so a record row's content version is a concurrency token and the save matches no row.
+/// revision is read again: if it has moved since the sync read the record, the sync runs again. The revision is
+/// everything the row is made from: <see cref="RecordRevision"/> for a record, with its link counts for an incident
+/// (<c>IncidentRowRevision</c>) and its photo for a name or an arrest (<see cref="PhotoOwnerRevision"/>), and for a
+/// link or a photo what its own sync names. A row another sync added first (two first deliveries of one record at
+/// once) is detached and the sync runs again, as a refresh of that row. So is a row another sync wrote after this one
+/// read it: a save writes only the columns that differ from the row as read, which is right only on that row, so a
+/// record row's content version is a concurrency token and the save matches no row.
 /// </summary>
 internal static class RecordReadModelSync
 {
@@ -110,6 +112,15 @@ internal static class RecordReadModelSync
 /// charges) moves the content version and raises no event.
 /// </summary>
 internal readonly record struct RecordRevision(long Version, Guid ContentVersion);
+
+/// <summary>
+/// What the row of a record that shows a photo depends on (a name, an arrest): the record (as
+/// <see cref="RecordRevision"/>) and the address of the photo its lists show, which comes from its photo links
+/// (<c>MugshotPreviews</c>). The photo too, because a photo linked, unlinked or made primary moves neither of the
+/// record's versions: of two such changes at once, the sync that read the older photo could otherwise write it over
+/// the newer one, find the record unmoved and stop there. Null for a deleted record, which has no row.
+/// </summary>
+internal readonly record struct PhotoOwnerRevision(long Version, Guid ContentVersion, string? PrimaryMugshotUrl);
 
 /// <summary>
 /// Whether a link this context cannot see is gone. A link is removed from its table when it is unlinked, so a link
