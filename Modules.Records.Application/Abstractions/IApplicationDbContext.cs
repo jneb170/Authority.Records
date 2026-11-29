@@ -68,6 +68,8 @@ public interface IApplicationDbContext
     DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }
     /// <summary>Legacy import projects (3.2).</summary>
     DbSet<ImportProject> ImportProjects { get; }
+    /// <summary>Extracts of import projects: what was read from the legacy system at one time (3.2).</summary>
+    DbSet<ImportExtract> ImportExtracts { get; }
     /// <summary>Staged extract files of import projects (3.2).</summary>
     DbSet<ImportSourceFile> ImportSourceFiles { get; }
     /// <summary>Staged rows, verbatim (3.2). Raw legacy data: read only through the import requests.</summary>

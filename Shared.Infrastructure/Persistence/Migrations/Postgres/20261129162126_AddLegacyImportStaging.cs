@@ -59,6 +59,58 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             migrationBuilder.CreateTable(
+                name: "ImportExtracts",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
+                    AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
+                    ProjectId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Label = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    AsOfUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    Status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    CompletedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    Version = table.Column<long>(type: "bigint", nullable: false),
+                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    CreatedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ModifiedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
+                    RowVersion = table.Column<byte[]>(type: "bytea", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ImportExtracts", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ImportExtracts_ImportProjects_ProjectId",
+                        column: x => x.ProjectId,
+                        principalTable: "ImportProjects",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ImportExtractTables",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    ExtractId = table.Column<Guid>(type: "uuid", nullable: false),
+                    SourceTable = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    Kind = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    ReportedRowCount = table.Column<long>(type: "bigint", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ImportExtractTables", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ImportExtractTables_ImportExtracts_ExtractId",
+                        column: x => x.ExtractId,
+                        principalTable: "ImportExtracts",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "ImportSourceFiles",
                 columns: table => new
                 {
@@ -66,9 +118,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
                     AgencyId = table.Column<Guid>(type: "uuid", nullable: false),
                     ProjectId = table.Column<Guid>(type: "uuid", nullable: false),
+                    ExtractId = table.Column<Guid>(type: "uuid", nullable: false),
                     SourceTable = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
                     FileName = table.Column<string>(type: "character varying(260)", maxLength: 260, nullable: false),
-                    Kind = table.Column<string>(type: "text", nullable: false),
                     Delimiter = table.Column<string>(type: "character varying(1)", maxLength: 1, nullable: false),
                     DeclaredEncoding = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
                     EncodingRead = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
@@ -97,6 +149,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_ImportSourceFiles", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_ImportSourceFiles_ImportExtracts_ExtractId",
+                        column: x => x.ExtractId,
+                        principalTable: "ImportExtracts",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_ImportSourceFiles_ImportProjects_ProjectId",
                         column: x => x.ProjectId,
@@ -167,9 +225,24 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 column: "ProjectId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_ImportExtracts_ProjectId_AsOfUtc",
+                table: "ImportExtracts",
+                columns: new[] { "ProjectId", "AsOfUtc" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ImportExtractTables_ExtractId",
+                table: "ImportExtractTables",
+                column: "ExtractId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_ImportProjects_AgencyId_LegacySystem",
                 table: "ImportProjects",
                 columns: new[] { "AgencyId", "LegacySystem" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_ImportSourceFiles_ExtractId",
+                table: "ImportSourceFiles",
+                column: "ExtractId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_ImportSourceFiles_ProjectId_Sha256",
@@ -192,10 +265,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 name: "ImportExclusionRules");
 
             migrationBuilder.DropTable(
+                name: "ImportExtractTables");
+
+            migrationBuilder.DropTable(
                 name: "ImportStagedRows");
 
             migrationBuilder.DropTable(
                 name: "ImportSourceFiles");
+
+            migrationBuilder.DropTable(
+                name: "ImportExtracts");
 
             migrationBuilder.DropTable(
                 name: "ImportProjects");

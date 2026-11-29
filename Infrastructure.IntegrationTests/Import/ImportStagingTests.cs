@@ -40,9 +40,27 @@ public sealed class ImportStagingTests : MasterIndexHarness
     private async Task<ImportProjectDto> ProjectAsync(string legacySystem = "Sentinel RMS")
         => await Send(new CreateImportProjectCommand("Lakeview conversion", legacySystem, "Rehearsal extracts."));
 
-    private Task<ImportFileDto> StageAsync(
-        Guid projectId, string table, byte[] content, string? fileName = null, string kind = ImportFileKinds.Full, string encoding = ImportEncodings.Utf8)
-        => Send(new StageImportFileCommand(projectId, table, fileName ?? $"{table}.csv", new MemoryStream(content), kind, ',', encoding));
+    private readonly Dictionary<Guid, ImportExtractDto> _extracts = [];
+    private int _extractsMade;
+
+    /// <summary>A new extract of <paramref name="projectId"/>, read a day after the last one this test made.</summary>
+    private async Task<ImportExtractDto> ExtractAsync(Guid projectId, string? label = null)
+    {
+        _extractsMade++;
+        return await Send(new CreateImportExtractCommand(
+            projectId, label ?? $"Extract {_extractsMade}", new DateTime(2026, 11, 1, 6, 0, 0, DateTimeKind.Utc).AddDays(_extractsMade)));
+    }
+
+    /// <summary>Stages a file into the project's first extract, made on first use; or into <paramref name="extractId"/>.</summary>
+    private async Task<ImportFileDto> StageAsync(
+        Guid projectId, string table, byte[] content, string? fileName = null, string kind = ImportTableKinds.Full,
+        string encoding = ImportEncodings.Utf8, Guid? extractId = null)
+    {
+        if (extractId is null && !_extracts.ContainsKey(projectId))
+            _extracts[projectId] = await ExtractAsync(projectId);
+        return await Send(new StageImportFileCommand(
+            extractId ?? _extracts[projectId].Id, table, fileName ?? $"{table}.csv", new MemoryStream(content), kind, ',', encoding));
+    }
 
     private Task<ImportExclusionRulesResult> ExcludeExpungedAsync(ImportProjectDto project, string table, long? version = null)
         => Send(new SetImportExclusionRulesCommand(project.Id, version ?? project.Version, table,
@@ -174,37 +192,99 @@ public sealed class ImportStagingTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_full_extract_supersedes_the_tables_earlier_files_and_a_delta_does_not()
+    public async Task An_extract_holds_a_table_in_several_files_one_way_and_takes_no_more_once_complete()
     {
         var project = await ProjectAsync();
-        var first = await StageAsync(project.Id, "Arrests", Sample("arrests.csv"));
-        var other = await StageAsync(project.Id, "Names", Sample("names.csv"));
+        var rehearsal = await ExtractAsync(project.Id, "Rehearsal");
 
-        var delta = await StageAsync(project.Id, "arrests", "ArrestNo,NameId\r\nA-2024-0001,1001\r\n"u8.ToArray(), "delta.csv", ImportFileKinds.Delta);
-        var files = (await Send(new GetImportProjectQuery(project.Id))).Files;
-        Assert.Equal(ImportFileStatuses.Staged, files.Single(f => f.Id == first.Id).Status);
+        // A table too large for one file is still one full extract: its parts add up.
+        var part1 = await StageAsync(project.Id, "Arrests", Sample("arrests.csv"), "arrests-1.csv", extractId: rehearsal.Id);
+        var part2 = await StageAsync(project.Id, "arrests", "ArrestNo,NameId\r\nA-2024-0001,1001\r\n"u8.ToArray(), "arrests-2.csv", extractId: rehearsal.Id);
+        Assert.Equal(ImportFileStatuses.Staged, part1.Status);
+        Assert.Equal(ImportFileStatuses.Staged, part2.Status);
+
+        // An extract holds a table one way: a delta file cannot join a table it holds in full.
+        var mixed = await Assert.ThrowsAsync<DomainException>(() =>
+            StageAsync(project.Id, "Arrests", "ArrestNo\r\nA-2024-0002\r\n"u8.ToArray(), "arrests-delta.csv", ImportTableKinds.Delta, extractId: rehearsal.Id));
+        Assert.Equal("import.extract.kind", mixed.Code);
+
+        // A file that failed leaves its table out of the completed extract.
+        var failed = await StageAsync(project.Id, "Names", Sample("names-windows-1252.csv"), extractId: rehearsal.Id);
+        Assert.Equal(ImportFileStatuses.Failed, failed.Status);
+
+        var stale = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CompleteImportExtractCommand(rehearsal.Id, rehearsal.Version + 99)));
+        Assert.Equal(ImportRules.ChangedMeanwhile, stale.Message);
+        var version = await ExtractVersionAsync(project.Id, rehearsal.Id);
+        var unknown = await Assert.ThrowsAsync<DomainException>(() => Send(new CompleteImportExtractCommand(
+            rehearsal.Id, version, new Dictionary<string, long> { ["Citations"] = 4 })));
+        Assert.Equal("import.extract.table", unknown.Code);
+
+        var complete = await Send(new CompleteImportExtractCommand(
+            rehearsal.Id, await ExtractVersionAsync(project.Id, rehearsal.Id), new Dictionary<string, long> { ["ARRESTS"] = 7 }));
+        Assert.Equal(ImportExtractStatuses.Complete, complete.Status);
+        var arrests = Assert.Single(complete.Tables);
+        Assert.Equal(("Arrests", ImportTableKinds.Full, 7L, 6L), (arrests.SourceTable, arrests.Kind, arrests.ReportedRowCount, arrests.StagedRowCount));
+
+        // Complete: no more files, and none taken away, until it is reopened.
+        var closed = await Assert.ThrowsAsync<DomainException>(() =>
+            StageAsync(project.Id, "Incidents", Sample("incidents.csv"), extractId: rehearsal.Id));
+        Assert.Equal("import.extract.complete", closed.Code);
+        Assert.Equal("import.extract.complete",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveImportFileCommand(part2.Id)))).Code);
+        await Send(new RemoveImportFileCommand(failed.Id)); // a failed file holds nothing and can always go
+
+        var reopened = await Send(new ReopenImportExtractCommand(rehearsal.Id, complete.Version));
+        Assert.Equal(ImportExtractStatuses.Open, reopened.Status);
+        await Send(new RemoveImportFileCommand(part2.Id));
+
+        // The cutover's extract is its own, read later, holding the table as a delta.
+        var cutover = await ExtractAsync(project.Id, "Cutover");
+        Assert.True(cutover.AsOfUtc > rehearsal.AsOfUtc);
+        var delta = await StageAsync(project.Id, "Arrests", "ArrestNo,NameId\r\nA-2024-0003,1002\r\n"u8.ToArray(), "arrests-delta.csv", ImportTableKinds.Delta, extractId: cutover.Id);
         Assert.Equal(ImportFileStatuses.Staged, delta.Status);
+        Assert.Equal(5, (await RowsAsync(part1.Id)).Count); // the earlier extract's rows are untouched
 
-        var full = await StageAsync(project.Id, "ARRESTS", "ArrestNo,NameId\r\nA-2024-0002,1002\r\n"u8.ToArray(), "full.csv");
-        files = (await Send(new GetImportProjectQuery(project.Id))).Files;
-        Assert.Equal(ImportFileStatuses.Superseded, files.Single(f => f.Id == first.Id).Status);
-        Assert.Equal(ImportFileStatuses.Superseded, files.Single(f => f.Id == delta.Id).Status);
-        Assert.Equal(ImportFileStatuses.Staged, files.Single(f => f.Id == full.Id).Status);
-        Assert.Equal(ImportFileStatuses.Staged, files.Single(f => f.Id == other.Id).Status); // another table's file is untouched
-        // A superseded file's rows stay until someone removes the file.
-        Assert.Equal(5, (await RowsAsync(first.Id)).Count);
+        var detail = await Send(new GetImportProjectQuery(project.Id));
+        Assert.Equal(["Rehearsal", "Cutover"], detail.Extracts.Select(e => e.Label));
+        Assert.Equal(ImportTableKinds.Delta, detail.Extracts[1].Tables.Single().Kind);
     }
+
+    [Fact]
+    public async Task Extracts_are_ordered_by_when_the_source_was_read_and_named_once()
+    {
+        var project = await ProjectAsync();
+        var first = await Send(new CreateImportExtractCommand(project.Id, "Rehearsal", new DateTime(2026, 10, 1, 6, 0, 0, DateTimeKind.Utc)));
+
+        Assert.Equal("import.extract.label-taken", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CreateImportExtractCommand(project.Id, "rehearsal", new DateTime(2026, 10, 2, 6, 0, 0, DateTimeKind.Utc))))).Code);
+        Assert.Equal("import.extract.as-of-taken", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CreateImportExtractCommand(project.Id, "Second", first.AsOfUtc)))).Code);
+        Assert.Equal("import.extract.as-of", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CreateImportExtractCommand(project.Id, "Next year", DateTime.UtcNow.AddDays(30))))).Code);
+        Assert.Equal("import.extract.empty", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CompleteImportExtractCommand(first.Id, first.Version)))).Code);
+
+        // Uploaded second, read first: the order is the source's, not the upload's.
+        await Send(new CreateImportExtractCommand(project.Id, "Earlier", new DateTime(2026, 9, 1, 6, 0, 0, DateTimeKind.Utc)));
+        Assert.Equal(["Earlier", "Rehearsal"], (await Send(new GetImportProjectQuery(project.Id))).Extracts.Select(e => e.Label));
+    }
+
+    private async Task<long> ExtractVersionAsync(Guid projectId, Guid extractId)
+        => (await Send(new GetImportProjectQuery(projectId))).Extracts.Single(e => e.Id == extractId).Version;
 
     [Fact]
     public async Task A_file_over_a_limit_fails_and_names_the_limit()
     {
         var project = await ProjectAsync();
+        var made = await ExtractAsync(project.Id);
         using var scope = Provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
         var tracked = await db.ImportProjects.FirstAsync(p => p.Id == project.Id);
 
+        var extract = await db.ImportExtracts.FirstAsync(e => e.Id == made.Id);
+
         var tooManyRows = await new ImportFileStager(db, new ImportOptions { MaxRowsPerFile = 3, StagingBatchSize = 2 }, TimeProvider.System)
-            .StageAsync(tracked, new StageFileRequest("Arrests", "arrests.csv", ImportFileKinds.Full, new MemoryStream(Sample("arrests.csv")), ',', ImportEncodings.Utf8), default);
+            .StageAsync(tracked, extract, new StageFileRequest("Arrests", "arrests.csv", ImportTableKinds.Full, new MemoryStream(Sample("arrests.csv")), ',', ImportEncodings.Utf8), default);
 
         Assert.Equal(ImportFileStatuses.Failed, tooManyRows.Status);
         Assert.Equal(ImportFileStager.LimitCode, tooManyRows.FailureCode);
@@ -213,7 +293,7 @@ public sealed class ImportStagingTests : MasterIndexHarness
         Assert.Empty(await RowsAsync(tooManyRows.Id));
 
         var tooLarge = await new ImportFileStager(db, new ImportOptions { MaxFileBytes = 100 }, TimeProvider.System)
-            .StageAsync(tracked, new StageFileRequest("Arrests", "arrests-2.csv", ImportFileKinds.Full, new MemoryStream(Sample("arrests.csv")), ',', ImportEncodings.Utf8), default);
+            .StageAsync(tracked, extract, new StageFileRequest("Arrests", "arrests-2.csv", ImportTableKinds.Full, new MemoryStream(Sample("arrests.csv")), ',', ImportEncodings.Utf8), default);
 
         Assert.Equal(ImportFileStager.LimitCode, tooLarge.FailureCode);
         Assert.Empty(await RowsAsync(tooLarge.Id));
@@ -279,7 +359,7 @@ public sealed class ImportStagingTests : MasterIndexHarness
         var before = await Send(new GetImportFileProfileQuery(file.Id));
         var expungedBefore = before.Columns.Single(c => c.Header == "Expunged");
         Assert.Equal(5, expungedBefore.NonBlankCount);
-        Assert.Contains(expungedBefore.ValueCounts, v => v is { Value: "Y", Count: 1 });
+        Assert.Contains(expungedBefore.ValueCounts!, v => v is { Value: "Y", Count: 1 });
 
         var result = await ExcludeExpungedAsync(project, "arrests");
 
@@ -295,7 +375,7 @@ public sealed class ImportStagingTests : MasterIndexHarness
         Assert.Equal(1, after.File.ExcludedRowCount);
         var expungedAfter = after.Columns.Single(c => c.Header == "Expunged");
         Assert.Equal(4, expungedAfter.NonBlankCount);
-        Assert.DoesNotContain(expungedAfter.ValueCounts, v => v.Value == "Y");
+        Assert.DoesNotContain(expungedAfter.ValueCounts!, v => v.Value == "Y");
 
         // Setting the same rules again changes nothing more.
         var again = await ExcludeExpungedAsync(project, "Arrests", result.Version);
@@ -313,25 +393,6 @@ public sealed class ImportStagingTests : MasterIndexHarness
         Assert.Equal("import.exclusion.column", error.Code);
         Assert.Empty((await Send(new GetImportProjectQuery(project.Id))).ExclusionRules);
         Assert.DoesNotContain(await RowsAsync(file.Id), r => r.IsExcluded);
-    }
-
-    [Fact]
-    public async Task One_row_can_be_emptied_by_its_number()
-    {
-        var project = await ProjectAsync();
-        var file = await StageAsync(project.Id, "Arrests", Sample("arrests.csv"));
-
-        await Send(new EmptyImportStagedRowCommand(file.Id, 4, ImportExclusionReasons.Expunged));
-        await Send(new EmptyImportStagedRowCommand(file.Id, 4, ImportExclusionReasons.Expunged)); // already empty: nothing more
-
-        var rows = await RowsAsync(file.Id);
-        Assert.True(rows[3].IsExcluded);
-        Assert.Null(rows[3].ExclusionRuleId);
-        Assert.Equal(1, (await Send(new GetImportFileProfileQuery(file.Id))).File.ExcludedRowCount);
-        Assert.DoesNotContain("A-2022-0311", string.Join("\n", rows.Select(r => r.ValuesJson)));
-
-        var missing = await Assert.ThrowsAsync<DomainException>(() => Send(new EmptyImportStagedRowCommand(file.Id, 99, ImportExclusionReasons.Other)));
-        Assert.Equal("import.row.not-found", missing.Code);
     }
 
     [Fact]
@@ -373,13 +434,13 @@ public sealed class ImportStagingTests : MasterIndexHarness
         // Names are not codes, however few rows the table has: nothing is listed.
         var last = profile.Columns.Single(c => c.Header == "Last");
         Assert.Equal(12, last.NonBlankCount);
-        Assert.Empty(last.ValueCounts);
-        Assert.Empty(profile.Columns.Single(c => c.Header == "First").ValueCounts);
+        Assert.Empty(last.ValueCounts!);
+        Assert.Empty(profile.Columns.Single(c => c.Header == "First").ValueCounts!);
 
         // The SSN column is flagged and lists nothing, though one value repeats.
         var ssn = profile.Columns.Single(c => c.Header == "SSN");
         Assert.Equal(9, ssn.SsnLikeCount);
-        Assert.Empty(ssn.ValueCounts);
+        Assert.Empty(ssn.ValueCounts!);
 
         var dob = profile.Columns.Single(c => c.Header == "DOB");
         Assert.Equal(11, dob.DateLikeCount);
@@ -427,7 +488,10 @@ public sealed class ImportStagingTests : MasterIndexHarness
         // Preparing a conversion does not open the raw rows.
         ActWith(new HashSet<string>(Everything.Except([Permissions.ImportStagedData])));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetImportStagedRowsQuery(file.Id)));
-        Assert.NotEmpty((await Send(new GetImportFileProfileQuery(file.Id))).Columns);
+        // The profile's counts are theirs to see; what the values are is not.
+        var counts = (await Send(new GetImportFileProfileQuery(file.Id))).Columns;
+        Assert.Equal(11, counts.Single(c => c.Header == "Sex").NonBlankCount);
+        Assert.All(counts, c => Assert.Null(c.ValueCounts));
 
         // Reading the raw rows does not let someone run the conversion.
         ActWith(new HashSet<string>(Everything.Except([Permissions.ImportPrepare])));
@@ -435,7 +499,6 @@ public sealed class ImportStagingTests : MasterIndexHarness
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetImportProjectsQuery()));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => StageAsync(project.Id, "Arrests", Sample("arrests.csv")));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RemoveImportFileCommand(file.Id)));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new EmptyImportStagedRowCommand(file.Id, 1, ImportExclusionReasons.Other)));
 
         // The administrator's default role prepares and loads but does not hold the restricted permission; the
         // records unit's does.
@@ -464,8 +527,10 @@ public sealed class ImportStagingTests : MasterIndexHarness
             (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetImportFileProfileQuery(file.Id)))).Message);
         Assert.Equal(ImportRules.FileNotFound,
             (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RemoveImportFileCommand(file.Id)))).Message);
-        Assert.Equal(ImportRules.ProjectNotFound,
+        Assert.Equal(ImportRules.ExtractNotFound,
             (await Assert.ThrowsAsync<InvalidOperationException>(() => StageAsync(project.Id, "Arrests", Sample("arrests.csv")))).Message);
+        Assert.Equal(ImportRules.ProjectNotFound,
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => ExtractAsync(project.Id))).Message);
         // The same legacy system name is free in the other agency.
         await ProjectAsync();
 

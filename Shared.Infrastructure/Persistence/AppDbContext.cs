@@ -124,6 +124,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
     public DbSet<ReleaseCopyFile> ReleaseCopyFiles => Set<ReleaseCopyFile>();
     public DbSet<ImportProject> ImportProjects => Set<ImportProject>();
+    public DbSet<ImportExtract> ImportExtracts => Set<ImportExtract>();
     public DbSet<ImportSourceFile> ImportSourceFiles => Set<ImportSourceFile>();
     public DbSet<ImportStagedRow> ImportStagedRows => Set<ImportStagedRow>();
     public DbSet<ImportColumnProfile> ImportColumnProfiles => Set<ImportColumnProfile>();

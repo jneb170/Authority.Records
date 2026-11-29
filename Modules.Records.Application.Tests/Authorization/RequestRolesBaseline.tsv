@@ -417,7 +417,6 @@ Modules.Records.Application.Nibrs.Reports.RecordNibrsAcceptanceCommand	Admin,Rec
 Modules.Records.Application.Nibrs.Reports.RecordNibrsDeletionCommand	Admin,Records,Supervisor	records
 Modules.Records.Application.Nibrs.Reports.GetNibrsWorkQueueQuery	Admin,Records,Supervisor	records
 Modules.Records.Application.Import.CreateImportProjectCommand	Admin,Records	legacy-import
-Modules.Records.Application.Import.EmptyImportStagedRowCommand	Admin,Records	legacy-import
 Modules.Records.Application.Import.GetImportFileProfileQuery	Admin,Records	legacy-import
 Modules.Records.Application.Import.GetImportProjectQuery	Admin,Records	legacy-import
 Modules.Records.Application.Import.GetImportProjectsQuery	Admin,Records	legacy-import
@@ -426,3 +425,6 @@ Modules.Records.Application.Import.RemoveImportFileCommand	Admin,Records	legacy-
 Modules.Records.Application.Import.SetImportExclusionRulesCommand	Admin,Records	legacy-import
 Modules.Records.Application.Import.StageImportFileCommand	Admin,Records	legacy-import
 Modules.Records.Application.Import.UpdateImportProjectCommand	Admin,Records	legacy-import
+Modules.Records.Application.Import.CompleteImportExtractCommand	Admin,Records	legacy-import
+Modules.Records.Application.Import.CreateImportExtractCommand	Admin,Records	legacy-import
+Modules.Records.Application.Import.ReopenImportExtractCommand	Admin,Records	legacy-import

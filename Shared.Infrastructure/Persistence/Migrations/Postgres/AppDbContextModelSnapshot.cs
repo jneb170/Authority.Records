@@ -3579,6 +3579,66 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("ImportColumnProfiles", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Import.ImportExtract", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AsOfUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "AsOfUtc");
+
+                    b.ToTable("ImportExtracts", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Import.ImportProject", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3673,6 +3733,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<long>("ExcludedRowCount")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid>("ExtractId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("FailureCode")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
@@ -3695,10 +3758,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
-
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasColumnType("text");
 
                     b.Property<DateTime?>("LastProgressAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -3753,6 +3812,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ExtractId");
 
                     b.HasIndex("ProjectId", "Sha256");
 
@@ -8099,6 +8160,48 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Import.ImportExtract", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Import.ImportProject", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.Import.ImportExtractTable", "Tables", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("ExtractId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<long?>("ReportedRowCount")
+                                .HasColumnType("bigint");
+
+                            b1.Property<string>("SourceTable")
+                                .IsRequired()
+                                .HasMaxLength(100)
+                                .HasColumnType("character varying(100)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ExtractId");
+
+                            b1.ToTable("ImportExtractTables", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ExtractId");
+                        });
+
+                    b.Navigation("Tables");
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Import.ImportProject", b =>
                 {
                     b.OwnsMany("Modules.Records.Domain.Entities.Import.ImportExclusionRule", "ExclusionRules", b1 =>
@@ -8149,6 +8252,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Import.ImportSourceFile", b =>
                 {
+                    b.HasOne("Modules.Records.Domain.Entities.Import.ImportExtract", null)
+                        .WithMany()
+                        .HasForeignKey("ExtractId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Modules.Records.Domain.Entities.Import.ImportProject", null)
                         .WithMany()
                         .HasForeignKey("ProjectId")

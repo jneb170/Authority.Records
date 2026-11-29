@@ -44,6 +44,39 @@ public sealed class ImportProjectConfiguration : IEntityTypeConfiguration<Import
     }
 }
 
+/// <summary>Extracts: what was read from the legacy system at one time, and how each holds its source tables.</summary>
+public sealed class ImportExtractConfiguration : IEntityTypeConfiguration<ImportExtract>
+{
+    public void Configure(EntityTypeBuilder<ImportExtract> builder)
+    {
+        builder.ToTable("ImportExtracts");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.Label).HasMaxLength(ImportExtract.LabelMaxLength).IsRequired();
+        builder.Property(x => x.Status).HasMaxLength(20).IsRequired();
+
+        builder.HasOne<ImportProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        // A project's extracts in the order the source was read.
+        builder.HasIndex(x => new { x.ProjectId, x.AsOfUtc });
+
+        builder.OwnsMany(x => x.Tables, t =>
+        {
+            t.ToTable("ImportExtractTables");
+            t.WithOwner().HasForeignKey(x => x.ExtractId);
+            t.HasKey(x => x.Id);
+            t.Property(x => x.Id).ValueGeneratedNever();
+            t.Property(x => x.SourceTable).HasMaxLength(ImportProject.SourceTableMaxLength).IsRequired();
+            t.Property(x => x.Kind).HasMaxLength(20).IsRequired();
+        });
+        builder.Navigation(x => x.Tables).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}
+
 /// <summary>Staged extract files: how each was read, its hash and its counts. The bytes are not kept (decision D4).</summary>
 public sealed class ImportSourceFileConfiguration : IEntityTypeConfiguration<ImportSourceFile>
 {
@@ -66,6 +99,8 @@ public sealed class ImportSourceFileConfiguration : IEntityTypeConfiguration<Imp
         builder.Ignore(x => x.Headers);
 
         builder.HasOne<ImportProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ImportExtract>().WithMany().HasForeignKey(x => x.ExtractId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => x.ExtractId);
         // A project's files by table, and the duplicate check by hash.
         builder.HasIndex(x => new { x.ProjectId, x.SourceTable, x.Status });
         builder.HasIndex(x => new { x.ProjectId, x.Sha256 });

@@ -388,9 +388,15 @@ internal static partial class AuditLogEntryFactory
             case ImportFileStagingFailedDomainEvent failed:
                 return new AuditLogMetadata("Warning", AuditSubjects.ImportFile, "StagingFailed",
                     Truncate($"Extract file \"{failed.FileName}\" for the source table \"{failed.SourceTable}\" could not be staged ({failed.FailureCode}).", AuditMessageMaxLength));
-            case ImportFileSupersededDomainEvent superseded:
-                return new AuditLogMetadata("Information", AuditSubjects.ImportFile, "Superseded",
-                    Truncate($"A staged extract of the source table \"{superseded.SourceTable}\" was replaced by a later file.", AuditMessageMaxLength));
+            case ImportExtractCreatedDomainEvent extract:
+                return new AuditLogMetadata("Information", AuditSubjects.ImportProject, "ExtractCreated",
+                    Truncate($"Extract \"{extract.Label}\" started, read from the legacy system on {extract.AsOfUtc:yyyy-MM-dd HH:mm} UTC.", AuditMessageMaxLength));
+            case ImportExtractCompletedDomainEvent completed:
+                return new AuditLogMetadata("Warning", AuditSubjects.ImportProject, "ExtractCompleted",
+                    Truncate($"Extract \"{completed.Label}\" completed with {completed.TableCount} source table(s).", AuditMessageMaxLength));
+            case ImportExtractReopenedDomainEvent reopened:
+                return new AuditLogMetadata("Warning", AuditSubjects.ImportProject, "ExtractReopened",
+                    Truncate($"Extract \"{reopened.Label}\" reopened.", AuditMessageMaxLength));
             case ImportFileRemovedDomainEvent removed:
                 return new AuditLogMetadata("Warning", AuditSubjects.ImportFile, "Removed",
                     Truncate($"Extract file \"{removed.FileName}\" of the source table \"{removed.SourceTable}\" removed; its staged rows were deleted.", AuditMessageMaxLength));

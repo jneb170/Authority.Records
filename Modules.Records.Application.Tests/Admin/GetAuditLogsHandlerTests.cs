@@ -240,6 +240,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
         public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Import.ImportProject> ImportProjects => throw new NotImplementedException();
+        public DbSet<Modules.Records.Domain.Entities.Import.ImportExtract> ImportExtracts => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Import.ImportSourceFile> ImportSourceFiles => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Import.ImportStagedRow> ImportStagedRows => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Import.ImportColumnProfile> ImportColumnProfiles => throw new NotImplementedException();

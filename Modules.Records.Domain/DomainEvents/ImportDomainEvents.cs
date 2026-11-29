@@ -13,6 +13,15 @@ public sealed record ImportProjectUpdatedDomainEvent(Guid ProjectId, string Name
 /// <summary>The exclusion rules of one source table were replaced. Says how many rules, not what they match.</summary>
 public sealed record ImportExclusionRulesChangedDomainEvent(Guid ProjectId, string SourceTable, int RuleCount) : DomainEvent;
 
+/// <summary>An extract was started: what was read from the legacy system at one time.</summary>
+public sealed record ImportExtractCreatedDomainEvent(Guid ExtractId, Guid ProjectId, string Label, DateTime AsOfUtc) : DomainEvent;
+
+/// <summary>An extract's last file is in.</summary>
+public sealed record ImportExtractCompletedDomainEvent(Guid ExtractId, Guid ProjectId, string Label, int TableCount) : DomainEvent;
+
+/// <summary>A completed extract was opened again.</summary>
+public sealed record ImportExtractReopenedDomainEvent(Guid ExtractId, Guid ProjectId, string Label) : DomainEvent;
+
 /// <summary>An extract file was staged in full.</summary>
 public sealed record ImportFileStagedDomainEvent(
     Guid FileId,
@@ -28,9 +37,6 @@ public sealed record ImportFileStagedDomainEvent(
 /// <summary>An extract file could not be read. <paramref name="FailureCode"/> is the reader's code, never file content.</summary>
 public sealed record ImportFileStagingFailedDomainEvent(
     Guid FileId, Guid ProjectId, string SourceTable, string FileName, string? FailureCode) : DomainEvent;
-
-/// <summary>A staged file was replaced by a later one.</summary>
-public sealed record ImportFileSupersededDomainEvent(Guid FileId, Guid ProjectId, string SourceTable, Guid ByFileId) : DomainEvent;
 
 /// <summary>A file was removed from its project and its staged rows deleted.</summary>
 public sealed record ImportFileRemovedDomainEvent(Guid FileId, Guid ProjectId, string SourceTable, string FileName) : DomainEvent;

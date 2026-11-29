@@ -11,6 +11,7 @@ namespace Modules.Records.Application.Import.Staging;
 /// <summary>What staging a file asks for.</summary>
 internal sealed record StageFileRequest(
     string SourceTable, string FileName, string Kind, Stream Content, char Delimiter, string Encoding);
+// Kind: how the extract holds the table (ImportTableKinds), declared with the table's first file.
 
 /// <summary>
 /// Stages one extract file (roadmap 3.2, "Intake and staging"): reads it once, writes its rows verbatim in batches,
@@ -27,10 +28,15 @@ internal sealed class ImportFileStager(IApplicationDbContext db, ImportOptions o
     public const string DuplicateCode = "duplicate";
     public const string ExclusionColumnCode = "exclusion-column-missing";
 
-    public async Task<ImportSourceFile> StageAsync(ImportProject project, StageFileRequest request, CancellationToken cancellationToken)
+    public async Task<ImportSourceFile> StageAsync(
+        ImportProject project, ImportExtract extract, StageFileRequest request, CancellationToken cancellationToken)
     {
-        var file = ImportSourceFile.Begin(
-            project, request.SourceTable, request.FileName, request.Kind, request.Delimiter, request.Encoding);
+        if (extract.ProjectId != project.Id)
+            throw new ArgumentException("The extract belongs to another project.", nameof(extract));
+
+        // Refused before anything is read: a complete extract takes no more files, and an extract holds a table one way.
+        extract.DeclareTable(request.SourceTable, request.Kind);
+        var file = ImportSourceFile.Begin(extract, request.SourceTable, request.FileName, request.Delimiter, request.Encoding);
         db.ImportSourceFiles.Add(file);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -104,16 +110,6 @@ internal sealed class ImportFileStager(IApplicationDbContext db, ImportOptions o
             await WriteAsync(file, batch, rows, cancellationToken);
             db.ImportColumnProfiles.AddRange(profiler.Build(file));
             file.CompleteStaging(sha256, reader.BytesRead, new ImportFileCounts(rows, excluded, malformed, reader.BlankLines), Now());
-            if (file.Kind == ImportFileKinds.Full)
-            {
-                // A full extract replaces the table's earlier files: runs stop reading them. Their rows stay until
-                // someone removes the files.
-                var earlier = await db.ImportSourceFiles
-                    .Where(f => f.ProjectId == project.Id && f.Id != file.Id && f.Status == ImportFileStatuses.Staged)
-                    .ToListAsync(cancellationToken);
-                foreach (var other in earlier.Where(f => SameTable(f.SourceTable, file.SourceTable)))
-                    other.Supersede(file.Id);
-            }
             await db.SaveChangesAsync(cancellationToken);
             return file;
         }

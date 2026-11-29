@@ -18,9 +18,6 @@ public static class ImportFileStatuses
     /// <summary>It could not be read; it holds no rows.</summary>
     public const string Failed = "Failed";
 
-    /// <summary>A later file replaced it; runs no longer read it. Its rows stay until removed.</summary>
-    public const string Superseded = "Superseded";
-
     /// <summary>Someone removed it; its rows are gone and its hash and counts remain.</summary>
     public const string Removed = "Removed";
 
@@ -28,23 +25,11 @@ public static class ImportFileStatuses
     public static bool IsCurrent(string status) => status is Staging or Staged;
 }
 
-/// <summary>Whether a file is a source table's whole extract or only what changed (roadmap 3.2, "Full and delta files").</summary>
-public static class ImportFileKinds
-{
-    /// <summary>The table's complete extract: it replaces the table's earlier files.</summary>
-    public const string Full = "Full";
-
-    /// <summary>Rows added or changed since the earlier files, which stay current beside it.</summary>
-    public const string Delta = "Delta";
-
-    public static readonly IReadOnlyList<string> All = [Full, Delta];
-}
-
 /// <summary>What the reader counted while a file was staged.</summary>
 public sealed record ImportFileCounts(long Rows, long Excluded, long Malformed, long BlankLines);
 
 /// <summary>
-/// One extract file of an import project (roadmap 3.2, decisions D4 and D5): which source table it is, how it was
+/// One file of an extract (roadmap 3.2, decisions D4 and D5): which source table it is part of, how it was
 /// read, its size, its SHA-256 and its counts. The file's bytes are not kept; its rows are, verbatim, as
 /// <see cref="ImportStagedRow"/>. The hash proves which file was loaded.
 /// </summary>
@@ -60,14 +45,14 @@ public sealed class ImportSourceFile : AggregateRoot, IMultiTenant, IAgencyOwned
     public Guid AgencyId { get; private set; }
     public Guid ProjectId { get; private set; }
 
+    /// <summary>The extract the file is part of.</summary>
+    public Guid ExtractId { get; private set; }
+
     /// <summary>The legacy table (or view) the file is an extract of, as the conversion team names it.</summary>
     public string SourceTable { get; private set; } = string.Empty;
 
     /// <summary>The name the file arrived under, without a path.</summary>
     public string FileName { get; private set; } = string.Empty;
-
-    /// <summary>See <see cref="ImportFileKinds"/>.</summary>
-    public string Kind { get; private set; } = ImportFileKinds.Full;
 
     /// <summary>The delimiter the file was read with, one character.</summary>
     public string Delimiter { get; private set; } = ",";
@@ -121,22 +106,20 @@ public sealed class ImportSourceFile : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>A file whose rows are about to be staged.</summary>
     public static ImportSourceFile Begin(
-        ImportProject project, string sourceTable, string fileName, string kind, char delimiter, string declaredEncoding)
+        ImportExtract extract, string sourceTable, string fileName, char delimiter, string declaredEncoding)
     {
-        ArgumentNullException.ThrowIfNull(project);
-        if (!ImportFileKinds.All.Contains(kind))
-            throw new DomainException("import.file.kind", "Say whether the file is the table's full extract or a delta.");
+        ArgumentNullException.ThrowIfNull(extract);
         return new ImportSourceFile
         {
             Id = Guid.NewGuid(),
-            JurisdictionId = project.JurisdictionId,
-            AgencyId = project.AgencyId,
-            ProjectId = project.Id,
+            JurisdictionId = extract.JurisdictionId,
+            AgencyId = extract.AgencyId,
+            ProjectId = extract.ProjectId,
+            ExtractId = extract.Id,
             SourceTable = ImportProject.Required(sourceTable, ImportProject.SourceTableMaxLength, "import.source-table", "Name the source table."),
             FileName = ImportProject.Required(WithoutPath(fileName), FileNameMaxLength, "import.file.name", "The file needs a name."),
             Delimiter = delimiter.ToString(),
             DeclaredEncoding = ImportProject.Required(declaredEncoding, EncodingMaxLength, "import.file.encoding", "Say which encoding the file is in."),
-            Kind = kind,
         };
     }
 
@@ -196,15 +179,6 @@ public sealed class ImportSourceFile : AggregateRoot, IMultiTenant, IAgencyOwned
         SizeBytes = sizeBytes;
         RowCount = ExcludedRowCount = MalformedRowCount = BlankLineCount = 0;
         AddDomainEvent(new ImportFileStagingFailedDomainEvent(Id, ProjectId, SourceTable, FileName, FailureCode));
-    }
-
-    /// <summary>A later file replaced this one.</summary>
-    public void Supersede(Guid byFileId)
-    {
-        if (Status != ImportFileStatuses.Staged)
-            throw new DomainException("import.file.status", "Only a staged file can be replaced.");
-        Status = ImportFileStatuses.Superseded;
-        AddDomainEvent(new ImportFileSupersededDomainEvent(Id, ProjectId, SourceTable, byFileId));
     }
 
     /// <summary>
@@ -356,7 +330,7 @@ public sealed class ImportStagedRow : IMultiTenant, IAgencyOwned
 public sealed class ImportColumnProfile : IMultiTenant, IAgencyOwned
 {
     /// <summary>A column with more distinct values than this lists none of them.</summary>
-    public const int ListedValuesLimit = 200;
+    public const int ListedValuesLimit = 50;
 
     /// <summary>Distinct values are counted exactly up to this many.</summary>
     public const int DistinctCountLimit = 1000;

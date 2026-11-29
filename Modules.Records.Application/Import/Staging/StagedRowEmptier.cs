@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities.Import;
 
 namespace Modules.Records.Application.Import.Staging;
@@ -10,12 +9,12 @@ namespace Modules.Records.Application.Import.Staging;
 /// profile that described them. Emptying is for good: the content and its hash are overwritten with nothing, and the
 /// file's column profile is computed again from what remains, so no listed value outlives its row.
 /// </summary>
-internal sealed class StagedRowEmptier(IApplicationDbContext db, ImportOptions options, ITenantProvider tenant)
+internal sealed class StagedRowEmptier(IApplicationDbContext db, ImportOptions options)
 {
     /// <summary>Empties every row of <paramref name="file"/> that one of <paramref name="rules"/> matches; returns how many.</summary>
     public async Task<long> ApplyRulesAsync(ImportSourceFile file, IReadOnlyList<ImportExclusionRule> rules, CancellationToken cancellationToken)
     {
-        if (rules.Count == 0 || file.Status is not (ImportFileStatuses.Staged or ImportFileStatuses.Superseded))
+        if (rules.Count == 0 || file.Status != ImportFileStatuses.Staged)
             return 0;
 
         var resolved = ImportFileStager.ResolveRules(rules, file.Headers);
@@ -63,7 +62,6 @@ internal sealed class StagedRowEmptier(IApplicationDbContext db, ImportOptions o
     /// <summary>Computes the file's column profile again from the rows that still have content.</summary>
     public async Task RebuildProfileAsync(ImportSourceFile file, CancellationToken cancellationToken)
     {
-        _ = tenant; // the context's own filters scope these statements to the caller's jurisdiction and agency
         var headers = file.Headers;
         var profiler = new ColumnProfiler(headers);
         long after = 0;
