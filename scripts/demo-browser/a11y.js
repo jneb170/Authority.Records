@@ -124,6 +124,10 @@ const DEFAULT_PAGES = [
     { route: '/app/property/new' },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property' },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link' },
+    // The People section (spec web-incidents, PR 5b): the people of the taproom report's arrest and citation
+    // (26-004530), and the add form on the seeded draft no review holds (26-004595).
+    { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("From the linked arrests and citations")', as: 'incident people' },
+    { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add person")'], waitFor: 'h3:has-text("Add a person")', as: 'incident people add' },
     { route: '/app/cases' },
     { route: '/app/cases?queue=screening', as: 'cases to screen' },
     { route: '/app/cases?queue=filing', as: 'cases to file' },

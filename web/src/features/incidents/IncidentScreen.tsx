@@ -1,7 +1,7 @@
 // One incident, read and edited under its lock: the reference screen for forms, locks and server errors
 // (Documents/specs/frontend-shell.md), growing to parity with the Blazor incident page in the slices of
-// Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions and narratives are here; people, arrests
-// and citations, and NIBRS stay on the classic page until their slices land.
+// Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests and
+// citations are here; NIBRS stays on the classic page until its slice lands.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -52,6 +52,8 @@ import { NarrativesSection } from '../../components/NarrativesSection';
 import { incidentNarrativeOwner } from './incidentNarratives';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
+import { PeopleSection } from './PeopleSection';
+import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
@@ -745,21 +747,26 @@ function IncidentEditor({
             </section>
           )}
 
-          {/* The people on the report are read and changed in the classic view until 1.25 slice F gives them an API
-              (spec web-incidents, PR 5): the card says where they are rather than leaving them out. */}
+          {/* The people on the report (spec web-incidents, PR 5b): read with records.read; a deleted report has none. A
+              person is added, changed and taken off at once, under no lock on the report, where the server takes it. */}
           {hasPermission(user, Permissions.recordsRead) && !incident.isDeleted && (
             <section className={styles.card} aria-labelledby="sec-people">
-              <h2 id="sec-people" className={styles.cardTitle}>
+              <h2 id="sec-people" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
                 People
               </h2>
-              <p className={styles.muted}>
-                The victims, witnesses, suspects and other people on this report are listed and changed in the classic
-                view for now.
-              </p>
-              <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}`}>
-                <ExternalLink aria-hidden="true" />
-                People on this report (classic view)
-              </a>
+              <PeopleSection
+                incident={incident}
+                user={user}
+                settings={settings}
+                headingId="sec-people"
+                rules={peopleRules(incident, user, {
+                  // Editing an approved report is its amendment (a plain lock is refused): steadier than the review,
+                  // which may still be loading; the review covers a lock that has lapsed.
+                  amendmentOpen: editing || hasOpenAmendment(review, user),
+                  canModify: canEdit,
+                })}
+                onActivity={() => lock.noteActivity()}
+              />
             </section>
           )}
 
