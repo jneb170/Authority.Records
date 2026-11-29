@@ -19,17 +19,21 @@ of these holds (development efficiency plan, A5):
    (every deployable push runs both stacks, issue #120) on purpose: that rule exists so a red stack
    is never built on silently, and (3) gives the same guarantee for a merge that leaves the stack's
    files untouched. The only cross-stack input is web/openapi/, which makes Build & Test needed.
-3. HEAD^1 is green: each gated check has registered on it, every check run on it has completed,
-   and each gated check concluded `success` or `skipped` (skipped there means its own run was a
-   docs-only run or a skip by this rule, green by the same reasoning). A gated check that has not
-   registered yet (its run is still going: gate jobs register only when their shards finish) counts
-   as not green, so a merge that lands while the previous one is still being tested runs in full.
+3. HEAD^1 is green for every gated check: on HEAD^1 nothing is still running and no check run of
+   any name failed (that includes the nightly run's, which registers on master's head), and each
+   gated check either concluded `success` there or concluded `skipped`, in which case the same
+   holds for it on HEAD^1's first parent, and so on back, up to MAX_WALK commits. A Skipped check
+   on master never proves anything by itself: a docs-only push skips Build & Test even when the
+   commit before it was red. A gated check that has not registered yet counts as not green, so a
+   merge that lands while the previous one is still being tested runs in full.
 
-Anything else (a direct push, a squash merge, a stale head, a check still running, an API error)
-prints the reason and answers skip=false, so the full suite runs as before. The nightly run tests
-master in full whenever it moved, so a skipped run is never the last word on a commit.
+Anything else (a direct push, a squash merge, a stale head, a check still running, a walk that does
+not end in a success, an API error) prints the reason and answers skip=false, so the full suite runs
+as before. The nightly run tests master in full whenever it moved, so a skipped run is never the last
+word on a commit.
 
 Needs `GH_TOKEN` with `checks: read` and the `gh` CLI (both present on GitHub-hosted runners).
+Tests: python3 -m unittest scripts/ci/test_master_skip.py
 """
 
 from __future__ import annotations
@@ -39,9 +43,11 @@ import os
 import re
 import subprocess
 import sys
+from typing import Callable
 
 # The gated checks and what makes each one needed, by the same path rules the PR runs in
-# .github/workflows/deploy.yml and .github/workflows/a11y.yml use.
+# .github/workflows/deploy.yml and .github/workflows/a11y.yml use (test_master_skip.py checks that
+# these patterns match the workflows').
 DOCS_RE = re.compile(
     r"^(\.claude/|\.agents/|\.github/copilot-instructions\.md$|"
     r"Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$"
@@ -53,7 +59,11 @@ SMOKE_SKIP_RE = re.compile(
     r"^(web/|\.claude/|\.agents/|\.github/copilot-instructions\.md$|"
     r"Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$"
 )
+FRONT_END_RE = re.compile(r"^(web/|Dockerfile$|\.github/workflows/deploy\.yml$)")
 GATED = ("Build & Test", "Front end", "Accessibility crawl", "PostgreSQL smoke")
+MAX_WALK = 30
+
+Checks = dict  # name -> (status, conclusion) of the latest run of that name
 
 
 def git(*args: str) -> str:
@@ -70,7 +80,7 @@ def needed_checks(changed: list[str]) -> set[str]:
         not f.startswith("web/") and not OTHER_WORKFLOWS_RE.search(f) for f in non_docs
     ):
         needed.add("Build & Test")
-    if any(re.match(r"^(web/|Dockerfile$|\.github/workflows/deploy\.yml$)", f) for f in non_docs):
+    if any(FRONT_END_RE.match(f) for f in non_docs):
         needed.add("Front end")
     needed.add("Accessibility crawl")
     if any(not SMOKE_SKIP_RE.search(f) for f in changed):
@@ -78,52 +88,90 @@ def needed_checks(changed: list[str]) -> set[str]:
     return needed
 
 
-def latest_checks(repo: str, sha: str) -> dict[str, tuple[str, str]]:
-    """name -> (status, conclusion) of the latest attempt of each check run on a commit."""
+def pick_latest(runs: list[dict]) -> Checks:
+    """name -> (status, conclusion) of the newest run of each name (highest id: re-runs and newer suites)."""
+    best: dict[str, dict] = {}
+    for r in runs:
+        name = r.get("name", "")
+        if name not in best or int(r.get("id", 0)) > int(best[name].get("id", 0)):
+            best[name] = r
+    return {n: (r.get("status", ""), r.get("conclusion") or "") for n, r in best.items()}
+
+
+def gh_checks(repo: str, sha: str) -> Checks:
     out = subprocess.check_output(
-        [
-            "gh", "api", "--paginate",
-            f"repos/{repo}/commits/{sha}/check-runs?filter=latest&per_page=100",
-            "--jq", ".check_runs[] | [.name, .status, (.conclusion // \"\")] | @tsv",
-        ],
+        ["gh", "api", "--paginate", f"repos/{repo}/commits/{sha}/check-runs?per_page=100",
+         "--jq", ".check_runs[] | {id, name, status, conclusion}"],
         text=True,
     )
-    result: dict[str, tuple[str, str]] = {}
-    for line in out.splitlines():
-        name, status, conclusion = (line.split("\t") + ["", "", ""])[:3]
-        result.setdefault(name, (status, conclusion))
-    return result
+    return pick_latest([json.loads(line) for line in out.splitlines() if line.strip()])
 
 
-def decide(repo: str) -> tuple[bool, str]:
-    parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+def first_parent(sha: str) -> str | None:
+    parents = git("rev-list", "--parents", "-n", "1", sha).split()[1:]
+    return parents[0] if parents else None
+
+
+def parent_green(
+    sha: str,
+    checks: Callable[[str], Checks],
+    parent: Callable[[str], str | None],
+) -> tuple[bool, str]:
+    """Whether every gated check is green on master commit `sha`, walking back through Skipped results."""
+    pending = set(GATED)
+    current: str | None = sha
+    for _ in range(MAX_WALK):
+        if current is None:
+            return False, f"no first parent to check {', '.join(sorted(pending))} against"
+        on = checks(current)
+        running = sorted(n for n, (status, _) in on.items() if status != "completed")
+        if running:
+            return False, f"master commit {current[:8]} is still being checked ({', '.join(running)})"
+        failed = sorted(n for n, (_, conclusion) in on.items() if conclusion not in ("success", "skipped", "neutral"))
+        if failed:
+            return False, f"master commit {current[:8]} has failed or cancelled checks ({', '.join(failed)})"
+        for name in sorted(pending):
+            status, conclusion = on.get(name, ("missing", ""))
+            if conclusion == "success":
+                pending.discard(name)
+            elif conclusion != "skipped":
+                return False, f"'{name}' on master commit {current[:8]} is {status}/{conclusion or '-'}"
+        if not pending:
+            return True, "green"
+        current = parent(current)
+    return False, f"no success for {', '.join(sorted(pending))} within {MAX_WALK} commits"
+
+
+def decide(
+    repo: str,
+    run_git: Callable[..., str] = git,
+    checks: Callable[[str], Checks] | None = None,
+    parent: Callable[[str], str | None] = first_parent,
+) -> tuple[bool, str]:
+    checks = checks or (lambda sha: gh_checks(repo, sha))
+    parents = run_git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
     if len(parents) != 2:
         return False, "HEAD is not a two-parent merge"
     first, head = parents
-    if git("rev-parse", "HEAD^{tree}") != git("rev-parse", f"{head}^{{tree}}"):
+    if run_git("rev-parse", "HEAD^{tree}") != run_git("rev-parse", f"{head}^{{tree}}"):
         return False, "the merge's tree differs from the PR head's (master moved after its run)"
 
-    changed = [f for f in git("diff", "--no-renames", "--name-only", first, "HEAD").splitlines() if f]
+    changed = [f for f in run_git("diff", "--no-renames", "--name-only", first, "HEAD").splitlines() if f]
     needed = needed_checks(changed)
 
-    on_head = latest_checks(repo, head)
+    on_head = checks(head)
     for name in sorted(needed):
         status, conclusion = on_head.get(name, ("missing", ""))
         if status != "completed" or conclusion != "success":
             return False, f"'{name}' on the PR head {head[:8]} is {status}/{conclusion or '-'}, not success"
 
-    on_parent = latest_checks(repo, first)
-    running = sorted(n for n, (status, _) in on_parent.items() if status != "completed")
-    if running:
-        return False, f"master's previous commit {first[:8]} is still being checked ({', '.join(running)})"
-    for name in GATED:
-        status, conclusion = on_parent.get(name, ("missing", ""))
-        if status != "completed" or conclusion not in ("success", "skipped"):
-            return False, f"'{name}' on master's previous commit {first[:8]} is {status}/{conclusion or '-'}"
+    green, why = parent_green(first, checks, parent)
+    if not green:
+        return False, why
 
     return True, (
         f"tree equals PR head {head[:8]}; needed checks passed there ({', '.join(sorted(needed)) or 'none'}); "
-        f"previous master commit {first[:8]} is green"
+        f"master's previous commit {first[:8]} is green"
     )
 
 

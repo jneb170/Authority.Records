@@ -37,7 +37,7 @@ and so on.
 
 ## Deploy
 
-A merge to `master` no longer deploys: `.github/workflows/nightly.yml` (09:07 UTC) deploys `master` when it differs from the live revision, after running the crawl, the end-to-end tests, the PostgreSQL smoke and every test on it; a manual run of `Build & Deploy (AWS Lightsail)` deploys on demand. Several merges can therefore reach the host in one deploy, so each migration must still let the previous image run. The deploy restores with NuGet audit failing on high and
+A merge to `master` no longer deploys: `.github/workflows/nightly.yml` (09:07 UTC) deploys `master` when it differs from the commit the last successful Nightly run checked, after running the crawl, the end-to-end tests, the PostgreSQL smoke and every test on it; a manual run of `Build & Deploy (AWS Lightsail)` deploys on demand. Several merges can therefore reach the host in one deploy, so each migration must still let the previous image run. The deploy restores with NuGet audit failing on high and
 critical advisories, builds, runs every test project (integration tests included), builds and
 pushes the image tagged with the commit SHA, copies the compose file, Caddyfile and `.env`
 and `deploy/aws/deploy.sh` to the host, and runs `deploy.sh deploy` there: check that both

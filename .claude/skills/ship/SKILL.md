@@ -74,8 +74,8 @@ sealing), also run the built-in `security-review` skill and fix or note what it 
 ## 4. Independent review (locally, before pushing), then push and open the PR
 
 Run the independent review rounds **locally before pushing** whenever possible so review
-fixes don't trigger repeated CI builds. A draft PR gets no CI (only the `Changes` jobs
-run, about a minute), so pushing a draft to save work is cheap; a ready PR runs
+fixes don't trigger repeated CI builds. A draft PR gets no build or test (only the
+`Changes` jobs run, about a minute), so pushing a draft to save work is cheap; a ready PR runs
 everything (about an hour of billed minutes).
 
 1. Commit your verified implementation in focused local commits with messages in the
@@ -91,8 +91,9 @@ everything (about an hour of billed minutes).
      already clean and no further pushes are expected, so `Build & Test`, `Front end`,
      `Accessibility crawl` and `PostgreSQL smoke` run in parallel in a single CI pass.
    - Open as a **draft** PR when you still expect further pushes (for example, saving
-     work between steps). A draft gets **no CI**: `deploy.yml` and `a11y.yml` skip every
-     build and test on drafts and run them in full when the PR is marked ready. To have
+     work between steps). A draft gets **no build or test**: `deploy.yml` and `a11y.yml`
+     run only their `Changes` jobs on drafts and run in full when the PR is marked ready
+     (the `Deploy script test` still runs on a draft that touches `deploy/aws/`). To have
      CI verify something, mark the PR ready.
    - Body sections: **Summary** (what and why), **Changes** (bullets by area),
      **Testing** (what was run and the result, including UI checks), **Independent
@@ -278,8 +279,11 @@ open** when, in addition, no thread is unresolved.
      with `merge_pull_request` / `gh pr merge --merge` (the repo merges with merge
      commits). Do not try to enable auto-merge on a PR that can already merge: GitHub
      refuses that with "Pull request is in clean status".
-   - If checks are still pending (for example the newly registered `ready_for_review`
-     `Accessibility crawl` run), enable auto-merge with the merge-commit method so GitHub
+   - Never enable auto-merge before the `ready_for_review` runs have registered their gate
+     jobs: auto-merge waits only for the required checks, and until then a draft run's
+     stale Skipped `Build & Test` satisfies it. Once they have registered, and only if the
+     crawl and the smoke have also passed or you are content for auto-merge to wait on the
+     required checks alone, enable auto-merge with the merge-commit method so GitHub
      merges once they pass. If enabling fails because auto-merge is off in the repository
      settings, tell the user and point them to the setup section below.
 3. Otherwise stop and report: PR link, what was built, each round of the independent

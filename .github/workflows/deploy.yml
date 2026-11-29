@@ -161,9 +161,11 @@ jobs:
 
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
 
-          # A merge no longer builds the image (the nightly run does), so a PR that changes how the
-          # image is built builds it here, without pushing, to catch a broken Dockerfile before merging.
-          if grep -qE '^(Dockerfile$|\.dockerignore$|deploy/|global\.json$|Directory\.(Build|Packages)\.props$|nuget\.config$|NuGet\.config$)' "$non_docs_file"; then
+          # A merge no longer builds the image (the nightly run does), so a PR that changes the
+          # image's build inputs (the Dockerfile, project files and build settings) builds it here,
+          # without pushing. A break from other files (a new file outside the folders the Dockerfile
+          # copies) still shows first at the nightly's Publish Image.
+          if grep -qE '(^Dockerfile$|^\.dockerignore$|^deploy/|^global\.json$|^Directory\.(Build|Packages)\.(props|targets)$|^[Nn]u[Gg]et\.config$|\.csproj$)' "$non_docs_file"; then
             echo "image=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -247,6 +249,9 @@ jobs:
           PY
 
       # The three fast unit-test assemblies finish in ~30s total, so run them here without artifact overhead.
+      - name: Test the master-skip rule (scripts/ci)
+        run: python3 -m unittest scripts/ci/test_master_skip.py
+
       - name: Run unit tests (Api, Domain, Application)
         run: |
           set -euo pipefail

@@ -3,7 +3,9 @@ name: Nightly
 # One run a night replaces a deploy per merge, the separate nightly reset and the hourly demo
 # check (development efficiency plan, A6 and A7):
 #
-#   1. Decide: compare master's head with the revision the live demo reports on /health.
+#   1. Decide: compare master's head with the commit the last successful Nightly run checked. (Not
+#      with the live revision: a manual deploy runs only Build & Test and Front end, so master is
+#      still checked in full here after one.)
 #   2. If master moved: check it in full, the way a push to master used to: the accessibility crawl,
 #      the end-to-end tests and the PostgreSQL smoke (a11y.yml), then every test and the front end
 #      (deploy.yml), which then publishes the image and deploys it. The deploy keeps its health
@@ -38,24 +40,26 @@ jobs:
     name: Did master move?
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     outputs:
       moved: ${{ steps.compare.outputs.moved }}
     steps:
-      - name: Compare master with the live demo
+      # If the last successful run cannot be read, master counts as moved and the run is full:
+      # that costs minutes but never skips a check.
+      - name: Compare master with the last successful Nightly run
         id: compare
-        # DEMO_URL as a repository variable (this job has no environment, so a production-environment
-        # value is not visible here); without it, the public address. If /health cannot be read, the
-        # run treats master as moved and runs in full, which costs minutes but never skips a check.
         env:
-          DEMO_BASE_URL: ${{ vars.DEMO_URL || 'https://authorityrecords.dev' }}
+          GH_TOKEN: ${{ github.token }}
           MASTER_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
         run: |
           set -uo pipefail
-          live="$(curl -fsS --max-time 20 "${DEMO_BASE_URL%/}/health" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("revision") or d.get("commit") or "")' 2>/dev/null || true)"
-          echo "master: $MASTER_SHA"
-          echo "live:   ${live:-unknown}"
-          if [ -n "$live" ] && [ "$live" = "$MASTER_SHA" ]; then
-            echo "The demo already runs master: nothing to test or deploy."
+          last="$(gh api "repos/$REPO/actions/workflows/nightly.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true)"
+          echo "master:                 $MASTER_SHA"
+          echo "last successful nightly: ${last:-none}"
+          if [ -n "$last" ] && [ "$last" = "$MASTER_SHA" ]; then
+            echo "Master was checked and deployed by the last successful run: nothing to test or deploy."
             echo "moved=false" >> "$GITHUB_OUTPUT"
           else
             echo "moved=true" >> "$GITHUB_OUTPUT"

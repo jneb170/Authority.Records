@@ -2,7 +2,7 @@
 
 Written 29 November 2026, after the sprint of 26–29 November ran out of GitHub Actions minutes
 twice and used most of the week's Fable allowance. Revised the same day after an independent
-review (section 6). Nothing here is implemented yet. Each change lists what it saves, what it
+review (section 6), and implemented by PR #412 (see Status below). Each change lists what it saves, what it
 costs in coverage (most cost none), and the model and effort to build it with, following
 `CLAUDE.md`'s "Suggesting next steps".
 

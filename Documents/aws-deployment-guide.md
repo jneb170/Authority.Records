@@ -276,7 +276,7 @@ no longer runs hourly: the nightly reset and every deploy run the same check. A 
 emails you and appears in the GitHub mobile app.
 
 **Nightly run.** `.github/workflows/nightly.yml` runs at 09:07 UTC (03:07 in Texas in
-winter, 04:07 in summer). If `master` differs from the revision `/health` reports, it runs
+winter, 04:07 in summer). If `master` differs from the commit the last successful Nightly run checked, it runs
 the accessibility crawl, the end-to-end tests, the PostgreSQL smoke and every test on
 `master`, then publishes and deploys it as described above; a merge to `master` on its own
 no longer deploys, and a manual run of **Build & Deploy (AWS Lightsail)** deploys between
