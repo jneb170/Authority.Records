@@ -18,6 +18,7 @@ public sealed class LocationProjectionHandler :
     INotificationHandler<LocationSoftDeletedDomainEvent>,
     INotificationHandler<LocationRestoredDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Location>>,
+    INotificationHandler<RecordContentChangedDomainEvent<Location>>,
     INotificationHandler<LockReleasedDomainEvent<Location>>
 {
     private readonly IApplicationDbContext _dbContext;
@@ -45,6 +46,11 @@ public sealed class LocationProjectionHandler :
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     public Task Handle(LockReleasedDomainEvent<Location> notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.AggregateId, cancellationToken);
+
+    // Every save that gives the location a new content version, whatever its other events said or left out (a change
+    // kept in another table): the row takes the new version with the content it belongs to.
+    public Task Handle(RecordContentChangedDomainEvent<Location> notification, CancellationToken cancellationToken)
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     private Task SyncAsync(Guid locationId, CancellationToken cancellationToken)

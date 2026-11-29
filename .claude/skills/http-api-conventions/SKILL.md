@@ -449,10 +449,27 @@ between (1.25 PR 5).
 
 - **Every record answer carries `version`** (incidents, arrests, names, locations,
   narratives; citations from slice C): a list item, a read, a create, a save, a
-  transition. It is opaque (a GUID today). `RecordVersionBehavior` reads it from the record
-  itself (`LockableAggregateRoot.ContentVersion`), not from its read model, so a projection
-  or a rebuild can never hand a client a version that refuses its own save. Add a new
-  record DTO's shapes (alone, a list, a page) to that behavior.
+  transition. It is opaque (a GUID today). It is the record's
+  `LockableAggregateRoot.ContentVersion` **as of the content the answer carries**: each
+  record read model row stores the version its content was copied with (the projection's
+  sync and the rebuild copy both together) and its `ToDto()` carries it. So a row a
+  projection left behind hands out the older version, and a save made from its older
+  content is refused 409 instead of written over the newer save. `RecordVersionBehavior`
+  fills the record's own version only where an answer carries none: a row from before rows
+  stored it, and property items and vehicles, whose read models do not. Add a new record
+  DTO's shapes (alone, a list, a page) to that behavior; a new record read model stores
+  `ContentVersion`, copies it in `From`/`Refresh`, and gets its line in
+  `AppDbContext.ContentChangedNotice` and a handler for
+  `RecordContentChangedDomainEvent<T>` in its projection.
+- **A row follows every version move.** With each save that gives a name, incident,
+  arrest, citation, location or narrative a new version, `AppDbContext` writes a
+  `RecordContentChangedDomainEvent<T>` to the outbox, and the record's projection writes
+  the row again on it (at commit, and on the outbox's delivery). Without it, a save that
+  changes only what the record keeps in other tables (an incident's charges) would leave
+  the row with the older version, and the next save from a fresh read would be refused.
+  It is a notice from the persistence layer, not an aggregate's event: no audit row, not
+  in `DomainEvents`. A screen can still meet a 409 from a read taken in the moment before
+  a projection ran; word it as "someone saved meanwhile" and read again.
 - **Every record save takes `expectedVersion`** in its body (not `If-Match`: a list item
   carries its version too, and no header could): the `version` the client read. The
   command checks it once the lock is checked (`EnsureVersion`), and a save over a newer
@@ -468,7 +485,8 @@ between (1.25 PR 5).
   handler that changes what the record keeps in other tables calls `MarkContentChanged`
   only when it changed something there (an incident's charges; an arrest's incident links,
   charges and snapshot). A bulk `ExecuteUpdate` of a record's content columns sets
-  `ContentVersion` itself (`ConvertLegacyDescriptorCodesHandler`); one that writes only
+  `ContentVersion` itself, on the record and on its read-model row
+  (`ConvertLegacyDescriptorCodesHandler`); one that writes only
   derived or lock columns does not. Lock steps (acquire, renew, release, take over),
   read-model rebuilds and event replays never move it; `RecordVersionApiTests` proves each.
 - **What does not.** Rows a screen saves by their own commands, not with the record (a

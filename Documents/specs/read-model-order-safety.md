@@ -50,14 +50,34 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         the row the sync was adding is in the database (`IApplicationDbContext.AddedRowIsInDatabaseAsync`). A staged
         row's failure is thrown at once on every database, and the test's change to the row is a real one.
 - [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
-  - `ContentVersion` on each row, copied with its content by the sync and by the rebuild. `RecordVersionBehavior`
-    stamps the row's version, and the aggregate's only where the row has `Guid.Empty` (a row from before the
-    migration). Columns saved separately (`IsSavedSeparately`) do not move it. Agreed with the API track
-    (2026-11-27 02:16 UTC), which drops "Record versions from the read models" from the 1.25 list.
-  - Check citations: #296 and `CitationDtoMapper` are not stamped today.
-  - Tell the Incidents (web) track: the narrative editor takes its base version from the list, so a lagging list row
-    will get 409 `concurrency`, which its screen should word as "someone saved meanwhile".
-  - The Persistence track has been told the migration is coming.
+  - [x] `ContentVersion` on each row, copied with its content by the sync and by the rebuild, and carried by the row's
+        `ToDto()`. `RecordVersionBehavior` gives the aggregate's version only to an answer that carries none (a row
+        from before the migration; property items and vehicles, whose read models have no column). Columns saved
+        separately (`IsSavedSeparately`) do not move it. Agreed with the API track (2026-11-27 02:16 UTC), which drops
+        "Record versions from the read models" from the 1.25 list.
+  - [x] **A row follows every version move** (found while building PR B, 2026-11-29). A record's version also moves
+        on saves its projection never heard about: a save that changes only what the record keeps in other tables
+        (an incident's charges, an arrest's links and snapshot: the handler's `MarkContentChanged`), and events the
+        projection does not subscribe to. With the version read from the row, such a save would leave the row an
+        older version than its record, and the next save made from a fresh read would be refused. So with every save
+        that gives one of the six record types a new version, `AppDbContext` writes a
+        `RecordContentChangedDomainEvent<T>` to the outbox and dispatches it after the save's own events; the record's
+        projection syncs on it. It is not raised by the aggregate: an aggregate event would write an audit row for
+        every save and be seen by the rules that look at a save's events (`IncidentReviewFreeze`,
+        `AuditInterceptor`'s lock-only and concurrency-only checks). The bulk descriptor conversion, which sets
+        names' versions with `ExecuteUpdate`, sets their rows' too.
+  - [x] Citations: `CitationDtoMapper` builds from the row's `ToDto`, so a citation answer carries the row's version
+        like the others.
+  - Known and narrow: the sync's re-check reads the record's `Version` (one more for every event), and a save that
+    moves only the content version raises no event. If such a save's sync and an older sync of the same record
+    race, the older one can write last and leave the row with the older content and the older version, until the
+    outbox delivers the notice again (seconds). A save made from that row is refused, never written over the newer
+    one. Closing it means re-checking `ContentVersion` too; it is with the re-check work after PR B.
+  - [ ] Tell the Incidents (web) track: the narrative editor takes its base version from the list, so a lagging list
+        row will get 409 `concurrency`, which its screen should word as "someone saved meanwhile".
+  - One PostgreSQL migration (`AddReadModelContentVersion`): six `uuid NOT NULL DEFAULT` zero columns. Existing rows
+    keep the zero until their record's next event or a rebuild, and meanwhile are given the record's version as
+    before.
 - [ ] **After PR B** (the conductor, 2026-11-27 03:33 UTC; this session, Opus 5.5 `xhigh`):
   - Convert the projections that still copy their event to write from current state: the incident–arrest,
     incident–citation and narrative link rows, mugshots and mugshot links. A link event delivered after its unlink can

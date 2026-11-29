@@ -41,6 +41,14 @@ public sealed class NameReadModel
     public Guid? ModifiedBy { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
+
+    /// <summary>
+    /// The name's content version when this row was copied from it (<c>NameReadModelSync</c>, and the rebuild). An
+    /// answer built from the row carries it, so a row left behind hands out the older version and a save made from
+    /// its content is refused rather than written over the newer save. Empty on a row written before the column
+    /// existed, until the name's next event or a rebuild.
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
     public Guid? PrimaryLocationId { get; private set; }
     public Guid? SecondaryLocationId { get; private set; }
     public string? PrimaryMugshotUrl { get; private set; }
@@ -185,6 +193,7 @@ public sealed class NameReadModel
         ModifiedBy            = RecordEdits.LastEditedBy(name);
         CreatedAtUtc          = name.CreatedAt;
         UpdatedAtUtc          = name.ModifiedAt ?? name.CreatedAt;
+        ContentVersion = name.ContentVersion;
         PrimaryLocationId     = name.PrimaryLocationId;
         SecondaryLocationId   = name.SecondaryLocationId;
         PrimaryMugshotUrl     = primaryMugshotUrl;
@@ -290,5 +299,5 @@ public sealed class NameReadModel
         SocialSecurityNumber, IsCitizen, DeceasedDate,
         PrimaryLocationId, SecondaryLocationId, PrimaryMugshotUrl,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
-        MergedIntoNameId, MergedAtUtc);
+        MergedIntoNameId, MergedAtUtc) { Version = ContentVersion };
 }

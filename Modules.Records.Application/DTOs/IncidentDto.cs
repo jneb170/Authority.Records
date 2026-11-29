@@ -42,8 +42,9 @@ public sealed record IncidentDto(
 {
     /// <summary>
     /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
-    /// newer one is refused. Read from the record itself by <c>RecordVersionBehavior</c>, so every answer that carries
-    /// the record has it.
+    /// newer one is refused. It is the version this answer's content was copied with: the read model's row carries it,
+    /// so a row a projection left behind hands out the older version and a save made from it is refused.
+    /// <c>RecordVersionBehavior</c> fills it from the record only for a row written before rows stored it.
     /// </summary>
     public Guid Version { get; init; }
 

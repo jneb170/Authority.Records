@@ -17,6 +17,14 @@ public sealed class NarrativeReadModel
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
 
+    /// <summary>
+    /// The narrative's content version when this row was copied from it (<c>NarrativeReadModelSync</c>, and the rebuild). An
+    /// answer built from the row carries it, so a row left behind hands out the older version and a save made from
+    /// its content is refused rather than written over the newer save. Empty on a row written before the column
+    /// existed, until the narrative's next event or a rebuild.
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
+
     private NarrativeReadModel() { } // EF Core materialization
 
     public static NarrativeReadModel Create(
@@ -69,6 +77,7 @@ public sealed class NarrativeReadModel
         ModifiedBy     = RecordEdits.LastEditedBy(narrative);
         CreatedAtUtc   = narrative.CreatedAt;
         UpdatedAtUtc   = narrative.ModifiedAt ?? narrative.CreatedAt;
+        ContentVersion = narrative.ContentVersion;
     }
 
     public void ApplyLockAcquired(Guid userId)
@@ -85,5 +94,5 @@ public sealed class NarrativeReadModel
 
     public NarrativeDto ToDto() => new(
         Id, RecordNumber, JurisdictionId, Title, Content,
-        IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc);
+        IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc) { Version = ContentVersion };
 }

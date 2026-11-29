@@ -189,6 +189,53 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
             Assert.True(schemas.GetProperty(request).GetProperty("properties").TryGetProperty("expectedVersion", out _), request);
     }
 
+    [Fact]
+    public async Task ARowLeftBehind_HandsOutItsOwnVersion_SoASaveMadeFromItIsRefused()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var lastName = $"Behind{Guid.NewGuid():N}";
+        var id = await CreatePersonAsync(officer, lastName);
+        var path = $"/api/v1/names/{id}";
+        var first = await VersionAsync(officer, path);
+
+        // Another save commits and its projection has not run yet: the list and the detail still show the older name.
+        var newer = $"Newer{Guid.NewGuid():N}";
+        await host.SaveNameWithoutProjectingAsync(id, newer);
+        var behind = await JsonAsync(await officer.GetAsync(path));
+        Assert.Equal(lastName, behind.GetProperty("lastOrBusinessName").GetString());
+        // The version that goes out is the one that older content was copied with, not the record's current one.
+        Assert.Equal(first, behind.GetProperty("version").GetGuid());
+
+        // So a save made from that read is refused, where it used to write the older content over the newer save.
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"{path}/lock")).StatusCode);
+        var refused = await Problem.ReadAsync(
+            await officer.PutAsync(path, new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Stale", expectedVersion = first }),
+            HttpStatusCode.Conflict);
+        Assert.Equal("concurrency", Problem.Code(refused));
+
+        // Taking the lock projected the name again: a read now carries the newer content with its version, and a
+        // save made from it goes through.
+        var current = await JsonAsync(await officer.GetAsync(path));
+        Assert.Equal(newer, current.GetProperty("lastOrBusinessName").GetString());
+        var version = current.GetProperty("version").GetGuid();
+        Assert.NotEqual(first, version);
+        var saved = await JsonAsync(await officer.PutAsync(path, new { nameType = "Person", lastOrBusinessName = newer, firstName = "Fresh", expectedVersion = version }));
+        Assert.Equal("Fresh", saved.GetProperty("firstName").GetString());
+    }
+
+    [Fact]
+    public async Task ARowFromBeforeRowsStoredTheVersion_IsGivenItsRecords()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var id = await CreatePersonAsync(officer);
+        var path = $"/api/v1/names/{id}";
+        var version = await VersionAsync(officer, path);
+
+        // As after the migration that added the column, before the name's next event or a rebuild fills it.
+        await host.ClearNameRowVersionAsync(id);
+        Assert.Equal(version, await VersionAsync(officer, path));
+    }
+
     private static async Task<Guid> VersionAsync(ApiClient client, string path) =>
         (await JsonAsync(await client.GetAsync(path))).GetProperty("version").GetGuid();
 

@@ -30,6 +30,14 @@ public sealed class IncidentReadModel
     public Guid?  ModifiedBy      { get; private set; }
     public DateTime CreatedAtUtc  { get; private set; }
     public DateTime UpdatedAtUtc  { get; private set; }
+
+    /// <summary>
+    /// The incident's content version when this row was copied from it (<c>IncidentReadModelSync</c>, and the rebuild). An
+    /// answer built from the row carries it, so a row left behind hands out the older version and a save made from
+    /// its content is refused rather than written over the newer save. Empty on a row written before the column
+    /// existed, until the incident's next event or a rebuild.
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
     public Guid?  LocationId      { get; private set; }
     public DateTime? OccurredOn   { get; private set; }
 
@@ -116,6 +124,7 @@ public sealed class IncidentReadModel
         ModifiedBy     = RecordEdits.LastEditedBy(incident);
         CreatedAtUtc   = incident.CreatedAt;
         UpdatedAtUtc   = incident.ModifiedAt ?? incident.CreatedAt;
+        ContentVersion = incident.ContentVersion;
         LocationId     = incident.LocationId;
         OccurredOn     = incident.OccurredOn;
         OccurredOnOffsetMinutes = incident.OccurredOnOffsetMinutes;
@@ -160,7 +169,7 @@ public sealed class IncidentReadModel
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, LocationId, OccurredOn,
         VoidReason, VoidedAtUtc, VoidedByUserId,
         ReopenReason, ReopenedAtUtc, ReopenedByUserId,
-        OccurredOnOffsetMinutes, TimeZoneId, ReviewStatus);
+        OccurredOnOffsetMinutes, TimeZoneId, ReviewStatus) { Version = ContentVersion };
 
     public void ApplyDetailsChanged(IncidentDetails d) { 
         IncidentNum = d.IncidentNum; 

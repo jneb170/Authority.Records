@@ -1,5 +1,6 @@
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
@@ -151,7 +152,11 @@ public sealed class PostgresIsolationAndAuditTests : IDisposable
         var outbox = await read.OutboxMessages.AsNoTracking().ToListAsync();
         var audit = await read.AuditLogReadModels.AsNoTracking().ToListAsync();
 
-        Assert.Equal(events, outbox.Count);
+        // The save also gave the citation its first content version: its notice to the read model is one more outbox
+        // row, and no audit row, since nobody did anything the citation's own events do not say.
+        var notices = outbox.Count(message => message.Type.Contains(nameof(RecordContentChangedDomainEvent<Citation>)));
+        Assert.Equal(1, notices);
+        Assert.Equal(events, outbox.Count - notices);
         Assert.Equal(events, audit.Count);
         Assert.All(audit, row =>
         {

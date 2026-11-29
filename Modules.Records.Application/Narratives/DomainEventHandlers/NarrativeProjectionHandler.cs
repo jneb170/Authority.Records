@@ -22,6 +22,7 @@ public sealed class NarrativeProjectionHandler :
     INotificationHandler<NarrativeLinkedToOwnerDomainEvent>,
     INotificationHandler<NarrativeUnlinkedFromOwnerDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Narrative>>,
+    INotificationHandler<RecordContentChangedDomainEvent<Narrative>>,
     INotificationHandler<LockReleasedDomainEvent<Narrative>>
 {
     private readonly IApplicationDbContext _dbContext;
@@ -71,6 +72,11 @@ public sealed class NarrativeProjectionHandler :
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     public Task Handle(LockReleasedDomainEvent<Narrative> notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.AggregateId, cancellationToken);
+
+    // Every save that gives the narrative a new content version, whatever its other events said or left out (a change
+    // kept in another table): the row takes the new version with the content it belongs to.
+    public Task Handle(RecordContentChangedDomainEvent<Narrative> notification, CancellationToken cancellationToken)
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     private Task<Narrative?> SyncAsync(Guid narrativeId, CancellationToken cancellationToken)

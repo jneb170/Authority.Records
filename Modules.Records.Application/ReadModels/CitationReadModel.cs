@@ -31,6 +31,14 @@ public sealed class CitationReadModel
     public Guid?  ModifiedBy    { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
+
+    /// <summary>
+    /// The citation's content version when this row was copied from it (<c>CitationReadModelSync</c>, and the rebuild). An
+    /// answer built from the row carries it, so a row left behind hands out the older version and a save made from
+    /// its content is refused rather than written over the newer save. Empty on a row written before the column
+    /// existed, until the citation's next event or a rebuild.
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
     public Guid? CourtId { get; private set; }
     public string CitationNum { get; private set; } = string.Empty;
     public Guid? LocationId { get; private set; }
@@ -104,6 +112,7 @@ public sealed class CitationReadModel
         ModifiedBy                = RecordEdits.LastEditedBy(citation);
         CreatedAtUtc              = citation.CreatedAt;
         UpdatedAtUtc              = citation.ModifiedAt ?? citation.CreatedAt;
+        ContentVersion = citation.ContentVersion;
         CourtId                   = citation.CourtId;
         CitationNum               = citation.CitationNum;
         LocationId                = citation.LocationId;
@@ -141,7 +150,7 @@ public sealed class CitationReadModel
         Description, RecordTimeZone.StoredWallClock(IssueDate, IssuedAtUtc, IssuedAtOffsetMinutes), IsIssued, IsLocked, LockedByUserId,
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, CourtId, CitationNum, LocationId, atTimeOfName, officerProfile, vehicle, texasDetails, offenseDetails, violationFlags,
         RecordTimes.ZoneLabel(IssuedAtUtc, IssuedAtOffsetMinutes, TimeZoneId), IssuedAtTimeUnknown,
-        CourtAppearanceZoneLabel(offenseDetails?.CourtAppearanceDateTime));
+        CourtAppearanceZoneLabel(offenseDetails?.CourtAppearanceDateTime)) { Version = ContentVersion };
 
     /// <summary>
     /// The court appearance is a future appointment kept as wall-clock time plus its zone (#134), so its label is the

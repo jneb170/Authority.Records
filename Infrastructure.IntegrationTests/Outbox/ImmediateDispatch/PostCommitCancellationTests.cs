@@ -167,7 +167,10 @@ public sealed class PostCommitCancellationTests : IDisposable
             var messages = await scope.ServiceProvider.GetRequiredService<AppDbContext>().OutboxMessages
                 .Where(m => m.AggregateId == failing.Id || m.AggregateId == next.Id)
                 .ToListAsync();
-            Assert.Equal(2, messages.Count);
+            // Each incident's created event and the notice of its first content version, which is dispatched after
+            // the events and so was left with them.
+            Assert.Equal(4, messages.Count);
+            Assert.Equal(2, messages.Count(m => m.Type.Contains(nameof(IncidentCreatedDomainEvent))));
             Assert.All(messages, m => Assert.Null(m.ProcessedOnUtc)); // never marked done by the immediate dispatch
         }
 

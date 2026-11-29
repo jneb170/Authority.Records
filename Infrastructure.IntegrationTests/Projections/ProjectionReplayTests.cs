@@ -373,6 +373,100 @@ public sealed class ProjectionReplayTests : IDisposable
                 await db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id)));
     }
 
+    // ── The version travels with its content ─────────────────────────────────────────────────────────────────────
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_row_carries_the_version_of_the_record_it_was_copied_from(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Versioned");
+        var name = NewName("Versioned");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, null, ArrestedAt, "AR-VERSION");
+        var citation = new Citation(_jurisdictionId, _agencyId, "Versioned", IssuedAt, "CT-VERSION");
+        var location = new Location(_jurisdictionId, "First St", "Austin");
+        var narrative = new Narrative(_jurisdictionId, "Statement", "First text");
+        await SaveAsync(db =>
+        {
+            db.Incidents.Add(incident); db.Names.Add(name); db.Arrests.Add(arrest); db.Citations.Add(citation);
+            db.Locations.Add(location); db.Narratives.Add(narrative);
+        });
+        var created = await RecordVersionsAsync();
+        Assert.DoesNotContain(Guid.Empty, created);
+        Assert.Equal(created, await RowVersionsAsync());
+
+        // A save of each moves the record's version, and the row's with it.
+        await SaveAsync(async db =>
+        {
+            (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).UpdateDetails(Details("Edited"), null, Context);
+            Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Edited");
+            Readdress(await db.Locations.SingleAsync(l => l.Id == location.Id), "Second St");
+        });
+        var edited = await RecordVersionsAsync();
+        Assert.NotEqual(created[0], edited[0]);
+        Assert.NotEqual(created[1], edited[1]);
+        Assert.NotEqual(created[4], edited[4]);
+        Assert.Equal(edited, await RowVersionsAsync());
+
+        // A lock is not content: neither version moves.
+        await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).AcquireLock(Context, LockTimeout));
+        Assert.Equal(edited, await RecordVersionsAsync());
+        Assert.Equal(edited, await RowVersionsAsync());
+
+        // The rebuild copies the version with the content (it rebuilds the first four types).
+        await RebuildAsync();
+        Assert.Equal(edited, await RowVersionsAsync());
+
+        Task<List<Guid>> RecordVersionsAsync() => ReadAsync(async db => new List<Guid>
+        {
+            await db.Incidents.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.Names.Where(r => r.Id == name.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.Arrests.Where(r => r.Id == arrest.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.Citations.Where(r => r.Id == citation.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.Locations.Where(r => r.Id == location.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.Narratives.Where(r => r.Id == narrative.Id).Select(r => r.ContentVersion).SingleAsync(),
+        });
+        Task<List<Guid>> RowVersionsAsync() => ReadAsync(async db => new List<Guid>
+        {
+            await db.IncidentReadModels.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.ArrestReadModels.Where(r => r.Id == arrest.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.CitationReadModels.Where(r => r.Id == citation.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.LocationReadModels.Where(r => r.Id == location.Id).Select(r => r.ContentVersion).SingleAsync(),
+            await db.NarrativeReadModels.Where(r => r.Id == narrative.Id).Select(r => r.ContentVersion).SingleAsync(),
+        });
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_save_that_moves_only_the_version_still_reaches_the_row_and_writes_no_audit_row(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Charges only");
+        await SaveAsync(db => db.Incidents.Add(incident));
+        var auditRows = await ReadAsync(db => db.AuditLogReadModels.IgnoreQueryFilters().CountAsync());
+        var before = await ReadAsync(db => db.IncidentReadModels.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync());
+
+        // What a save handler does when it changes something the incident keeps in another table (its charges, its
+        // segments): the incident raises no event of its own that its projection hears, only its version moves.
+        await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).MarkContentChanged());
+
+        var record = await ReadAsync(db => db.Incidents.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync());
+        Assert.NotEqual(before, record);
+        // The row follows, so a read after this save hands out the version the next save is checked against.
+        Assert.Equal(record, await ReadAsync(db => db.IncidentReadModels.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync()));
+        // Nobody did anything the record's own events do not say: the notice is in the outbox, and not in the audit trail.
+        Assert.Equal(2, await ReadAsync(db => db.OutboxMessages.CountAsync(m =>
+            m.AggregateId == incident.Id && m.Type.Contains(nameof(RecordContentChangedDomainEvent<Incident>)))));
+        Assert.Equal(auditRows, await ReadAsync(db => db.AuditLogReadModels.IgnoreQueryFilters().CountAsync()));
+
+        // Delivered again by the outbox, late, it writes the record as it stands.
+        await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).UpdateDetails(Details("Newer"), null, Context));
+        await RedeliverAsync<RecordContentChangedDomainEvent<Incident>>(incident.Id, nth: 1);
+        Assert.Equal("Newer", await IncidentReadModelDescriptionAsync(incident.Id));
+        Assert.Equal(
+            await ReadAsync(db => db.Incidents.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync()),
+            await ReadAsync(db => db.IncidentReadModels.Where(r => r.Id == incident.Id).Select(r => r.ContentVersion).SingleAsync()));
+    }
+
     [Theory, MemberData(nameof(Databases))]
     public async Task A_record_nobody_has_edited_names_no_editor_on_its_row_until_someone_edits_it(string database)
     {

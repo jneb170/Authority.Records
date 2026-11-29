@@ -307,7 +307,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _reviewFreezeExemption = null;
         await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
 
-        UpdateContentVersions();
+        var contentChanges = UpdateContentVersions();
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
@@ -362,6 +362,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
             }
         }
 
+        // Each record given a new content version says so to its read model, through the outbox like a domain event
+        // but not as one: nobody did this, so it writes no audit row. The jurisdiction is the record's own, so a save
+        // with no signed-in user (background work) needs no tenant either.
+        foreach (var (contentChanged, jurisdictionId) in contentChanges)
+            OutboxMessages.Add(new OutboxMessage(contentChanged, jurisdictionId));
+
         // Roadmap 1.4: every change row added in this save, whether built above or added by a handler itself, carries
         // the request it was written in, so its access row and its change rows can be read together.
         var changeRowsAdded = StampChangeRows();
@@ -383,6 +389,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // Projection handlers are idempotent, so the outbox processor's later
         // delivery of the same events is safe: a record's projection writes its
         // row again from the record as it stands.
+        // The content-version notices go last: a record's projection has then already written the row for the
+        // record's own events, and the notice finds it current (or brings it up to date where no event did).
+        if (contentChanges.Count > 0)
+            domainEvents.AddRange(contentChanges.Select(change => change.Event));
         if (domainEvents.Count > 0)
             await DispatchCommittedEventsAsync(domainEvents, tenantId);
 
@@ -621,9 +631,14 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// records, so neither moves it. What a save keeps in other tables (owned NIBRS segments, links, snapshots,
     /// profile items) does not move it here; a save handler that changes such a thing with the record calls
     /// <c>MarkContentChanged</c> itself.
+    /// <para>Returns a notice for each record of a type whose read model carries the version its content was copied
+    /// with (<see cref="ContentChangedNotice"/>) that this save gives a new version, whoever moved it: this method, or
+    /// a handler's own <c>MarkContentChanged</c>. The record's projection writes its row again on it, so the row never
+    /// keeps an older version than its record (which would refuse every save made from it).</para>
     /// </summary>
-    private void UpdateContentVersions()
+    private List<(IDomainEvent Event, Guid JurisdictionId)> UpdateContentVersions()
     {
+        var notices = new List<(IDomainEvent Event, Guid JurisdictionId)>();
         foreach (var entry in ChangeTracker.Entries())
         {
             if (entry.Entity is not IContentVersioned record || entry.Metadata.IsOwned())
@@ -637,8 +652,32 @@ public class AppDbContext : DbContext, IApplicationDbContext
                       && !record.IsSavedSeparately(p.Metadata.Name));
             if (changed)
                 record.MarkContentChanged();
+
+            // A new record, a version this method just moved, or one a handler moved itself before the save.
+            var moved = entry.State == EntityState.Added
+                || changed
+                || (entry.State == EntityState.Modified && entry.Property(nameof(IContentVersioned.ContentVersion)).IsModified);
+            if (moved && ContentChangedNotice(entry.Entity) is { } notice)
+                notices.Add(notice);
         }
+        return notices;
     }
+
+    /// <summary>
+    /// The notice for a record whose read model carries its content version: names, incidents, arrests, citations,
+    /// locations and narratives. Null for every other versioned record, whose answers take the version from the
+    /// record itself (<c>RecordVersionBehavior</c>).
+    /// </summary>
+    private static (IDomainEvent Event, Guid JurisdictionId)? ContentChangedNotice(object record) => record switch
+    {
+        Incident incident => (new RecordContentChangedDomainEvent<Incident>(incident.Id), incident.JurisdictionId),
+        Name name => (new RecordContentChangedDomainEvent<Name>(name.Id), name.JurisdictionId),
+        Arrest arrest => (new RecordContentChangedDomainEvent<Arrest>(arrest.Id), arrest.JurisdictionId),
+        Citation citation => (new RecordContentChangedDomainEvent<Citation>(citation.Id), citation.JurisdictionId),
+        Location location => (new RecordContentChangedDomainEvent<Location>(location.Id), location.JurisdictionId),
+        Narrative narrative => (new RecordContentChangedDomainEvent<Narrative>(narrative.Id), narrative.JurisdictionId),
+        _ => null,
+    };
 
     private void UpdateRowVersions()
     {

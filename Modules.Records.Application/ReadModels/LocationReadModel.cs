@@ -29,6 +29,14 @@ public sealed class LocationReadModel
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime UpdatedAtUtc { get; private set; }
 
+    /// <summary>
+    /// The location's content version when this row was copied from it (<c>LocationReadModelSync</c>, and the rebuild). An
+    /// answer built from the row carries it, so a row left behind hands out the older version and a save made from
+    /// its content is refused rather than written over the newer save. Empty on a row written before the column
+    /// existed, until the location's next event or a rebuild.
+    /// </summary>
+    public Guid ContentVersion { get; private set; }
+
     private LocationReadModel() { } // EF Core materialization
 
     public static LocationReadModel Create(
@@ -117,6 +125,7 @@ public sealed class LocationReadModel
         ModifiedBy      = RecordEdits.LastEditedBy(location);
         CreatedAtUtc    = location.CreatedAt;
         UpdatedAtUtc    = location.ModifiedAt ?? location.CreatedAt;
+        ContentVersion = location.ContentVersion;
     }
 
     public void ApplyDetailsChanged(
@@ -168,5 +177,5 @@ public sealed class LocationReadModel
         Id, RecordNumber, JurisdictionId,
         StreetNumber, PreDirectionId, StreetAddress, StreetTypeId, PostDirectionId,
         City, StateId, CountryId, Zip, AptSuite, Coordinates, CommonPlaceName, Comments,
-        Address, IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc);
+        Address, IsLocked, LockedByUserId, CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc) { Version = ContentVersion };
 }
