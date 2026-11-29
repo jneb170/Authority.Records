@@ -153,6 +153,13 @@ public sealed class WarrantConfiguration : IEntityTypeConfiguration<Warrant>
             c.Property(x => x.Note).HasMaxLength(Warrant.ShortNoteMaxLength);
         });
         builder.Navigation(x => x.StateFileEntries).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.SubjectRelinks, c =>
+        {
+            History(c, "WarrantSubjectRelinks");
+            c.Property(x => x.Reason).HasMaxLength(Warrant.ReasonMaxLength).IsRequired();
+        });
+        builder.Navigation(x => x.SubjectRelinks).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     private static void History<T>(OwnedNavigationBuilder<Warrant, T> entry, string table) where T : WarrantHistoryEntry

@@ -340,14 +340,16 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
                     "This warrant is no longer active, so its subject cannot be changed. Withdraw its closing entry first if it was recorded in error.");
             FactsLastEditedByUserId = userId;
             OnEntryFactsChanged(userId);
+            RecordRelink(fromNameId, toNameId, reason, userId);
         }
 
         SubjectNameId = toNameId;
         // A sealed warrant's event names neither person, the merge nor the reason, so the trail does not tie it to a
-        // person for a reader who may not see it (D21).
+        // person for a reader who may not see it (D21); it says only that this was a relink, and the warrant's own
+        // relink history keeps the rest.
         AddDomainEvent(IsSealed
-            ? new WarrantSubjectMovedDomainEvent(Id, null, userId)
-            : new WarrantSubjectMovedDomainEvent(Id, mergeId, userId, fromNameId, toNameId, reason));
+            ? new WarrantSubjectMovedDomainEvent(Id, null, userId, Relinked: mergeId is null)
+            : new WarrantSubjectMovedDomainEvent(Id, mergeId, userId, fromNameId, toNameId, reason, Relinked: mergeId is null));
     }
 
     /// <summary>

@@ -106,6 +106,20 @@ public sealed partial class Warrant
     public IReadOnlyList<WarrantStateFileEntry> StateFileEntries => _stateFileEntries.AsReadOnly();
 
     /// <summary>
+    /// Each relink of the subject (D27): from whom, to whom and why, kept on the warrant, which only those who may see it
+    /// read. A sealed warrant's event names neither person nor the reason (D21), so this is where its trail is complete.
+    /// </summary>
+    private readonly List<WarrantSubjectRelink> _subjectRelinks = [];
+    public IReadOnlyList<WarrantSubjectRelink> SubjectRelinks => _subjectRelinks.AsReadOnly();
+
+    /// <summary>Records a relink of the subject (called by <see cref="MoveSubject"/>).</summary>
+    private void RecordRelink(Guid fromNameId, Guid toNameId, string reason, Guid userId)
+    {
+        EnsureCount(_subjectRelinks);
+        _subjectRelinks.Add(new WarrantSubjectRelink(Id, userId, fromNameId, toNameId, reason));
+    }
+
+    /// <summary>
     /// The date the next validation counts from (D18), kept by the aggregate: the last validation that found the warrant
     /// still valid (<see cref="ValidationBaseIsValidation"/>), else the latest entry in the state file (a modification
     /// does not restart the cycle), else the date received.
@@ -723,6 +737,24 @@ public sealed class WarrantValidation : WarrantHistoryEntry
         Outcome = outcome;
         Contact = contact;
         Note = note;
+    }
+}
+
+/// <summary>A relink of the warrant's subject to another person (D27): never withdrawn; a further relink corrects it.</summary>
+public sealed class WarrantSubjectRelink : WarrantHistoryEntry
+{
+    public Guid FromNameId { get; private set; }
+    public Guid ToNameId { get; private set; }
+    public string Reason { get; private set; } = string.Empty;
+
+    private WarrantSubjectRelink() { } // EF
+
+    internal WarrantSubjectRelink(Guid warrantId, Guid userId, Guid fromNameId, Guid toNameId, string reason)
+    {
+        Stamp(warrantId, userId);
+        FromNameId = fromNameId;
+        ToNameId = toNameId;
+        Reason = reason;
     }
 }
 

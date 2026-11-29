@@ -276,8 +276,13 @@ public sealed class WarrantTests
         warrant.MoveSubject(Subject, Guid.NewGuid(), null, User, TimeSpan.FromMinutes(10), "Wrong person chosen at entry");
         warrant.MoveSubject(warrant.SubjectNameId, Guid.NewGuid(), Guid.NewGuid(), User, TimeSpan.FromMinutes(10));
 
-        Assert.All(warrant.DomainEvents.Cast<WarrantSubjectMovedDomainEvent>(), e =>
-            Assert.True(e is { MergeId: null, FromNameId: null, ToNameId: null, Reason: null }));
+        var events = warrant.DomainEvents.Cast<WarrantSubjectMovedDomainEvent>().ToList();
+        Assert.All(events, e => Assert.True(e is { MergeId: null, FromNameId: null, ToNameId: null, Reason: null }));
+        Assert.Equal([true, false], events.Select(e => e.Relinked));
+
+        // The warrant itself keeps who, whom and why, for those who may see it.
+        var relink = Assert.Single(warrant.SubjectRelinks);
+        Assert.Equal((Subject, "Wrong person chosen at entry", User), (relink.FromNameId, relink.Reason, relink.RecordedByUserId));
     }
 
     [Fact]

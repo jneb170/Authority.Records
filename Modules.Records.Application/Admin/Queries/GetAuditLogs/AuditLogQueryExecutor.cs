@@ -238,17 +238,21 @@ internal static class AuditLogQueryExecutor
             ids,
             cancellationToken);
 
-        // Warrants (roadmap 1.16): an agency record, so the agency filter keeps another agency's out. A sealed one is
-        // found by its number only for a reader who may see sealed warrants (D21), or a platform reader (no access given),
-        // who reads every jurisdiction and so has no tenant for the aggregate's tenant filters: they are lifted for it.
-        var sealedToo = access is null || access.CanReadSealedWarrants;
-        var warrants = access is null
-            ? db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
-            : db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
-        await AddAggregateIdsAsync(
-            warrants.Where(x => x.RecordNumber == recordNumber && (sealedToo || !x.IsSealed)).Select(x => x.Id),
-            ids,
-            cancellationToken);
+        // Warrants (roadmap 1.16): an agency record, so the agency filter keeps another agency's out, and, as for orders,
+        // the soft-delete filter a deleted one (its rows are still found by type, user and date). Found by its number only
+        // for a reader of warrants, and a sealed one only for a reader who may see sealed warrants (D21). A platform reader
+        // (no access given) reads every jurisdiction and so has no tenant for the tenant filters: they are lifted for it.
+        if (access is null || access.CanReadWarrants)
+        {
+            var sealedToo = access is null || access.CanReadSealedWarrants;
+            var warrants = access is null
+                ? db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                : db.Warrants;
+            await AddAggregateIdsAsync(
+                warrants.Where(x => x.RecordNumber == recordNumber && (sealedToo || !x.IsSealed)).Select(x => x.Id),
+                ids,
+                cancellationToken);
+        }
 
         return ids;
     }

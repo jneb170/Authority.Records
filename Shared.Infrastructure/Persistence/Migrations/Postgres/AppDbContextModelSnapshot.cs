@@ -10258,6 +10258,51 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .HasForeignKey("WarrantId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantSubjectRelink", "SubjectRelinks", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("FromNameId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Reason")
+                                .IsRequired()
+                                .HasMaxLength(500)
+                                .HasColumnType("character varying(500)");
+
+                            b1.Property<DateTime>("RecordedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid>("RecordedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("ToNameId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("WarrantId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("WithdrawReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("character varying(500)");
+
+                            b1.Property<DateTime?>("WithdrawnAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("WithdrawnByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("WarrantId");
+
+                            b1.ToTable("WarrantSubjectRelinks", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("WarrantId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.WarrantValidation", "Validations", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -10330,6 +10375,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("StateFileEntries");
 
                     b.Navigation("StatusEntries");
+
+                    b.Navigation("SubjectRelinks");
 
                     b.Navigation("Validations");
                 });

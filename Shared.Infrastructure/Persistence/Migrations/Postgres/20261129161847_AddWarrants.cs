@@ -325,6 +325,32 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             migrationBuilder.CreateTable(
+                name: "WarrantSubjectRelinks",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    FromNameId = table.Column<Guid>(type: "uuid", nullable: false),
+                    ToNameId = table.Column<Guid>(type: "uuid", nullable: false),
+                    Reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
+                    WarrantId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RecordedByUserId = table.Column<Guid>(type: "uuid", nullable: false),
+                    RecordedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    WithdrawnByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    WithdrawnAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    WithdrawReason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_WarrantSubjectRelinks", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_WarrantSubjectRelinks_Warrants_WarrantId",
+                        column: x => x.WarrantId,
+                        principalTable: "Warrants",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "WarrantValidations",
                 columns: table => new
                 {
@@ -429,6 +455,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 column: "WarrantId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_WarrantSubjectRelinks_WarrantId",
+                table: "WarrantSubjectRelinks",
+                column: "WarrantId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_WarrantValidations_WarrantId",
                 table: "WarrantValidations",
                 column: "WarrantId");
@@ -463,6 +494,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
             migrationBuilder.DropTable(
                 name: "WarrantStatusEntries");
+
+            migrationBuilder.DropTable(
+                name: "WarrantSubjectRelinks");
 
             migrationBuilder.DropTable(
                 name: "WarrantValidations");
