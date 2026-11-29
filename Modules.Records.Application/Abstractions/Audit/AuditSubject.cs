@@ -45,6 +45,9 @@ public static class AuditSubjects
     /// <summary>A protection order (roadmap 1.18), by its id or record number.</summary>
     public const string ProtectionOrder = "ProtectionOrder";
 
+    /// <summary>A warrant (roadmap 1.16), by its id or record number.</summary>
+    public const string Warrant = "Warrant";
+
     /// <summary>An agency, by its id: what an administration call on agencies is about.</summary>
     public const string Agency = "Agency";
 
@@ -66,7 +69,7 @@ public static class AuditSubjects
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
-        CaseFiling, NameMerge, NameDuplicate, PropertyItem, Vehicle, ProtectionOrder, Agency, Jurisdiction, ReleaseRequest, ReleaseCopy,
+        CaseFiling, NameMerge, NameDuplicate, PropertyItem, Vehicle, ProtectionOrder, Warrant, Agency, Jurisdiction, ReleaseRequest, ReleaseCopy,
         VictimPseudonym, CourtOrder,
     };
 

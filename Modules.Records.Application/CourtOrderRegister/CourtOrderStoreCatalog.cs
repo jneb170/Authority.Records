@@ -215,6 +215,20 @@ public static class CourtOrderStoreCatalog
         new("ProtectionOrderRelatedOrders", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
         new("ProtectionOrderServiceEntries", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Notes"),
         new("ProtectionOrderTerminations", CourtOrderStoreClass.OtherRecord, "ProtectionOrders", "Note"),
+        // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
+        // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
+        new("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason"),
+        new("WarrantCharges", CourtOrderStoreClass.OtherRecord, "Warrants"),
+        new("WarrantCautionLines", CourtOrderStoreClass.OtherRecord, "Warrants"),
+        new("WarrantConfirmations", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
+        new("WarrantLocates", CourtOrderStoreClass.OtherRecord, "Warrants", "Pickup", "WithdrawReason"),
+        new("WarrantSecondPartyChecks", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
+        new("WarrantServiceAttempts", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
+        new("WarrantServices", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
+        new("WarrantStateFileEntries", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
+        new("WarrantStatusEntries", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
+        new("WarrantSubjectRelinks", CourtOrderStoreClass.OtherRecord, "Warrants", "Reason", "WithdrawReason"),
+        new("WarrantValidations", CourtOrderStoreClass.OtherRecord, "Warrants", "Note", "WithdrawReason"),
         new("ReleaseRequests", CourtOrderStoreClass.OtherRecord, null, "Description", "ClosingSummary"),
         new("ReleaseRequestEntries", CourtOrderStoreClass.OtherRecord, "ReleaseRequests", "Note"),
 

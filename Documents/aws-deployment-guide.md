@@ -361,7 +361,8 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **Hide modules from the demo:** `Demo__DisabledModules=arrests,cases` (comma-separated module keys from
   `ModuleCatalog`: `incidents`, `arrests`, `citations`, `cases`). Applied to the demo agency after seeding, on
   every start; removing a key brings the module back with its data. An unknown key, or a core module, stops the
-  start, and a failure to apply it is logged as an error.
+  start, and a failure to apply it is logged as an error. Modules whose screens have not merged yet
+  (`DemoModules.WithoutScreens`: `warrants` until its React screens) are switched off whatever the setting says.
 - **Turn the demo off:** `Demo__Enabled=false`.
 - **Re-seed after visitors have changed the data:** this happens every night (see
   "Nightly reset" under [Monitoring and rollback](#monitoring-and-rollback)). To do it now,

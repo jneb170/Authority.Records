@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -114,6 +115,28 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Single(orders, o => o.ExpiryKind == Modules.Records.Domain.ProtectionOrders.ProtectionOrderExpiryKind.NotStated);
         Assert.Contains(orders, o => o.ServiceState() == Modules.Records.Domain.ProtectionOrders.ProtectionOrderServiceState.NotServed);
         Assert.All(orders, o => Assert.False(o.HasConfidentialDetails()));
+    }
+
+    [Fact]
+    public async Task Nine_warrants_are_seeded_one_of_each_case_a_reader_meets()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var warrants = await db.Warrants.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+
+        Assert.Equal(9, warrants.Count);
+        Assert.Single(warrants, w => w.IsSealed);
+        Assert.Single(warrants, w => w.StandingLocate() is not null);
+        Assert.Single(warrants, w => w.WarrantStatus == Modules.Records.Domain.Warrants.WarrantStatus.Recalled);
+        Assert.Single(warrants, w => w.StateClearPending());
+        Assert.Single(warrants, w => w.StateFileOwner == Modules.Records.Domain.Warrants.WarrantStateFileOwner.OtherAgency);
+        Assert.Equal(2, warrants.Count(w => w.WarrantStatus == Modules.Records.Domain.Warrants.WarrantStatus.Served));
+        Assert.DoesNotContain(_host.Logs.Warnings, w => w.Contains("warrant", StringComparison.OrdinalIgnoreCase));
+
+        // Seeded with the module on, then switched off for the demo agency until its screens exist (DemoModules.WithoutScreens).
+        var module = await db.AgencyModules.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(m => m.AgencyId == warrants[0].AgencyId && m.ModuleKey == ModuleCatalog.Warrants);
+        Assert.False(module.IsEnabled);
     }
 
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>

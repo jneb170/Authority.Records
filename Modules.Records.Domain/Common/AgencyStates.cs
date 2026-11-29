@@ -237,6 +237,12 @@ public sealed record StateProfile(string Code)
     public string? ProtectionOrderStateSystem => IsTexas ? "TCIC" : null;
 
     /// <summary>
+    /// The state's wanted-person file a warrant is entered in beside NCIC (TCIC in Texas). Null where it is not on file,
+    /// so an agency outside Texas is told of "the state file and NCIC", never of a Texas system (roadmap 1.16).
+    /// </summary>
+    public string? WarrantStateSystem => IsTexas ? "TCIC" : null;
+
+    /// <summary>
     /// Resolves the stored <see cref="ConfigurationKeys.AgencyState"/> value, falling back to
     /// <see cref="ConfigurationKeys.DefaultAgencyState"/> when it is missing or not a known state.
     /// </summary>

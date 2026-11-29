@@ -86,13 +86,14 @@ still Identity roles, the same in every agency they belong to) and scope.
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
-locations, records, reference data, administration and audit are core. Protection orders (`protection-orders`, roadmap 1.18) can be switched off too: `protection-order.read` is in every role's reads, `.serve` with the writes, `.write` for supervisors and records, `.confidential` (the protected people's addresses and places) for records only, `.delete` with supervision; a role an agency edited gets none of them, since they guard nothing it could already do. A switched-off module is an `AgencyModule`
+locations, records, reference data, administration and audit are core. Protection orders (`protection-orders`, roadmap 1.18) can be switched off too: `protection-order.read` is in every role's reads, `.serve` with the writes, `.write` for supervisors and records, `.confidential` (the protected people's addresses and places) for records only, `.delete` with supervision; a role an agency edited gets none of them, since they guard nothing it could already do. Warrants (`warrants`, roadmap 1.16) likewise: `warrant.read` in every role's reads, `.serve` with the writes, `.recall` for dispatchers, records, supervisors and admins, `.write` and `.validate` for records, supervisors and admins, `.confidential` (sealed warrants) for records only, `.delete` with supervision. A switched-off module is an `AgencyModule`
 row in `app.db` (`GetAgencyModulesQuery`, `SetAgencyModuleCommand`, `GET`/`PUT /api/v1/modules`, `admin.roles`).
 `IAgencyModules` answers from a per-agency cache that the command clears; `IAgencyRolePermissions.IsGranted` asks it, so
 a module switched off, or one its module depends on (cases needs incidents), takes its permissions from everyone in
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
-demo agency on each start, and a bad key stops the start. A new permission area must join a module:
+demo agency on each start, and a bad key stops the start; `DemoModules.WithoutScreens` (server-built modules whose screens
+have not merged, warrants for now) are off whatever it says. A new permission area must join a module:
 `ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
@@ -113,7 +114,7 @@ units: the `InvestigativeUnit` picklist is retired, its items became top-level u
 locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
 
 **Restricted-access permissions (1.3, D27, D37).** A permission that opens records or details the rest of the agency
-may not see (`protection-order.confidential` now; `restricted.*`, sealing and release later) goes in
+may not see (`protection-order.confidential` and `warrant.confidential` now; `restricted.*`, sealing and release later) goes in
 `RolePermissions.RestrictedAccess`, deliberately: it is the only exemption `AdminRoleDefaultsTests` allows from "the
 Admin role holds by default every permission another default role holds", Admin never holds it by default, nobody adds
 it to a role without holding it, and giving a user a role that holds it is recorded in the access audit

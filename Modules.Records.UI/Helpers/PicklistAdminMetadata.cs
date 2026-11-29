@@ -91,6 +91,10 @@ public static class PicklistAdminMetadata
         PicklistTypes.ProtectionOrderCondition => "What an order forbids or requires. The nine NCIC protection order conditions (PCO 01 to 09) cannot be switched off; any other condition is sent to NCIC as 08 with its text.",
         PicklistTypes.ProtectionOrderRelationship => "The restrained person's relationship to a protected person, as the order or the state system records it.",
         PicklistTypes.ProtectionOrderServiceMethod => "How an order was served on the restrained person: in person, electronically, at magistration, by substituted service.",
+        PicklistTypes.WarrantType => "Kinds of warrant the agency holds for service. A Texas agency gets the Texas warrants with the law that authorises them; values marked for another state are never offered.",
+        PicklistTypes.WarrantCaution => "Cautions and medical conditions shown first wherever an active warrant appears. The eighteen NCIC caution codes (CMC) cannot be switched off.",
+        PicklistTypes.WarrantBondType => "Kinds of bond a warrant may set.",
+        PicklistTypes.WarrantAttemptResult => "What happened when an officer tried to serve a warrant.",
         _ => "Additional configurable dropdown values used across records."
     };
 
@@ -123,6 +127,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.ProsecutorOffice or PicklistTypes.FilingChecklistItem
             or PicklistTypes.ProtectionOrderType or PicklistTypes.ProtectionOrderCondition
             or PicklistTypes.ProtectionOrderRelationship or PicklistTypes.ProtectionOrderServiceMethod
+            or PicklistTypes.WarrantType or PicklistTypes.WarrantCaution or PicklistTypes.WarrantBondType or PicklistTypes.WarrantAttemptResult
             => "records",
         _ => "other"
     };

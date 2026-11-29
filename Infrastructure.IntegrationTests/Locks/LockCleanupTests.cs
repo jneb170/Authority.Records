@@ -445,6 +445,54 @@ public sealed class LockCleanupTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task ReleaseExpiredLocks_Warrants_AuditInTheirAgencysTrailOnly()
+    {
+        // A warrant is its agency's record (roadmap 1.16, D1): its lock's expiry row must not reach another agency.
+        var agency = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Guid warrantId;
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var warrant = new Modules.Records.Domain.Factories.WarrantFactory().Create(_jurisdictionId, agency, new WarrantDetails
+            {
+                TypeId = Guid.NewGuid(),
+                WarrantNumber = "W-LOCK-1",
+                IssuingCourtName = "Demo County Court at Law No. 1",
+                IssuedOn = today.AddDays(-3),
+                ReceivedOn = today.AddDays(-2),
+                SubjectNameId = Guid.NewGuid(),
+                SubjectNameAsOnWarrant = "SAMPLE, LOCK",
+                Level = Modules.Records.Domain.Warrants.WarrantLevel.Misdemeanor,
+                Charges = [new(null, "Theft")],
+                Extradition = Modules.Records.Domain.Warrants.ExtraditionLimit.Full,
+            }, today, userId);
+            db.Warrants.Add(warrant);
+            await db.SaveChangesAsync();
+            warrantId = warrant.Id;
+            await db.Warrants.IgnoreQueryFilters()
+                .Where(w => w.Id == warrantId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(w => w.LockedByUserId, userId)
+                    .SetProperty(w => w.LockedAtUtc, DateTime.UtcNow.AddHours(-2)));
+        }
+
+        await _provider.GetRequiredService<LockCleanupService>()
+            .ReleaseExpiredLocksAsync(CancellationToken.None);
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Null((await db.Warrants.IgnoreQueryFilters().SingleAsync(w => w.Id == warrantId)).LockedByUserId);
+            var row = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .SingleAsync(a => a.AggregateId == warrantId && a.EventType == "SystemLockExpired");
+            Assert.Equal(agency, row.AgencyId);
+        }
+    }
+
     private static async Task BackdateNarrativeLockAsync(
         AppDbContext db, Guid userId, DateTime lockedAtUtc, params (Guid Id, Guid AgencyId)[] locks)
     {

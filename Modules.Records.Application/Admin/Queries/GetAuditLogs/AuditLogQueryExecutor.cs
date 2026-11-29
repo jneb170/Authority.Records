@@ -45,7 +45,7 @@ internal static class AuditLogQueryExecutor
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
-        query = await ApplyFiltersAsync(db, query, request, cancellationToken);
+        query = await ApplyFiltersAsync(db, query, request, linkAccess, cancellationToken);
         query = ApplySorting(query, request);
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -140,6 +140,7 @@ internal static class AuditLogQueryExecutor
         IApplicationDbContext db,
         IQueryable<AuditLogReadModel> query,
         AuditLogSearchRequest request,
+        RecordAccess? access,
         CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(request.Severity))
@@ -154,7 +155,7 @@ internal static class AuditLogQueryExecutor
 
         if (request.RecordNumber.HasValue)
         {
-            var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, cancellationToken);
+            var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, access, cancellationToken);
 
             // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17). A deleted
             // incident's number finds none of its rows for a reader who may not see deleted incidents (D30), those that
@@ -206,6 +207,7 @@ internal static class AuditLogQueryExecutor
     private static async Task<HashSet<Guid>> FindAggregateIdsByRecordNumberAsync(
         IApplicationDbContext db,
         long recordNumber,
+        RecordAccess? access,
         CancellationToken cancellationToken)
     {
         var ids = new HashSet<Guid>();
@@ -263,6 +265,22 @@ internal static class AuditLogQueryExecutor
                 .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
             ids,
             cancellationToken);
+
+        // Warrants (roadmap 1.16): an agency record, so the agency filter keeps another agency's out, and, as for orders,
+        // the soft-delete filter a deleted one (its rows are still found by type, user and date). Found by its number only
+        // for a reader of warrants, and a sealed one only for a reader who may see sealed warrants (D21). A platform reader
+        // (no access given) reads every jurisdiction and so has no tenant for the tenant filters: they are lifted for it.
+        if (access is null || access.CanReadWarrants)
+        {
+            var sealedToo = access is null || access.CanReadSealedWarrants;
+            var warrants = access is null
+                ? db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                : db.Warrants;
+            await AddAggregateIdsAsync(
+                warrants.Where(x => x.RecordNumber == recordNumber && (sealedToo || !x.IsSealed)).Select(x => x.Id),
+                ids,
+                cancellationToken);
+        }
 
         return ids;
     }
@@ -357,6 +375,14 @@ internal static class AuditLogQueryExecutor
         IQueryable<T> Visible<T>(IQueryable<T> query, Func<IQueryable<T>, RecordAccess, IQueryable<T>> filter) =>
             access is null ? query : filter(query, access);
 
+        // Orders and warrants are read from their aggregate tables, whose tenant filters need the caller's jurisdiction.
+        // The Super log (no access) reads every jurisdiction and has none, so it lifts those two filters, as it reads
+        // the read models unfiltered; deleted records stay out.
+        IQueryable<T> VisibleAggregate<T>(IQueryable<T> query, Func<IQueryable<T>, RecordAccess, IQueryable<T>> filter) where T : class =>
+            access is null
+                ? query.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                : filter(query, access);
+
         // The incident read model keeps deleted incidents (D30): their rows stay, but their number and link only for a
         // reader who may see deleted incidents; a reader of the agency's incidents who may not is told the record was
         // deleted, and nobody else learns even that. The other read models drop their deleted records, so those rows
@@ -413,10 +439,21 @@ internal static class AuditLogQueryExecutor
         // Roadmap 1.18: orders have no read model and no Blazor page; the link goes to the React app.
         await AddLinksAsync(
             rows, "ProtectionOrder",
-            ids => Visible(db.ProtectionOrders, static (q, a) => q.WhereVisibleTo(a))
+            ids => VisibleAggregate(db.ProtectionOrders, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, false)),
             "/app/protection-orders/by-number/",
+            links,
+            cancellationToken);
+
+        // Roadmap 1.16: warrants have no read model and no Blazor page; the link goes to the React app, and a sealed
+        // warrant is linked only for a reader who may see it (D21).
+        await AddLinksAsync(
+            rows, "Warrant",
+            ids => VisibleAggregate(db.Warrants, static (q, a) => q.WhereVisibleTo(a))
+                .Where(x => ids.Contains(x.Id))
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, false)),
+            "/app/warrants/",
             links,
             cancellationToken);
 

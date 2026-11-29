@@ -40,7 +40,10 @@ public sealed record NameMergeSideDto(
     int DetailRows,
     // The reviewer's agency's protection orders naming the person (roadmap 1.18); null, never 0, for a reviewer who
     // cannot read orders.
-    int? ProtectionOrders = null);
+    int? ProtectionOrders = null,
+    // The reviewer's agency's warrants on the person that the reviewer can see (roadmap 1.16); null, never 0, for a
+    // reviewer who cannot read warrants.
+    int? Warrants = null);
 
 /// <summary>
 /// A field the two names hold differently, as shown to the reviewer. The Social Security Number

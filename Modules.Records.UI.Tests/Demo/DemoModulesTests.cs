@@ -27,6 +27,22 @@ public sealed class DemoModulesTests
         Assert.Contains("\"arests\" is not a module", refused.Message);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("arrests")]
+    [InlineData("warrants,arrests")]
+    public void A_module_without_screens_is_off_whatever_is_configured(string? value)
+    {
+        var disabled = DemoModules.Disabled(value);
+        Assert.Contains(ModuleCatalog.Warrants, disabled);
+        Assert.Equal(disabled.Count, disabled.Distinct().Count());
+        Assert.All(DemoModules.Parse(value), key => Assert.Contains(key, disabled));
+    }
+
+    [Fact]
+    public void Every_module_without_screens_is_a_switchable_module()
+        => Assert.All(DemoModules.WithoutScreens, key => Assert.True(ModuleCatalog.Find(key)?.Switchable));
+
     [Fact]
     public void A_core_module_stops_the_start()
     {
