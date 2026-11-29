@@ -104,8 +104,14 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
 
     public string AuthDatabase => $"authority_test_host_auth_{_suffix}";
 
+    // Match the demo and production pool cap (deploy/aws/deploy.sh, scripts/run-local-demo.sh) so the
+    // 70-way concurrency tests in PostgresHostTests cannot exhaust PostgreSQL's default max_connections (100).
     private string ConnectionTo(string database) =>
-        new NpgsqlConnectionStringBuilder(PostgresTestServer.ConnectionString) { Database = database }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(PostgresTestServer.ConnectionString)
+        {
+            Database = database,
+            MaxPoolSize = 15,
+        }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
