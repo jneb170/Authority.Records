@@ -619,6 +619,21 @@ public static class ConfigurationKeys
 
     /// <summary>The agency's notice printed after the list of what a release copy withholds.</summary>
     public const string ReleaseRedactionNotice = "ReleaseRedactionNotice";
+
+    /// <summary>
+    /// Who may confirm the scope of a court order (roadmap 1.20, decision D32): <c>AnotherUser</c> (default: not the
+    /// person who declared the scope complete) or <c>SameUserMayConfirm</c>, for a records unit of one.
+    /// </summary>
+    public const string CourtOrderConfirmation = "CourtOrderConfirmation";
+
+    /// <summary>
+    /// The agency's target, in calendar days after receipt, for carrying out a court order whose law gives no count
+    /// (Texas: an expunction, art. 55A.353 says "on receipt"). 1 to 365, default 30. Shown as "agency target", never as
+    /// a deadline; a statutory date is never moved by it.
+    /// </summary>
+    public const string CourtOrderTargetDays = "CourtOrderTargetDays";
+
+    public const int DefaultCourtOrderTargetDays = 30;
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

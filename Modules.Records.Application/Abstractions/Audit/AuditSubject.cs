@@ -63,11 +63,14 @@ public static class AuditSubjects
     /// <summary>A victim pseudonym (roadmap 1.19, CCP ch. 58), by its id.</summary>
     public const string VictimPseudonym = "VictimPseudonym";
 
+    /// <summary>A court order about the agency's records (roadmap 1.20 and 3.3), by its id.</summary>
+    public const string CourtOrder = "CourtOrder";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, NameMerge, NameDuplicate, PropertyItem, Vehicle, ProtectionOrder, Warrant, Agency, Jurisdiction, ReleaseRequest, ReleaseCopy,
-        VictimPseudonym,
+        VictimPseudonym, CourtOrder,
     };
 
     /// <summary>

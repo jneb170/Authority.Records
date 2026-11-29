@@ -209,9 +209,13 @@ internal static class AgencyScopeExtensions
     //
     // D30 hides a deleted record from everyone but who may restore it. One duty survives the deletion and belongs to
     // someone else: the state must be asked to delete the NIBRS report of a deleted record (roadmap 1.2), which is the work
-    // of nibrs.report. WhereReadableDeletedOrNot is the read for that and for nothing else: the type's read permission,
-    // the agency and the record's restrictions all still apply, and only the deleted-record rule is lifted. It decides
-    // whether the caller may act; never select a deleted record's values through it to show them.
+    // of nibrs.report. A second is a court order (roadmap 1.20 and 3.3, D8): an order to destroy or seal reaches a
+    // deleted record too, and the records clerk who puts it in the order's scope is not the one who may restore it.
+    // WhereReadableDeletedOrNot is the read for those two and for nothing else: the type's read permission, the agency
+    // and the record's restrictions all still apply, and only the deleted-record rule is lifted. It decides whether the
+    // caller may act; never select a deleted record's values through it to show them (the court order's scope line
+    // takes the record's number, which names the line to the register's readers who could open the record, and nothing
+    // else).
 
     /// <summary>The active agency's incidents the user could read were none of them deleted. See the note above.</summary>
     public static IQueryable<Incident> WhereReadableDeletedOrNot(this IQueryable<Incident> query, RecordAccess access)
@@ -254,6 +258,15 @@ internal static class AgencyScopeExtensions
         => !access.CanReadIncidents || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId && x.OwnerType == InvolvementOwnerTypes.Incident);
+
+    /// <summary>
+    /// The active agency's court orders, for users who can read the register (roadmap 1.20, decision D21). The register
+    /// names people a court has ordered the agency to forget or to shield, so no other permission opens it.
+    /// </summary>
+    public static IQueryable<CourtOrder> WhereVisibleTo(this IQueryable<CourtOrder> query, RecordAccess access)
+        => !access.CanReadCourtOrders || access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
     /// Keeps the rows whose restrictable record (an incident, arrest or citation id, picked by <paramref name="recordId"/>)

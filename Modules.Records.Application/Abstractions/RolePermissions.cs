@@ -67,7 +67,9 @@ public static class RolePermissions
                 Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
                 .. WarrantDesk, Permissions.WarrantConfidential,
                 Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue,
-                Permissions.RestrictedJuvenile]),
+                Permissions.RestrictedJuvenile,
+                // Court orders are the records unit's work (roadmap 1.20); nobody else holds them by default.
+                Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut]),
             // Dispatchers take a court's recall at any hour (roadmap 1.16, D23).
             [RoleNames.Dispatcher] = Set([.. Reads, Permissions.WarrantRecall]),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
@@ -100,7 +102,14 @@ public static class RolePermissions
         // A duty kept apart from administration (roadmap 1.19): preparing a public copy is the records unit's work.
         Permissions.ReleasePrepare,
         // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.
-        Permissions.ReleaseIssue);
+        Permissions.ReleaseIssue,
+        // Court orders (roadmap 1.20 and 3.3): the register names people a court has ordered the agency to forget or to
+        // shield, so seeing it is restricted in itself, and working it is the records unit's duty, kept apart from
+        // administration.
+        Permissions.CourtOrderRead,
+        Permissions.CourtOrderWrite,
+        Permissions.CourtOrderConfirm,
+        Permissions.CourtOrderCarryOut);
 
     /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)

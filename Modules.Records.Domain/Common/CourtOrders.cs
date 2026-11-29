@@ -1,0 +1,198 @@
+namespace Modules.Records.Domain.Common;
+
+/// <summary>
+/// The vocabulary of the court order register (roadmap 1.20 and 3.3, <c>Documents/specs/3.3-sealing-and-expunction.md</c>):
+/// what an order does (its effect), what happens to each record in its scope (the disposition), where the order stands,
+/// and which disposition each effect allows on each record type. The statutes differ in words and deadlines; what must
+/// happen to data comes down to these.
+/// </summary>
+public static class CourtOrders
+{
+    /// <summary>The key of the per-agency, per-year number sequence (<c>CO-2026-000012</c>).</summary>
+    public const string SequenceKey = "CourtOrder";
+
+    public static string FormatNumber(int year, long number) => $"CO-{year}-{number:D6}";
+
+    // ---- Effects (decision D11): one per order kind ----
+
+    /// <summary>Destroy the records: delete them, or take the person out of a record that stays.</summary>
+    public const string Remove = "Remove";
+    /// <summary>Mistaken identity: keep the record and swap the person.</summary>
+    public const string ReIdentify = "ReIdentify";
+    /// <summary>Nondisclosure: keep the record in use and close every public output.</summary>
+    public const string Restrict = "Restrict";
+    /// <summary>Close the record to everyone but the custodian of records.</summary>
+    public const string Seal = "Seal";
+    // A fifth effect, Inspect (an order that lets a named person see sealed records, D19), comes with sealing in a later
+    // slice: an inspection order names a person who has sealed records, so nobody but the custodian of records may
+    // even log one, and that role does not exist yet.
+    public static readonly IReadOnlyList<string> Effects = [Remove, ReIdentify, Restrict, Seal];
+
+    // ---- Dispositions (D11 to D18): one per scope line. Remove, ReIdentify, Restrict and Seal double as dispositions. ----
+
+    /// <summary>Take one person out of an incident or a case that stays (D14).</summary>
+    public const string Obliterate = "Obliterate";
+    /// <summary>The order lets the agency keep the record (D16).</summary>
+    public const string Retain = "Retain";
+    /// <summary>The law exempts the record from the order (D16).</summary>
+    public const string Exempt = "Exempt";
+
+    public static readonly IReadOnlyList<string> Dispositions = [Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt];
+
+    // ---- Record types a scope line can name ----
+
+    public const string ArrestRecord = "Arrest";
+    public const string CitationRecord = "Citation";
+    public const string IncidentRecord = "Incident";
+    public const string CaseRecord = "Case";
+    public const string NameRecord = "Name";
+
+    public static readonly IReadOnlyList<string> RecordTypes = [ArrestRecord, CitationRecord, IncidentRecord, CaseRecord, NameRecord];
+
+    // ---- Statuses (D6) ----
+
+    /// <summary>A petition or hearing notice has arrived; there is no order yet.</summary>
+    public const string Noticed = "Noticed";
+    public const string Received = "Received";
+    /// <summary>The clerk declared the scope complete.</summary>
+    public const string Scoped = "Scoped";
+    public const string Confirmed = "Confirmed";
+    public const string CarriedOut = "CarriedOut";
+    public const string Verified = "Verified";
+    /// <summary>Searched; the agency holds nothing the order covers.</summary>
+    public const string NoRecords = "NoRecords";
+    /// <summary>The court was told the order does not let the records be found.</summary>
+    public const string CannotIdentify = "CannotIdentify";
+    public const string Withdrawn = "Withdrawn";
+
+    public static readonly IReadOnlyList<string> Statuses =
+        [Noticed, Received, Scoped, Confirmed, CarriedOut, Verified, NoRecords, CannotIdentify, Withdrawn];
+
+    /// <summary>The statuses an order can be closed into without an effect.</summary>
+    public static readonly IReadOnlyList<string> ClosingOutcomes = [NoRecords, CannotIdentify, Withdrawn];
+
+    /// <summary>The statuses with work still to do: what the queue shows by default.</summary>
+    public static readonly IReadOnlyList<string> OpenStatuses = [Noticed, Received, Scoped, Confirmed, CarriedOut];
+
+    public static bool IsOpen(string status) => OpenStatuses.Contains(status);
+
+    public static string StatusLabel(string status) => status switch
+    {
+        Noticed => "Petition noticed",
+        Received => "Received",
+        Scoped => "Scope complete",
+        Confirmed => "Confirmed",
+        CarriedOut => "Carried out",
+        Verified => "Verified",
+        NoRecords => "No records",
+        CannotIdentify => "Cannot identify",
+        Withdrawn => "Withdrawn",
+        _ => status,
+    };
+
+    // ---- How an order arrived (D5) ----
+
+    public const string FromCourt = "Court";
+    /// <summary>The state's criminal history repository (DPS in Texas).</summary>
+    public const string FromStateRepository = "StateRepository";
+    public const string FromProsecutor = "Prosecutor";
+    public const string FromOther = "Other";
+
+    public static readonly IReadOnlyList<string> Senders = [FromCourt, FromStateRepository, FromProsecutor, FromOther];
+
+    public const string SecureEmail = "SecureEmail";
+    public const string ElectronicTransmission = "ElectronicTransmission";
+    public const string Fax = "Fax";
+    public const string CertifiedMail = "CertifiedMail";
+    public const string HandDelivery = "HandDelivery";
+    public const string OtherMethod = "Other";
+
+    public static readonly IReadOnlyList<string> Methods = [SecureEmail, ElectronicTransmission, Fax, CertifiedMail, HandDelivery, OtherMethod];
+
+    // ---- Holds (D7) ----
+
+    public const string AppealPending = "AppealPending";
+    public const string LitigationHold = "LitigationHold";
+    public const string AdviserReview = "AdviserReview";
+    public const string OtherHold = "Other";
+
+    public static readonly IReadOnlyList<string> HoldReasons = [AppealPending, LitigationHold, AdviserReview, OtherHold];
+
+    // ---- The second-person setting (D32) ----
+
+    /// <summary>The user who confirms a scope may not be the user who declared it complete.</summary>
+    public const string AnotherUser = "AnotherUser";
+    /// <summary>For a records unit of one.</summary>
+    public const string SameUserMayConfirm = "SameUserMayConfirm";
+
+    public static readonly IReadOnlyList<string> Confirmations = [AnotherUser, SameUserMayConfirm];
+
+    // ---- Lengths ----
+
+    public const int KindCodeMaxLength = 40;
+    public const int AuthorityMaxLength = 200;
+    public const int CourtMaxLength = 200;
+    public const int CauseNumberMaxLength = 100;
+    public const int CountyMaxLength = 100;
+    public const int SubjectNameMaxLength = 300;
+    public const int MatterDescriptionMaxLength = 300;
+    public const int ArrestingAgencyMaxLength = 200;
+    public const int TrackingNumberMaxLength = 50;
+    public const int NoteMaxLength = 500;
+    public const int DueBasisMaxLength = 200;
+    public const int MaxMatters = 50;
+    public const int MaxScopeLines = 500;
+
+    /// <summary>The label of a date no law sets (D9): never "deadline".</summary>
+    public const string AgencyTargetBasis = "Agency target";
+
+    /// <summary>
+    /// The dispositions a scope line may take, by the order's effect and the record's type (the table after D20). An arrest or a
+    /// citation under a Remove order is deleted or retained, never obliterated: removing one is practicable (D13). An
+    /// incident or a case is the report of the offense and names other people, so the person is taken out of it, unless
+    /// the order is return-only (D14). A name record is only ever removed, as its own line. A record is exempt only from
+    /// sealing, the one effect the law on file exempts records from (D16; Texas: Family Code sec. 58.252); a matched
+    /// record another order does not cover is left out of the scope, never kept in it untouched.
+    /// </summary>
+    public static IReadOnlyList<string> AllowedDispositions(string effect, string recordType, bool returnOnly)
+    {
+        var isReport = recordType is IncidentRecord or CaseRecord;
+        var isEvent = recordType is ArrestRecord or CitationRecord;
+        if (!isReport && !isEvent && recordType != NameRecord)
+            return [];
+
+        if (recordType == NameRecord)
+            return effect is Remove or ReIdentify ? [Remove] : [];
+
+        return effect switch
+        {
+            Remove when isEvent => [Remove, Retain],
+            Remove when returnOnly => [Remove, Retain],
+            Remove => [Obliterate, Remove, Retain],
+            ReIdentify => [ReIdentify],
+            Restrict => [Restrict],
+            Seal => [Seal, Exempt],
+            _ => [],
+        };
+    }
+
+    /// <summary>
+    /// True when a line with <paramref name="disposition"/> on <paramref name="recordType"/> must name the person it
+    /// concerns: a record that stays and holds other people (D14, D15, D17).
+    /// </summary>
+    public static bool NeedsPerson(string disposition, string recordType) =>
+        disposition is Obliterate or ReIdentify
+        || (disposition == Restrict && recordType is IncidentRecord or CaseRecord);
+
+    /// <summary>
+    /// True when the disposition must carry a note: the order's retention clause, why the record is exempt (D16), or why
+    /// removing the record is impracticable, which is what the notice to the court says (D14).
+    /// </summary>
+    public static bool NeedsNote(string disposition) => disposition is Retain or Exempt or Obliterate;
+
+    /// <summary>
+    /// True when the court must be named: always, except where the state's repository sent the order on, which may be
+    /// the relevant information without the order itself (D4; Texas: Gov't Code 411.075(b)).
+    /// </summary>
+    public static bool NeedsCourt(string? receivedFrom) => receivedFrom != FromStateRepository;
+}

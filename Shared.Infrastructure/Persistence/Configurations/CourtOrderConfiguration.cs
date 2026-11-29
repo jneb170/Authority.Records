@@ -1,0 +1,78 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Shared.Infrastructure.Persistence.Configurations;
+
+/// <summary>
+/// The court order register (roadmap 1.20 and 3.3): one row per order the agency received, numbered per agency and
+/// year, with the matters the order lists and the records in its scope.
+/// </summary>
+public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrder>
+{
+    public void Configure(EntityTypeBuilder<CourtOrder> builder)
+    {
+        builder.ToTable("CourtOrders");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+
+        builder.Property(x => x.KindCode).HasMaxLength(CourtOrders.KindCodeMaxLength).IsRequired();
+        builder.Property(x => x.Effect).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Authority).HasMaxLength(CourtOrders.AuthorityMaxLength);
+        builder.Property(x => x.Court).HasMaxLength(CourtOrders.CourtMaxLength);
+        builder.Property(x => x.CauseNumber).HasMaxLength(CourtOrders.CauseNumberMaxLength);
+        builder.Property(x => x.County).HasMaxLength(CourtOrders.CountyMaxLength);
+        builder.Property(x => x.SubjectName).HasMaxLength(CourtOrders.SubjectNameMaxLength).IsRequired();
+        builder.Property(x => x.ReceivedFrom).HasMaxLength(30);
+        builder.Property(x => x.ReceivedBy).HasMaxLength(30);
+        builder.Property(x => x.DueBasis).HasMaxLength(CourtOrders.DueBasisMaxLength);
+        builder.Property(x => x.DueNote).HasMaxLength(CourtOrders.NoteMaxLength);
+        builder.Property(x => x.Status).HasMaxLength(30).IsRequired();
+        builder.Property(x => x.HoldReason).HasMaxLength(30);
+        builder.Property(x => x.HoldNote).HasMaxLength(CourtOrders.NoteMaxLength);
+        builder.Property(x => x.ClosedNote).HasMaxLength(CourtOrders.NoteMaxLength);
+        builder.Property(x => x.ProposedOutcome).HasMaxLength(30);
+        builder.Property(x => x.ProposedNote).HasMaxLength(CourtOrders.NoteMaxLength);
+        builder.Ignore(x => x.DisplayNumber);
+        builder.Ignore(x => x.IsOnHold);
+        builder.Ignore(x => x.IsOpen);
+        builder.Ignore(x => x.IsBeforeCarryOut);
+
+        builder.HasIndex(x => new { x.AgencyId, x.Year, x.Number }).IsUnique();
+        // The queue: an agency's orders in the open statuses by the date each is worked to.
+        builder.HasIndex(x => new { x.AgencyId, x.Status, x.DueOn });
+
+        builder.OwnsMany(x => x.Matters, m =>
+        {
+            m.ToTable("CourtOrderMatters");
+            m.WithOwner().HasForeignKey(x => x.OrderId);
+            m.HasKey(x => x.Id);
+            m.Property(x => x.Id).ValueGeneratedNever();
+            m.Property(x => x.Description).HasMaxLength(CourtOrders.MatterDescriptionMaxLength).IsRequired();
+            m.Property(x => x.CaseNumber).HasMaxLength(CourtOrders.CauseNumberMaxLength);
+            m.Property(x => x.ArrestingAgency).HasMaxLength(CourtOrders.ArrestingAgencyMaxLength);
+            m.Property(x => x.StateTrackingNumber).HasMaxLength(CourtOrders.TrackingNumberMaxLength);
+        });
+        builder.Navigation(x => x.Matters).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.OwnsMany(x => x.ScopeLines, l =>
+        {
+            l.ToTable("CourtOrderScopeLines");
+            l.WithOwner().HasForeignKey(x => x.OrderId);
+            l.HasKey(x => x.Id);
+            l.Property(x => x.Id).ValueGeneratedNever();
+            l.Property(x => x.RecordType).HasMaxLength(20).IsRequired();
+            l.Property(x => x.Disposition).HasMaxLength(20).IsRequired();
+            l.Property(x => x.Note).HasMaxLength(CourtOrders.NoteMaxLength);
+            // One line per record per order; and "which orders name this record", for the slices that carry orders out.
+            l.HasIndex(x => new { x.OrderId, x.RecordType, x.RecordId }).IsUnique();
+            l.HasIndex(x => new { x.RecordType, x.RecordId });
+        });
+        builder.Navigation(x => x.ScopeLines).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}

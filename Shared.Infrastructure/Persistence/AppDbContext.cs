@@ -121,6 +121,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
+    public DbSet<CourtOrder> CourtOrders => Set<CourtOrder>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
     public DbSet<ReleaseCopyFile> ReleaseCopyFiles => Set<ReleaseCopyFile>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();

@@ -220,7 +220,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order, parties, history and HTTP API built; React list, order page, name section, entry and correction, confidential details and history actions built (5b and 5c in draft) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
-| 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
+| 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register is built; no order changes a record yet |
 | 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
@@ -794,7 +794,7 @@ reason for each redaction, and see every request approaching its deadline.
 
 ### 1.20 Sealing, nondisclosure and expunction
 
-Effort L · Value 5 · Status: soft delete only · Depends on: before go-live, 1.3
+Effort L · Value 5 · Status: specified (`Documents/specs/3.3-sealing-and-expunction.md`, with 3.3); the court order register is built (orders logged, scoped and confirmed by a second person; no order changes a record yet, so removal is still soft delete only) · Depends on: before go-live, 1.3
 
 **Why.** An expunction order (Code Crim. Proc. ch. 55A) requires the agency to return or
 destroy the records and delete index references. Soft delete does not do that, and the
@@ -1007,7 +1007,7 @@ match the source, and rerunning it does not create duplicates.
 
 ### 3.3 Expunction that reaches every copy
 
-Effort M (after 1.20) · Value 5 · Depends on: 1.20; 4.10 for the second stage only
+Effort M (after 1.20) · Value 5 · Status: specified with 1.20 (`Documents/specs/3.3-sealing-and-expunction.md`); the store catalog and the test that every table is classified are built; the certificate and the reach test suite are not · Depends on: 1.20; 4.10 for the second stage only
 
 **Why.** Mark43 only added report expungement in August 2026. Few products can show that an
 order reached every copy, including copies shared with other agencies.

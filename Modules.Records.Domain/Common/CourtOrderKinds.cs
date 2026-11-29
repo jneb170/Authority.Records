@@ -1,0 +1,135 @@
+namespace Modules.Records.Domain.Common;
+
+/// <summary>
+/// How an order kind's date is worked out from the day the order was received (decision D9).
+/// </summary>
+/// <param name="Days">The count the law gives; null where the law on file gives none, and the agency's target applies.</param>
+/// <param name="BusinessDays">True when <paramref name="Days"/> are business days, counted Monday to Friday (D9).</param>
+/// <param name="Basis">The provision the count comes from, as shown beside the date; null with no count.</param>
+/// <param name="NoticeDays">
+/// Calendar days to tell the court that the order does not identify the records, or that the agency holds none, where the
+/// law sets them (Texas juvenile sealing: 30, Family Code 58.259(d), (e)); otherwise null.
+/// </param>
+public sealed record CourtOrderDateRule(int? Days, bool BusinessDays, string? Basis, int? NoticeDays = null)
+{
+    /// <summary>No count on file: the date is the agency's target and is labelled so.</summary>
+    public static CourtOrderDateRule AgencyTarget { get; } = new(null, false, null);
+
+    public bool IsStatutory => Days is not null;
+}
+
+/// <summary>
+/// A kind of court order an agency in a state can log (decision D3): what it is called, what it does, the law printed
+/// beside it, and how its date is counted. A generic kind cites no statute, so the clerk types the authority the order
+/// itself cites.
+/// </summary>
+/// <param name="Code">Stable code stored on the order (<c>TX-EXPUNCTION</c>, <c>REMOVE</c>).</param>
+/// <param name="Effect">One of <see cref="CourtOrders.Effects"/>.</param>
+/// <param name="Authority">The law the kind rests on, as shown and printed; null for a generic kind.</param>
+/// <param name="ReturnOnlyHelp">For a Remove kind: which orders do not allow obliteration, as help text; null where nothing is on file.</param>
+public sealed record CourtOrderKind(
+    string Code, string Label, string Effect, string? Authority, CourtOrderDateRule DateRule, string? ReturnOnlyHelp = null)
+{
+    /// <summary>True when the clerk must type the authority the order cites.</summary>
+    public bool NeedsAuthority => Authority is null;
+}
+
+/// <summary>
+/// The order kinds by state (decision D3, D33). Every state has the generic kinds. The inspection kinds (D19) come with
+/// sealing in a later slice. Texas adds the kinds its statutes
+/// define, read from the statute text on 2026-11-29 (tcss.legis.texas.gov: CR.55A, GV.411, FA.58); an agency in
+/// another state never sees them, or a Texas statute cited for it.
+/// </summary>
+public static class CourtOrderKinds
+{
+    public const string GenericRemove = "REMOVE";
+    public const string GenericRemoveIdentity = "REMOVE-IDENTITY";
+    public const string GenericRestrict = "RESTRICT";
+    public const string GenericSeal = "SEAL";
+
+    public const string TexasExpunction = "TX-EXPUNCTION";
+    public const string TexasExpunctionIdentity = "TX-EXPUNCTION-IDENTITY";
+    public const string TexasNondisclosure = "TX-NONDISCLOSURE";
+    public const string TexasJuvenileSealing = "TX-JUVENILE-SEALING";
+    public const string TexasJuvenileDestruction = "TX-JUVENILE-DESTRUCTION";
+
+    /// <summary>Texas: an agency seals not later than 30 business days after receiving the order from DPS (Gov't Code 411.075(d)).</summary>
+    public const int TexasNondisclosureBusinessDays = 30;
+    /// <summary>Texas: a law enforcement entity seals and verifies not later than the 61st day after receiving the order (Family Code 58.259(a)).</summary>
+    public const int TexasJuvenileSealingDays = 61;
+    /// <summary>Texas: cannot identify, or no records, by the 30th day after receipt (Family Code 58.259(d), (e)).</summary>
+    public const int TexasJuvenileSealingNoticeDays = 30;
+
+    private static readonly IReadOnlyList<CourtOrderKind> Generic =
+    [
+        new(GenericRemove, "Order to destroy records", CourtOrders.Remove, null, CourtOrderDateRule.AgencyTarget),
+        new(GenericRemoveIdentity, "Order to remove a wrongly named person", CourtOrders.ReIdentify, null, CourtOrderDateRule.AgencyTarget),
+        new(GenericRestrict, "Order restricting disclosure to the public", CourtOrders.Restrict, null, CourtOrderDateRule.AgencyTarget),
+        new(GenericSeal, "Order to seal records", CourtOrders.Seal, null, CourtOrderDateRule.AgencyTarget),
+    ];
+
+    private static readonly IReadOnlyList<CourtOrderKind> Texas =
+    [
+        // Art. 55A.353 says "on receipt" and gives no number of days, so the date is the agency's target.
+        new(TexasExpunction, "Expunction order", CourtOrders.Remove, "Code of Criminal Procedure ch. 55A",
+            CourtOrderDateRule.AgencyTarget,
+            "Orders entered under art. 55A.202 (pardon for actual innocence) or art. 55A.203 (veterans and mental health court programs): art. 55A.353(1)(B) does not allow obliteration for them."),
+        new(TexasExpunctionIdentity, "Expunction of identifying information (mistaken identity)", CourtOrders.ReIdentify,
+            "Code of Criminal Procedure arts. 55A.006 and 55A.354", CourtOrderDateRule.AgencyTarget),
+        new(TexasNondisclosure, "Order of nondisclosure", CourtOrders.Restrict, "Government Code ch. 411, subch. E-1",
+            new CourtOrderDateRule(TexasNondisclosureBusinessDays, true, "Government Code sec. 411.075(d)")),
+        new(TexasJuvenileSealing, "Juvenile sealing order", CourtOrders.Seal, "Family Code ch. 58, subch. C-1",
+            new CourtOrderDateRule(TexasJuvenileSealingDays, false, "Family Code sec. 58.259(a)", TexasJuvenileSealingNoticeDays)),
+        new(TexasJuvenileDestruction, "Juvenile records destruction order (no probable cause)", CourtOrders.Remove,
+            "Family Code sec. 58.263", CourtOrderDateRule.AgencyTarget),
+    ];
+
+    /// <summary>The kinds an agency in <paramref name="state"/> can log: its state's own first, then the generic ones.</summary>
+    public static IReadOnlyList<CourtOrderKind> For(StateProfile state) =>
+        state.IsTexas ? [.. Texas, .. Generic] : Generic;
+
+    /// <summary>The kind with <paramref name="code"/> among those <paramref name="state"/> offers, or null.</summary>
+    public static CourtOrderKind? Find(StateProfile state, string? code) =>
+        code is null ? null : For(state).FirstOrDefault(k => k.Code == code);
+
+    /// <summary>
+    /// The kind an order was logged under, whatever the agency's state is now: an order keeps its kind when the agency's
+    /// state setting is corrected later. Null for an unknown code.
+    /// </summary>
+    public static CourtOrderKind? FindAny(string? code) =>
+        code is null ? null : Texas.Concat(Generic).FirstOrDefault(k => k.Code == code);
+}
+
+/// <summary>The dates of an order, worked out from the day it was received (decision D9).</summary>
+public static class CourtOrderDates
+{
+    /// <summary>
+    /// The <paramref name="days"/>th business day after <paramref name="from"/>, counting Monday to Friday and no
+    /// holidays: never later than any other reading of "business day", which is the safe side for a statutory date whose
+    /// statute does not define the term (Gov't Code 411.075; sec. 552.0031's definition is "for purposes of" ch. 552).
+    /// </summary>
+    public static DateOnly AddWeekdays(DateOnly from, int days)
+    {
+        var date = from;
+        for (var counted = 0; counted < days;)
+        {
+            date = date.AddDays(1);
+            if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+                counted++;
+        }
+        return date;
+    }
+
+    /// <summary>The law's date for <paramref name="rule"/>, or null where the law on file gives no count.</summary>
+    public static DateOnly? StatutoryDueOn(CourtOrderDateRule rule, DateOnly receivedOn) =>
+        rule.Days is not { } days ? null
+        : rule.BusinessDays ? AddWeekdays(receivedOn, days)
+        : receivedOn.AddDays(days);
+
+    /// <summary>The agency's target for a kind with no count on file: <paramref name="targetDays"/> calendar days after receipt.</summary>
+    public static DateOnly TargetDueOn(DateOnly receivedOn, int targetDays) => receivedOn.AddDays(targetDays);
+
+    /// <summary>The last day to tell the court the order cannot be matched or nothing is held, where the law sets one.</summary>
+    public static DateOnly? NoticeDueOn(CourtOrderDateRule rule, DateOnly receivedOn) =>
+        rule.NoticeDays is { } days ? receivedOn.AddDays(days) : null;
+}
