@@ -131,6 +131,15 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   an older one is pulled from GHCR (`docker login ghcr.io` first). The next deploy
   overwrites `.env`.
 
+**A cutover that came up without its accounts.** A deploy from a SQLite image to a PostgreSQL one prints the account
+import's lines from the app's log ("Importing the accounts…", "Copied N row(s) into …", "The accounts import is
+committed"). When the last of them is missing it prints a `::warning::` and still succeeds, because the app is healthy:
+it started without the old accounts, the seeder made its own, and the visitor check signs in as a new visitor. On new
+databases (the cutover) that is a failed cutover: run `bash deploy.sh rollback` at once, which returns to the SQLite
+image and its accounts and drops the new databases, then find out why the import did not run (the log's "SQLite
+accounts" or "SQLite file" line says). On databases that already held accounts (a return to PostgreSQL after a SQLite
+image was deployed over them) the warning is expected.
+
 **After a failed cutover** (a rollback from a PostgreSQL image to a SQLite one): the rollback drops the databases
 the failed deploy created. If it cannot (an `::error::` line in its log, and `postgres-stale` beside `.env` naming
 them), the next deploy of a PostgreSQL image drops them before it starts, so the account import copies `auth.db` again
@@ -377,7 +386,6 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | Symptom in logs | Likely cause |
 |---|---|
 | Exception during startup mentioning a migration | A migration failed; the app will not start. Fix forward or restore |
-| `Pending AppDbContext migrations were detected` | SQL Server provider with unapplied migrations; run `scripts/update-db.ps1` |
 | `database is locked` / `SQLITE_BUSY` | Long write transaction or a bulk job contending with users |
 | Antiforgery or cookie decryption errors for all users after a redeploy | Data Protection keys volume missing or unreadable |
 | Repeated outbox failures or dead-letter writes | A projection handler is throwing; read models will be stale |

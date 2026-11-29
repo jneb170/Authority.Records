@@ -349,6 +349,8 @@ check "$(databases)" "authority_app authority_auth" "the app created both databa
 check "$(owner authority_app) $(owner authority_auth)" "authority authority" "owned by the app's role"
 check "$(psql_su "SELECT datlocprovider::text || ' ' || daticulocale FROM pg_database WHERE datname = 'authority_app'")" "i en-US" "ICU en-US collation"
 check "$(app_db)" "$sqlite_before_cutover" "SQLite files untouched"
+# The stand-in app copies no accounts, as an app whose import was skipped would not.
+check_has "$(cat "$host/deploy-deploy.log")" '::warning::This deploy went from a SQLite image to a PostgreSQL one, and the app'"'"'s log has no "The accounts import is committed" line' "a cutover whose log shows no committed import says so"
 workflow_rollback || fail "rollback"
 check "$(revision)" s2 "back on s2"
 check "$(env_image)" "$app_repo:s2" ".env names s2"

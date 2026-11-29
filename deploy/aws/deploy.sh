@@ -859,10 +859,18 @@ do_deploy() {
     compose_file_came_up
     # The cutover's account import is recorded only in this container's log, which the next deploy replaces.
     if [ -n "$prev" ] && [ "$(image_kind "$prev")" = sqlite ] && [ "$(image_kind "$new_image")" = postgres ]; then
+      local import_lines
+      import_lines="$(docker compose logs --no-log-prefix app 2>/dev/null \
+        | grep -E 'Importing the accounts|Copied [0-9]+ row|accounts import is committed|SQLite accounts|SQLite file' || true)"
       log "The account import at this cutover, from the app's log:"
-      docker compose logs --no-log-prefix app 2>/dev/null \
-        | grep -E 'Importing the accounts|Copied [0-9]+ row|accounts import is committed|SQLite accounts|SQLite file' \
-        || log "(no lines about the import)"
+      printf '%s\n' "${import_lines:-(no lines about the import)}"
+      # The deploy is healthy either way, so nothing else would say that the accounts were not brought over: the
+      # app starts without them, the seeder makes its own, and the visitor check signs in as a new visitor. Not a
+      # failure by itself, because a return to PostgreSQL after a SQLite image finds its accounts already there.
+      case "$import_lines" in
+        *"accounts import is committed"*) ;;
+        *) echo "::warning::This deploy went from a SQLite image to a PostgreSQL one, and the app's log has no \"The accounts import is committed\" line. If the PostgreSQL databases were new (the cutover), the accounts in auth.db were NOT copied and the seeder's stand in for them: roll back now (bash deploy.sh rollback; the runbook's \"Roll back\"), which returns to the SQLite image and its accounts. If the databases already held accounts, nothing is wrong." ;;
+      esac
     fi
     prune_images "$new_image" "$(cat previous-image 2>/dev/null || echo none)"
     reload_caddy

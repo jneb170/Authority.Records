@@ -1,12 +1,12 @@
 ---
 name: production-operations
-description: Running Authority.Records as a system a police department depends on, as opposed to a demo - the operations runbook for this repository (deploy, verify, roll back, back up, restore, apply EF Core migrations across the SQLite and SQL Server providers and, from roadmap item 1.6D, PostgreSQL through Npgsql, read logs, respond to an outage or a suspected breach), the list of gaps between the current Lightsail demo deployment and an agency-ready one (authentication hardening, encryption at rest, off-host backups, monitoring, high availability, CJIS hosting evidence), the move from SQLite and SQL Server to PostgreSQL (what differs between the three in this codebase, what the in-memory SQLite tests hide, and what CI, the local demo, the compose file and the nightly reset each need), and how to import an agency's legacy RMS data. Use this whenever a task touches the Dockerfile, docker-compose, Caddy, the deploy workflow, app.env settings, database provider or connection strings, a migration, a backup or restore, PostgreSQL, Npgsql, timestamp or case-sensitivity behaviour of the database, uptime, health checks, logging or alerting, data retention on the host, session or password settings, or a question such as "could a real department run this", "what would a CJIS audit ask", "how do we upgrade without losing data" or "how do we load their old records". Read it before adding a migration that changes or drops existing columns, and before changing anything under deploy/ or .github/workflows.
+description: Running Authority.Records as a system a police department depends on, as opposed to a demo - the operations runbook for this repository (deploy, verify, roll back, back up, restore, apply EF Core migrations (one PostgreSQL set per context since roadmap item 1.6D's cutover; SQLite is the tests' database only and SQL Server is retired), read logs, respond to an outage or a suspected breach), the list of gaps between the current Lightsail demo deployment and an agency-ready one (authentication hardening, encryption at rest, off-host backups, monitoring, high availability, CJIS hosting evidence), the move from SQLite and SQL Server to PostgreSQL (what differs between the three in this codebase, what the in-memory SQLite tests hide, and what CI, the local demo, the compose file and the nightly reset each need), and how to import an agency's legacy RMS data. Use this whenever a task touches the Dockerfile, docker-compose, Caddy, the deploy workflow, app.env settings, database provider or connection strings, a migration, a backup or restore, PostgreSQL, Npgsql, timestamp or case-sensitivity behaviour of the database, uptime, health checks, logging or alerting, data retention on the host, session or password settings, or a question such as "could a real department run this", "what would a CJIS audit ask", "how do we upgrade without losing data" or "how do we load their old records". Read it before adding a migration that changes or drops existing columns, and before changing anything under deploy/ or .github/workflows.
 ---
 
 # Production operations
 
 The live site is a public demo with fictional data. That shapes what exists today: one
-small instance, SQLite on a Docker volume, daily snapshots, migrations on startup, a
+small instance, PostgreSQL in a container beside the app with its data on a Docker volume, daily snapshots, migrations on startup, a
 `/health` endpoint, automatic rollback of a failed deploy, an hourly visitor check whose
 failure emails the owner, and a nightly reset of the demo data. All of that is reasonable for a demo and none of it is negligent. The work of
 this skill is knowing exactly which parts would have to change before a department put
@@ -46,7 +46,7 @@ inside the application.
 ## Working method
 
 1. **Rehearse locally first.** `scripts/run-local-demo.sh --fresh` gives a
-   production-configured instance on SQLite. Try the migration, the restore or the config
+   production-configured instance on PostgreSQL. Try the migration, the restore or the config
    change there before touching the host.
 2. **Take a backup before anything that changes data shape.** A migration, a bulk
    import, a provider switch. Confirm the backup file is non-empty and opens.

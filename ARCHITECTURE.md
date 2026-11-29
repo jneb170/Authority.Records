@@ -2,7 +2,7 @@
 
 ## Overview
 
-Authority.Records is a law-enforcement records management system built with **.NET 10**, **EF Core** (PostgreSQL in production since roadmap 1.6D's cutover; SQLite for the tests; SQL Server still selectable until 1.6D PR 7), and a server-hosted **Blazor UI implemented with Razor Components using Interactive Server render mode**. It follows a **Domain-Driven Design (DDD)** architecture with clean-layer separation, **CQRS** (Command/Query Responsibility Segregation) via MediatR, and an **Outbox pattern** for reliable domain event delivery.
+Authority.Records is a law-enforcement records management system built with **.NET 10**, **EF Core** (PostgreSQL in production since roadmap 1.6D's cutover; SQLite for the tests; SQL Server is refused since the cutover, and 1.6D PR 7 deletes its code), and a server-hosted **Blazor UI implemented with Razor Components using Interactive Server render mode**. It follows a **Domain-Driven Design (DDD)** architecture with clean-layer separation, **CQRS** (Command/Query Responsibility Segregation) via MediatR, and an **Outbox pattern** for reliable domain event delivery.
 
 The system manages **Incidents**, **Arrests**, **Citations** and the **Cases** investigated from incidents, on top of shared master-index records (**Names**, **Locations**, **Narratives**) and **Charge** reference data. They support a multi-jurisdiction tenancy model, soft deletes and optimistic concurrency. Incidents, Arrests and Citations also have a lifecycle state machine, and those three plus Names, Locations and Narratives use pessimistic record locking. `Case` has its own status lifecycle and no lock.
 
