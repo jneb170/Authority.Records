@@ -45,25 +45,25 @@ else if (_review is not null && _review.ReviewStatus != ReviewStatuses.NotRequir
         <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
             @if (_review.Actions.CanSubmit && !Editing)
             {
-                <BusyButton Class="btn btn-sm btn-outline-primary" OnClick="SubmitAsync" BusyText="Submitting…">
+                <BusyButton Class="btn btn-sm btn-outline-primary" Disabled="_busy" OnClick="SubmitAsync" BusyText="Submitting…">
                     <i class="bi bi-send me-1" aria-hidden="true"></i>Submit supplement for review
                 </BusyButton>
             }
             @if (_review.Actions.CanApprove)
             {
-                <button type="button" class="btn btn-sm btn-success" @onclick="() => _showApprove = true">
+                <button type="button" class="btn btn-sm btn-success" disabled="@_busy" @onclick="() => _showApprove = true">
                     <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Approve supplement
                 </button>
             }
             @if (_review.Actions.CanReturn)
             {
-                <button type="button" class="btn btn-sm btn-outline-dark" @onclick="() => _showReturn = true">
+                <button type="button" class="btn btn-sm btn-outline-dark" disabled="@_busy" @onclick="() => _showReturn = true">
                     <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>Return supplement
                 </button>
             }
             @if (_review.Actions.CanWithdraw)
             {
-                <BusyButton Class="btn btn-sm btn-outline-secondary" OnClick="WithdrawAsync" BusyText="Withdrawing…">
+                <BusyButton Class="btn btn-sm btn-outline-secondary" Disabled="_busy" OnClick="WithdrawAsync" BusyText="Withdrawing…">
                     <i class="bi bi-x-circle me-1" aria-hidden="true"></i>Withdraw submission
                 </BusyButton>
             }
@@ -112,6 +112,7 @@ else if (_review is not null && _review.ReviewStatus != ReviewStatuses.NotRequir
     private SupplementReviewEntryDto? _pending;
     private SupplementReviewEntryDto? _lastReturn;
     private string? _error;
+    private bool _busy;
     private bool _showApprove;
     private bool _showReturn;
     private (Guid, Guid, string?)? _loadedFor;
@@ -163,6 +164,9 @@ else if (_review is not null && _review.ReviewStatus != ReviewStatuses.NotRequir
 
     private async Task RunAsync(Func<Task> action, string done)
     {
+        if (_busy)
+            return;
+        _busy = true;
         _error = null;
         try
         {
@@ -174,6 +178,10 @@ else if (_review is not null && _review.ReviewStatus != ReviewStatuses.NotRequir
         {
             _error = ex.Message;
             await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
         }
     }
 

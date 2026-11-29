@@ -25122,6 +25122,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Approve the supplement's pending submission reviewId; it is fixed from then on",
@@ -25172,6 +25175,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Return the supplement's pending submission reviewId to its authors, with the comments they must address",
@@ -25213,6 +25219,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Submit the supplement for supervisor review",
@@ -25263,6 +25272,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Withdraw the supplement's pending submission (its author or submitter only)",

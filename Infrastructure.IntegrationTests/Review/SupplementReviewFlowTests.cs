@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.Incidents.Queries.GetIncidentActions;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Incidents.Review.Supplements;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
@@ -62,6 +64,8 @@ public sealed partial class IncidentReviewFlowTests
         await EditSupplementAsync(narrativeId, "Spoke to the witness again, by phone.");
 
         var reviewId = await Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId));
+        var pendingLock = await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(narrativeId)));
+        Assert.Equal("supplement.review.pending", pendingLock.Code);
         var pending = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new UpdateNarrativeContentCommand(narrativeId, "Follow-up", "Changed while it waits.")));
         Assert.Equal("supplement.review.pending", pending.Code);
@@ -75,7 +79,8 @@ public sealed partial class IncidentReviewFlowTests
         await Send(new ApproveSupplementCommand(incident.Id, narrativeId, reviewId));
 
         ActAsSergeant();
-        await Send(new AcquireNarrativeLockCommand(narrativeId));
+        var fixedLock = await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(narrativeId)));
+        Assert.Equal("incident.supplement.approved", fixedLock.Code);
         var fixedText = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new UpdateNarrativeContentCommand(narrativeId, "Follow-up", "Changed after approval.")));
         Assert.Equal("incident.supplement.approved", fixedText.Code);
@@ -102,6 +107,10 @@ public sealed partial class IncidentReviewFlowTests
 
         var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new CloseIncidentCommand(incident.Id, Force: true)));
         Assert.Equal("incident.supplement.pending", refused.Code);
+        // On an open report with a pending supplement, Archive still reports invalid transition, not pending supplement.
+        var openActions = await Send(new GetIncidentActionsQuery(incident.Id));
+        Assert.Equal("incident.supplement.pending", openActions!.Close.Code);
+        Assert.Equal("record.invalid.transition", openActions.Archive.Code);
 
         ActAsLieutenant();
         await Send(new ReturnSupplementCommand(incident.Id, narrativeId, reviewId, "Add when the call was made."));
@@ -113,6 +122,11 @@ public sealed partial class IncidentReviewFlowTests
         await EditSupplementAsync(narrativeId, "Spoke to the witness again at 14:10.");
         await Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId));
         Assert.Equal(ReviewStatuses.Pending, (await SupplementLinkAsync(incident.Id, narrativeId)).ReviewStatus);
+
+        // On an already-closed report with a pending supplement, Close is action.no-change and Archive is held by the supplement.
+        var closedActions = await Send(new GetIncidentActionsQuery(incident.Id));
+        Assert.Equal("action.no-change", closedActions!.Close.Code);
+        Assert.Equal("incident.supplement.pending", closedActions.Archive.Code);
     }
 
     [Fact]
@@ -193,7 +207,7 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     [Fact]
-    public async Task A_supplement_someone_else_has_open_for_editing_is_not_submitted_under_them()
+    public async Task A_supplement_someone_else_has_open_for_editing_is_not_submitted_under_them_and_submit_releases_the_submitters_own_lock()
     {
         var (incident, narrativeId) = await ApprovedWithSupplementAsync();
         ActAsLieutenant();
@@ -203,6 +217,34 @@ public sealed partial class IncidentReviewFlowTests
         var locked = await Assert.ThrowsAsync<DomainException>(() => Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId)));
         Assert.Equal("record.locked", locked.Code);
         Assert.Equal(ReviewStatuses.NotSubmitted, (await SupplementLinkAsync(incident.Id, narrativeId)).ReviewStatus);
+
+        ActAsLieutenant();
+        await Send(new ReleaseNarrativeLockCommand(narrativeId));
+
+        // Submitting while holding one's own lock clears that lock in the same save so it cannot outlive the submit.
+        ActAsSergeant();
+        await Send(new AcquireNarrativeLockCommand(narrativeId));
+        await Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId));
+        await using var db = CreateDb();
+        var narrative = await db.Narratives.AsNoTracking().SingleAsync(n => n.Id == narrativeId);
+        Assert.False(narrative.IsLocked);
+    }
+
+    [Fact]
+    public async Task Voiding_the_report_withdraws_its_pending_supplement_and_refuses_further_review_actions()
+    {
+        var (incident, narrativeId) = await ApprovedWithSupplementAsync();
+        var reviewId = await Send(new SubmitSupplementForReviewCommand(incident.Id, narrativeId));
+
+        await Send(new VoidIncidentCommand(incident.Id, "Duplicate report."));
+
+        var link = await SupplementLinkAsync(incident.Id, narrativeId);
+        Assert.Equal(ReviewStatuses.NotSubmitted, link.ReviewStatus);
+        var review = await Send(new GetSupplementReviewQuery(incident.Id, narrativeId));
+        Assert.False(review.Actions.CanWithdraw);
+        Assert.False(review.Actions.CanSubmit);
+        var withdraw = await Assert.ThrowsAsync<DomainException>(() => Send(new WithdrawSupplementReviewCommand(incident.Id, narrativeId, reviewId)));
+        Assert.Equal("supplement.review.status", withdraw.Code);
     }
 
     [Fact]

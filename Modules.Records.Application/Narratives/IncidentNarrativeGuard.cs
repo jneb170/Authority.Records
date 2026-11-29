@@ -75,7 +75,7 @@ public static class IncidentNarrativeGuard
         var allLinks = await db.NarrativeLinks
             .AsNoTracking()
             .Where(l => l.NarrativeId == narrativeId)
-            .Select(l => new { l.OwnerType, l.OwnerId, l.IsSupplement })
+            .Select(l => new { l.OwnerType, l.OwnerId, l.IsSupplement, l.ReviewStatus })
             .ToListAsync(cancellationToken);
 
         foreach (var other in allLinks.Where(l => l.OwnerType != NarrativeOwnerTypes.Incident))
@@ -83,6 +83,9 @@ public static class IncidentNarrativeGuard
 
         foreach (var link in allLinks.Where(l => l.OwnerType == NarrativeOwnerTypes.Incident))
         {
+            if (link.IsSupplement)
+                EnsureSupplementReviewAllowsChange(link.ReviewStatus);
+
             var incident = await LoadIncidentStateAsync(db, link.OwnerId, cancellationToken);
             if (incident is null)
                 continue;
@@ -113,6 +116,32 @@ public static class IncidentNarrativeGuard
                     "incident.supplement.author",
                     "Only the user who wrote this narrative can change it from the case page.");
         }
+    }
+
+    /// <summary>Before renewing a narrative's edit lock: refused if the narrative is a Pending or Approved supplement.</summary>
+    public static async Task EnsureSupplementNotFrozenAsync(
+        IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken)
+    {
+        var statuses = await db.NarrativeLinks
+            .AsNoTracking()
+            .Where(l => l.NarrativeId == narrativeId && l.OwnerType == NarrativeOwnerTypes.Incident && l.IsSupplement)
+            .Select(l => l.ReviewStatus)
+            .ToListAsync(cancellationToken);
+
+        foreach (var status in statuses)
+            EnsureSupplementReviewAllowsChange(status);
+    }
+
+    private static void EnsureSupplementReviewAllowsChange(string reviewStatus)
+    {
+        if (reviewStatus == ReviewStatuses.Pending)
+            throw new DomainException(
+                "supplement.review.pending",
+                "This supplement is waiting for review, so it can't be changed. Its author can withdraw the submission.");
+        if (reviewStatus == ReviewStatuses.Approved)
+            throw new DomainException(
+                "incident.supplement.approved",
+                "This supplement is approved, so it can't be changed. Write a new supplement to add to it or correct it.");
     }
 
     /// <summary>The incident page's way: the caller may edit incidents, as editing the report on that page requires.</summary>

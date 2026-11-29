@@ -56,12 +56,51 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
         var approved = await JsonAsync(await lieutenant.PostAsync($"{route}/approve", new { reviewId, note = "Good." }));
         Assert.Equal("Approved", approved.GetProperty("reviewStatus").GetString());
 
-        // Fixed now, and the report's own review is untouched.
-        Assert.True((await sergeant.PostAsync($"/api/v1/narratives/{narrativeId}/lock")).IsSuccessStatusCode);
+        // Fixed now (locking and editing are both refused), and the report's own review is untouched.
+        var fixedLock = await Problem.ReadAsync(await sergeant.PostAsync($"/api/v1/narratives/{narrativeId}/lock"), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.supplement.approved", Problem.Code(fixedLock));
         var fixedText = await Problem.ReadAsync(await sergeant.PutAsync($"/api/v1/narratives/{narrativeId}",
             new { title = "Follow-up", content = "Changed after approval." }), HttpStatusCode.UnprocessableEntity);
         Assert.Equal("incident.supplement.approved", Problem.Code(fixedText));
         Assert.Equal("Approved", (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/review"))).GetProperty("reviewStatus").GetString());
+    }
+
+    [Fact]
+    public async Task Submitting_a_locked_supplement_returns_a_lock_conflict_with_the_holder_and_takeover_flag()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var lieutenantAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var lieutenant = await host.SignedInAsync(lieutenantAccount);
+        var (id, narrativeId) = await ApprovedWithSupplementAsync(officer, lieutenant, sergeant);
+        var route = $"/api/v1/incidents/{id}/supplements/{narrativeId}/review";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await lieutenant.PostAsync($"/api/v1/narratives/{narrativeId}/lock")).StatusCode);
+        var conflict = await Problem.ReadAsync(await sergeant.PostAsync($"{route}/submit"), HttpStatusCode.Conflict);
+        Assert.Equal("record.locked", Problem.Code(conflict));
+        Assert.Equal(lieutenantAccount.UserId, conflict.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        Assert.True(conflict.TryGetProperty("canTakeOver", out _));
+    }
+
+    [Fact]
+    public async Task Switching_incidents_off_refuses_supplement_submit_and_withdraw_with_module_switched_off()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var lieutenant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var (id, narrativeId) = await ApprovedWithSupplementAsync(officer, lieutenant, sergeant);
+        var route = $"/api/v1/incidents/{id}/supplements/{narrativeId}/review";
+        var reviewId = (await JsonAsync(await sergeant.PostAsync($"{route}/submit"))).GetProperty("pendingReviewId").GetGuid();
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Incidents}", new { enabled = false, expectedVersion = 0 })).StatusCode);
+
+        var submitOff = await Problem.ReadAsync(await sergeant.PostAsync($"{route}/submit"), HttpStatusCode.Forbidden);
+        Assert.Equal("module-switched-off", Problem.Code(submitOff));
+        var withdrawOff = await Problem.ReadAsync(await sergeant.PostAsync($"{route}/withdraw", new { reviewId }), HttpStatusCode.Forbidden);
+        Assert.Equal("module-switched-off", Problem.Code(withdrawOff));
     }
 
     [Fact]

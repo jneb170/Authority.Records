@@ -130,6 +130,18 @@ public sealed partial class NarrativeLink
         AddDomainEvent(new SupplementReviewWithdrawnDomainEvent(OwnerId, Id, NarrativeId, pending.Id, userId, pending.SubmittedByUserId));
     }
 
+    /// <summary>Withdraws a pending submission because its incident is being voided (a supervisory act).</summary>
+    public void WithdrawPendingSupplementOnVoid(Guid userId)
+    {
+        if (!IsSupplement || PendingSupplementReview is not { } pending)
+            return;
+
+        pending.Decide(ReviewOutcomes.Withdrawn, userId, DateTime.UtcNow, comments: null, isSelfApproval: false);
+        ReviewStatus = SupplementStatusBeforeSubmit();
+
+        AddDomainEvent(new SupplementReviewWithdrawnDomainEvent(OwnerId, Id, NarrativeId, pending.Id, userId, pending.SubmittedByUserId));
+    }
+
     /// <summary>
     /// Approves the pending submission <paramref name="reviewId"/>, after which the supplement is fixed. No author
     /// (a writer, or its submitter) approves it unless <paramref name="allowsSelfApproval"/>; then only one of its

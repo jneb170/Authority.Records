@@ -140,15 +140,15 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/{id:guid}/supplements/{narrativeId:guid}/review", GetSupplementReviewAsync).Produces<SupplementReviewDto>()
             .WithSummary("A supplement's review: its state, history and what you may do now")
             .WithDescription("Return comments and approval notes are given only to the supplement's authors, those who submitted it and holders of incident.approve.");
-        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/submit", SubmitSupplementAsync).Produces<SupplementReviewDto>()
+        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/submit", SubmitSupplementAsync).Produces<SupplementReviewDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Submit the supplement for supervisor review")
             .WithDescription("By one of its writers or a holder of case.supervise. Its text can't change until it is approved, returned or withdrawn (supplement.review.pending).");
-        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/withdraw", WithdrawSupplementAsync).Produces<SupplementReviewDto>()
+        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/withdraw", WithdrawSupplementAsync).Produces<SupplementReviewDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Withdraw the supplement's pending submission (its author or submitter only)");
-        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/approve", ApproveSupplementAsync).Produces<SupplementReviewDto>()
+        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/approve", ApproveSupplementAsync).Produces<SupplementReviewDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Approve the supplement's pending submission reviewId; it is fixed from then on")
             .WithDescription("Needs incident.approve. Refused (422) for its authors unless the agency allows self-approval, and for a reviewId that is no longer the pending one (supplement.review.stale).");
-        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/return", ReturnSupplementAsync).Produces<SupplementReviewDto>()
+        incidents.MapPost("/{id:guid}/supplements/{narrativeId:guid}/review/return", ReturnSupplementAsync).Produces<SupplementReviewDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Return the supplement's pending submission reviewId to its authors, with the comments they must address");
         incidents.MapGet("/reviews/supplements/awaiting", SupplementsAwaitingReviewAsync).Produces<PagedResult<SupplementQueueItemDto>>()
             .WithSummary("Supplements waiting for review that you may decide, oldest first")
@@ -325,26 +325,37 @@ public static class IncidentApiEndpoints
     private static Task<SupplementReviewDto> GetSupplementReviewAsync(Guid id, Guid narrativeId, ISender sender, CancellationToken ct) =>
         sender.Send(new GetSupplementReviewQuery(id, narrativeId), ct);
 
-    private static Task<IResult> SubmitSupplementAsync(Guid id, Guid narrativeId, ISender sender, CancellationToken ct) =>
-        SupplementChangeAsync(c => sender.Send(new SubmitSupplementForReviewCommand(id, narrativeId), c), id, narrativeId, sender, ct);
+    private static Task<IResult> SubmitSupplementAsync(Guid id, Guid narrativeId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        SupplementChangeAsync(c => sender.Send(new SubmitSupplementForReviewCommand(id, narrativeId), c), id, narrativeId, sender, users, user, ct);
 
-    private static Task<IResult> WithdrawSupplementAsync(Guid id, Guid narrativeId, ReviewDecisionRequest request, ISender sender, CancellationToken ct) =>
-        SupplementChangeAsync(c => sender.Send(new WithdrawSupplementReviewCommand(id, narrativeId, request.ReviewId ?? Guid.Empty), c), id, narrativeId, sender, ct);
+    private static Task<IResult> WithdrawSupplementAsync(Guid id, Guid narrativeId, ReviewDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        SupplementChangeAsync(c => sender.Send(new WithdrawSupplementReviewCommand(id, narrativeId, request.ReviewId ?? Guid.Empty), c), id, narrativeId, sender, users, user, ct);
 
-    private static Task<IResult> ApproveSupplementAsync(Guid id, Guid narrativeId, ReviewDecisionRequest request, ISender sender, CancellationToken ct) =>
-        SupplementChangeAsync(c => sender.Send(new ApproveSupplementCommand(id, narrativeId, request.ReviewId ?? Guid.Empty, request.Note), c), id, narrativeId, sender, ct);
+    private static Task<IResult> ApproveSupplementAsync(Guid id, Guid narrativeId, ReviewDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        SupplementChangeAsync(c => sender.Send(new ApproveSupplementCommand(id, narrativeId, request.ReviewId ?? Guid.Empty, request.Note), c), id, narrativeId, sender, users, user, ct);
 
-    private static Task<IResult> ReturnSupplementAsync(Guid id, Guid narrativeId, ReturnReviewRequest request, ISender sender, CancellationToken ct) =>
-        SupplementChangeAsync(c => sender.Send(new ReturnSupplementCommand(id, narrativeId, request.ReviewId ?? Guid.Empty, request.Comments ?? string.Empty), c), id, narrativeId, sender, ct);
+    private static Task<IResult> ReturnSupplementAsync(Guid id, Guid narrativeId, ReturnReviewRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        SupplementChangeAsync(c => sender.Send(new ReturnSupplementCommand(id, narrativeId, request.ReviewId ?? Guid.Empty, request.Comments ?? string.Empty), c), id, narrativeId, sender, users, user, ct);
 
     private static Task<PagedResult<SupplementQueueItemDto>> SupplementsAwaitingReviewAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetSupplementsAwaitingReviewQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
 
-    /// <summary>A supplement review step, then its review read back (204 for a role that may take the step but not read the report).</summary>
+    /// <summary>
+    /// A supplement review step, then its review read back (204 for a role that may take the step but not read the report).
+    /// A lock refusal (another user editing the supplement when it is submitted) is the lock conflict, as for any change.
+    /// </summary>
     private static async Task<IResult> SupplementChangeAsync(
-        Func<CancellationToken, Task> send, Guid id, Guid narrativeId, ISender sender, CancellationToken ct)
+        Func<CancellationToken, Task> send, Guid id, Guid narrativeId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
     {
-        await send(ct);
+        try
+        {
+            await send(ct);
+        }
+        catch (Modules.Records.Domain.Common.Exceptions.DomainException ex) when (ApiProblems.IsLockConflict(ex))
+        {
+            return await ApiRecordWrites.LockConflictAsync(ex, NarrativeApiEndpoints.Locked(narrativeId, sender), sender, users, user, ct);
+        }
+
         return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetSupplementReviewQuery(id, narrativeId), ct)) is { } review
             ? TypedResults.Ok(review)
             : TypedResults.NoContent();

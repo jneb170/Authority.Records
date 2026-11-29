@@ -86,11 +86,14 @@ public sealed class SubmitSupplementForReviewValidator : AbstractValidator<Submi
 }
 
 public sealed class SubmitSupplementForReviewHandler(
-    IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IModificationContext modificationContext)
+    IApplicationDbContext db, ITenantProvider tenantProvider, ICurrentUserContext currentUser, IModificationContext modificationContext, IAgencyModules modules)
     : IRequestHandler<SubmitSupplementForReviewCommand, Guid>
 {
     public async Task<Guid> Handle(SubmitSupplementForReviewCommand request, CancellationToken cancellationToken)
     {
+        if (!db.Access.CanReadIncidents)
+            throw PermissionRefusal.For(modules, db.Access.AgencyId, Permissions.IncidentRead);
+
         var (incident, link) = await SupplementReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, request.NarrativeId, cancellationToken);
         await SupplementReviewSupport.EnsureReviewableAsync(db, incident, link, cancellationToken);
 
@@ -99,7 +102,8 @@ public sealed class SubmitSupplementForReviewHandler(
             throw new DomainException("supplement.review.submit-denied",
                 "Only the supplement's author, someone who changed it, or a supervisor can submit it for review.");
 
-        var narrative = await db.Narratives.AsNoTracking().FirstOrDefaultAsync(n => n.Id == link.NarrativeId, cancellationToken)
+        // Tracked so the submitter's own lock (or an expired lock) is released with the submission, as for a report.
+        var narrative = await db.Narratives.FirstOrDefaultAsync(n => n.Id == link.NarrativeId, cancellationToken)
             ?? throw new InvalidOperationException("Supplement not found.");
         if (string.IsNullOrWhiteSpace(narrative.Content))
             throw new DomainException("supplement.review.empty", "Write the supplement before you submit it for review.");
@@ -107,9 +111,7 @@ public sealed class SubmitSupplementForReviewHandler(
         // As for a report: not while someone else has it open for editing, whose unsaved text would then be refused.
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, narrative.LockedByAgencyId ?? tenantProvider.GetAgencyId(),
             ConfigurationKeys.NarrativeLockTimeoutSeconds, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, cancellationToken);
-        if (narrative.IsLockedByAnother(me, lockTimeout))
-            throw new DomainException("record.locked",
-                "This supplement is being edited by another user. It can't be submitted until they release it.");
+        narrative.ReleaseLockOnReviewSubmit(me, lockTimeout);
 
         var review = link.SubmitSupplementForReview(me);
         await db.SaveChangesAsync(cancellationToken);
@@ -134,12 +136,17 @@ public sealed class WithdrawSupplementReviewValidator : AbstractValidator<Withdr
     }
 }
 
-public sealed class WithdrawSupplementReviewHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext)
+public sealed class WithdrawSupplementReviewHandler(
+    IApplicationDbContext db, ITenantProvider tenantProvider, IModificationContext modificationContext, IAgencyModules modules)
     : IRequestHandler<WithdrawSupplementReviewCommand>
 {
     public async Task Handle(WithdrawSupplementReviewCommand request, CancellationToken cancellationToken)
     {
-        var (_, link) = await SupplementReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, request.NarrativeId, cancellationToken);
+        if (!db.Access.CanReadIncidents)
+            throw PermissionRefusal.For(modules, db.Access.AgencyId, Permissions.IncidentRead);
+
+        var (incident, link) = await SupplementReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, request.NarrativeId, cancellationToken);
+        await SupplementReviewSupport.EnsureReviewableAsync(db, incident, link, cancellationToken);
         link.WithdrawSupplementReview(request.ReviewId, modificationContext.UserId);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -179,7 +186,7 @@ public sealed class ApproveSupplementHandler(
         await SupplementReviewSupport.EnsureReviewableAsync(db, incident, link, cancellationToken);
 
         var me = modificationContext.UserId;
-        if (!await reviewerScope.MayReviewAsync(me, incident.AgencyId, link.SupplementAuthorsOf(), incident.CreatedAt, cancellationToken))
+        if (!await reviewerScope.MayReviewAsync(me, incident.AgencyId, link.SupplementAuthorsOf(), link.LinkedAtUtc, cancellationToken))
             throw new DomainException("supplement.review.out-of-scope", "You can't review supplements for this author.");
 
         link.ApproveSupplement(request.ReviewId, me, await SupplementReviewSupport.AllowsSelfApprovalAsync(db, incident.AgencyId, cancellationToken), request.Note);
@@ -219,7 +226,7 @@ public sealed class ReturnSupplementHandler(
         await SupplementReviewSupport.EnsureReviewableAsync(db, incident, link, cancellationToken);
 
         var me = modificationContext.UserId;
-        if (!await reviewerScope.MayReviewAsync(me, incident.AgencyId, link.SupplementAuthorsOf(), incident.CreatedAt, cancellationToken))
+        if (!await reviewerScope.MayReviewAsync(me, incident.AgencyId, link.SupplementAuthorsOf(), link.LinkedAtUtc, cancellationToken))
             throw new DomainException("supplement.review.out-of-scope", "You can't review supplements for this author.");
 
         link.ReturnSupplement(request.ReviewId, me, request.Comments);
@@ -298,11 +305,15 @@ public sealed class GetSupplementReviewHandler(
         // Comments are for the people who must act on them: its authors, anyone who submitted one of its rounds, and reviewers.
         var mayReadComments = isAuthor || canApprove || link.SupplementReviews.Any(r => r.SubmittedByUserId == me);
 
-        var live = !incident.IsDeleted && incident.Status is not (RecordStatus.Voided or RecordStatus.Archived);
+        var narrativeDeleted = await db.Narratives.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => n.Id == link.NarrativeId).Select(n => n.IsDeleted).FirstOrDefaultAsync(cancellationToken);
+        var incidentLive = !incident.IsDeleted && incident.Status is not (RecordStatus.Voided or RecordStatus.Archived);
+        var live = incidentLive && !narrativeDeleted;
         var pending = link.PendingSupplementReview;
 
         string? cannotSubmit =
-            !live ? "Supplements on this report aren't reviewed."
+            narrativeDeleted ? "This supplement has been deleted."
+            : !incidentLive ? "Supplements on this report aren't reviewed."
             : link.ReviewStatus is not (ReviewStatuses.NotSubmitted or ReviewStatuses.Returned) ? ReviewStatuses.Label(link.ReviewStatus)
             : !currentUser.HasPermission(Permissions.RecordsWrite) ? "You can't write supplements."
             : !writers.Contains(me) && !currentUser.HasPermission(Permissions.CaseSupervise)
@@ -310,11 +321,12 @@ public sealed class GetSupplementReviewHandler(
             : null;
 
         var inScope = pending is not null && canApprove &&
-                      await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors, incident.CreatedAt, cancellationToken);
+                      await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors, link.LinkedAtUtc, cancellationToken);
         string? cannotDecide =
             pending is null ? "This supplement isn't waiting for review."
             : !canApprove ? "You can't review supplements."
-            : !live ? "Supplements on this report aren't reviewed."
+            : narrativeDeleted ? "This supplement has been deleted."
+            : !incidentLive ? "Supplements on this report aren't reviewed."
             : !inScope ? "You can't review supplements for this author."
             : null;
         string? cannotApprove = cannotDecide
@@ -325,7 +337,7 @@ public sealed class GetSupplementReviewHandler(
 
         var actions = new SupplementReviewActionsDto(
             CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
-            CanWithdraw: pending is not null && currentUser.HasPermission(Permissions.RecordsWrite) &&
+            CanWithdraw: pending is not null && live && currentUser.HasPermission(Permissions.RecordsWrite) &&
                          (me == link.LinkedByUserId || me == pending.SubmittedByUserId),
             CanApprove: cannotApprove is null, CannotApproveReason: cannotApprove,
             CanReturn: cannotReturn is null, CannotReturnReason: cannotReturn,
@@ -412,8 +424,12 @@ public sealed class GetSupplementsAwaitingReviewHandler(
                         i.Status != RecordStatus.Voided && i.Status != RecordStatus.Archived)
             .Where(i => db.NarrativeLinks.Any(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == i.Id &&
                                                    l.IsSupplement && l.ReviewStatus == ReviewStatuses.Pending))
-            .Select(i => new { i.Id, i.RecordNumber, i.IncidentNum, i.CreatedAt })
+            .Select(i => new { i.Id, i.RecordNumber, i.IncidentNum })
             .ToListAsync(cancellationToken);
+        if (incidents.Count == 0)
+            return new PagedResult<SupplementQueueItemDto>([], 0, 1, request.PageSize);
+
+        var incidentsById = incidents.ToDictionary(i => i.Id);
         var incidentIds = incidents.Select(i => i.Id).ToList();
 
         var links = await db.NarrativeLinks.AsNoTracking()
@@ -436,8 +452,8 @@ public sealed class GetSupplementsAwaitingReviewHandler(
             // Under self-approval a writer may decide their own supplement; someone who only submitted it may not.
             if (isAuthor && (!allowsSelf || !link.SupplementWritersOf().Contains(me)))
                 continue;
-            var incident = incidents.First(i => i.Id == link.OwnerId);
-            if (!await reviewerScope.MayReviewAsync(me, agencyId, authors, incident.CreatedAt, cancellationToken))
+            var incident = incidentsById[link.OwnerId];
+            if (!await reviewerScope.MayReviewAsync(me, agencyId, authors, link.LinkedAtUtc, cancellationToken))
                 continue;
             rows.Add((incident.Id, incident.RecordNumber, incident.IncidentNum, link, review));
         }

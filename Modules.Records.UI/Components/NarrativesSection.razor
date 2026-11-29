@@ -272,6 +272,14 @@
     {
         await LoadAsync();
         var current = _narratives.FirstOrDefault(x => x.Id == n.Id) ?? n;
+        if (ReviewHoldsText(current))
+        {
+            _lockedNarrative = null;
+            _error = current.SupplementReviewStatus == ReviewStatuses.Approved
+                ? "This supplement is approved, so it can't be changed."
+                : "This supplement is waiting for review, so it can't be changed.";
+            return;
+        }
         _error = null;
         _lockedNarrative = null;
         _editingId = current.Id;

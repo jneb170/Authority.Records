@@ -13,6 +13,10 @@ internal sealed class NarrativeLinkConfiguration : IEntityTypeConfiguration<Narr
 
         builder.Property(x => x.OwnerType).HasMaxLength(20).IsRequired();
 
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+
         builder.HasIndex(x => new { x.OwnerType, x.OwnerId });
         builder.HasIndex(x => new { x.NarrativeId, x.OwnerType, x.OwnerId }).IsUnique();
 
