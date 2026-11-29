@@ -8,9 +8,11 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Narratives.DomainEventHandlers;
 
 /// <summary>
-/// Projects Narrative + NarrativeLink domain events into their read models. Handlers are
-/// idempotent (rebuild/replay paths exist). Content is re-read from the aggregate rather than
-/// carried on the event, so large narrative bodies don't bloat the outbox/audit payload.
+/// Projects Narrative + NarrativeLink domain events into their read models. The narrative's own events only name the
+/// narrative: its row is written from the narrative as it stands (<see cref="NarrativeReadModelSync"/>), so the outbox
+/// delivering an event again, late or out of order cannot put older content back, bring back a deleted narrative or
+/// remove a restored one. Content is re-read from the aggregate rather than carried on the event, so large narrative
+/// bodies don't bloat the outbox/audit payload.
 /// </summary>
 public sealed class NarrativeProjectionHandler :
     INotificationHandler<NarrativeCreatedDomainEvent>,
@@ -29,87 +31,17 @@ public sealed class NarrativeProjectionHandler :
         _dbContext = dbContext;
     }
 
-    public async Task Handle(NarrativeCreatedDomainEvent notification, CancellationToken cancellationToken)
-    {
-        var exists = await _dbContext.NarrativeReadModels
-            .AnyAsync(n => n.Id == notification.NarrativeId, cancellationToken);
-        if (exists) return;
+    public Task Handle(NarrativeCreatedDomainEvent notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.NarrativeId, cancellationToken);
 
-        var narrative = await LoadAggregate(notification.NarrativeId, cancellationToken);
-        if (narrative is null) return;
+    public Task Handle(NarrativeContentUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.NarrativeId, cancellationToken);
 
-        _dbContext.NarrativeReadModels.Add(NarrativeReadModel.Create(
-            id:             narrative.Id,
-            recordNumber:   narrative.RecordNumber,
-            jurisdictionId: narrative.JurisdictionId,
-            title:          narrative.Title,
-            content:        narrative.Content,
-            createdAtUtc:   notification.OccurredOnUtc,
-            createdBy:      narrative.CreatedBy));
+    public Task Handle(NarrativeSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
+        => SyncWithLinksAsync(notification.NarrativeId, cancellationToken);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task Handle(NarrativeContentUpdatedDomainEvent notification, CancellationToken cancellationToken)
-    {
-        var readModel = await _dbContext.NarrativeReadModels
-            .FirstOrDefaultAsync(n => n.Id == notification.NarrativeId, cancellationToken);
-        if (readModel is null) return;
-
-        var narrative = await LoadAggregate(notification.NarrativeId, cancellationToken);
-
-        readModel.ApplyContentChanged(notification.Title, narrative?.Content ?? string.Empty);
-        readModel.ApplyModifiedAudit(narrative?.ModifiedBy, narrative?.ModifiedAt);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task Handle(NarrativeSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
-    {
-        var readModel = await _dbContext.NarrativeReadModels
-            .FirstOrDefaultAsync(n => n.Id == notification.NarrativeId, cancellationToken);
-        if (readModel is not null)
-            _dbContext.NarrativeReadModels.Remove(readModel);
-
-        var links = await _dbContext.NarrativeLinkReadModels
-            .Where(l => l.NarrativeId == notification.NarrativeId)
-            .ToListAsync(cancellationToken);
-        _dbContext.NarrativeLinkReadModels.RemoveRange(links);
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task Handle(NarrativeRestoredDomainEvent notification, CancellationToken cancellationToken)
-    {
-        var narrative = await LoadAggregate(notification.NarrativeId, cancellationToken);
-        if (narrative is null) return;
-
-        var exists = await _dbContext.NarrativeReadModels
-            .AnyAsync(n => n.Id == narrative.Id, cancellationToken);
-        if (!exists)
-        {
-            _dbContext.NarrativeReadModels.Add(NarrativeReadModel.Create(
-                narrative.Id, narrative.RecordNumber, narrative.JurisdictionId,
-                narrative.Title, narrative.Content, narrative.CreatedAt, narrative.CreatedBy));
-        }
-
-        // Rebuild the link read models from the (never-deleted) link aggregates.
-        var links = await _dbContext.NarrativeLinks
-            .AsNoTracking()
-            .Where(l => l.NarrativeId == narrative.Id)
-            .ToListAsync(cancellationToken);
-
-        foreach (var link in links)
-        {
-            var linkExists = await _dbContext.NarrativeLinkReadModels
-                .AnyAsync(l => l.Id == link.Id, cancellationToken);
-            if (!linkExists)
-                _dbContext.NarrativeLinkReadModels.Add(NarrativeLinkReadModel.Create(
-                    link.Id, link.JurisdictionId, link.NarrativeId,
-                    link.OwnerType, link.OwnerId, link.DisplayOrder, link.LinkedAtUtc, link.IsSupplement));
-        }
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
+    public Task Handle(NarrativeRestoredDomainEvent notification, CancellationToken cancellationToken)
+        => SyncWithLinksAsync(notification.NarrativeId, cancellationToken);
 
     public async Task Handle(NarrativeLinkedToOwnerDomainEvent notification, CancellationToken cancellationToken)
     {
@@ -135,29 +67,50 @@ public sealed class NarrativeProjectionHandler :
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task Handle(LockAcquiredDomainEvent<Narrative> notification, CancellationToken cancellationToken)
-    {
-        var readModel = await _dbContext.NarrativeReadModels
-            .FirstOrDefaultAsync(n => n.Id == notification.AggregateId, cancellationToken);
-        if (readModel is null) return;
+    public Task Handle(LockAcquiredDomainEvent<Narrative> notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.AggregateId, cancellationToken);
 
-        readModel.ApplyLockAcquired(notification.UserId);
+    public Task Handle(LockReleasedDomainEvent<Narrative> notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.AggregateId, cancellationToken);
+
+    private Task<Narrative?> SyncAsync(Guid narrativeId, CancellationToken cancellationToken)
+        => NarrativeReadModelSync.SyncAsync(_dbContext, narrativeId, cancellationToken);
+
+    /// <summary>
+    /// The narrative's row, and its link rows by whether the narrative is deleted now: a deleted narrative's links
+    /// leave the owners' lists, and a restored one's come back from the (never-deleted) link aggregates. Decided by
+    /// the narrative's state, not by which event arrived, so a delete delivered again after the restore leaves them.
+    /// </summary>
+    private async Task SyncWithLinksAsync(Guid narrativeId, CancellationToken cancellationToken)
+    {
+        var narrative = await SyncAsync(narrativeId, cancellationToken);
+        if (narrative is null) return;
+
+        if (narrative.IsDeleted)
+        {
+            var linkRows = await _dbContext.NarrativeLinkReadModels
+                .Where(l => l.NarrativeId == narrativeId)
+                .ToListAsync(cancellationToken);
+            _dbContext.NarrativeLinkReadModels.RemoveRange(linkRows);
+        }
+        else
+        {
+            var links = await _dbContext.NarrativeLinks
+                .AsNoTracking()
+                .Where(l => l.NarrativeId == narrativeId)
+                .ToListAsync(cancellationToken);
+
+            foreach (var link in links)
+            {
+                var linkExists = await _dbContext.NarrativeLinkReadModels
+                    .AnyAsync(l => l.Id == link.Id, cancellationToken);
+                if (!linkExists)
+                    _dbContext.NarrativeLinkReadModels.Add(NarrativeLinkReadModel.Create(
+                        link.Id, link.JurisdictionId, link.NarrativeId,
+                        link.OwnerType, link.OwnerId, link.DisplayOrder, link.LinkedAtUtc, link.IsSupplement));
+            }
+        }
+
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
-
-    public async Task Handle(LockReleasedDomainEvent<Narrative> notification, CancellationToken cancellationToken)
-    {
-        var readModel = await _dbContext.NarrativeReadModels
-            .FirstOrDefaultAsync(n => n.Id == notification.AggregateId, cancellationToken);
-        if (readModel is null) return;
-
-        readModel.ApplyLockReleased();
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    private Task<Narrative?> LoadAggregate(Guid id, CancellationToken cancellationToken) =>
-        _dbContext.Narratives
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(n => n.Id == id, cancellationToken);
 }
