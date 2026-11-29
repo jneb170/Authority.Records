@@ -189,8 +189,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         if (survivors.Count > 0)
         {
             long? NumberOf(Guid id) => names.TryGetValue(id, out var n) ? n.RecordNumber : null;
-            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf));
-            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf));
+            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf, canReadNames));
+            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf, canReadNames));
         }
 
         var administrative = new IncidentNibrsAdministrativeDto(
@@ -248,7 +248,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         string segment,
         IEnumerable<(Guid Id, string Label, Guid? NameId)> items,
         IReadOnlyDictionary<Guid, (Guid Id, long Number)> survivors,
-        Func<Guid, long?> numberOf)
+        Func<Guid, long?> numberOf,
+        bool showNumbers)
     {
         var linked = items.Where(i => i.NameId is not null).ToList();
         Guid Person(Guid nameId) => survivors.TryGetValue(nameId, out var s) ? s.Id : nameId;
@@ -270,7 +271,10 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 segment,
                 item.Id,
                 $"{segment} {item.Label}",
-                $"Linked to name No. {numberOf(item.NameId!.Value)}, which was merged into No. {survivor.Number}. "
+                // The name records' numbers are name index data, as NameOf decides: not for a reader without name.read.
+                (showNumbers
+                    ? $"Linked to name No. {numberOf(item.NameId!.Value)}, which was merged into No. {survivor.Number}. "
+                    : "Linked to a name that was merged into another. ")
                 + $"{segment} {string.Join(", ", others)} is the same person, so this incident may report them twice. "
                 + $"Remove one {kind}, or link it to the right person.");
         }
