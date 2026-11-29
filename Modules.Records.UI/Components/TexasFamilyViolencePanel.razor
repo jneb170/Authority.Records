@@ -1,0 +1,69 @@
+@using Modules.Records.Domain.Common.Nibrs
+
+@*
+    The Texas family violence indicator (DPS Segment 8, T2; roadmap 1.2 PR 7b), shown only to a Texas agency and only
+    when the incident reports Segment 8 (a crime against a person or a robbery, or an override set): the value reported
+    and why, and for whoever may edit the incident the override. "As the relationships say" clears the override, so the
+    derived value is reported again.
+*@
+@if (Indicator.Applies)
+{
+    <h6 class="mt-3 mb-1 small text-uppercase text-muted">Family violence (Texas)</h6>
+    <div class="small mb-1" data-testid="nibrs-family-violence">
+        <span>
+            Family violence (T2):
+            @if (Indicator.Effective is { } effective)
+            {
+                <span class="fw-semibold">@(effective ? "Y = Yes" : "N = No")</span>
+                <span class="text-muted">@(Indicator.Override is null ? "(as the relationships say)" : "(set by hand)")</span>
+            }
+            else
+            {
+                <span class="fw-semibold text-danger">a choice is needed</span>
+            }
+        </span>
+        <div class="text-muted">@Indicator.Reason</div>
+    </div>
+    @if (CanModify)
+    {
+        <div class="d-flex align-items-center gap-2 flex-wrap small mb-1">
+            <label class="form-label small mb-0" for="nibrs-family-violence-override">Family violence</label>
+            <select @key="RenderKey" id="nibrs-family-violence-override" class="form-select form-select-sm w-auto" disabled="@Busy"
+                    value="@(Indicator.Override switch { true => "Y", false => "N", _ => "" })" @onchange="OnChangedAsync">
+                <option value="">@DerivedLabel</option>
+                <option value="Y">Y = Yes, family violence</option>
+                <option value="N">N = No, not family violence</option>
+            </select>
+        </div>
+    }
+}
+
+@code {
+    /// <summary>The indicator as the NIBRS view gives it.</summary>
+    [Parameter, EditorRequired] public TexasFamilyViolenceIndicator Indicator { get; set; } = null!;
+
+    /// <summary>The reader may edit the incident's NIBRS data now.</summary>
+    [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>A save is in flight in the section.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Changes after a refused save, so the select shows the stored value again rather than the choice.</summary>
+    [Parameter] public int RenderKey { get; set; }
+
+    /// <summary>The override chosen: true, false, or null to report the derived value.</summary>
+    [Parameter] public EventCallback<bool?> OnOverride { get; set; }
+
+    // With no derived value, a choice is needed (OK or CO) unless only the override makes Segment 8 apply, when
+    // clearing it takes the segment, and this panel, away.
+    private string DerivedLabel => Indicator.Derived switch
+    {
+        true => "As the relationships say (Y)",
+        false => "As the relationships say (N)",
+        _ when Indicator.Override is not null => "Clear the override",
+        _ => "As the relationships say (a choice is needed)",
+    };
+
+    private Task OnChangedAsync(ChangeEventArgs e) =>
+        OnOverride.InvokeAsync((e.Value as string) switch { "Y" => true, "N" => false, _ => null });
+}

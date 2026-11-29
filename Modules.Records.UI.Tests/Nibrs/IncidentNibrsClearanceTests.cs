@@ -3,6 +3,7 @@ using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -36,21 +37,25 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
         _context.Services.AddSingleton(DispatchProxy.Create<INameService, Unused>());
     }
 
-    private static IncidentNibrsDto Data(string? clearance = null, string? setRefusal = null, string? removeRefusal = null) =>
-        new(IncidentId, [], [], [], [], [],
+    private static IncidentNibrsDto Data(string? clearance = null, string? setRefusal = null, string? removeRefusal = null,
+        IncidentNibrsTexasDto? texas = null, IReadOnlyList<IncidentArresteeDto>? arrestees = null, IReadOnlyList<NibrsFinding>? findings = null) =>
+        new(IncidentId, [], [], [], findings ?? [], [],
             new IncidentNibrsAdministrativeDto("TX0000000", "TX", false, false, null,
                 clearance, clearance is null ? null : new DateOnly(2026, 11, 2),
                 ClearanceSetRefusal: setRefusal, ClearanceRemoveRefusal: removeRefusal),
-            []);
+            arrestees ?? [], texas);
 
-    private IRenderedComponent<IncidentNibrsSection> Render(IncidentNibrsDto data, bool mayChange = true)
+    private IRenderedComponent<IncidentNibrsSection> Render(IncidentNibrsDto data, bool mayChange = true, bool canModify = false)
     {
         _nibrs.Data = data;
         return _context.Render<IncidentNibrsSection>(p => p
             .Add(c => c.IncidentId, IncidentId)
-            .Add(c => c.CanModify, false)
+            .Add(c => c.CanModify, canModify)
             .Add(c => c.ClearanceMayChange, mayChange));
     }
+
+    private static IncidentNibrsTexasDto Texas(bool? familyViolenceOverride = null) =>
+        new(new TexasFamilyViolenceIndicator(true, true, familyViolenceOverride, "A victim's relationship to an offender is SE."), [], OffersSexualAssault: true);
 
     private static string[] ClearanceButtons(IRenderedComponent<IncidentNibrsSection> section) =>
         section.Find("[data-testid=nibrs-exceptional-clearance]").QuerySelectorAll("button")
@@ -161,6 +166,53 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
         Assert.Equal(string.Empty, section.Find("#nibrs-clearance-reason").GetAttribute("value") ?? string.Empty);
     }
 
+    [Fact]
+    public void The_texas_panels_show_only_when_the_view_carries_the_texas_addendum()
+    {
+        _user.Permissions = [Permissions.IncidentRead];
+        var other = Render(Data());
+        Assert.Empty(other.FindAll("[data-testid=nibrs-family-violence]"));
+        Assert.DoesNotContain("Texas Segment 9", other.Markup);
+
+        var texas = Render(Data(texas: Texas()));
+        Assert.Single(texas.FindAll("[data-testid=nibrs-family-violence]"));
+        Assert.Contains("Sexual assault (Texas Segment 9)", texas.Markup);
+    }
+
+    [Fact]
+    public void An_arrestee_rows_findings_are_listed_under_it_and_not_again()
+    {
+        _user.Permissions = [Permissions.IncidentRead];
+        var arrestId = Guid.NewGuid();
+        var row = new IncidentArresteeDto(1, "01", "N", true, NibrsArrestSourceKind.Arrest, arrestId, "26-1", new DateOnly(2026, 11, 2), "T",
+            new NibrsArresteeDetails(), [new NibrsArrestRecordDto(NibrsArrestSourceKind.Arrest, arrestId, "A-1", true, true, 7)]);
+        var underRow = new NibrsFinding("601", NibrsFindingSeverity.Error, "Arrestee", arrestId, "Arrestee 01: A-1", "Enter DE 46.");
+        var incidentWide = new NibrsFinding("656", NibrsFindingSeverity.Error, "Arrestee", null, "Incident", "Arrestee numbering.");
+
+        var section = Render(Data(arrestees: [row], findings: [underRow, incidentWide]));
+
+        Assert.Contains("Enter DE 46.", section.Find("[data-testid=nibrs-arrestee-finding]").TextContent);
+        var general = section.Find("[data-testid=nibrs-findings]").TextContent;
+        Assert.DoesNotContain("Enter DE 46.", general);
+        Assert.Contains("Arrestee numbering.", general);
+    }
+
+    [Fact]
+    public void A_refused_family_violence_override_is_said_on_the_section()
+    {
+        _user.Permissions = [Permissions.IncidentRead, Permissions.IncidentWrite];
+        var section = Render(Data(texas: Texas()), canModify: true);
+        _nibrs.Failure = new InvalidOperationException("Incident 2026-0001 is locked by another user.");
+
+        section.Find("#nibrs-family-violence-override").Change("N");
+
+        Assert.Contains("locked by another user", section.Find(".alert-danger").TextContent);
+        // The stored value (none) is rendered again; that the browser's select shows it rather than the choice rests on
+        // the @key bump, which bUnit's markup cannot tell apart, and was checked in the browser.
+        Assert.Equal(string.Empty, section.Find("#nibrs-family-violence-override").GetAttribute("value"));
+        Assert.Equal([(bool?)false], _nibrs.FamilyViolence);
+    }
+
     public void Dispose() => _context.Dispose();
 
     private sealed class FakeUser : ICurrentUserContext
@@ -224,6 +276,17 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
         public Task<Guid> AddUnknownOffenderAsync(Guid incidentId) => throw new NotSupportedException();
         public Task RemoveOffenderAsync(Guid incidentId, Guid offenderId) => throw new NotSupportedException();
         public Task SetCargoTheftAsync(Guid incidentId, bool? cargoTheft) => throw new NotSupportedException();
+        public List<bool?> FamilyViolence { get; } = [];
+
+        public Task SetTexasFamilyViolenceAsync(Guid incidentId, bool? familyViolence)
+        {
+            FamilyViolence.Add(familyViolence);
+            return Failure is not null ? Task.FromException(Failure) : Task.CompletedTask;
+        }
+
+        public Task<Guid> AddTexasSexOffenseAsync(Guid incidentId, TexasSexOffenseLine line) => throw new NotSupportedException();
+        public Task UpdateTexasSexOffenseAsync(Guid incidentId, Guid lineId, TexasSexOffenseLine line) => throw new NotSupportedException();
+        public Task RemoveTexasSexOffenseAsync(Guid incidentId, Guid lineId) => throw new NotSupportedException();
     }
 
     /// <summary>Only the agency's today is read by the section.</summary>

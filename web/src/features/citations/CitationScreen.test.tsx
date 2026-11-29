@@ -202,7 +202,10 @@ describe('the citation record', () => {
 
   it('says plainly that an issued citation lacking an element prints as not valid', async () => {
     record = { ...pending, isIssued: true };
-    check = { problems: [{ code: 'citation.issue.court-date', message: 'Set the court appearance date.' }], warnings: [] };
+    check = {
+      problems: [{ code: 'citation.issue.court-date', message: 'Set the court appearance date.' }],
+      warnings: [],
+    };
     mount();
     expect(await screen.findByText(/was issued without everything a citation must carry/)).toBeInTheDocument();
     expect(screen.getByText('Set the court appearance date.')).toBeInTheDocument();
