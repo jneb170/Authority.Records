@@ -178,7 +178,9 @@ public sealed class AuditLogReadModel
             RecordType = recordType,
             ActionType = actionType,
             UserId = userId,
-            UserDisplayName = userDisplayName,
+            // An account's name has no length limit and this column has one, which PostgreSQL enforces: without the
+            // cut, every audited save by a user whose name is longer than the column would be refused (22001).
+            UserDisplayName = userDisplayName is null ? null : Truncate(userDisplayName, 256),
             Message = message,
             Payload = payload
         };

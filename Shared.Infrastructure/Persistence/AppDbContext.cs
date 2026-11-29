@@ -28,15 +28,6 @@ namespace Shared.Infrastructure.Persistence;
 
 public class AppDbContext : DbContext, IApplicationDbContext
 {
-    // RecordNumber values at or above this are treated as legacy random outliers
-    // (from the original SQLite cutover's ABS(RANDOM()) default) rather than real
-    // sequential numbers. Sequential numbers seed at 10000/20000 and increment by 1,
-    // so realistic values stay far below this; ABS(RANDOM()) values are ~64-bit.
-    // Used to keep outliers from poisoning the next sequential value. The one-time repair that
-    // renumbered them (SqliteRecordNumberRepair) went with the SQLite demo in 1.6D PR 6; this and
-    // its test in SqliteRecordNumberTests are to be deleted together, after review (spec section 2).
-    internal const long RandomRecordNumberThreshold = 1_000_000_000L;
-
     protected readonly ITenantProvider _tenantProvider;
     protected readonly IDomainEventDispatcher _domainEventDispatcher;
     private readonly ILogger<AppDbContext> _logger;
@@ -594,12 +585,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
         if (added.Count == 0)
             return;
 
-        // Highest existing sequential number for this entity, ignoring soft-delete /
-        // tenant filters (RecordNumber is unique table-wide) and ignoring any legacy
-        // random outliers so they don't inflate the next value.
+        // Highest existing number for this entity, ignoring soft-delete / tenant filters
+        // (RecordNumber is unique table-wide).
         var max = Set<T>()
             .IgnoreQueryFilters()
-            .Where(x => EF.Property<long>(x, "RecordNumber") < RandomRecordNumberThreshold)
             .Select(x => (long?)EF.Property<long>(x, "RecordNumber"))
             .Max() ?? (seed - 1);
 
