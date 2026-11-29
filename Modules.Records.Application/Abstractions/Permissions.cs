@@ -159,6 +159,16 @@ public static class Permissions
 
     public const string AuditRead = "audit.read";
 
+    // Legacy import (roadmap 3.2). Neither gives access to the agency's own records: what a load creates is read
+    // with each record type's permission.
+    /// <summary>
+    /// Prepare a conversion: projects, staging extract files, exclusion rules, and reading the staged rows, which are
+    /// the legacy system's raw records.
+    /// </summary>
+    public const string ImportPrepare = "import.prepare";
+    /// <summary>Approve mappings, run a load, sign it off, and empty or purge staged data. Reads need <see cref="ImportPrepare"/> too.</summary>
+    public const string ImportLoad = "import.load";
+
     /// <summary>Generate fake records. Refused outside demo mode whoever holds it.</summary>
     public const string DemoTestData = "demo.test-data";
 
@@ -198,6 +208,7 @@ public static class Permissions
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
         AuditRead,
+        ImportPrepare, ImportLoad,
         DemoTestData,
         SuperAuditRead, SuperJurisdictions, AgencySetUp,
     ];

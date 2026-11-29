@@ -3,6 +3,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Import;
 using Modules.Records.Domain.Entities.Organization;
 
 namespace Modules.Records.Application.Abstractions;
@@ -65,6 +66,13 @@ public interface IApplicationDbContext
     DbSet<ReleaseCopy> ReleaseCopies { get; }
     /// <summary>Issued release copies' files, stored as issued (1.19, D21).</summary>
     DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }
+    /// <summary>Legacy import projects (3.2).</summary>
+    DbSet<ImportProject> ImportProjects { get; }
+    /// <summary>Staged extract files of import projects (3.2).</summary>
+    DbSet<ImportSourceFile> ImportSourceFiles { get; }
+    /// <summary>Staged rows, verbatim (3.2). Raw legacy data: read only through the import requests.</summary>
+    DbSet<ImportStagedRow> ImportStagedRows { get; }
+    DbSet<ImportColumnProfile> ImportColumnProfiles { get; }
     DbSet<NameInvolvement> NameInvolvements { get; }
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }

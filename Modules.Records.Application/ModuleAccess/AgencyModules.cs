@@ -86,14 +86,21 @@ internal sealed class AgencyModules(
             .Where(m => ModuleCatalog.Find(m.ModuleKey) is { Switchable: true })
             .ToList();
 
+        // Off: a module the agency switched off, and a module that is off until switched on (legacy import) which the
+        // agency never switched on.
+        var stored = rows.ToDictionary(m => m.ModuleKey, m => m.IsEnabled, StringComparer.Ordinal);
+        var off = ModuleCatalog.All
+            .Where(m => !m.IsSwitchedOn(stored.TryGetValue(m.Key, out var enabled) ? enabled : null))
+            .Select(m => m.Key);
+
         return new AgencyModuleState(
-            new HashSet<string>(rows.Where(m => !m.IsEnabled).Select(m => m.ModuleKey), StringComparer.Ordinal),
+            new HashSet<string>(off, StringComparer.Ordinal),
             rows.Where(m => m.LimitedToUnitIds is not null)
                 .ToDictionary(m => m.ModuleKey, m => m.LimitedToUnitIds!, StringComparer.Ordinal));
     }
 }
 
-/// <summary>An agency's module choices: the modules it switched off, and those it limited to units.</summary>
+/// <summary>An agency's module choices: the modules that are off for it, and those it limited to units.</summary>
 internal sealed record AgencyModuleState(IReadOnlySet<string> SwitchedOff, IReadOnlyDictionary<string, IReadOnlySet<Guid>> Limits);
 
 /// <summary>

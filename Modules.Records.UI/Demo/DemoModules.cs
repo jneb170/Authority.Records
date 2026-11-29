@@ -48,7 +48,9 @@ internal static class DemoModules
         var modules = await sender.Send(new GetAgencyModulesQuery(), cancellationToken);
         foreach (var module in modules.Where(m => m.Switchable))
         {
-            var enabled = !disabled.Contains(module.Key);
+            // A module that is off until switched on (legacy import) stays off in the demo whatever the list says:
+            // the public demo never takes a visitor's file.
+            var enabled = !disabled.Contains(module.Key) && ModuleCatalog.Find(module.Key) is { OnByDefault: true };
             if (module.IsSwitchedOn != enabled && (enabled || switchOff))
                 await sender.Send(new SetAgencyModuleCommand(module.Key, enabled, module.Version), cancellationToken);
         }

@@ -37,6 +37,8 @@ public static class RolePermissions
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
         Permissions.AdminMaintenance, Permissions.AdminUsers, Permissions.AdminAgencies, Permissions.AdminRoles,
         Permissions.AdminOrg, Permissions.AuditRead,
+        // Legacy import (3.2): administration, though its module is off until an agency converts.
+        Permissions.ImportPrepare, Permissions.ImportLoad,
     ];
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ByRole =

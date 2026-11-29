@@ -24,7 +24,8 @@ public sealed class RecordAccess
         bool names,
         bool locations,
         bool protectionOrders,
-        bool release)
+        bool release,
+        bool importStaging)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -36,6 +37,7 @@ public sealed class RecordAccess
         CanReadLocations = locations;
         CanReadProtectionOrders = protectionOrders;
         CanReadRelease = release;
+        CanReadImportStaging = importStaging;
     }
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
@@ -57,6 +59,12 @@ public sealed class RecordAccess
     /// <summary>The public information request log and release copies (roadmap 1.19, <see cref="Permissions.ReleaseRead"/>).</summary>
     public bool CanReadRelease { get; }
 
+    /// <summary>
+    /// The agency's legacy import projects and what they staged (roadmap 3.2): the module switched on and
+    /// <see cref="Permissions.ImportPrepare"/> held. Staged rows are raw legacy records, so nothing else reads them.
+    /// </summary>
+    public bool CanReadImportStaging { get; }
+
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
     public static RecordAccess For(Guid agencyId, Guid userId, Func<string, bool> hasPermission)
     {
@@ -71,14 +79,15 @@ public sealed class RecordAccess
             hasPermission(Permissions.NameRead),
             hasPermission(Permissions.LocationRead),
             hasPermission(Permissions.ProtectionOrderRead),
-            hasPermission(Permissions.ReleaseRead));
+            hasPermission(Permissions.ReleaseRead),
+            hasPermission(Permissions.ImportPrepare));
     }
 
     /// <summary>
     /// Every record type of <paramref name="agencyId"/>: what a context with no user-aware access sees (design time,
     /// tests that build a context by hand). The request guard still refuses a user without the permission.
     /// </summary>
-    public static RecordAccess AllOf(Guid agencyId, Guid userId = default) => new(agencyId, userId, true, true, true, true, true, true, true, true);
+    public static RecordAccess AllOf(Guid agencyId, Guid userId = default) => new(agencyId, userId, true, true, true, true, true, true, true, true, true);
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,

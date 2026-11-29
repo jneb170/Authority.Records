@@ -56,8 +56,9 @@ public sealed class SetAgencyModuleHandler(
 
         if (row is null)
         {
-            // A module never changed is on; switching it on changes nothing and needs no row.
-            if (request.Enabled)
+            // A module never changed is as the catalogue has it (on, or off for one that is off until switched on);
+            // asking for that changes nothing and needs no row.
+            if (request.Enabled == (ModuleCatalog.Find(request.ModuleKey)?.OnByDefault ?? true))
                 return 0;
             row = AgencyModule.Create(jurisdictionId, agencyId, request.ModuleKey);
             db.AgencyModules.Add(row);

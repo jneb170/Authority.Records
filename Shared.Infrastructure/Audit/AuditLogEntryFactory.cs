@@ -368,6 +368,37 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
         }
 
+        // Legacy import (3.2): names of projects, tables and files, counts and hashes; never a staged value.
+        switch (domainEvent)
+        {
+            case ImportProjectCreatedDomainEvent created:
+                return new AuditLogMetadata("Warning", AuditSubjects.ImportProject, "Created",
+                    Truncate($"Legacy import project \"{created.Name}\" created for the legacy system \"{created.LegacySystem}\".", AuditMessageMaxLength));
+            case ImportProjectUpdatedDomainEvent updated:
+                return new AuditLogMetadata("Information", AuditSubjects.ImportProject, "Updated",
+                    Truncate($"Legacy import project \"{updated.Name}\" updated.", AuditMessageMaxLength));
+            case ImportExclusionRulesChangedDomainEvent rules:
+                return new AuditLogMetadata("Warning", AuditSubjects.ImportProject, "ExclusionRulesChanged",
+                    Truncate($"Exclusion rules for the source table \"{rules.SourceTable}\" set: {rules.RuleCount} rule(s).", AuditMessageMaxLength));
+            case ImportFileStagedDomainEvent staged:
+                return new AuditLogMetadata("Warning", AuditSubjects.ImportFile, "Staged",
+                    Truncate($"Extract file \"{staged.FileName}\" staged for the source table \"{staged.SourceTable}\": " +
+                             $"{staged.RowCount:N0} row(s), {staged.ExcludedRowCount:N0} excluded, {staged.MalformedRowCount:N0} malformed; " +
+                             $"{staged.SizeBytes:N0} bytes, SHA-256 {staged.Sha256}.", AuditMessageMaxLength));
+            case ImportFileStagingFailedDomainEvent failed:
+                return new AuditLogMetadata("Warning", AuditSubjects.ImportFile, "StagingFailed",
+                    Truncate($"Extract file \"{failed.FileName}\" for the source table \"{failed.SourceTable}\" could not be staged ({failed.FailureCode}).", AuditMessageMaxLength));
+            case ImportFileSupersededDomainEvent superseded:
+                return new AuditLogMetadata("Information", AuditSubjects.ImportFile, "Superseded",
+                    Truncate($"A staged extract of the source table \"{superseded.SourceTable}\" was replaced by a later file.", AuditMessageMaxLength));
+            case ImportFileRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", AuditSubjects.ImportFile, "Removed",
+                    Truncate($"Extract file \"{removed.FileName}\" of the source table \"{removed.SourceTable}\" removed; its staged rows were deleted.", AuditMessageMaxLength));
+            case ImportStagedRowsEmptiedDomainEvent emptied:
+                return new AuditLogMetadata("Warning", AuditSubjects.ImportFile, "RowsEmptied",
+                    Truncate($"{emptied.Count:N0} staged row(s) of the source table \"{emptied.SourceTable}\" emptied ({emptied.Reason}).", AuditMessageMaxLength));
+        }
+
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {
             return logo.Removed

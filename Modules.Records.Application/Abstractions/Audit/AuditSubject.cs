@@ -60,11 +60,17 @@ public static class AuditSubjects
     /// <summary>A victim pseudonym (roadmap 1.19, CCP ch. 58), by its id.</summary>
     public const string VictimPseudonym = "VictimPseudonym";
 
+    /// <summary>A legacy import project (roadmap 3.2), by its id.</summary>
+    public const string ImportProject = "ImportProject";
+
+    /// <summary>A staged extract file of a legacy import (roadmap 3.2), by its id: what a read of staged rows is about.</summary>
+    public const string ImportFile = "ImportFile";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, NameMerge, NameDuplicate, PropertyItem, Vehicle, ProtectionOrder, Agency, Jurisdiction, ReleaseRequest, ReleaseCopy,
-        VictimPseudonym,
+        VictimPseudonym, ImportProject, ImportFile,
     };
 
     /// <summary>
