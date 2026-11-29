@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements;
@@ -24,6 +25,11 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
 
     public async Task<IReadOnlyList<NameLinkDto>> Handle(GetNameLinksQuery request, CancellationToken cancellationToken)
     {
+        // A deleted name (roadmap 1.3, D30) is not found for a reader who may not see deleted names, nor are the records
+        // that point at it, as for its list of reports (GetInvolvementsByIndexEntryQuery).
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_db, MasterIndexTypes.Name, request.NameId, cancellationToken))
+            return [];
+
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var access = _db.Access;
         var links = new List<NameLinkDto>();
@@ -81,6 +87,20 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             $"/app/protection-orders/{p.RecordNumber}",
             p.IssuedOn.ToDateTime(TimeOnly.MinValue))));
 
+        // Warrant subjects (roadmap 1.16): the reader's agency's warrants they can see (sealed ones only with the
+        // sealed-warrant permission, D21).
+        var warrantSubjects = await _db.Warrants
+            .AsNoTracking()
+            .WhereVisibleTo(access)
+            .Where(w => w.SubjectNameId == request.NameId)
+            .Select(w => new { w.Id, w.RecordNumber, w.WarrantNumber, w.IssuedOn })
+            .ToListAsync(cancellationToken);
+        links.AddRange(warrantSubjects.Select(w => new NameLinkDto(
+            NameLinkRecordTypes.WarrantSubject, w.Id,
+            $"Wanted person on warrant {w.RecordNumber} ({w.WarrantNumber})",
+            $"/app/warrants/{w.RecordNumber}",
+            w.IssuedOn.ToDateTime(TimeOnly.MinValue))));
+
         // NIBRS victims and offenders. The agency filter limits them to the reader's agency, and they are part of an
         // incident (roadmap 1.3). A two-argument SelectMany keeps the query free of APPLY, which SQLite can't run.
         var victims = await _db.Incidents
@@ -110,7 +130,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         var involvementRows = await _db.InvolvementReadModels
             .AsNoTracking()
             .Where(i => i.JurisdictionId == jurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == request.NameId)
-            .WhereVisibleTo(access)
+            .WhereVisibleTo(access, _db)
             .ToListAsync(cancellationToken);
         var involvements = await InvolvementDtoMapper.ToDtosAsync(_db, involvementRows, cancellationToken);
         links.AddRange(involvements
@@ -137,7 +157,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             var ownedRows = await _db.InvolvementReadModels
                 .AsNoTracking()
                 .Where(i => ownedIds.Contains(i.Id))
-                .WhereVisibleTo(access)
+                .WhereVisibleTo(access, _db)
                 .ToListAsync(cancellationToken);
             var owned = await InvolvementDtoMapper.ToDtosAsync(_db, ownedRows, cancellationToken);
             links.AddRange(owned

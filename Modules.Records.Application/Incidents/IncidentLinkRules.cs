@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 
@@ -19,7 +20,31 @@ namespace Modules.Records.Application.Incidents;
 /// </summary>
 internal static class IncidentLinkRules
 {
-    public static async Task EnsureLinksMayChangeAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    /// <summary>
+    /// Unlinking touches the incident, so each of <paramref name="incidentIds"/> must be one the user can see (roadmap
+    /// 1.3), as for linking: an incident hidden from them by a record restriction (D17) or deleted (D30) is not found,
+    /// whether the record is linked to it or not, so a page save cannot end a link its user is not shown. A deleted
+    /// incident counts as seen for a user who may see deleted incidents: the page lists it for them, with its unlink.
+    /// </summary>
+    public static async Task EnsureVisibleAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        if (incidentIds.Count == 0)
+            return;
+
+        var visible = await db.Incidents
+            .AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .WhereVisibleTo(db.Access)
+            .CountAsync(i => incidentIds.Contains(i.Id), cancellationToken);
+        if (visible != incidentIds.Count)
+            throw new InvalidOperationException("One or more linked incidents were not found.");
+    }
+
+    /// <param name="refused">What may not happen to the incident, for the message: by default its links.</param>
+    public static async Task EnsureLinksMayChangeAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken,
+        string refused = "no arrest or citation can be linked to it or unlinked from it")
     {
         if (incidentIds.Count == 0)
             return;
@@ -35,9 +60,9 @@ internal static class IncidentLinkRules
 
         throw frozen.Status == RecordStatus.Voided
             ? new IncidentLinkRefusedException(IncidentLinkRefusedException.VoidedCode, frozen.Id, frozen.RecordNumber,
-                $"Incident {frozen.RecordNumber} has been voided: no arrest or citation can be linked to it or unlinked from it.")
+                $"Incident {frozen.RecordNumber} has been voided: {refused}.")
             : new IncidentLinkRefusedException(IncidentLinkRefusedException.ArchivedCode, frozen.Id, frozen.RecordNumber,
-                $"Incident {frozen.RecordNumber} is archived: no arrest or citation can be linked to it or unlinked from it.");
+                $"Incident {frozen.RecordNumber} is archived: {refused}.");
     }
 }
 

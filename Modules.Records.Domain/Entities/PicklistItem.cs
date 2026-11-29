@@ -139,14 +139,19 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
     public static bool IsAlwaysOn(string picklistType, string value) =>
         (picklistType == PicklistTypes.PropertyInvolvementRole && PropertyInvolvementRoles.OfficialLossTypes.Contains(value))
         // The nine NCIC protection order conditions (roadmap 1.18, D9), so an order can always be recorded in NCIC's terms.
-        || (picklistType == PicklistTypes.ProtectionOrderCondition && NcicProtectionOrderConditions.All.Contains(value));
+        || (picklistType == PicklistTypes.ProtectionOrderCondition && NcicProtectionOrderConditions.All.Contains(value))
+        // The eighteen NCIC caution and medical condition codes (roadmap 1.16, D12), so a warrant can always carry them.
+        || (picklistType == PicklistTypes.WarrantCaution && Warrants.NcicCautionCodes.Values.Contains(value));
 
     public void Deactivate()
     {
         if (CannotBeSwitchedOff)
-            throw new DomainException("picklist.locked", PicklistType == PicklistTypes.ProtectionOrderCondition
-                ? "This condition is an NCIC protection order condition, so it cannot be switched off. You can change its label."
-                : "This role is a NIBRS type of loss, so it cannot be switched off. You can change its label.");
+            throw new DomainException("picklist.locked", PicklistType switch
+            {
+                PicklistTypes.ProtectionOrderCondition => "This condition is an NCIC protection order condition, so it cannot be switched off. You can change its label.",
+                PicklistTypes.WarrantCaution => "This caution is an NCIC caution and medical condition code, so it cannot be switched off. You can change its label.",
+                _ => "This role is a NIBRS type of loss, so it cannot be switched off. You can change its label.",
+            });
         IsActive = false;
         AddDomainEvent(new PicklistItemDeactivatedDomainEvent(Id, PicklistType, Value, Label));
     }

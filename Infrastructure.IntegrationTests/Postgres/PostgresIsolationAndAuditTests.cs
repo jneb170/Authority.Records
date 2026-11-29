@@ -1,5 +1,6 @@
 using Infrastructure.IntegrationTests.Common;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
@@ -151,7 +152,11 @@ public sealed class PostgresIsolationAndAuditTests : IDisposable
         var outbox = await read.OutboxMessages.AsNoTracking().ToListAsync();
         var audit = await read.AuditLogReadModels.AsNoTracking().ToListAsync();
 
-        Assert.Equal(events, outbox.Count);
+        // The save also gave the citation its first content version: its notice to the read model is one more outbox
+        // row, and no audit row, since nobody did anything the citation's own events do not say.
+        var notices = outbox.Count(message => message.Type.Contains(nameof(RecordContentChangedDomainEvent<Citation>)));
+        Assert.Equal(1, notices);
+        Assert.Equal(events, outbox.Count - notices);
         Assert.Equal(events, audit.Count);
         Assert.All(audit, row =>
         {
@@ -161,6 +166,28 @@ public sealed class PostgresIsolationAndAuditTests : IDisposable
             Assert.Equal(citation.Id, row.AggregateId);
             Assert.Equal(DateTimeKind.Utc, row.OccurredOnUtc.Kind);
         });
+    }
+
+    /// <summary>
+    /// A change row is saved with the change it describes, and its message quotes a setting's value. PostgreSQL enforces
+    /// the message column's length, which SQLite never did: uncut, the row would refuse the setting's save (22001).
+    /// </summary>
+    [PostgresFact]
+    public async Task ASave_WhoseAuditMessageIsLongerThanItsColumn_IsSaved_WithTheMessageCut()
+    {
+        var setting = new AgencyConfiguration(JurisdictionOne, AgencyOne, "ReleaseRedactionNotice", new string('x', 500));
+
+        await using (var officer = ContextFor(JurisdictionOne, AgencyOne, Officer))
+        {
+            officer.AgencyConfigurations.Add(setting);
+            await officer.SaveChangesAsync();
+        }
+
+        await using var read = ContextFor(JurisdictionOne, AgencyOne, Officer);
+        Assert.Equal(500, (await read.AgencyConfigurations.AsNoTracking().SingleAsync(c => c.Id == setting.Id)).Value.Length);
+        var row = Assert.Single(await read.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == setting.Id).ToListAsync());
+        Assert.Equal(512, row.Message.Length);
+        Assert.EndsWith("…", row.Message);
     }
 
     private sealed class SignedInTenantProvider(Guid jurisdictionId, Guid agencyId, Guid? userId) : ITenantProvider

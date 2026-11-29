@@ -74,40 +74,73 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
     {
         var access = _db.Access;
 
-        // Limited to the reviewer's agency (issue #118) and to the record types the reviewer can read (roadmap 1.3).
-        var arrests = await _db.Arrests.WhereVisibleTo(access).CountAsync(a => a.NameId == name.Id, cancellationToken);
-        var citations = await _db.Citations.WhereVisibleTo(access).CountAsync(c => c.DefendantNameId == name.Id, cancellationToken);
-        var filings = access.CanReadCases
-            ? await _db.CaseFilings.CountAsync(f => f.DefendantNameId == name.Id, cancellationToken)
-            : 0;
-        var involvements = await _db.InvolvementReadModels
-            .Where(i => i.JurisdictionId == name.JurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == name.Id)
-            .WhereVisibleTo(access)
-            .CountAsync(cancellationToken);
+        // Limited to the reviewer's agency (issue #118) and to the record types the reviewer can read (roadmap 1.3). A
+        // type the reviewer cannot read is withheld (null), not counted as none. The links counted are those the merge
+        // moves and counts for the reviewer (NameMergeLinkView, D35), so the preview and the merge's result agree: a
+        // link on a deleted record (or a person on a deleted report, or a filing on a deleted incident's case) only for
+        // those who may see that type's deleted records (D30).
+        int? arrests = access.CanReadArrests
+            ? await _db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+                .CountAsync(a => a.NameId == name.Id, cancellationToken)
+            : null;
+        int? citations = access.CanReadCitations
+            ? await _db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+                .CountAsync(c => c.DefendantNameId == name.Id, cancellationToken)
+            : null;
+        int? filings = access.CanReadCases
+            ? await NameMergeLinkView.FilingsOnVisibleCases(_db, access)
+                .CountAsync(f => f.DefendantNameId == name.Id, cancellationToken)
+            : null;
+        int? involvements = access.ReadableReportTypes.Count > 0
+            ? await _db.InvolvementReadModels
+                .Where(i => i.JurisdictionId == name.JurisdictionId && i.IndexType == MasterIndexTypes.Name && i.IndexEntryId == name.Id)
+                .WhereVisibleTo(access, _db)
+                .CountAsync(cancellationToken)
+            : null;
         // Owners of property on reports are report involvements too, and the merge moves them (D11).
         // The agency filter keeps the count to the reviewer's agency, like the others.
         // Not counted without property read, nor on a report type the reviewer cannot read: a count of a
         // record type the user cannot read is not shown.
-        if (_currentUser.HasPermission(Permissions.PropertyRead))
+        // A deleted report's owners only for those who may see that type's deleted records (D30), as the merge counts them
+        // (NameMergeLinkView).
+        if (involvements is not null && access.CanReadProperty)
         {
             var readable = access.ReadableReportTypes;
+            var deletedIncidents = access.CanSeeDeletedIncidents;
+            var deletedArrests = access.CanSeeDeletedArrests;
+            var deletedCitations = access.CanSeeDeletedCitations;
             involvements += await _db.PropertyInvolvements
-                .CountAsync(p => p.OwnerNameId == name.Id && readable.Contains(p.OwnerType), cancellationToken);
+                .Where(p => p.OwnerNameId == name.Id && readable.Contains(p.OwnerType))
+                .Where(p => (p.OwnerType != InvolvementOwnerTypes.Incident || deletedIncidents
+                             || _db.IncidentReadModels.Any(i => i.Id == p.OwnerId && !i.IsDeleted))
+                            && (p.OwnerType != InvolvementOwnerTypes.Arrest || deletedArrests
+                                || _db.ArrestReadModels.Any(a => a.Id == p.OwnerId))
+                            && (p.OwnerType != InvolvementOwnerTypes.Citation || deletedCitations
+                                || _db.CitationReadModels.Any(c => c.Id == p.OwnerId)))
+                // An owner of property on a restricted report goes with the report (D17), as the people on it do.
+                .WhereRestrictionsAllow(access, p => p.OwnerId)
+                .CountAsync(cancellationToken);
         }
-        var nibrsSegments = await _db.Incidents
-            .WhereVisibleTo(access)
-            .Where(i => i.Victims.Any(v => v.NameId == name.Id) || i.Offenders.Any(o => o.NameId == name.Id))
-            .SumAsync(i => i.Victims.Count(v => v.NameId == name.Id) + i.Offenders.Count(o => o.NameId == name.Id), cancellationToken);
+        int? nibrsSegments = access.CanReadIncidents
+            ? await _db.Incidents
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .WhereVisibleTo(access)
+                .Where(i => i.Victims.Any(v => v.NameId == name.Id) || i.Offenders.Any(o => o.NameId == name.Id))
+                .SumAsync(i => i.Victims.Count(v => v.NameId == name.Id) + i.Offenders.Count(o => o.NameId == name.Id), cancellationToken)
+            : null;
         var photos = await _db.MugshotLinks.CountAsync(
             l => l.OwnerType == MugshotOwnerTypes.Name && l.OwnerId == name.Id, cancellationToken);
         var detailRows = NameProfileItemKinds.All.Sum(kind => name.ProfileItems(kind).Count(i => !i.IsRemoved));
         int? protectionOrders = access.CanReadProtectionOrders
             ? await _db.ProtectionOrders.WhereVisibleTo(access).CountAsync(o => o.Parties.Any(p => p.NameId == name.Id), cancellationToken)
             : null;
+        int? warrants = access.CanReadWarrants
+            ? await _db.Warrants.WhereVisibleTo(access).CountAsync(w => w.SubjectNameId == name.Id, cancellationToken)
+            : null;
 
         return new NameMergeSideDto(
             name.Id, name.RecordNumber, name.NameType, DisplayName(name), name.DateOfBirth,
-            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows, protectionOrders);
+            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows, protectionOrders, warrants);
     }
 
     private async Task<IReadOnlyList<NameMergeFieldDto>> FieldsAsync(Name first, Name second, CancellationToken cancellationToken)

@@ -1,6 +1,5 @@
 using Modules.Records.Application.Common.Actions;
 using MediatR;
-using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -12,13 +11,16 @@ public sealed class SoftDeleteArrestHandler : IRequestHandler<SoftDeleteArrestCo
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IModificationContext _modificationContext;
 
     public SoftDeleteArrestHandler(
         IApplicationDbContext dbContext,
-        ITenantProvider tenantProvider)
+        ITenantProvider tenantProvider,
+        IModificationContext modificationContext)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _modificationContext = modificationContext;
     }
 
     public Task Handle(SoftDeleteArrestCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);

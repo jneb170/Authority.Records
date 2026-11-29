@@ -70,6 +70,30 @@ public sealed class UiAuditOriginTests
     }
 
     [Fact]
+    public async Task The_caller_has_left_once_its_circuit_closes()
+    {
+        // Blazor runs the circuit handlers' closing hooks before it disposes the circuit's scope, so a page request still
+        // running then sees its caller gone when the disposed scope makes it fail.
+        var circuit = new CircuitClientAddress();
+        circuit.Set("203.0.113.9");
+        var origin = Origin(http: null, circuit, SignedIn("s-4"));
+        Assert.False(origin.CallerLeft);
+
+        await new CircuitCloseHandler(circuit).OnCircuitClosedAsync(null!, CancellationToken.None);
+
+        Assert.True(origin.CallerLeft);
+        Assert.Equal(AuditSources.Web, origin.Source);
+    }
+
+    [Fact]
+    public void An_http_request_never_reads_as_its_caller_having_left()
+    {
+        // Its scope lives until the response; a client that aborts cancels the request's token instead.
+        Assert.False(Origin(Request("/api/v1/incidents", "10.0.0.7")).CallerLeft);
+        Assert.False(Origin(Request("/incidents", "10.0.0.8")).CallerLeft);
+    }
+
+    [Fact]
     public void The_circuit_address_is_set_once_and_bounded()
     {
         var circuit = new CircuitClientAddress();

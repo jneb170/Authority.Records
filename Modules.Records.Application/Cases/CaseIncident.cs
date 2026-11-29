@@ -22,7 +22,7 @@ public sealed record CaseIncident(
     bool IsRemoved)
 {
     public static Task<CaseIncident?> ReadAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken)
-        => Project(db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(i => i.Id == incidentId))
+        => Project(db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]).Where(i => i.Id == incidentId))
             .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>Every incident in the jurisdiction that has a case, for the read-model rebuild.</summary>

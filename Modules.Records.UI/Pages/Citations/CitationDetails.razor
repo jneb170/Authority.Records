@@ -170,7 +170,8 @@ else if (_citation is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode)
     {
-        @* Issuing and Delete are kept apart, and each asks for confirmation (#132). *@
+        @* Issuing and Delete are kept apart, and each asks for confirmation (#132). Only a citation not yet issued can
+           be deleted (roadmap 1.3, D31); an issued one is the charging document. *@
         <RecordActionBar StatusLabel="Citation status" ShowStatusActions="@(!_citation.IsIssued)" ShowDeleteActions="@(_canDelete && !_citation.IsIssued)">
             <StatusActions>
                 <button class="btn btn-success btn-sm" @onclick="() => _showIssueConfirm = true">Issue Citation</button>
@@ -997,6 +998,9 @@ else if (_citation is not null)
             </BusyButton>
         </div>
     }
+    <ArrestNibrsSection Kind="Modules.Records.Domain.Common.Nibrs.NibrsArrestSourceKind.Citation" RecordId="_citation.Id" CanModify="_modifyMode"
+                        Today="DateOnly.FromDateTime(Clock.Today)" Revision="_nibrsRevision" />
+
     <NarrativesSection OwnerType="@NarrativeOwnerTypes.Citation" OwnerId="_citation.Id" CanModify="_modifyMode" />
 
     <AuditInfoSection CreatedAt="@_citation.CreatedAtUtc"
@@ -1239,8 +1243,12 @@ else if (_citation is not null)
         }
     }
 
+    // Bumped each time the record is read again, so the NIBRS section reads its report again (the server refills it).
+    private int _nibrsRevision;
+
     private async Task LoadAsync()
     {
+        _nibrsRevision++;
         _loading = true;
         _error = null;
         try
@@ -1784,10 +1792,8 @@ else if (_citation is not null)
         if (_actionError is not null)
             return;
 
-        if (IncidentRecordNumber.HasValue)
-            Nav.NavigateTo($"/incidents/{IncidentRecordNumber}");
-        else
-            Nav.NavigateTo("/citations");
+        // Back to the incident only for a reader of incidents (roadmap 1.3); to anyone else it reads as not found.
+        Nav.NavigateTo(IncidentReturnLinks.Or(IncidentRecordNumber, _canReadIncidents, "/citations"));
     }
 
     private async Task ResolveLocationDisplayAsync()

@@ -50,6 +50,13 @@ public static class PermissionCatalog
         new(Permissions.ProtectionOrderWrite, "Protection orders", "Enter and change protection orders and their history"),
         new(Permissions.ProtectionOrderConfidential, "Protection orders", "See and change a protected person's contact details and the protected places"),
         new(Permissions.ProtectionOrderDelete, "Protection orders", "Delete and restore a protection order entered in error"),
+        new(Permissions.WarrantRead, "Warrants", "View warrants, and the active warrants on a person's name record"),
+        new(Permissions.WarrantServe, "Warrants", "Record a confirmation, a service attempt, a locate or the service of a warrant"),
+        new(Permissions.WarrantRecall, "Warrants", "Record that the court recalled or quashed a warrant, and a confirmation with the court before service"),
+        new(Permissions.WarrantWrite, "Warrants", "Enter and change warrants, close them and record their state file entries"),
+        new(Permissions.WarrantValidate, "Warrants", "Record a warrant's second-party check and its validations"),
+        new(Permissions.WarrantConfidential, "Warrants", "See and seal sealed warrants"),
+        new(Permissions.WarrantDelete, "Warrants", "Delete and restore a warrant entered in error"),
 
         new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records, the dashboard and map"),
         new(Permissions.RecordsWrite, "On every record", "Add and edit narratives, people on reports, mugshots and related records"),
@@ -61,7 +68,14 @@ public static class PermissionCatalog
         new(Permissions.ReleaseWrite, "Records release", "Log records requests and work them: steps, status, assignment, closing"),
         new(Permissions.ReleasePrepare, "Records release", "Prepare release copies: decide what each includes and withholds"),
         new(Permissions.ReleaseIssue, "Records release", "Issue a release copy to the requester; it cannot be recalled"),
+        new(Permissions.CourtOrderRead, "Court orders", "View the court order register: expunction, nondisclosure and sealing orders and the records in their scope"),
+        new(Permissions.CourtOrderWrite, "Court orders", "Log court orders and work them: details, the records each covers, holds, closing without an effect"),
+        new(Permissions.CourtOrderConfirm, "Court orders", "Confirm, as a second person, the records a court order covers"),
+        new(Permissions.CourtOrderCarryOut, "Court orders", "Carry out a confirmed court order; removed records cannot be brought back"),
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
+
+        new(Permissions.RestrictedJuvenile, "Restricted records", "See juvenile records you did not take part in; each open is logged"),
+        new(Permissions.RestrictedSensitive, "Restricted records", "See records marked Sensitive that you did not take part in; each open is logged"),
 
         new(Permissions.CaseRead, "Cases", "View cases"),
         new(Permissions.CaseWork, "Cases", "Work a case: activity, tasks, closure and suspension requests, prosecutor filings"),

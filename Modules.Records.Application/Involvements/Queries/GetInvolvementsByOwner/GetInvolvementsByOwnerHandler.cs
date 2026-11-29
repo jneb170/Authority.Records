@@ -36,7 +36,7 @@ public sealed class GetInvolvementsByOwnerHandler
             .Where(x => x.JurisdictionId == jurisdictionId
                         && x.OwnerType == request.OwnerType
                         && x.OwnerId == request.OwnerId)
-            .WhereVisibleTo(_dbContext.Access);
+            .WhereVisibleTo(_dbContext.Access, _dbContext);
 
         if (!string.IsNullOrWhiteSpace(request.IndexType))
             query = query.Where(x => x.IndexType == request.IndexType);

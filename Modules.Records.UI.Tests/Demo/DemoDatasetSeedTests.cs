@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions;
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -5,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.UI.Tests.Api;
 using Shared.Infrastructure.Persistence;
 
@@ -54,6 +56,29 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
     }
 
     [Fact]
+    public async Task Seeded_arrests_carry_their_nibrs_arrestee_fields()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var arrests = await db.Arrests.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => !a.IsDeleted && a.Status != RecordStatus.Voided)
+            .ToListAsync();
+
+        // DE 46 and DE 51 as seeded; the rest from each arrest's own suggestions (roadmap 1.2 PR 8).
+        Assert.NotEmpty(arrests);
+        Assert.All(arrests, a =>
+        {
+            Assert.Equal([new NibrsWeapon("01")], a.NibrsArrestee.ArmedWith);
+            Assert.Equal("R", a.NibrsArrestee.ResidentStatus);
+            Assert.False(a.IsLocked);
+        });
+        // The rest came from the arrests' own suggestions: the type of arrest, the person's descriptors, and an arrest
+        // offense where the charges give one.
+        Assert.All(arrests, a => Assert.NotNull(a.NibrsArrestee.Age));
+        Assert.Contains(arrests, a => a.NibrsArrestee.TypeOfArrest is not null && a.NibrsArrestee.ArrestOffenseCode is not null);
+    }
+
+    [Fact]
     public async Task The_stolen_pickup_names_its_vehicle_record_which_holds_its_VIN()
     {
         using var scope = _host.Services.CreateScope();
@@ -90,6 +115,28 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Single(orders, o => o.ExpiryKind == Modules.Records.Domain.ProtectionOrders.ProtectionOrderExpiryKind.NotStated);
         Assert.Contains(orders, o => o.ServiceState() == Modules.Records.Domain.ProtectionOrders.ProtectionOrderServiceState.NotServed);
         Assert.All(orders, o => Assert.False(o.HasConfidentialDetails()));
+    }
+
+    [Fact]
+    public async Task Nine_warrants_are_seeded_one_of_each_case_a_reader_meets()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var warrants = await db.Warrants.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+
+        Assert.Equal(9, warrants.Count);
+        Assert.Single(warrants, w => w.IsSealed);
+        Assert.Single(warrants, w => w.StandingLocate() is not null);
+        Assert.Single(warrants, w => w.WarrantStatus == Modules.Records.Domain.Warrants.WarrantStatus.Recalled);
+        Assert.Single(warrants, w => w.StateClearPending());
+        Assert.Single(warrants, w => w.StateFileOwner == Modules.Records.Domain.Warrants.WarrantStateFileOwner.OtherAgency);
+        Assert.Equal(2, warrants.Count(w => w.WarrantStatus == Modules.Records.Domain.Warrants.WarrantStatus.Served));
+        Assert.DoesNotContain(_host.Logs.Warnings, w => w.Contains("warrant", StringComparison.OrdinalIgnoreCase));
+
+        // Seeded with the module on, then switched off for the demo agency until its screens exist (DemoModules.WithoutScreens).
+        var module = await db.AgencyModules.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(m => m.AgencyId == warrants[0].AgencyId && m.ModuleKey == ModuleCatalog.Warrants);
+        Assert.False(module.IsEnabled);
     }
 
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>

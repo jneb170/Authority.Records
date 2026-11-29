@@ -29,7 +29,10 @@ public sealed class EfArrestRepository : IArrestRepository
             .Select(l => l.ArrestId)
             .ToListAsync(cancellationToken);
 
+        // Read to decide the close, never to show (roadmap 1.3, D36): a linked record the closer may not see because of a
+        // restriction still blocks the close, so the Visibility filter is off. Deleted ones stay out: they block nothing.
         return await lease.Context.Arrests.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.Visibility])
             .Where(a => arrestIds.Contains(a.Id))
             .ToListAsync(cancellationToken);
     }

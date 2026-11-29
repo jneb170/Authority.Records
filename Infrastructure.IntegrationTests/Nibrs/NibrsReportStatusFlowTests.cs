@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
+using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
@@ -12,6 +13,7 @@ using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Nibrs.Reports;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
@@ -19,6 +21,7 @@ using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Shared.Infrastructure.Outbox;
 
 namespace Infrastructure.IntegrationTests.Nibrs;
 
@@ -407,6 +410,71 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
         Assert.Contains("Arrestee", records.ChangeSummary);
     }
 
+    [Theory]
+    [InlineData(NameLinkRecordTypes.IncidentVictim)]
+    [InlineData(NameLinkRecordTypes.IncidentOffender)]
+    public async Task A_name_link_moved_on_an_incident_segment_is_tracked_when_the_outbox_delivers_it(string recordType)
+    {
+        // An accepted robbery whose victim, or offender, is a person of the name index.
+        var incidentId = await OpenRobberyAsync();
+        var retired = await CreateNameAsync("Karter", "Marcus", Dob);
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        Guid segmentId;
+        string table;
+        if (recordType == NameLinkRecordTypes.IncidentVictim)
+        {
+            segmentId = await VictimIdAsync(incidentId);
+            table = "IncidentVictims";
+            await Send(new SaveIncidentVictimCommand(incidentId, segmentId, Victim("40") with { NameId = retired }));
+        }
+        else
+        {
+            await using (var db = CreateDb())
+                segmentId = (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId)).Offenders.Single().Id;
+            table = "IncidentOffenders";
+            await Send(new SaveIncidentOffenderCommand(incidentId, segmentId,
+                new IncidentOffenderDetails { NameId = retired, Age = "36", Sex = "M", Race = "W" }));
+        }
+        await AcceptIncidentAsync(incidentId);
+
+        // The merge moves the segment's link and raises NameLinkMovedDomainEvent, which names the incident only as its
+        // aggregate. Delivered in process, it finds the report as accepted: the link is not report data.
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+
+        // The segment's age then changes in the store with no event of its own, so only a delivery of the merge's event
+        // can find the report changed.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync($"UPDATE {table} SET Age = '41' WHERE Id = {{0}}", segmentId));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+
+        // The event as the outbox keeps it, read back as the outbox processor reads it, and delivered as the processor
+        // delivers one the request's own delivery did not finish, with no signed-in user: the incident (its aggregate
+        // id) survives the round trip, so the tracker marks the report.
+        IDomainEvent redelivered;
+        await using (var db = CreateDb())
+        {
+            var message = await db.OutboxMessages
+                .Where(m => m.Type.Contains(nameof(NameLinkMovedDomainEvent)) && m.Content.Contains(segmentId.ToString()))
+                .SingleAsync();
+            Assert.True(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly).TryGet(message.Type, out var type));
+            redelivered = (IDomainEvent)System.Text.Json.JsonSerializer.Deserialize(message.Content, type!)!;
+        }
+        var moved = Assert.IsType<NameLinkMovedDomainEvent>(redelivered);
+        Assert.Equal((recordType, segmentId, incidentId), (moved.RecordType, moved.RecordId, moved.AggregateId));
+
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            await Publish(moved);
+        }
+        finally
+        {
+            ActAs(UserA, AgencyA);
+        }
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+    }
+
     [Fact]
     public async Task On_outbox_delivery_another_agencys_arrest_of_the_same_person_is_never_grouped_in()
     {
@@ -421,7 +489,7 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
         await AcceptArrestAsync(arrestB);
         ActAs(UserA, AgencyA);
 
-        // The outbox processor delivers the events again with no signed-in user: its query filters are jurisdiction-wide.
+        // The outbox processor delivers events with no signed-in user: its query filters are jurisdiction-wide.
         ActAs(Guid.Empty, Guid.Empty);
         await Publish(new ArrestNibrsArresteeUpdatedDomainEvent(arrestA, ["DE 47"], UserA));
         await Publish(new ArrestNibrsArresteeUpdatedDomainEvent(arrestB, ["DE 47"], UserB));
@@ -434,6 +502,138 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
         Assert.Equal((NibrsReportStatus.Accepted, (string?)null), (b!.Status, b.ChangeSummary));
         Assert.Equal((AgencyA, AgencyB), (a.AgencyId, b.AgencyId));
         Assert.Equal(NibrsReportStatus.Accepted, (await Send(new GetArrestNibrsQuery(arrestA))).ReportStatus!.Status);
+    }
+
+    // A save marks the events its own delivery finished, and the outbox processor does not deliver those again. In a
+    // request the tracker sees one agency. The three tests below: an event that names another agency's record is left
+    // to the processor, which does that agency's share; an event of the request's own agency is not delivered twice.
+
+    [Fact]
+    public async Task A_merge_that_moves_the_person_of_another_agencys_arrest_is_tracked_for_that_agency_by_the_outbox()
+    {
+        // Agency B's accepted arrest of a person whose name agency A then merges into another.
+        var retired = await CreateNameAsync("Karter", "Marcus", Dob);
+        var survivor = await CreateNameAsync("Carter", "Marcus", Dob);
+        ActAs(UserB, AgencyB);
+        var arrestB = await DisorderlyConductArrestAsync(retired, "AR-26-900");
+        await AcceptArrestAsync(arrestB);
+        // Its editor is done: a merge does not move the person of a record somebody is editing.
+        await Send(new ReleaseArrestLockCommand(arrestB));
+        ActAs(UserA, AgencyA);
+
+        // The arrest then changes in the store with no event of its own, so only a delivery of the merge's event that
+        // does agency B's share can find its report changed.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE Arrests SET NibrsAge = '37' WHERE Id = {0}", arrestB));
+
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));
+
+        // In agency A's request the query filters hide agency B's arrest and its report row: nothing of agency B was
+        // read or written, and the event that names the arrest is still in the outbox.
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAnyAgencyAsync(NibrsReportSourceKind.Arrest, arrestB))!.Status);
+        Assert.Null((await MovedLinkMessageAsync()).ProcessedOnUtc);
+
+        // The processor delivers it with no signed-in user, jurisdiction-wide, and the tracker does agency B's share
+        // inside agency B.
+        await DeliverOutboxAsync();
+
+        var stored = await StoredAnyAgencyAsync(NibrsReportSourceKind.Arrest, arrestB);
+        Assert.Equal((NibrsReportStatus.ChangedSinceAcceptance, AgencyB), (stored!.Status, stored.AgencyId));
+        Assert.NotNull((await MovedLinkMessageAsync()).ProcessedOnUtc);
+        Assert.Equal([AgencyB], await ReportAgenciesAsync());
+
+        async Task<OutboxMessage> MovedLinkMessageAsync()
+        {
+            await using var db = CreateDb();
+            return await db.OutboxMessages.AsNoTracking()
+                .SingleAsync(m => m.Type.Contains(nameof(NameLinkMovedDomainEvent)) && m.Content.Contains(arrestB.ToString()));
+        }
+    }
+
+    [Fact]
+    public async Task An_event_that_names_another_agencys_arrest_beside_this_agencys_incident_is_tracked_for_that_agency_by_the_outbox()
+    {
+        // Agency B's arrest linked to agency A's incident (a link no request of either agency can make; an import or a
+        // record moved between agencies leaves one), and both reports accepted.
+        var incidentId = await OpenRobberyAsync();
+        ActAs(UserB, AgencyB);
+        var arrestB = await DisorderlyConductArrestAsync(number: "AR-26-900");
+        ActAs(Guid.Empty, Guid.Empty);
+        Guid linkId;
+        await using (var db = CreateDb())
+        {
+            var link = new IncidentArrestLink(JurisdictionId, incidentId, arrestB, UserA);
+            db.IncidentArrestLinks.Add(link);
+            await db.SaveChangesAsync();
+            linkId = link.Id;
+        }
+        ActAs(UserB, AgencyB);
+        await AcceptArrestAsync(arrestB);
+        ActAs(UserA, AgencyA);
+        await AcceptIncidentAsync(incidentId);
+
+        // As above: the arrest changes with no event of its own.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE Arrests SET NibrsAge = '37' WHERE Id = {0}", arrestB));
+
+        // Agency A changes the link, an event that names A's incident and B's arrest. The request does A's share.
+        await using (var db = CreateDb())
+        {
+            (await db.IncidentArrestLinks.SingleAsync(l => l.Id == linkId)).SetReportAsArrestee(false, UserA);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAnyAgencyAsync(NibrsReportSourceKind.Arrest, arrestB))!.Status);
+        Assert.Null((await LinkMessageAsync()).ProcessedOnUtc);
+
+        await DeliverOutboxAsync();
+
+        var stored = await StoredAnyAgencyAsync(NibrsReportSourceKind.Arrest, arrestB);
+        Assert.Equal((NibrsReportStatus.ChangedSinceAcceptance, AgencyB), (stored!.Status, stored.AgencyId));
+        Assert.NotNull((await LinkMessageAsync()).ProcessedOnUtc);
+        // One row each, each its own agency's.
+        Assert.Equal(AgencyA, (await StoredAnyAgencyAsync(NibrsReportSourceKind.Incident, incidentId))!.AgencyId);
+        Assert.Equal(new[] { AgencyA, AgencyB }.Order(), (await ReportAgenciesAsync()).Order());
+
+        async Task<OutboxMessage> LinkMessageAsync()
+        {
+            await using var db = CreateDb();
+            return await db.OutboxMessages.AsNoTracking()
+                .SingleAsync(m => m.Type.Contains(nameof(IncidentArrestLinkReportingChangedDomainEvent)) && m.AggregateId == linkId);
+        }
+    }
+
+    [Fact]
+    public async Task An_event_of_this_agencys_own_record_is_tracked_in_the_request_and_not_delivered_again()
+    {
+        var incidentId = await OpenRobberyAsync();
+        await AcceptIncidentAsync(incidentId);
+        await SetVictimAgeAsync(incidentId, "41");
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+        await using (var db = CreateDb())
+            Assert.All(await db.OutboxMessages.AsNoTracking().Where(m => m.AggregateId == incidentId).ToListAsync(), m => Assert.NotNull(m.ProcessedOnUtc));
+
+        // The age goes back in the store with no event of its own. A second delivery of the change's event would find
+        // the report as accepted again and clear the mark; the processor has nothing of this incident to deliver.
+        await using (var db = CreateDb())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE IncidentVictims SET Age = '40' WHERE Id = {0}", await VictimIdAsync(incidentId)));
+        await DeliverOutboxAsync();
+
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+    }
+
+    /// <summary>The agency of every stored report row, read as background work.</summary>
+    private async Task<List<Guid>> ReportAgenciesAsync()
+    {
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            await using var db = CreateDb();
+            return await db.NibrsReportStates.AsNoTracking().Select(s => s.AgencyId).ToListAsync();
+        }
+        finally
+        {
+            ActAs(UserA, AgencyA);
+        }
     }
 
     [Fact]
@@ -479,6 +679,39 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
         Assert.Equal(NibrsReportStatus.Deleted, deleted.Status);
         Assert.Null(deleted.CurrentFingerprint);
         Assert.Equal(new NibrsNotReported(NibrsNotReportedReason.Deleted, "").Neutral, deleted.NotReportedReason);
+    }
+
+    [Fact]
+    public async Task A_juvenile_arrests_report_is_listed_and_deleted_only_by_a_reader_who_may_see_the_arrest()
+    {
+        // The ruling lifts only the deleted-record rule for the state's deletion: a restriction on the source still
+        // hides its report (roadmap 1.3, D17), in the queue and from the deletion alike.
+        var child = await CreateNameAsync("Diaz", "Leo", ArrestedAt.AddYears(-15));
+        var arrestId = await DisorderlyConductArrestAsync(child);
+        await AcceptArrestAsync(arrestId);
+        await using (var db = CreateDb())
+        {
+            Assert.True(await db.RestrictedRecords.AnyAsync(r => r.RecordId == arrestId));
+            await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(u => u.SetProperty(a => a.IsDeleted, true));
+        }
+        await Publish(new ArrestSoftDeletedDomainEvent(arrestId, UserA));
+        Assert.Equal(NibrsReportStatus.DeletionNeeded, (await StoredAsync(NibrsReportSourceKind.Arrest, arrestId))!.Status);
+
+        // A clerk who reads arrests and reports to the state, but does not qualify for juvenile records and took no part.
+        ActAs(UserB, AgencyA);
+        ActWith(Holding(Permissions.NibrsReport, Permissions.ArrestRead));
+        Assert.DoesNotContain((await Send(new GetNibrsWorkQueueQuery())).Items, i => i.SourceId == arrestId);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Arrest, arrestId, AcceptedOn.AddDays(1))));
+
+        // One who qualifies sees it in the queue and records the deletion, without any delete permission.
+        ActWith(Holding(Permissions.NibrsReport, Permissions.ArrestRead, Permissions.RestrictedJuvenile));
+        Assert.Contains((await Send(new GetNibrsWorkQueueQuery())).Items, i => i.SourceId == arrestId);
+        var deleted = await Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Arrest, arrestId, AcceptedOn.AddDays(1)));
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+
+        Assert.Equal(NibrsReportStatus.Deleted, deleted.Status);
     }
 
     [Fact]

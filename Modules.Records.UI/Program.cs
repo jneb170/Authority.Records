@@ -103,6 +103,9 @@ builder.Services.AddRecordsApi();
 // Roadmap 1.4: every audit row names where its request came from (Web or Api, address, session).
 builder.Services.AddScoped<CircuitClientAddress>();
 builder.Services.AddScoped<Modules.Records.Application.Abstractions.Audit.IAuditOrigin, UiAuditOrigin>();
+// A request still running when its circuit closes (a tab closed while the page loads) is the caller leaving, not an
+// audit failure: the handler marks the circuit closed before Blazor disposes its scope (see CircuitCloseHandler).
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, CircuitCloseHandler>();
 
 // Re-checks open circuits so a deactivated user's live session ends without a page reload.
 builder.Services.AddScoped<
@@ -135,6 +138,8 @@ builder.Services.AddScoped<INarrativeService, NarrativeService>();
 builder.Services.AddScoped<IRecordLockService, RecordLockService>();
 builder.Services.AddScoped<IReportPersonService, ReportPersonService>();
 builder.Services.AddScoped<IIncidentNibrsService, IncidentNibrsService>();
+builder.Services.AddScoped<INibrsReportService, NibrsReportService>();
+builder.Services.AddScoped<IArrestNibrsService, ArrestNibrsService>();
 builder.Services.AddScoped<IDriversLicenseScanService, DriversLicenseScanService>();
 builder.Services.AddScoped<IIncidentDuplicateCheckService, IncidentDuplicateCheckService>();
 builder.Services.AddScoped<Modules.Records.UI.Printing.ICitationTexasPrintModelBuilder, Modules.Records.UI.Printing.CitationTexasPrintModelBuilder>();
@@ -211,27 +216,19 @@ var dbProvider = DatabaseProviderResolver.Resolve(app.Configuration);
 
 if (dbProvider == DatabaseProvider.Sqlite)
 {
-    // SQLite migrations always apply on startup because:
-    //  - CI cannot apply them to a file on the production host's Docker volume.
-    //  - Dev local SQLite files are typically per-developer and ephemeral.
+    // For the tests only, since the 1.6D cutover (Documents/specs/1.6D-postgresql.md, section 6): the demo and every
+    // deployment run PostgreSQL, and SQLite has no migration set, so its schema comes from the model, as the
+    // integration tests build theirs.
     EnsureSqliteDataDirectoriesExist(app.Configuration);
 
     using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
-    await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.MigrateAsync();
-
-    // One-time, idempotent: renumber any records that were created with random
-    // RecordNumbers during the original SQLite cutover (ABS(RANDOM())) back into the
-    // short sequential range, then rebuild affected read models. No-op once clean.
-    var repairLogger = app.Services.GetRequiredService<ILoggerFactory>()
-        .CreateLogger(nameof(SqliteRecordNumberRepair));
-    await SqliteRecordNumberRepair.RepairAsync(app.Services, repairLogger);
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+    await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreatedAsync();
 }
 else if (dbProvider == DatabaseProvider.Postgres)
 {
     // Roadmap 1.6D (Documents/specs/1.6D-postgresql.md). Waits for the server (on the demo host the app does not
-    // depend on the database container), then creates or migrates both databases: from the model until the
-    // PostgreSQL migration set exists at the cutover, by migrations from then on.
+    // depend on the database container), then creates the databases if they are missing and migrates both.
     await PostgresDatabaseStartup.PrepareAsync(
         app.Services,
         app.Configuration,
@@ -253,8 +250,14 @@ if (app.Environment.IsDevelopment())
     // Dev-user seeding is intentionally limited to local development.
     // Production deployments should provision real users explicitly.
     using var scope = app.Services.CreateScope();
-    await SeedDevelopmentUsersAsync(scope.ServiceProvider, dbProvider);
+    await SeedDevelopmentUsersAsync(scope.ServiceProvider);
 }
+
+// One-time, idempotent (roadmap 1.3): the restrictions and access grants of records from before them. Runs in system
+// mode and leaves it before the host starts, so no request ever inherits it.
+await Shared.Infrastructure.Persistence.RecordRestrictionBackfill.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RecordRestrictionBackfill)));
 
 {
     using var scope = app.Services.CreateScope();
@@ -277,7 +280,9 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
 
     // A mistyped module key must stop the demo, not leave an unfinished module showing (roadmap 1.3).
     Modules.Records.UI.Demo.DemoModules.Parse(app.Configuration[Modules.Records.UI.Demo.DemoModules.ConfigKey]);
-    await DemoSeeder.SeedAsync(app.Services, demoLogger);
+    // The seeder builds records across restrictions, as the system (roadmap 1.3, D19); the scope ends before the host starts.
+    using (Modules.Records.Application.Abstractions.SystemAccess.Begin())
+        await DemoSeeder.SeedAsync(app.Services, demoLogger);
 }
 
 app.Run();
@@ -330,14 +335,9 @@ static async Task EnsureAppDbMigrationsAppliedAsync(IServiceProvider services)
         $"{migrationSummary}. Run .\\scripts\\update-db.ps1 before starting the app.");
 }
 
-static async Task SeedDevelopmentUsersAsync(IServiceProvider services, DatabaseProvider provider)
+static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
 {
-    var authDb = services.GetRequiredService<AuthDbContext>();
-    // PostgreSQL's databases were prepared above. Migrating here, with no PostgreSQL migration set yet, would add
-    // an empty history table to a database built from the model, which the cutover's first migration then refuses.
-    if (provider != DatabaseProvider.Postgres)
-        await authDb.Database.MigrateAsync();
-
+    // The accounts database was prepared above, by the provider's own startup path.
     var roleMgr = services.GetRequiredService<RoleManager<IdentityRole>>();
     var userMgr = services.GetRequiredService<UserManager<ApplicationUser>>();
 

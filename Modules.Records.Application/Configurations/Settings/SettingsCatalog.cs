@@ -3,6 +3,8 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Warrants;
+using Modules.Records.Domain.Warrants;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -164,6 +166,26 @@ public static class SettingsCatalog
             // StateProfile.AdultCriminalAge: any whole number in range, raised to the state's floor (a value stored before the floor existed is not used below it).
             ResolveWith = (stored, s) => s.AdultCriminalAge(stored).ToString(),
         },
+        new()
+        {
+            Key = ConfigurationKeys.JuvenileRestrictionRoles,
+            Area = SettingAreas.AgencyAndState,
+            Title = "Roles that make a report a juvenile record",
+            Description = "Person roles on a report (values of the person-role picklist, separated by commas) whose subject, under the " +
+                          "adult criminal age on the date of the conduct, makes the report a juvenile record: only users who hold the " +
+                          "juvenile records permission, or who took part in the report, see it. Suspect and Arrestee are always included. " +
+                          "Remove Runaway for patrol to see runaway reports.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => ConfigurationKeys.DefaultJuvenileRestrictionRoles,
+            ToCanonical = v => string.Join(",", ConfigurationKeys.JuvenileRestrictionRolesFrom(v).Order(StringComparer.Ordinal)),
+            Check = v => v.Split(',', StringSplitOptions.TrimEntries).Any(r => r.Length == 0 || r.Length > 50 || r.Any(char.IsWhiteSpace))
+                ? "JuvenileRestrictionRoles must be person-role values separated by commas, such as Arrestee,Runaway,Suspect."
+                : null,
+            LegalBasisFor = s => s.IsTexas
+                ? "A child's records are confidential (Texas Family Code 58.008), so a suspect or arrestee always restricts the report."
+                : "A suspect or arrestee under the adult criminal age always restricts the report.",
+            ResolveWith = (stored, _) => string.Join(",", ConfigurationKeys.JuvenileRestrictionRolesFrom(stored).Order(StringComparer.Ordinal)),
+        },
 
         // ---- Time ----
         new()
@@ -251,6 +273,60 @@ public static class SettingsCatalog
                 $"ProtectionOrderExpiringSoonDays must be a whole number of days between 0 and {ProtectionOrderStatusRules.MaxExpiringSoonDays}."),
             // ProtectionOrderSettings.ExpiringSoonDays: a valid whole number, otherwise the default.
             ResolveWith = (stored, _state) => ProtectionOrderSettings.ExpiringSoonDays(stored).ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.WarrantFirstValidationDays,
+            Area = SettingAreas.Warrants,
+            Title = "First warrant validation (days)",
+            Description = "How many days after a warrant is entered in the state file (or, when no entry is recorded, after it was received) " +
+                          "its first validation falls due. NCIC validates wanted person records 60 to 90 days after entry; the agency's " +
+                          "CJIS Systems Agency's manual governs.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = WarrantValidationLimits.MinFirstDays,
+            Maximum = WarrantValidationLimits.MaxFirstDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultWarrantFirstValidationDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(WarrantValidationLimits.MinFirstDays, WarrantValidationLimits.MaxFirstDays,
+                $"WarrantFirstValidationDays must be a whole number of days between {WarrantValidationLimits.MinFirstDays} and {WarrantValidationLimits.MaxFirstDays}."),
+            ResolveWith = (stored, _state) => WarrantSettings.FirstValidationDays(stored).ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.WarrantValidationMonths,
+            Area = SettingAreas.Warrants,
+            Title = "Warrant validation after the first (months)",
+            Description = "How many months after its last validation an active warrant falls due again. NCIC validates wanted person " +
+                          "records every year; an agency may validate more often.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = WarrantValidationLimits.MinMonths,
+            Maximum = WarrantValidationLimits.MaxMonths,
+            DefaultFor = _ => ConfigurationKeys.DefaultWarrantValidationMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(WarrantValidationLimits.MinMonths, WarrantValidationLimits.MaxMonths,
+                $"WarrantValidationMonths must be a whole number of months between {WarrantValidationLimits.MinMonths} and {WarrantValidationLimits.MaxMonths}."),
+            ResolveWith = (stored, _state) => WarrantSettings.ValidationMonths(stored).ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.SealedWarrantNotice,
+            Area = SettingAreas.Warrants,
+            Title = "Sealed warrants: what other readers see",
+            Description = "A sealed warrant's details are seen only by users who may read sealed warrants. Restricted notice (recommended): " +
+                          "anyone who may read warrants sees that a restricted warrant is on file for the person, with no offense, court " +
+                          "or case details, and is told not to release them and to contact the warrants unit. Hidden: everyone else sees " +
+                          "nothing of it, so an officer can release a wanted person because the file showed no warrant.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices(
+                (SealedWarrantNoticeModes.RestrictedNotice, "Restricted notice"),
+                (SealedWarrantNoticeModes.Hidden, "Hidden")),
+            DefaultFor = _ => SealedWarrantNoticeModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.All),
+            // Switching to the notice would show an administrator who may not read sealed warrants which people have
+            // one, and switching to Hidden removes an officer-safety notice: only a holder of the sealed-warrant
+            // permission (with admin.config, the command's own) may change it (D21, D37).
+            Permission = Modules.Records.Application.Abstractions.Permissions.WarrantConfidential,
         },
         new()
         {
@@ -1000,6 +1076,39 @@ public static class SettingsCatalog
             DefaultFor = s => s.HasPublicInformationAct ? TexasRedactionNotice : "",
             ToCanonical = Trim,
             Check = v => v.Trim().Length <= 500 ? null : "ReleaseRedactionNotice is at most 500 characters.",
+        },
+
+        // ---- Court orders (roadmap 1.20 and 3.3) ----
+        new()
+        {
+            Key = ConfigurationKeys.CourtOrderConfirmation,
+            Area = SettingAreas.CourtOrders,
+            Title = "Who may confirm a court order's scope",
+            Description = "AnotherUser: the list of records a court order covers is confirmed by someone other than the person who " +
+                          "declared it complete, so two people check it against the order before anything is sealed or destroyed. " +
+                          "SameUserMayConfirm: for a records unit of one.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((CourtOrders.AnotherUser, "Someone other than the person who prepared it"),
+                                    (CourtOrders.SameUserMayConfirm, "The person who prepared it may confirm it")),
+            DefaultFor = _ => CourtOrders.AnotherUser,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.CourtOrderConfirmation, CourtOrders.Confirmations),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.CourtOrderTargetDays,
+            Area = SettingAreas.CourtOrders,
+            Title = "Target days to carry out a court order",
+            Description = "The agency's own target, in calendar days after an order is received, for a kind of order whose law gives no " +
+                          "count (an order to destroy records usually says \"on receipt\"). Shown as an agency target, never as a legal " +
+                          "deadline. Where the law sets the date (a number of days to seal, for example) that date applies and this " +
+                          "setting does not move it.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 1,
+            Maximum = 365,
+            DefaultFor = _ => ConfigurationKeys.DefaultCourtOrderTargetDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(1, 365, "CourtOrderTargetDays must be a whole number of days between 1 and 365."),
         },
 
         // ---- Maps ----

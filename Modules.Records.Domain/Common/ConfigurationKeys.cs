@@ -216,6 +216,30 @@ public static class ConfigurationKeys
     public const int MaxAdultCriminalAge = 21;
 
     /// <summary>
+    /// The person roles on a report (<see cref="PicklistTypes.NameInvolvementRole"/> values, comma-separated) whose
+    /// subject, under the juvenile age on the conduct date, makes the report a juvenile record that only qualified
+    /// users see (roadmap 1.3, D12). Always includes <see cref="JuvenileRestrictionRoleFloor"/>, whatever is stored;
+    /// defaults to <see cref="DefaultJuvenileRestrictionRoles"/>. An agency that wants patrol to see runaway reports
+    /// removes <c>Runaway</c> (Texas Family Code 58.008(f) allows missing-child information to be shared).
+    /// </summary>
+    public const string JuvenileRestrictionRoles = "JuvenileRestrictionRoles";
+
+    /// <summary>The roles every agency restricts on (Texas Family Code 51.02(2), 58.008): suspects and arrestees.</summary>
+    public static readonly IReadOnlyList<string> JuvenileRestrictionRoleFloor = ["Suspect", "Arrestee"];
+
+    public const string DefaultJuvenileRestrictionRoles = "Arrestee,Runaway,Suspect";
+
+    /// <summary>The roles <see cref="JuvenileRestrictionRoles"/> stands for: the stored list, or the default, with the floor.</summary>
+    public static IReadOnlySet<string> JuvenileRestrictionRolesFrom(string? stored)
+    {
+        var roles = (string.IsNullOrWhiteSpace(stored) ? DefaultJuvenileRestrictionRoles : stored)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.Ordinal);
+        roles.UnionWith(JuvenileRestrictionRoleFloor);
+        return roles;
+    }
+
+    /// <summary>
     /// The law the prosecutor-filing statement cites as the agency's disclosure duty, worded to follow
     /// "required to be disclosed to the defendant under", e.g. "Article 39.14, Code of Criminal
     /// Procedure". Defaults to the state's law when one is known (<see cref="StateProfile.DefaultDisclosureLaw"/>);
@@ -302,6 +326,23 @@ public static class ConfigurationKeys
     /// </summary>
     public const string ProtectionOrderExpiringSoonDays = "ProtectionOrderExpiringSoonDays";
     public const int DefaultProtectionOrderExpiringSoonDays = 14;
+
+    /// <summary>
+    /// Days from a warrant's state file entry (or, when none is recorded, the date it was received) to its first
+    /// validation (roadmap 1.16, D18, D22). Whole number 30 to 90: no later than the NCIC cycle in the ncic-cjis digest.
+    /// </summary>
+    public const string WarrantFirstValidationDays = "WarrantFirstValidationDays";
+    public const int DefaultWarrantFirstValidationDays = 90;
+
+    /// <summary>Months between a warrant's validations after the first (roadmap 1.16, D18, D22). Whole number 1 to 12.</summary>
+    public const string WarrantValidationMonths = "WarrantValidationMonths";
+    public const int DefaultWarrantValidationMonths = 12;
+
+    /// <summary>
+    /// What a reader of warrants without the sealed-warrant permission learns of a sealed warrant (roadmap 1.16, D21):
+    /// <c>RestrictedNotice</c> (the default: that a restricted warrant exists, no details) or <c>Hidden</c> (nothing).
+    /// </summary>
+    public const string SealedWarrantNotice = "SealedWarrantNotice";
 
     /// <summary>
     /// How close in time, in minutes, an existing incident at the same location has to have occurred
@@ -578,6 +619,21 @@ public static class ConfigurationKeys
 
     /// <summary>The agency's notice printed after the list of what a release copy withholds.</summary>
     public const string ReleaseRedactionNotice = "ReleaseRedactionNotice";
+
+    /// <summary>
+    /// Who may confirm the scope of a court order (roadmap 1.20, decision D32): <c>AnotherUser</c> (default: not the
+    /// person who declared the scope complete) or <c>SameUserMayConfirm</c>, for a records unit of one.
+    /// </summary>
+    public const string CourtOrderConfirmation = "CourtOrderConfirmation";
+
+    /// <summary>
+    /// The agency's target, in calendar days after receipt, for carrying out a court order whose law gives no count
+    /// (Texas: an expunction, art. 55A.353 says "on receipt"). 1 to 365, default 30. Shown as "agency target", never as
+    /// a deadline; a statutory date is never moved by it.
+    /// </summary>
+    public const string CourtOrderTargetDays = "CourtOrderTargetDays";
+
+    public const int DefaultCourtOrderTargetDays = 30;
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

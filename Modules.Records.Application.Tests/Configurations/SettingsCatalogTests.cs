@@ -250,6 +250,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReleaseCopyMarking, null }, { ConfigurationKeys.ReleaseCopyMarking, "" }, { ConfigurationKeys.ReleaseCopyMarking, " Copy for the requester. " }, { ConfigurationKeys.ReleaseCopyMarking, new string('M', 201) },
         { ConfigurationKeys.ReleaseRedactionNotice, null }, { ConfigurationKeys.ReleaseRedactionNotice, " Ask us about any redaction. " }, { ConfigurationKeys.ReleaseRedactionNotice, new string('N', 501) },
         { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
+        { ConfigurationKeys.CourtOrderConfirmation, null }, { ConfigurationKeys.CourtOrderConfirmation, " SameUserMayConfirm " }, { ConfigurationKeys.CourtOrderConfirmation, "Nobody" },
+        { ConfigurationKeys.CourtOrderTargetDays, null }, { ConfigurationKeys.CourtOrderTargetDays, " 014 " }, { ConfigurationKeys.CourtOrderTargetDays, "0" }, { ConfigurationKeys.CourtOrderTargetDays, "366" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -406,6 +408,10 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReleaseIssueSeparation: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).IssueSeparation;
             case ConfigurationKeys.ReleaseCopyMarking: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).CopyMarking;
             case ConfigurationKeys.ReleaseRedactionNotice: return (await ReleaseSettings.ReadAsync(db, agencyId, ct)).RedactionNotice;
+            case ConfigurationKeys.CourtOrderConfirmation:
+                return (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).Confirmation;
+            case ConfigurationKeys.CourtOrderTargetDays:
+                return (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).TargetDays.ToString();
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
     }
@@ -422,9 +428,17 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.PropertyStolenNotice, null }, { ConfigurationKeys.PropertyStolenNotice, " AgencyName " }, { ConfigurationKeys.PropertyStolenNotice, "Everything" },
         { ConfigurationKeys.ProtectionOrderExpiringSoonDays, null }, { ConfigurationKeys.ProtectionOrderExpiringSoonDays, " 30 " },
         { ConfigurationKeys.ProtectionOrderExpiringSoonDays, "0" }, { ConfigurationKeys.ProtectionOrderExpiringSoonDays, "91" },
+        { ConfigurationKeys.WarrantFirstValidationDays, null }, { ConfigurationKeys.WarrantFirstValidationDays, " 60 " },
+        { ConfigurationKeys.WarrantFirstValidationDays, "29" }, { ConfigurationKeys.WarrantFirstValidationDays, "91" },
+        { ConfigurationKeys.WarrantValidationMonths, null }, { ConfigurationKeys.WarrantValidationMonths, "6" },
+        { ConfigurationKeys.WarrantValidationMonths, "0" }, { ConfigurationKeys.WarrantValidationMonths, "13" },
+        { ConfigurationKeys.SealedWarrantNotice, null }, { ConfigurationKeys.SealedWarrantNotice, " RestrictedNotice " },
+        { ConfigurationKeys.SealedWarrantNotice, " Hidden " }, { ConfigurationKeys.SealedWarrantNotice, "Shown" },
         { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
         { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
+        { ConfigurationKeys.JuvenileRestrictionRoles, null }, { ConfigurationKeys.JuvenileRestrictionRoles, "Suspect,Arrestee" },
+        { ConfigurationKeys.JuvenileRestrictionRoles, " Victim " }, { ConfigurationKeys.JuvenileRestrictionRoles, "Runaway,Suspect" },
     };
 
     /// <summary>Keys read only inside a handler or a page: the catalog's Resolve and the reader share the parse function named here.</summary>
@@ -447,7 +461,18 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.PropertyStolenNotice: Assert.Equal(PropertyStolenNoticeModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.ProtectionOrderExpiringSoonDays:
                 Assert.Equal(Modules.Records.Application.ProtectionOrders.ProtectionOrderSettings.ExpiringSoonDays(stored).ToString(), resolved); break;
+            case ConfigurationKeys.WarrantFirstValidationDays:
+                Assert.Equal(Modules.Records.Application.Warrants.WarrantSettings.FirstValidationDays(stored).ToString(), resolved); break;
+            case ConfigurationKeys.WarrantValidationMonths:
+                Assert.Equal(Modules.Records.Application.Warrants.WarrantSettings.ValidationMonths(stored).ToString(), resolved); break;
+            case ConfigurationKeys.SealedWarrantNotice:
+                Assert.Equal(Modules.Records.Application.Warrants.WarrantSettings.SealedNotice(stored), resolved); break;
             case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
+            // Read by the restriction stamper in the persistence layer (roadmap 1.3), which always keeps the floor.
+            case ConfigurationKeys.JuvenileRestrictionRoles:
+                Assert.Equal(ConfigurationKeys.JuvenileRestrictionRolesFrom(stored).Order(StringComparer.Ordinal), resolved!.Split(','));
+                Assert.Subset(ConfigurationKeys.JuvenileRestrictionRolesFrom(stored).ToHashSet(), ConfigurationKeys.JuvenileRestrictionRoleFloor.ToHashSet());
+                break;
             case ConfigurationKeys.CaseSolvabilityWeights:
                 Assert.Equal(SolvabilityWeights.TryParse(stored, out _, out _) && stored is not null, resolved is not null); break;
         }

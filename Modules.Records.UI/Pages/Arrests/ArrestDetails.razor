@@ -117,7 +117,8 @@ else if (_arrest is not null)
     <!-- Action Bar (only in modify mode) -->
     @if (_modifyMode)
     {
-        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). Only a draft is deleted. *@
+        @* Status changes and Delete are kept apart, and each asks for confirmation (#132). Only a draft can be
+           deleted (roadmap 1.3, D31); an opened arrest is part of the record. *@
         <RecordActionBar StatusLabel="Arrest status"
                          ShowStatusActions="@(_arrest.Status is "Draft" or "Open" or "Closed")"
                          ShowDeleteActions="@(_canDelete && _arrest.Status == "Draft")">
@@ -767,6 +768,9 @@ else if (_arrest is not null)
 
     <MugshotGallery ArrestId="_arrest.Id" CanModify="_modifyMode" />
 
+    <ArrestNibrsSection Kind="Modules.Records.Domain.Common.Nibrs.NibrsArrestSourceKind.Arrest" RecordId="_arrest.Id" CanModify="_modifyMode"
+                        Today="DateOnly.FromDateTime(Clock.Today)" Revision="_nibrsRevision" />
+
     <NarrativesSection OwnerType="@NarrativeOwnerTypes.Arrest" OwnerId="_arrest.Id" CanModify="_modifyMode" />
 
     @if (_modifyMode)
@@ -966,8 +970,12 @@ else if (_arrest is not null)
         }
     }
 
+    // Bumped each time the record is read again, so the NIBRS section reads its report again (the server refills it).
+    private int _nibrsRevision;
+
     private async Task LoadAsync()
     {
+        _nibrsRevision++;
         _loading = true;
         _error = null;
         try
@@ -1573,10 +1581,8 @@ else if (_arrest is not null)
         if (_actionError is not null)
             return;
 
-        if (IncidentRecordNumber.HasValue)
-            Nav.NavigateTo($"/incidents/{IncidentRecordNumber}");
-        else
-            Nav.NavigateTo("/arrests");
+        // Back to the incident only for a reader of incidents (roadmap 1.3); to anyone else it reads as not found.
+        Nav.NavigateTo(IncidentReturnLinks.Or(IncidentRecordNumber, _canReadIncidents, "/arrests"));
     }
 
     private async Task ResolveLocationDisplayAsync()

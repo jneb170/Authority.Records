@@ -49,6 +49,12 @@ public enum AuditIdentifier
 
     /// <summary>A user name typed at sign-in that no account has (often a password typed in the wrong box).</summary>
     UserName,
+
+    /// <summary>
+    /// A court document's number: a warrant number, a court case number, or a search that may be one (roadmap 1.16). A
+    /// sealed warrant's number is a fact of it, so it never sits readable in the trail (D21).
+    /// </summary>
+    CourtDocumentNumber,
 }
 
 /// <summary>

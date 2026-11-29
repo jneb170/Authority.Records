@@ -60,13 +60,24 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         var canReadIncidents = _dbContext.Access.CanReadIncidents;
         if (!canReadIncidents && (incidentIdsToAdd.Count > 0 || incidentIdsToRemove.Count > 0))
             throw new InvalidOperationException("One or more linked incidents were not found.");
-        var primaryIncidentId = canReadIncidents ? request.PrimaryIncidentId : arrest.PrimaryIncidentId;
 
-        // Ensure the primary incident is always linked: force it into the add-set
-        // and prevent it from being removed, regardless of what the caller submitted.
+        // Which primary incident the arrest has after this save: kept for a reader who cannot see the one it has and
+        // sends none, as the page shows them (ArrestPrimaryIncident).
+        var (primaryIncidentId, primaryChosen) =
+            await ArrestPrimaryIncident.ResolveAsync(_dbContext, arrest, request.PrimaryIncidentId, cancellationToken);
+
+        // Unlinking touches the incident, so each must be one the user can see (roadmap 1.3), as for linking and as
+        // UnlinkArrestFromIncident asks: an incident hidden by a restriction or deleted is not found, linked or not.
+        // Asked before the primary incident is taken out of the set, so a hidden one named here is answered the same.
+        await IncidentLinkRules.EnsureVisibleAsync(_dbContext, incidentIdsToRemove, cancellationToken);
+
+        // The primary incident is always linked: one chosen in this save is forced into the add-set, and none is
+        // removed, regardless of what the caller submitted. An unchanged one has its link, and is not looked up again
+        // (it may be deleted, or hidden from this user).
         if (canReadIncidents && primaryIncidentId.HasValue)
         {
-            incidentIdsToAdd.Add(primaryIncidentId.Value);
+            if (primaryChosen)
+                incidentIdsToAdd.Add(primaryIncidentId.Value);
             incidentIdsToRemove.Remove(primaryIncidentId.Value);
         }
 
@@ -85,7 +96,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             throw new InvalidOperationException("Linked name not found.");
 
         // A new primary incident must be one the user can read (roadmap 1.3); an unchanged one is kept.
-        if (primaryIncidentId.HasValue && primaryIncidentId != arrest.PrimaryIncidentId)
+        if (primaryChosen && primaryIncidentId.HasValue)
         {
             var primaryIncidentExists = await _dbContext.Incidents
                 .AsNoTracking()
@@ -255,8 +266,10 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         if (chargeIdsToAdd.Count > 0)
         {
+            // The agency's own catalog only (roadmap 1.3, D32): another agency's charge counts as not found.
+            var chargeAgencyId = _tenantProvider.GetAgencyId();
             var charges = await _dbContext.Charges
-                .Where(c => chargeIdsToAdd.Contains(c.Id))
+                .Where(c => chargeIdsToAdd.Contains(c.Id) && c.AgencyId == chargeAgencyId)
                 .ToListAsync(cancellationToken);
 
             if (charges.Count != chargeIdsToAdd.Count)

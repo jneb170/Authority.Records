@@ -516,17 +516,26 @@ public sealed partial class Incident
         throw new DomainException("nibrs.sequence.exhausted", "No sequence number is free.");
     }
 
+    /// <summary>The refusal of an offense id that is not on this incident (a 404 over HTTP).</summary>
+    public const string OffenseNotFoundCode = "nibrs.offense.not-found";
+
+    /// <summary>The refusal of a victim id that is not on this incident (a 404 over HTTP).</summary>
+    public const string VictimNotFoundCode = "nibrs.victim.not-found";
+
+    /// <summary>The refusal of an offender id that is not on this incident (a 404 over HTTP).</summary>
+    public const string OffenderNotFoundCode = "nibrs.offender.not-found";
+
     private IncidentOffense FindOffense(Guid offenseId) =>
         _offenses.FirstOrDefault(o => o.Id == offenseId)
-        ?? throw new DomainException("nibrs.offense.not-found", "That offense is not on this incident.");
+        ?? throw new DomainException(OffenseNotFoundCode, "That offense is not on this incident.");
 
     private IncidentVictim FindVictim(Guid victimId) =>
         _victims.FirstOrDefault(v => v.Id == victimId)
-        ?? throw new DomainException("nibrs.victim.not-found", "That victim is not on this incident.");
+        ?? throw new DomainException(VictimNotFoundCode, "That victim is not on this incident.");
 
     private IncidentOffender FindOffender(Guid offenderId) =>
         _offenders.FirstOrDefault(o => o.Id == offenderId)
-        ?? throw new DomainException("nibrs.offender.not-found", "That offender is not on this incident.");
+        ?? throw new DomainException(OffenderNotFoundCode, "That offender is not on this incident.");
 
     private void RaiseNibrsChanged(string segment, Guid itemId, string change, string label, IModificationContext context) =>
         AddDomainEvent(new IncidentNibrsSegmentChangedDomainEvent(Id, segment, itemId, change, label, context.UserId));

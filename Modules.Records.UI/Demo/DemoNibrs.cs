@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Incidents.Nibrs;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -102,6 +104,30 @@ internal static class DemoNibrs
                 db.ChangeTracker.Clear();
             }
         }
+
+        // The arrests' Arrestee Segments (roadmap 1.2 PR 8), so the arrest pages and the incidents' Arrestees panels show
+        // complete data.
+        // Only the dataset's own arrests (made by this seeding user), and none archived, which no longer change.
+        var arrestIds = await db.Arrests
+            .Where(a => a.JurisdictionId == jurisdictionId && a.CreatedBy == userId && !a.IsDeleted
+                        && a.Status != RecordStatus.Voided && a.Status != RecordStatus.Archived)
+            .Select(a => a.Id)
+            .ToListAsync();
+        foreach (var arrestId in arrestIds)
+        {
+            try
+            {
+                await ApplyArresteeAsync(db, arrestId, userId);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not add the NIBRS arrestee fields to arrest {ArrestId}.", arrestId);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
     }
 
     private static async Task ApplyAsync(AppDbContext db, Guid jurisdictionId, Guid userId, Script script)
@@ -154,6 +180,35 @@ internal static class DemoNibrs
 
         if (needsLock)
             incident.ReleaseLock(context);
+
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// An arrest's NIBRS arrestee fields: blank ones take the arrest's own suggestions (the type of arrest, the arrest
+    /// offense from its charges, the person's descriptors), as a save from the arrest page does, and the arrestee is
+    /// recorded as unarmed (DE 46 = 01) and a resident (DE 51 = R). An arrest whose DE 46, 51 or 52 is already set is
+    /// the visitor's and is left alone, as is one being edited.
+    /// </summary>
+    private static async Task ApplyArresteeAsync(AppDbContext db, Guid arrestId, Guid userId)
+    {
+        var arrest = await db.Arrests.FirstAsync(a => a.Id == arrestId);
+        var current = arrest.NibrsArrestee;
+        if (current.ArmedWith.Count > 0 || current.ResidentStatus is not null || current.JuvenileDisposition is not null || arrest.IsLocked)
+            return;
+
+        IModificationContext context = new UserModificationContext(userId, canOverrideLocks: true, canModifyClosedRecords: true);
+        var needsLock = arrest.Status != RecordStatus.Draft;
+        if (needsLock)
+            arrest.AcquireLock(context, TimeSpan.FromSeconds(ConfigurationKeys.DefaultLockTimeoutSeconds));
+
+        var settings = await AgencyNibrsSettings.GetAsync(db, arrest.AgencyId, CancellationToken.None);
+        var source = await NibrsArresteeSources.ForArrestAsync(db, arrest, settings, CancellationToken.None);
+        var entered = current with { ArmedWith = [new NibrsWeapon("01")], ResidentStatus = "R" };
+        arrest.UpdateNibrsArrestee(NibrsArresteeSources.Fill(entered, source), context);
+
+        if (needsLock)
+            arrest.ReleaseLock(context);
 
         await db.SaveChangesAsync();
     }

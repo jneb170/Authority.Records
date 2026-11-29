@@ -36,4 +36,22 @@ public sealed class IncidentNibrsService(ISender sender) : IIncidentNibrsService
 
     public Task SetCargoTheftAsync(Guid incidentId, bool? cargoTheft) =>
         sender.Send(new SetIncidentCargoTheftCommand(incidentId, cargoTheft));
+
+    public Task SetExceptionalClearanceAsync(Guid incidentId, string code, DateOnly date, bool conditionsConfirmed, string reason) =>
+        sender.Send(new SetExceptionalClearanceCommand(incidentId, code, date, conditionsConfirmed, reason));
+
+    public Task RemoveExceptionalClearanceAsync(Guid incidentId, string reason) =>
+        sender.Send(new RemoveExceptionalClearanceCommand(incidentId, reason));
+
+    public Task SetTexasFamilyViolenceAsync(Guid incidentId, bool? familyViolence) =>
+        sender.Send(new SetTexasFamilyViolenceCommand(incidentId, familyViolence));
+
+    public Task<Guid> AddTexasSexOffenseAsync(Guid incidentId, TexasSexOffenseLine line) =>
+        sender.Send(new AddTexasSexOffenseCommand(incidentId, line));
+
+    public Task UpdateTexasSexOffenseAsync(Guid incidentId, Guid lineId, TexasSexOffenseLine line) =>
+        sender.Send(new UpdateTexasSexOffenseCommand(incidentId, lineId, line));
+
+    public Task RemoveTexasSexOffenseAsync(Guid incidentId, Guid lineId) =>
+        sender.Send(new RemoveTexasSexOffenseCommand(incidentId, lineId));
 }

@@ -12,6 +12,7 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Nibrs.Arrestees;
+using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
@@ -116,6 +117,12 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         Assert.Equal(new DateOnly(2026, 6, 16), arrestee.ArrestDate);
         Assert.True(dto.Administrative.ClearedByArrest);
         Assert.Empty(dto.Findings);
+
+        // The row's record carries the number its page is addressed by (/arrests/{number}).
+        long recordNumber;
+        await using (var db = CreateDb())
+            recordNumber = await db.Arrests.Where(a => a.Id == arrestId).Select(a => a.RecordNumber).SingleAsync();
+        Assert.Equal((arrestId, recordNumber), (Assert.Single(arrestee.Records!).Id, arrestee.Records![0].RecordNumber));
     }
 
     [Fact]
@@ -149,6 +156,9 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         var link = Assert.Single(report.Incidents);
         Assert.False(link.ReportAsArrestee);
         Assert.True(link.ReportsGroupA);
+        // The incident's page is addressed by its record number (/incidents/{n}).
+        await using (var numbers = CreateDb())
+            Assert.Equal(await numbers.Incidents.Where(i => i.Id == incidentId).Select(i => (long?)i.RecordNumber).SingleAsync(), link.IncidentRecordNumber);
 
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "NibrsLinkReportingChanged");
@@ -354,13 +364,54 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         var arrestId = await ArrestAsync(await CreateNameAsync("Diaz", "Rosa", Dob), "AR-26-001", open: false, incidentId);
 
         ActWith(Holding(Permissions.ArrestRead, Permissions.ArrestWrite));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetArrestLinkReportingCommand(arrestId, incidentId, false)));
+        // The same answer as for an incident not linked at all, so nothing is said about the incident.
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SetArrestLinkReportingCommand(arrestId, incidentId, false)));
+        Assert.Equal(NibrsArresteeErrors.LinkNotFoundCode, refused.Code);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UnlinkArrestFromIncidentCommand(arrestId, incidentId)));
         ActWith(null);
 
         await using var db = CreateDb();
         var link = await db.IncidentArrestLinks.SingleAsync(l => l.ArrestId == arrestId);
         Assert.True(link.ReportAsArrestee);
+    }
+
+    [Fact]
+    public async Task Recording_a_group_b_acceptance_needs_every_record_of_the_apprehension_whichever_record_is_named()
+    {
+        // An opened arrest for disorderly conduct (90C) and a citation of the same person that day: one apprehension,
+        // reported as one Group B Arrest Report kept under the arrest, its primary record.
+        var person = await CreateNameAsync("Diaz", "Rosa", Dob);
+        var arrestId = await ArrestAsync(person, "AR-26-001", open: true);
+        await Send(new AcquireArrestLockCommand(arrestId));
+        await Send(new UpdateArrestNibrsCommand(arrestId, Complete with { ArrestOffenseCode = "90C" }));
+        var citationId = await IssuedCitationAsync(person, "CT-26-001", []);
+        var shown = await Send(new GetArrestNibrsQuery(arrestId));
+        Assert.Equal(NibrsArrestReportKind.GroupB, shown.ReportKind);
+        Assert.Equal(2, shown.Records.Count);
+        var fingerprint = shown.ReportStatus!.CurrentFingerprint!;
+        var on = new DateOnly(2026, 7, 1);
+
+        // A reader of every record is told the citation is not where the report is kept.
+        var notHere = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Citation, citationId, fingerprint, on, null)));
+        Assert.Equal("nibrs.report.not-reported", notHere.Code);
+
+        // A reader of one of the two is refused alike on either record, before an answer could say which one is the
+        // primary (the view withholds that from them).
+        ActWith(Holding(Permissions.NibrsReport, Permissions.ArrestRead, Permissions.IncidentRead));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Arrest, arrestId, fingerprint, on, null)));
+        ActWith(Holding(Permissions.NibrsReport, Permissions.CitationRead, Permissions.IncidentRead));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Citation, citationId, fingerprint, on, null)));
+        ActWith(null);
+
+        await using (var db = CreateDb())
+            Assert.False(await db.NibrsReportStates.AnyAsync());
+
+        // The reader of both records it under the arrest.
+        var accepted = await Send(new RecordNibrsAcceptanceCommand(NibrsReportSourceKind.Arrest, arrestId, fingerprint, on, null));
+        Assert.Equal(NibrsReportStatus.Accepted, accepted.Status);
     }
 
     /// <summary>An issued citation of a person, linked to the incidents given, with the charges given.</summary>

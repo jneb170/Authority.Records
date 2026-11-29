@@ -194,11 +194,8 @@ public sealed partial class CaseManagementFlowTests
     public async Task Linked_arrest_suggests_the_suspect_factors()
     {
         var incident = await CreateOpenIncidentAsync();
-        await using (var db = CreateDb())
-        {
-            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incident.Id, Guid.NewGuid(), Sergeant));
-            await db.SaveChangesAsync();
-        }
+        // A live arrest: a link to a deleted (or missing) arrest suggests nothing (roadmap 1.3, D30).
+        await LinkArrestAsync(incident);
 
         ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
         var detail = (await Send(new GetCaseByIncidentQuery(incident.RecordNumber)))!;

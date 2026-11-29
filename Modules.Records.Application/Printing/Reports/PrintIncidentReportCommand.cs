@@ -132,8 +132,10 @@ public sealed class PrintIncidentReportHandler(
                 var s = x.Snapshot;
                 return (IReadOnlyList<string?>)[
                     $"{x.RoleLabel ?? "Person"} {x.SequenceNumber}",
-                    // No record number for a printer who cannot read names (1.25 slice F), as the page shows it.
-                    (s?.DisplayName ?? (x.NameRecordNumber is { } number ? $"Name No. {number}" : "Person")) + (isJuvenile ? " (JUVENILE)" : ""),
+                    // No record number for a printer who cannot read names (1.25 slice F), as the page shows it, nor
+                    // for a deleted name record the printer may not see (roadmap 1.3, D30).
+                    (s?.DisplayName ?? (x.NameRecordNumber is { } number ? $"Name No. {number}" : x.NameRecordDeleted ? "Deleted name record" : "Person"))
+                        + (isJuvenile ? " (JUVENILE)" : ""),
                     ReportPrinter.Date(s?.DateOfBirth), AgeText(x), s?.Sex, s?.Race, s?.Address,
                     s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)];
             }).ToList();

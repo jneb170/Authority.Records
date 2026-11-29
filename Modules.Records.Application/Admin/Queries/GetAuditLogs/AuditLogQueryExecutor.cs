@@ -45,7 +45,7 @@ internal static class AuditLogQueryExecutor
             .OrderBy(x => x)
             .ToListAsync(cancellationToken);
 
-        query = await ApplyFiltersAsync(db, query, request, cancellationToken);
+        query = await ApplyFiltersAsync(db, query, request, linkAccess, cancellationToken);
         query = ApplySorting(query, request);
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -67,31 +67,48 @@ internal static class AuditLogQueryExecutor
         // An access row is linked only to a record in the actor's own jurisdiction and, for an agency's record, agency:
         // a read that succeeded is not proof the reader may see the record (a query with a looser filter), and the
         // link would show its number. Change rows are linked as they always were.
-        bool LinkFor(AuditLogReadModel row, out (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId) link) =>
+        bool LinkFor(AuditLogReadModel row, out RecordLink? link) =>
             recordLinks.TryGetValue(row.AggregateId, out link)
             && Linkable(row)
             && (row.Category == AuditCategories.Change
-                || (link.JurisdictionId == row.JurisdictionId && (link.AgencyId is null || link.AgencyId == row.AgencyId)));
+                || (link!.JurisdictionId == row.JurisdictionId && (link.AgencyId is null || link.AgencyId == row.AgencyId)));
+
+        // A row may name an incident by number only (an access row, D17), so it never links; a deleted incident's number
+        // is withheld from it too (D30), as from the rows that link.
+        var deletedIncidentNumbers = await DeletedIncidentNumbersAsync(db, rows, seeDeleted: (linkAccess ?? db.Access).CanSeeDeletedIncidents,
+            cancellationToken);
 
         var items = rows
-            .Select(x => new AuditLogEntryDto(
-                x.Id,
-                x.OccurredOnUtc,
-                x.Severity,
-                x.RecordType,
+            .Select(x =>
+            {
                 // An access row may name its record by number only (roadmap 1.4, D17).
                 // Per row: a refused row is not linked even when another row on the page names the same record.
-                LinkFor(x, out var link) ? link.RecordNumber : x.RecordNumber,
-                LinkFor(x, out link) ? link.NavigationUrl : null,
-                x.ActionType,
-                AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
-                x.JurisdictionId,
-                x.AggregateId,
-                x.AggregateVersion,
-                x.UserId,
-                ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
-                x.Message,
-                x.Payload))
+                // A deleted record's number is withheld from a reader who may not see deleted records (D30), and so is the
+                // row's text, which may name it (a record's free text goes with the record, D39): what was done, by whom
+                // and when stay.
+                var linked = LinkFor(x, out var link);
+                var withheld = linked
+                    ? link!.Deleted && link.RecordNumber is null
+                    : x.RecordType == IncidentRecordType && x.RecordNumber is { } number
+                      && deletedIncidentNumbers.Contains((x.AgencyId ?? Guid.Empty, number));
+                return new AuditLogEntryDto(
+                    x.Id,
+                    x.OccurredOnUtc,
+                    x.Severity,
+                    x.RecordType,
+                    withheld ? null : linked ? link!.RecordNumber : x.RecordNumber,
+                    withheld || !linked ? null : link!.NavigationUrl,
+                    x.ActionType,
+                    AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
+                    x.JurisdictionId,
+                    x.AggregateId,
+                    x.AggregateVersion,
+                    x.UserId,
+                    ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
+                    withheld ? WithheldMessage : x.Message,
+                    withheld ? string.Empty : x.Payload,
+                    withheld || (linked && link!.Deleted));
+            })
             .ToList();
 
         return new AuditLogQueryResult(
@@ -123,6 +140,7 @@ internal static class AuditLogQueryExecutor
         IApplicationDbContext db,
         IQueryable<AuditLogReadModel> query,
         AuditLogSearchRequest request,
+        RecordAccess? access,
         CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(request.Severity))
@@ -137,13 +155,20 @@ internal static class AuditLogQueryExecutor
 
         if (request.RecordNumber.HasValue)
         {
-            var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, cancellationToken);
+            var aggregateIds = await FindAggregateIdsByRecordNumberAsync(db, request.RecordNumber.Value, access, cancellationToken);
 
-            // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17).
+            // A change row names its record by id; an access row may name it by number instead (roadmap 1.4, D17). A deleted
+            // incident's number finds none of its rows for a reader who may not see deleted incidents (D30), those that
+            // name it by number included.
             var recordNumber = request.RecordNumber.Value;
+            var agencyId = db.Access.AgencyId;
+            var deletedIncident = !db.Access.CanSeeDeletedIncidents && await db.IncidentReadModels.AsNoTracking()
+                .AnyAsync(i => i.RecordNumber == recordNumber && i.IsDeleted && (agencyId == Guid.Empty || i.AgencyId == agencyId),
+                    cancellationToken);
             query = aggregateIds.Count == 0
-                ? query.Where(x => x.RecordNumber == recordNumber)
-                : query.Where(x => aggregateIds.Contains(x.AggregateId) || x.RecordNumber == recordNumber);
+                ? query.Where(x => x.RecordNumber == recordNumber && !(deletedIncident && x.RecordType == IncidentRecordType))
+                : query.Where(x => aggregateIds.Contains(x.AggregateId)
+                                   || (x.RecordNumber == recordNumber && !(deletedIncident && x.RecordType == IncidentRecordType)));
         }
 
         if (!string.IsNullOrWhiteSpace(request.ActionType))
@@ -182,12 +207,17 @@ internal static class AuditLogQueryExecutor
     private static async Task<HashSet<Guid>> FindAggregateIdsByRecordNumberAsync(
         IApplicationDbContext db,
         long recordNumber,
+        RecordAccess? access,
         CancellationToken cancellationToken)
     {
         var ids = new HashSet<Guid>();
 
+        // A deleted incident's number is withheld from a reader who may not see deleted incidents (D30), so it finds
+        // nothing, like a number that does not exist. Deleted arrests, citations, names and locations leave their read
+        // models, so their numbers find nothing for anyone.
+        var seeDeletedIncidents = db.Access.CanSeeDeletedIncidents;
         await AddAggregateIdsAsync(
-            db.IncidentReadModels.Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
+            db.IncidentReadModels.Where(x => x.RecordNumber == recordNumber && (seeDeletedIncidents || !x.IsDeleted)).Select(x => x.Id),
             ids,
             cancellationToken);
 
@@ -235,6 +265,22 @@ internal static class AuditLogQueryExecutor
                 .Where(x => x.RecordNumber == recordNumber).Select(x => x.Id),
             ids,
             cancellationToken);
+
+        // Warrants (roadmap 1.16): an agency record, so the agency filter keeps another agency's out, and, as for orders,
+        // the soft-delete filter a deleted one (its rows are still found by type, user and date). Found by its number only
+        // for a reader of warrants, and a sealed one only for a reader who may see sealed warrants (D21). A platform reader
+        // (no access given) reads every jurisdiction and so has no tenant for the tenant filters: they are lifted for it.
+        if (access is null || access.CanReadWarrants)
+        {
+            var sealedToo = access is null || access.CanReadSealedWarrants;
+            var warrants = access is null
+                ? db.Warrants.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                : db.Warrants;
+            await AddAggregateIdsAsync(
+                warrants.Where(x => x.RecordNumber == recordNumber && (sealedToo || !x.IsSealed)).Select(x => x.Id),
+                ids,
+                cancellationToken);
+        }
 
         return ids;
     }
@@ -287,33 +333,78 @@ internal static class AuditLogQueryExecutor
             : storedDisplayName;
     }
 
-    private static async Task<Dictionary<Guid, (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId)>> LoadRecordLinksAsync(
+    private const string IncidentRecordType = "Incident";
+
+    /// <summary>The text shown instead of a row's own when its record is deleted and withheld from the reader (D30).</summary>
+    public const string WithheldMessage = "The record was deleted. Its details are shown only to those who may see deleted records.";
+
+    /// <summary>
+    /// The (agency, number) of each deleted incident that a row on the page names by number, for a reader who may not see
+    /// deleted incidents; empty for one who may.
+    /// </summary>
+    private static async Task<HashSet<(Guid AgencyId, long RecordNumber)>> DeletedIncidentNumbersAsync(
+        IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, bool seeDeleted, CancellationToken cancellationToken)
+    {
+        if (seeDeleted)
+            return [];
+        var numbers = rows
+            .Where(x => x.RecordType == IncidentRecordType && x.RecordNumber.HasValue)
+            .Select(x => x.RecordNumber!.Value)
+            .Distinct()
+            .ToList();
+        if (numbers.Count == 0)
+            return [];
+        return (await db.IncidentReadModels.AsNoTracking()
+                .Where(i => i.IsDeleted && numbers.Contains(i.RecordNumber))
+                .Select(i => new { i.AgencyId, i.RecordNumber })
+                .ToListAsync(cancellationToken))
+            .Select(i => (i.AgencyId, i.RecordNumber))
+            .ToHashSet();
+    }
+
+    private static async Task<Dictionary<Guid, RecordLink>> LoadRecordLinksAsync(
         IApplicationDbContext db,
         IReadOnlyList<AuditLogReadModel> rows,
         RecordAccess? access,
         CancellationToken cancellationToken)
     {
-        var links = new Dictionary<Guid, (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId)>();
+        var links = new Dictionary<Guid, RecordLink>();
 
         // A reader is linked only to records they may read (roadmap 1.3: its module on, its read permission held);
         // Super's search passes no access and links every record.
         IQueryable<T> Visible<T>(IQueryable<T> query, Func<IQueryable<T>, RecordAccess, IQueryable<T>> filter) =>
             access is null ? query : filter(query, access);
 
+        // Orders and warrants are read from their aggregate tables, whose tenant filters need the caller's jurisdiction.
+        // The Super log (no access) reads every jurisdiction and has none, so it lifts those two filters, as it reads
+        // the read models unfiltered; deleted records stay out.
+        IQueryable<T> VisibleAggregate<T>(IQueryable<T> query, Func<IQueryable<T>, RecordAccess, IQueryable<T>> filter) where T : class =>
+            access is null
+                ? query.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                : filter(query, access);
+
+        // The incident read model keeps deleted incidents (D30): their rows stay, but their number and link only for a
+        // reader who may see deleted incidents; a reader of the agency's incidents who may not is told the record was
+        // deleted, and nobody else learns even that. The other read models drop their deleted records, so those rows
+        // have no link for anyone, as before. A restricted incident the reader may not see is not linked (D17), like a
+        // restricted arrest or citation, which WhereVisibleTo leaves out below.
         await AddLinksAsync(
             rows, "Incident",
-            ids => Visible(db.IncidentReadModels, static (q, a) => q.WhereVisibleTo(a))
+            ids => Visible(db.IncidentReadModels, static (q, a) => a.CanReadIncidents && a.AgencyId != Guid.Empty
+                    ? q.Where(x => x.AgencyId == a.AgencyId).WhereRestrictionsAllow(a, x => x.Id)
+                    : q.Where(_ => false))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, x.IsDeleted)),
             "/incidents/",
             links,
-            cancellationToken);
+            cancellationToken,
+            seeDeleted: (access ?? db.Access).CanSeeDeletedIncidents);
 
         await AddLinksAsync(
             rows, "Arrest",
             ids => Visible(db.ArrestReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, false)),
             "/arrests/",
             links,
             cancellationToken);
@@ -322,7 +413,7 @@ internal static class AuditLogQueryExecutor
             rows, "Citation",
             ids => Visible(db.CitationReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, false)),
             "/citations/",
             links,
             cancellationToken);
@@ -331,7 +422,7 @@ internal static class AuditLogQueryExecutor
             rows, "Name",
             ids => Visible(db.NameReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null, false)),
             "/names/",
             links,
             cancellationToken);
@@ -340,7 +431,7 @@ internal static class AuditLogQueryExecutor
             rows, "Location",
             ids => Visible(db.LocationReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null, false)),
             "/locations/",
             links,
             cancellationToken);
@@ -348,10 +439,21 @@ internal static class AuditLogQueryExecutor
         // Roadmap 1.18: orders have no read model and no Blazor page; the link goes to the React app.
         await AddLinksAsync(
             rows, "ProtectionOrder",
-            ids => Visible(db.ProtectionOrders, static (q, a) => q.WhereVisibleTo(a))
+            ids => VisibleAggregate(db.ProtectionOrders, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
-                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId)),
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, false)),
             "/app/protection-orders/by-number/",
+            links,
+            cancellationToken);
+
+        // Roadmap 1.16: warrants have no read model and no Blazor page; the link goes to the React app, and a sealed
+        // warrant is linked only for a reader who may see it (D21).
+        await AddLinksAsync(
+            rows, "Warrant",
+            ids => VisibleAggregate(db.Warrants, static (q, a) => q.WhereVisibleTo(a))
+                .Where(x => ids.Contains(x.Id))
+                .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, false)),
+            "/app/warrants/",
             links,
             cancellationToken);
 
@@ -363,8 +465,9 @@ internal static class AuditLogQueryExecutor
         string recordType,
         Func<List<Guid>, IQueryable<RecordLinkProjection>> queryFactory,
         string routePrefix,
-        IDictionary<Guid, (long RecordNumber, string NavigationUrl, Guid JurisdictionId, Guid? AgencyId)> links,
-        CancellationToken cancellationToken)
+        IDictionary<Guid, RecordLink> links,
+        CancellationToken cancellationToken,
+        bool seeDeleted = true)
     {
         var ids = rows
             .Where(x => x.RecordType == recordType)
@@ -378,9 +481,17 @@ internal static class AuditLogQueryExecutor
         var matches = await queryFactory(ids).ToListAsync(cancellationToken);
         foreach (var match in matches)
         {
-            links[match.Id] = (match.RecordNumber, $"{routePrefix}{match.RecordNumber}", match.JurisdictionId, match.AgencyId);
+            links[match.Id] = match.IsDeleted && !seeDeleted
+                ? new RecordLink(null, null, match.JurisdictionId, match.AgencyId, Deleted: true)
+                : new RecordLink(match.RecordNumber, $"{routePrefix}{match.RecordNumber}", match.JurisdictionId, match.AgencyId, match.IsDeleted);
         }
     }
 
-    private sealed record RecordLinkProjection(Guid Id, long RecordNumber, Guid JurisdictionId, Guid? AgencyId);
+    private sealed record RecordLinkProjection(Guid Id, long RecordNumber, Guid JurisdictionId, Guid? AgencyId, bool IsDeleted);
+
+    /// <summary>
+    /// An audited record's number and link, and where it belongs; number and link are null when the record is deleted
+    /// (<see cref="Deleted"/>) and the reader may not see deleted records (D30).
+    /// </summary>
+    private sealed record RecordLink(long? RecordNumber, string? NavigationUrl, Guid JurisdictionId, Guid? AgencyId, bool Deleted);
 }

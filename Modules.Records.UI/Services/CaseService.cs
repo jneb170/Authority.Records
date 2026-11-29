@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Commands.AssessCaseSolvability;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.AssignCaseTask;
@@ -55,10 +56,12 @@ public interface ICaseService
     Task UnassignAsync(Guid caseId, string reason);
     Task ChangeStatusAsync(Guid caseId, CaseStatus status, string? reason);
     Task SuspendAsync(Guid caseId, string suspensionReason, string reason);
-    Task CloseAsync(Guid caseId, string disposition, string reason);
+    /// <param name="exceptionalClearance">With "Cleared by exceptional means": the NIBRS reason, date and the four conditions confirmed.</param>
+    Task CloseAsync(Guid caseId, string disposition, string reason, CaseClearanceInput? exceptionalClearance = null);
     Task ReopenAsync(Guid caseId, string reason);
     Task<Guid> RequestSuspensionAsync(Guid caseId, string suspensionReason, string reason);
-    Task<Guid> RequestClosureAsync(Guid caseId, string disposition, string reason);
+    /// <param name="exceptionalClearance">As for <see cref="CloseAsync"/>: what the approver approves.</param>
+    Task<Guid> RequestClosureAsync(Guid caseId, string disposition, string reason, CaseClearanceInput? exceptionalClearance = null);
     /// <param name="requestId">The request shown on the page: refused when another is waiting now.</param>
     Task ApproveClosureAsync(Guid caseId, string? note, Guid? requestId = null);
     /// <param name="requestId">The request shown on the page: refused when another is waiting now.</param>
@@ -117,16 +120,16 @@ public sealed class CaseService(ISender sender) : ICaseService
     public Task SuspendAsync(Guid caseId, string suspensionReason, string reason) =>
         sender.Send(new SuspendCaseCommand(caseId, suspensionReason, reason));
 
-    public Task CloseAsync(Guid caseId, string disposition, string reason) =>
-        sender.Send(new CloseCaseCommand(caseId, disposition, reason));
+    public Task CloseAsync(Guid caseId, string disposition, string reason, CaseClearanceInput? exceptionalClearance = null) =>
+        sender.Send(new CloseCaseCommand(caseId, disposition, reason, exceptionalClearance));
 
     public Task ReopenAsync(Guid caseId, string reason) => sender.Send(new ReopenCaseCommand(caseId, reason));
 
     public Task<Guid> RequestSuspensionAsync(Guid caseId, string suspensionReason, string reason) =>
         sender.Send(new RequestCaseSuspensionCommand(caseId, suspensionReason, reason));
 
-    public Task<Guid> RequestClosureAsync(Guid caseId, string disposition, string reason) =>
-        sender.Send(new RequestCaseClosureCommand(caseId, disposition, reason));
+    public Task<Guid> RequestClosureAsync(Guid caseId, string disposition, string reason, CaseClearanceInput? exceptionalClearance = null) =>
+        sender.Send(new RequestCaseClosureCommand(caseId, disposition, reason, exceptionalClearance));
 
     public Task ApproveClosureAsync(Guid caseId, string? note, Guid? requestId = null) => sender.Send(new ApproveCaseClosureCommand(caseId, note, requestId));
 

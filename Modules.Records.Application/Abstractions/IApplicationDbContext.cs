@@ -36,6 +36,7 @@ public interface IApplicationDbContext
     DbSet<VehiclePersonLink> VehiclePersonLinks { get; }
     DbSet<VehicleStatusEntry> VehicleStatusEntries { get; }
     DbSet<ProtectionOrder> ProtectionOrders { get; }
+    DbSet<Warrant> Warrants { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
     DbSet<Narrative> Narratives { get; }
@@ -62,6 +63,8 @@ public interface IApplicationDbContext
     DbSet<ReleaseRequest> ReleaseRequests { get; }
     /// <summary>Victim pseudonyms on incidents (1.19, CCP ch. 58).</summary>
     DbSet<VictimPseudonym> VictimPseudonyms { get; }
+    /// <summary>Court orders about the agency's records: expunction, nondisclosure, sealing (1.20, 3.3).</summary>
+    DbSet<CourtOrder> CourtOrders { get; }
     DbSet<ReleaseCopy> ReleaseCopies { get; }
     /// <summary>Issued release copies' files, stored as issued (1.19, D21).</summary>
     DbSet<ReleaseCopyFile> ReleaseCopyFiles { get; }
@@ -109,11 +112,34 @@ public interface IApplicationDbContext
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
 
+    /// <summary>
+    /// The restrictions each restricted record carries (roadmap 1.3). Written only by the persistence layer, in the
+    /// transaction of the save that changes them; read through <c>WhereVisibleTo</c>, never to show.
+    /// </summary>
+    IQueryable<RestrictedRecord> RestrictedRecords { get; }
+
+    /// <summary>Who qualifies to see a restricted record through their part in it (roadmap 1.3). Written by the persistence layer.</summary>
+    IQueryable<RecordAccessGrant> RecordAccessGrants { get; }
+
     DbSet<PicklistItem> PicklistItems { get; }
     DbSet<PicklistSetting> PicklistSettings { get; }
 
     /// <summary>Detaches an entity from the change tracker (used for concurrency retry scenarios).</summary>
     void Detach<TEntity>(TEntity entity) where TEntity : class;
+
+    /// <summary>
+    /// Whether a row this context was adding when its save failed is in the database now: another writer added it
+    /// first (two first deliveries of one record at once). A failed save writes nothing, so a row found is the other
+    /// writer's. A read-model sync asks, rather than read it off the failure, because the failure does not say
+    /// reliably which row it was about: a provider that sends a save as one batch (PostgreSQL) names every row of the
+    /// batch when it carried more than one command. False for a row that was not being added.
+    /// </summary>
+    /// <remarks>
+    /// The default answers false, for a context that cannot tell (the in-memory test contexts). A sync on such a
+    /// context never retries a key conflict: it throws it, and the event is left to the outbox's later delivery. So a
+    /// context that projections run on in production must implement this, as <c>AppDbContext</c> does.
+    /// </remarks>
+    Task<bool> AddedRowIsInDatabaseAsync(object row, CancellationToken cancellationToken) => Task.FromResult(false);
 
     /// <summary>
     /// Lets the next save change children of an incident that is waiting for review (roadmap 1.1), without

@@ -4,7 +4,7 @@
 // CitationList.razor does, and each row opens the citation (Documents/specs/web-citations.md, "List").
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Search, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
@@ -43,9 +43,6 @@ const burstGapMs = 2_000;
 /** The description as searched: trimmed, as the server trims it, and none when blank. */
 const searchText = (text: string) => text.trim() || undefined;
 
-/** The classic create page, until the React one (spec PR 6). */
-const classicCreate = '/citations/create';
-
 export function CitationListScreen({ params }: { params: CitationListParams }) {
   const navigate = useNavigate({ from: '/citations' });
   const user = useCurrentUser();
@@ -78,11 +75,10 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     });
 
   const bindings = useShortcuts({
-    new: canCreate ? () => window.location.assign(classicCreate) : undefined,
+    new: canCreate ? () => void navigate({ to: '/citations/new', search: {} }) : undefined,
   });
 
   const clock = settings?.timeDisplayFormat ?? '24h';
-  const correction = params.issued === 'correction';
   const columns: DataColumn<Citation>[] = [
     {
       id: 'recordNumber',
@@ -134,8 +130,8 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
       cell: (c) => (
         <>
           <StatusBadge status={c.isIssued ? 'Issued' : 'Pending'} />
-          {/* The DTO does not say which issued citations lack an element; the filter does (spec, API gaps). */}
-          {correction && c.isIssued && <span className={styles.flag}>Needs correction</span>}
+          {/* An issued citation that lacks something a citation must carry (#382), on every row, not only filtered. */}
+          {c.needsCorrection && <span className={styles.flag}>Needs correction</span>}
         </>
       ),
     },
@@ -163,10 +159,10 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
         meta={total !== undefined ? `${total.toLocaleString()} citation records` : 'Citation records'}
         actions={
           canCreate && (
-            <a className={styles.primaryLink} href={classicCreate}>
+            <Link className={styles.primaryLink} to="/citations/new" search={{}}>
               New citation
               {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </a>
+            </Link>
           )
         }
       />
@@ -264,7 +260,11 @@ function Filters({
     const timer = window.setTimeout(() => {
       const now = Date.now();
       setAsked({ d, byPause: true, at: now });
-      onApply({ issued: params.issued, from: params.from, to: params.to }, d, asked.byPause && now - asked.at < burstGapMs);
+      onApply(
+        { issued: params.issued, from: params.from, to: params.to },
+        d,
+        asked.byPause && now - asked.at < burstGapMs,
+      );
     }, typingPauseMs);
     return () => window.clearTimeout(timer);
     // Only the typed text restarts the pause: onApply is a new function on every render of the list.
@@ -313,9 +313,7 @@ function Filters({
         selectedKey={values.issued ?? ''}
         onSelectionChange={(issued) => setValues((v) => ({ ...v, issued: (issued || undefined) as IssuedFilter }))}
         description={
-          values.issued === 'correction'
-            ? 'Issued citations that lack something a citation must carry.'
-            : undefined
+          values.issued === 'correction' ? 'Issued citations that lack something a citation must carry.' : undefined
         }
       />
       <div className={styles.filterActions}>
@@ -330,9 +328,7 @@ function Filters({
           </Button>
         )}
         {applied > 0 && (
-          <span className={styles.muted}>
-            {applied === 1 ? '1 filter applied' : `${applied} filters applied`}
-          </span>
+          <span className={styles.muted}>{applied === 1 ? '1 filter applied' : `${applied} filters applied`}</span>
         )}
       </div>
     </form>

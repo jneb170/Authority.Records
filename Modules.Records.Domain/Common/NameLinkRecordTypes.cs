@@ -36,9 +36,12 @@ public static class NameLinkRecordTypes
     /// <summary>A party (restrained or protected) on a protection order (roadmap 1.18).</summary>
     public const string ProtectionOrderParty = "ProtectionOrderParty";
 
+    /// <summary>The wanted person on a warrant (roadmap 1.16).</summary>
+    public const string WarrantSubject = "WarrantSubject";
+
     /// <summary>The records a reviewer can relink one at a time.</summary>
     public static readonly IReadOnlyList<string> Relinkable =
-        [Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty];
+        [Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty, WarrantSubject];
 
     public static bool IsRelinkable(string? recordType) => recordType is not null && Relinkable.Contains(recordType);
 

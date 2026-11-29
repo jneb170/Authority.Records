@@ -204,7 +204,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | Changes and filing-packet exports only |
 | 1.5 | Session and password hardening | 1 | S | 4 | Partial |
-| 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | SQLite in the demo; SQL Server supported |
+| 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | In progress: the demo runs PostgreSQL since the cutover (PR 6); SQL Server's code and the account import still to remove |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
@@ -220,7 +220,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order, parties, history and HTTP API built; React list, order page, name section, entry and correction, confidential details and history actions built (5b and 5c in draft) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
-| 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Soft delete only |
+| 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register is built; no order changes a record yet |
 | 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
@@ -244,7 +244,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
 | 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
 | 3.1 | Data portability guarantee | 3 | M | 5 | Not built |
-| 3.2 | Legacy import toolkit with reconciliation | 3 | L | 5 | Playbook only |
+| 3.2 | Legacy import toolkit with reconciliation | 3 | L | 5 | Specified (`Documents/specs/3.2-legacy-import.md`); nothing built |
 | 3.3 | Expunction that reaches every copy, with a compliance certificate | 3 | M | 5 | Needs 1.20; shared copies need 4.10 |
 | 3.4 | Release and redaction workbench with Texas exemption library | 3 | L | 5 | Needs 1.19 |
 | 3.5 | AI narrative drafting with provenance and disclosure | 3 | L | 5 | Not built |
@@ -373,7 +373,7 @@ audit trail with who and when.
 
 ### 1.2 NIBRS completion
 
-Effort L · Value 5 · Status: offenses, victims and offenders in #181; in progress under `Documents/specs/1.2-nibrs-completion.md`: the Administrative Segment's back end built (ORI setting, incident number and date rules, cargo theft answered on the incident page, exceptional clearance with the case closure "Cleared by exceptional means"; the clearance screens come in the item's PR 7); the arrestee segment and Group B arrest reports' back end built (NIBRS fields on arrests and citations, the "report as arrestee" link flag, apprehensions, the arrest type setting, clearance by arrest, 071; their screens come in PR 8); the Texas addendum's back end built (Texas rules on segments 1 to 7, family violence, sexual assault lines; drug seizure waits for 1.10N); report status and resubmission's back end built (#359: acceptance and deletion recorded by hand, the tracker, the work queue); the HTTP API's incident routes and work queue built (PR 6a; the arrest and citation routes and the segment writes are PR 6b) · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
+Effort L · Value 5 · Status: offenses, victims and offenders in #181; in progress under `Documents/specs/1.2-nibrs-completion.md`: the Administrative Segment's back end built (ORI setting, incident number and date rules, cargo theft answered on the incident page, exceptional clearance with the case closure "Cleared by exceptional means", set, changed or removed on the incident page and chosen in the case's closure dialogs (PR 7a)); the arrestee segment and Group B arrest reports' back end built (NIBRS fields on arrests and citations, the "report as arrestee" link flag, apprehensions, the arrest type setting, clearance by arrest, 071; the incident page's Arrestees panel in PR 7b, and the arrest and citation pages' NIBRS section with their seeded demo data in PR 8); the Texas addendum built (Texas rules on segments 1 to 7, family violence, sexual assault lines, and their panels on the incident page, PR 7b; drug seizure waits for 1.10N); report status and resubmission built (#359: acceptance and deletion recorded by hand, the tracker, the work queue; the incident page's report status panel records them, PR 7a); the HTTP API built (PR 6a: the incident routes and the work queue; PR 6b: the arrest and citation routes and the offense, victim and offender writes) · Depends on: builds on #181, #126; before go-live, #134; later stage with #183
 
 **Why.** Texas agencies must report NIBRS, and RFPs ask for a certified state submission.
 
@@ -397,7 +397,7 @@ it for resubmission.
 
 ### 1.3 Permissions model
 
-Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; modules can be switched off per agency, and every list and related-record query shows only the record types the user can read; the agency structure (units and divisions, shifts, dated assignments), modules limited to units and each record's owning unit are built (API only); scope and restrictions not built (being built in the 2026-11 sprint: `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
+Effort L · Value 5 · Status: a fixed permission catalogue checked on every request and on the pages and links that narrow access, held through flat roles whose permissions each agency can change (migration steps 2 and 4), with the Command and Analyst defaults added; modules can be switched off per agency, and every list and related-record query shows only the record types the user can read; the agency structure (units and divisions, shifts, dated assignments), modules limited to units and each record's owning unit are built (API only); deleted records are seen only by who may restore them, and a record with a juvenile subject only by a holder of `restricted.juvenile` or someone who took part in it (computed in the save, enforced in the queries); Sensitive and Internal restrictions, the access list, juvenile-only names, access rows for restricted opens, scopes, the full default roles and separation of duties not built (see the Progress list in `Documents/specs/1.3-permissions-remaining.md`) · Depends on: builds on decision D5; later stage with 1.12
 
 **Why.** The CJIS Security Policy requires least privilege, and any agency larger than a
 handful of officers needs to keep juvenile, sealed, sensitive and internal affairs records
@@ -525,7 +525,7 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow); the account import from `auth.db` at the cutover (`LegacyAuthImport`). Still to do: SQLite in the demo; SQL Server supported; two SQLite-only branches in `AppDbContext` and `SqliteRecordNumberRepair` · Depends on: builds on decision D2
+Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow); the account import from `auth.db` at the cutover (`LegacyAuthImport`); the cutover (PR 6): one PostgreSQL migration set per context, the image, the local demo and the accessibility crawl on PostgreSQL, SQL Server refused. Still to do: SQL Server's code and package (PR 7), the SQLite leftovers in `AppDbContext` and the deploy script, and the account import (PR 8) · Depends on: builds on decision D2
 
 **Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
 Progress checklist, and the decisions taken.
@@ -745,7 +745,7 @@ Effort L · Value 5 · Status: not built · Depends on: builds on 1.2; before go
 
 ### 1.16 Warrants
 
-Effort L · Value 4 · Status: specified in `Documents/specs/1.16-warrants.md`; to be built in the 2026-11 sprint · Depends on: builds on #180; before go-live, 1.3; later stage with 1.9
+Effort L · Value 4 · Status: specified in `Documents/specs/1.16-warrants.md`; the warrant record (PR 2) and its history, worklists and demo data (PR 3) built in the application layer; its HTTP API and React screens to come in the 2026-11 sprint · Depends on: builds on #180; before go-live, 1.3; later stage with 1.9
 
 **Scope.** Local warrant file: type, issuing court and judge, charges, bond, the wanted
 person, service attempts, served or recalled, and the person's warrant status on their name
@@ -794,7 +794,7 @@ reason for each redaction, and see every request approaching its deadline.
 
 ### 1.20 Sealing, nondisclosure and expunction
 
-Effort L · Value 5 · Status: soft delete only · Depends on: before go-live, 1.3
+Effort L · Value 5 · Status: specified (`Documents/specs/3.3-sealing-and-expunction.md`, with 3.3); the court order register is built (orders logged, scoped and confirmed by a second person; no order changes a record yet, so removal is still soft delete only) · Depends on: before go-live, 1.3
 
 **Why.** An expunction order (Code Crim. Proc. ch. 55A) requires the agency to return or
 destroy the records and delete index references. Soft delete does not do that, and the
@@ -991,7 +991,7 @@ re-imports it into an empty instance with every record and link intact.
 
 ### 3.2 Legacy import toolkit with reconciliation
 
-Effort L · Value 5 · Depends on: builds on 3.1; later stage with 1.9, 1.10
+Effort L · Value 5 · Status: specified in `Documents/specs/3.2-legacy-import.md` (see its Progress checklist); nothing built · Depends on: builds on 3.1; later stage with 1.9, 1.10; before an agency loads real records, 1.3's record restrictions (juvenile, sealed and sensitive records are held out of every load until then)
 
 **Why.** Data migration is the most common reason RMS replacements fail. The playbook in
 `.claude/skills/production-operations/references/legacy-data-import.md` already describes
@@ -1007,7 +1007,7 @@ match the source, and rerunning it does not create duplicates.
 
 ### 3.3 Expunction that reaches every copy
 
-Effort M (after 1.20) · Value 5 · Depends on: 1.20; 4.10 for the second stage only
+Effort M (after 1.20) · Value 5 · Status: specified with 1.20 (`Documents/specs/3.3-sealing-and-expunction.md`); the store catalog and the test that every table is classified are built; the certificate and the reach test suite are not · Depends on: 1.20; 4.10 for the second stage only
 
 **Why.** Mark43 only added report expungement in August 2026. Few products can show that an
 order reached every copy, including copies shared with other agencies.

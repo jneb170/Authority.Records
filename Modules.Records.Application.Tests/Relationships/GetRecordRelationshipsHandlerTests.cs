@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Tests.ReadModels;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -35,8 +36,8 @@ public sealed class GetRecordRelationshipsHandlerTests
         db.NameReadModels.Add(CreateName(nameId, 3001, jurisdictionId, "Mills", "Casey"));
         db.ArrestReadModels.Add(CreateArrest(arrestId, 2001, jurisdictionId, agencyId, nameId, "AR-2001"));
         db.CitationReadModels.Add(CreateCitation(citationId, 4001, jurisdictionId, agencyId, "Noise violation", "CT-4001"));
-        db.IncidentArrestLinkReadModels.Add(IncidentArrestLinkReadModel.Create(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", arrestId, DateTime.UtcNow));
-        db.IncidentCitationLinkReadModels.Add(IncidentCitationLinkReadModel.Create(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", citationId, DateTime.UtcNow));
+        db.IncidentArrestLinkReadModels.Add(ReadModelRows.IncidentArrestLink(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", arrestId, DateTime.UtcNow));
+        db.IncidentCitationLinkReadModels.Add(ReadModelRows.IncidentCitationLink(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", citationId, DateTime.UtcNow));
         await db.SaveChangesAsync(CancellationToken.None);
 
         var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
@@ -69,8 +70,8 @@ public sealed class GetRecordRelationshipsHandlerTests
         db.IncidentReadModels.Add(CreateIncident(incidentId, 1001, jurisdictionId, agencyId, locationId, "INC-1001", "Burglary"));
         db.ArrestReadModels.Add(CreateArrest(arrestId, 2001, jurisdictionId, agencyId, null, "AR-2001"));
         db.CitationReadModels.Add(CreateCitation(citationId, 4001, jurisdictionId, agencyId, "Noise violation", "CT-4001"));
-        db.IncidentArrestLinkReadModels.Add(IncidentArrestLinkReadModel.Create(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", arrestId, DateTime.UtcNow));
-        db.IncidentCitationLinkReadModels.Add(IncidentCitationLinkReadModel.Create(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", citationId, DateTime.UtcNow));
+        db.IncidentArrestLinkReadModels.Add(ReadModelRows.IncidentArrestLink(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", arrestId, DateTime.UtcNow));
+        db.IncidentCitationLinkReadModels.Add(ReadModelRows.IncidentCitationLink(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", citationId, DateTime.UtcNow));
         await db.SaveChangesAsync(CancellationToken.None);
 
         db.Access = RecordAccess.For(agencyId, Guid.Empty, p => p is not (Permissions.ArrestRead or Permissions.LocationRead));
@@ -120,7 +121,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         db.IncidentReadModels.Add(CreateIncident(linkedIncidentId, 1002, jurisdictionId, agencyId, null, "INC-1002", "Trespassing"));
         db.NameReadModels.Add(CreateName(nameId, 3001, jurisdictionId, "Smith", "John"));
         db.ArrestReadModels.Add(CreateArrest(arrestId, 2001, jurisdictionId, agencyId, nameId, "AR-2001", primaryIncidentId, locationId));
-        db.IncidentArrestLinkReadModels.Add(IncidentArrestLinkReadModel.Create(Guid.NewGuid(), jurisdictionId, linkedIncidentId, 1002, "INC-1002", arrestId, DateTime.UtcNow));
+        db.IncidentArrestLinkReadModels.Add(ReadModelRows.IncidentArrestLink(Guid.NewGuid(), jurisdictionId, linkedIncidentId, 1002, "INC-1002", arrestId, DateTime.UtcNow));
         await db.SaveChangesAsync(CancellationToken.None);
 
         var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
@@ -150,7 +151,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         db.LocationReadModels.Add(CreateLocation(locationId, 6001, jurisdictionId, "Intersection"));
         db.IncidentReadModels.Add(CreateIncident(incidentId, 1001, jurisdictionId, agencyId, null, "INC-1001", "Traffic stop"));
         db.CitationReadModels.Add(CreateCitation(citationId, 4001, jurisdictionId, agencyId, "Speeding", "CT-4001", locationId));
-        db.IncidentCitationLinkReadModels.Add(IncidentCitationLinkReadModel.Create(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", citationId, DateTime.UtcNow));
+        db.IncidentCitationLinkReadModels.Add(ReadModelRows.IncidentCitationLink(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", citationId, DateTime.UtcNow));
         await db.SaveChangesAsync(CancellationToken.None);
 
         var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
@@ -357,7 +358,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         string incidentNum,
         string description)
     {
-        var model = IncidentReadModel.Create(
+        var model = ReadModelRows.Incident(
             id,
             recordNumber,
             jurisdictionId,
@@ -391,7 +392,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         Guid? primaryIncidentId = null,
         Guid? locationId = null)
     {
-        var model = ArrestReadModel.Create(
+        var model = ReadModelRows.Arrest(
             id,
             recordNumber,
             jurisdictionId,
@@ -421,7 +422,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         Guid? locationId = null,
         Guid? defendantNameId = null)
     {
-        var model = CitationReadModel.Create(
+        var model = ReadModelRows.Citation(
             id,
             recordNumber,
             jurisdictionId,
@@ -455,7 +456,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         Guid? secondaryLocationId = null,
         Guid? agencyId = null)
     {
-        var model = NameReadModel.Create(
+        var model = ReadModelRows.Name(
             id,
             recordNumber,
             jurisdictionId,
@@ -493,7 +494,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         Guid jurisdictionId,
         string commonPlaceName)
     {
-        return LocationReadModel.Create(
+        return ReadModelRows.Location(
             id,
             recordNumber,
             jurisdictionId,
@@ -558,6 +559,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<AgencyPrintLogo> AgencyPrintLogos => throw new NotImplementedException();
         public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
         public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
+        public DbSet<CourtOrder> CourtOrders => throw new NotImplementedException();
         public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
         public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
         public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
@@ -574,6 +576,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<VehicleStatusEntry> VehicleStatusEntries { get; set; } = null!;
         public DbSet<VehicleReadModel> VehicleReadModels { get; set; } = null!;
         public DbSet<ProtectionOrder> ProtectionOrders { get; set; } = null!;
+        public DbSet<Warrant> Warrants { get; set; } = null!;
         public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
         public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;
         public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
@@ -589,6 +592,8 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel => throw new NotImplementedException();
         public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
         public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
+        public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
+        public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
         public DbSet<PicklistItem> PicklistItems => throw new NotImplementedException();
         public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
         public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();

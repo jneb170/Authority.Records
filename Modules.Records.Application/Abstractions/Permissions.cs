@@ -89,6 +89,23 @@ public static class Permissions
     /// <summary>Delete and restore an order entered in error. Supervisory.</summary>
     public const string ProtectionOrderDelete = "protection-order.delete";
 
+    // Warrants (roadmap 1.16). An agency record whose subject links to the shared name index. Officers and dispatchers
+    // read warrants; entering one from the court's paper is a records task; service is an officer's. Sealed warrants
+    // need their own permission (D21).
+    public const string WarrantRead = "warrant.read";
+    /// <summary>Record a confirmation, a service attempt, a locate or the service of a warrant (D15, D16, D31, D33).</summary>
+    public const string WarrantServe = "warrant.serve";
+    /// <summary>Record that the court recalled or quashed a warrant, at any hour (D23; CCP art. 45A.104(g)).</summary>
+    public const string WarrantRecall = "warrant.recall";
+    /// <summary>Enter and change warrants, every closing entry and the state file entries.</summary>
+    public const string WarrantWrite = "warrant.write";
+    /// <summary>Record a warrant's second-party check and its validations (D17, D18).</summary>
+    public const string WarrantValidate = "warrant.validate";
+    /// <summary>See and seal sealed warrants (D21). Need to know (CJIS AC-6): the Records role only by default.</summary>
+    public const string WarrantConfidential = "warrant.confidential";
+    /// <summary>Delete and restore a warrant entered in error before anything was recorded on it (D25). Supervisory.</summary>
+    public const string WarrantDelete = "warrant.delete";
+
     // What hangs off any record: narratives, people on reports, mugshots, related records, and the
     // dashboard, map and activity feed built from them. A later stage checks the owning record too.
     public const string RecordsRead = "records.read";
@@ -118,12 +135,29 @@ public static class Permissions
     /// <summary>Issue a release copy: the copy leaves the agency and cannot be recalled.</summary>
     public const string ReleaseIssue = "release.issue";
 
+    // Court orders (roadmap 1.20 and 3.3): expunction, nondisclosure and sealing orders the agency received. All four
+    // are restricted access (RolePermissions.RestrictedAccess): knowing that an order exists is itself sensitive.
+    /// <summary>The court order register: the queue and each order with the records in its scope.</summary>
+    public const string CourtOrderRead = "court-order.read";
+    /// <summary>Log an order, correct it, find the records it covers, put it on hold, close it without an effect.</summary>
+    public const string CourtOrderWrite = "court-order.write";
+    /// <summary>Confirm, as a second person, the scope someone else prepared.</summary>
+    public const string CourtOrderConfirm = "court-order.confirm";
+    /// <summary>Carry a confirmed order out; what is removed cannot be brought back.</summary>
+    public const string CourtOrderCarryOut = "court-order.carry-out";
+
     // NIBRS reporting (roadmap 1.2)
     /// <summary>
     /// Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue of reports to resubmit or
     /// delete (1.15 will add sending files). Every record it touches also needs that record's read permission.
     /// </summary>
     public const string NibrsReport = "nibrs.report";
+    // Restricted records (roadmap 1.3, D11, D16): who sees a record carrying a restriction without taking part in it.
+    // Who qualifies through their part in a record (author, contributor, investigator, task assignee) is fixed in code.
+    /// <summary>See juvenile records (Texas: Family Code 58.008): a subject was under the juvenile age at the conduct.</summary>
+    public const string RestrictedJuvenile = "restricted.juvenile";
+    /// <summary>See records marked Sensitive by a person (PR 4c applies the mark).</summary>
+    public const string RestrictedSensitive = "restricted.sensitive";
 
     // Cases (follow-up investigations)
     public const string CaseRead = "case.read";
@@ -191,9 +225,12 @@ public static class Permissions
         PropertyRead, PropertyWrite, PropertyDelete,
         VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
+        WarrantRead, WarrantServe, WarrantRecall, WarrantWrite, WarrantValidate, WarrantConfidential, WarrantDelete,
         RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
+        CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
         NibrsReport,
+        RestrictedJuvenile, RestrictedSensitive,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,

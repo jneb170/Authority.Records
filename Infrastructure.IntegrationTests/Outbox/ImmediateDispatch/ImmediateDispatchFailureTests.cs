@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
 
@@ -61,8 +62,12 @@ public sealed class ImmediateDispatchFailureTests : IDisposable
                 .Where(message => message.AggregateId == incident.Id)
                 .ToListAsync();
 
-            Assert.Single(outboxMessages);
-            Assert.Null(outboxMessages[0].ProcessedOnUtc);
+            // The incident's created event and the notice of its first content version: both stored with the write,
+            // and both left for the outbox processor.
+            Assert.Equal(2, outboxMessages.Count);
+            Assert.Single(outboxMessages, message => message.Type.Contains(nameof(IncidentCreatedDomainEvent)));
+            Assert.Single(outboxMessages, message => message.Type.Contains(nameof(RecordContentChangedDomainEvent<Incident>)));
+            Assert.All(outboxMessages, message => Assert.Null(message.ProcessedOnUtc));
         }
     }
 

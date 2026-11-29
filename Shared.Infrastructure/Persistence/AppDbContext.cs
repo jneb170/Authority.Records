@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -28,14 +29,6 @@ namespace Shared.Infrastructure.Persistence;
 
 public class AppDbContext : DbContext, IApplicationDbContext
 {
-    // RecordNumber values at or above this are treated as legacy random outliers
-    // (from the original SQLite cutover's ABS(RANDOM()) default) rather than real
-    // sequential numbers. Sequential numbers seed at 10000/20000 and increment by 1,
-    // so realistic values stay far below this; ABS(RANDOM()) values are ~64-bit.
-    // Used to keep outliers from poisoning the next sequential value, and by the
-    // one-time repair that renumbers them. See SqliteRecordNumberRepair.
-    internal const long RandomRecordNumberThreshold = 1_000_000_000L;
-
     protected readonly ITenantProvider _tenantProvider;
     protected readonly IDomainEventDispatcher _domainEventDispatcher;
     private readonly ILogger<AppDbContext> _logger;
@@ -106,6 +99,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<VehiclePersonLink> VehiclePersonLinks => Set<VehiclePersonLink>();
     public DbSet<VehicleStatusEntry> VehicleStatusEntries => Set<VehicleStatusEntry>();
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
+    public DbSet<Warrant> Warrants => Set<Warrant>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Narrative> Narratives => Set<Narrative>();
@@ -127,6 +121,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
+    public DbSet<CourtOrder> CourtOrders => Set<CourtOrder>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();
     public DbSet<ReleaseCopyFile> ReleaseCopyFiles => Set<ReleaseCopyFile>();
     public DbSet<NameInvolvement> NameInvolvements => Set<NameInvolvement>();
@@ -145,11 +140,28 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
 
+    // Never AsNoTracking here: these sets are read inside other queries' WHERE, and EF Core applies AsNoTracking found
+    // anywhere in a query to the whole query, so a command's tracked record would stop being saved.
+
+    /// <inheritdoc />
+    public IQueryable<RestrictedRecord> RestrictedRecords => Set<RestrictedRecord>();
+
+    /// <inheritdoc />
+    public IQueryable<RecordAccessGrant> RecordAccessGrants => Set<RecordAccessGrant>();
+
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
 
     public void Detach<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Detached;
+
+    /// <inheritdoc />
+    public async Task<bool> AddedRowIsInDatabaseAsync(object row, CancellationToken cancellationToken)
+    {
+        var entry = Entry(row);
+        // By its key, whatever the query filters: the question is whether the insert can succeed.
+        return entry.State == EntityState.Added && await entry.GetDatabaseValuesAsync(cancellationToken) is not null;
+    }
 
     /// <inheritdoc />
     public void TouchConcurrencyToken(AggregateRoot entity)
@@ -229,7 +241,48 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// The current user's access to the agency's records. A context built without an access provider (design time,
     /// hand-built test contexts) sees every record type of the tenant's agency; the request guard still applies.
     /// </summary>
-    public RecordAccess Access => _recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId());
+    public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
+        .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>());
+
+    // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
+    //
+    // EF Core evaluates all three before every query on a filtered type, whatever the first one answers. So none of them
+    // may ask for the user in system mode: the outbox processor, a hosted service, has no signed-in user to ask for, and
+    // the Blazor user context throws there, which failed every delivery it made of an incident's events.
+
+    /// <summary>True in system mode, or for a user who qualifies for every restriction: the filter then lets every row through.</summary>
+    public bool VisibilityOff => SystemAccess.IsActive || _recordAccess is null || VisibilityAccess().QualifiesForEveryRestriction;
+
+    /// <summary>The restriction bits the current user does not qualify for.</summary>
+    public int VisibilityUnqualified => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().UnqualifiedRestrictions;
+
+    /// <summary>The current user, whose grants let them see a restricted record; <see cref="Guid.Empty"/> takes part in nothing.</summary>
+    public Guid VisibilityUserId => SystemAccess.IsActive || _recordAccess is null ? Guid.Empty : VisibilityAccess().UserId;
+
+    /// <summary>
+    /// The current user's access, or, when it cannot be read (no user in scope, outside system mode), one that qualifies
+    /// for nothing and took part in nothing: such work sees no restricted record (D19, deny), and does not fail.
+    /// </summary>
+    private RecordAccess VisibilityAccess()
+    {
+        try
+        {
+            return _recordAccess!.Current;
+        }
+        catch (InvalidOperationException)
+        {
+            return NoAccess;
+        }
+    }
+
+    private static readonly RecordAccess NoAccess = RecordAccess.For(Guid.Empty, Guid.Empty, static _ => false);
+
+    /// <summary>
+    /// What the saving user may see, for the restriction stamper's contributor grants; null when no user is saving or the
+    /// context has no access provider. Never asked for in a save with no user (a projection the outbox delivers).
+    /// </summary>
+    private RecordAccess? SavingUsersAccess(Guid? userId) =>
+        userId is null || userId == Guid.Empty || _recordAccess is null ? null : VisibilityAccess();
 
     private Guid SafeAgencyId()
     {
@@ -263,6 +316,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _organization = organization;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
+
+    /// <summary>Saves what the restriction stamper added, without the persistence layer's own steps (roadmap 1.3).</summary>
+    internal Task<int> SaveStampsAsync(CancellationToken cancellationToken) => base.SaveChangesAsync(cancellationToken);
 
     public override int SaveChanges()
     {
@@ -307,11 +363,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _reviewFreezeExemption = null;
         await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
 
-        UpdateContentVersions();
+        var contentChanges = UpdateContentVersions();
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
         Guid? tenantId = null;
+        // The outbox rows of this save's events and notices, in the order they are dispatched below.
+        var outboxMessages = new List<OutboxMessage>();
 
         var domainEntities = ChangeTracker.Entries<AggregateRoot>()
             .Where(e =>
@@ -350,7 +408,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
             foreach (var domainEvent in domainEvents)
             {
-                OutboxMessages.Add(new OutboxMessage(domainEvent, tenantId.Value));
+                var outboxMessage = new OutboxMessage(domainEvent, tenantId.Value);
+                OutboxMessages.Add(outboxMessage);
+                outboxMessages.Add(outboxMessage);
 
                 aggregatesById.TryGetValue(domainEvent.AggregateId, out var aggregate);
                 AuditLogReadModels.Add(AuditLogEntryFactory.CreateFromDomainEvent(
@@ -358,16 +418,54 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     tenantId.Value,
                     actorUserId,
                     actorDisplayNames,
-                    ResolveAuditAgencyId(aggregate, actorAgencyId)));
+                    // An event about one agency's records raised by a jurisdiction-wide aggregate names its agency (D35).
+                    domainEvent is IAgencyAuditedDomainEvent agencyEvent
+                        ? agencyEvent.AgencyId
+                        : ResolveAuditAgencyId(aggregate, actorAgencyId)));
             }
+        }
+
+        // Each record given a new content version says so to its read model, through the outbox like a domain event
+        // but not as one: nobody did this, so it writes no audit row. The jurisdiction is the record's own, so a save
+        // with no signed-in user (background work) needs no tenant either.
+        foreach (var (contentChanged, jurisdictionId) in contentChanges)
+        {
+            var outboxMessage = new OutboxMessage(contentChanged, jurisdictionId);
+            OutboxMessages.Add(outboxMessage);
+            outboxMessages.Add(outboxMessage);
         }
 
         // Roadmap 1.4: every change row added in this save, whether built above or added by a handler itself, carries
         // the request it was written in, so its access row and its change rows can be read together.
         var changeRowsAdded = StampChangeRows();
 
-        // EF Core handles the transaction automatically for SaveChangesAsync
-        var result = await base.SaveChangesAsync(cancellationToken);
+        // Roadmap 1.3 (D14): restrictions and access grants are written in the save's own transaction, so no record is
+        // committed visible when it should be restricted. A save that touches none of their inputs needs no transaction
+        // of its own; one inside the caller's transaction joins it.
+        var restrictionsTouched = RecordRestrictionStamper.Collect(this, TryGetCurrentUserId() is not null);
+        var ownTransaction = restrictionsTouched.Any && Database.CurrentTransaction is null
+            ? await Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        int result;
+        try
+        {
+            result = await base.SaveChangesAsync(cancellationToken);
+            // Once the write has happened the caller's token no longer stops it (as for the dispatch below): the
+            // restrictions and the commit complete it.
+            if (restrictionsTouched.Any)
+            {
+                var savingUserId = TryGetCurrentUserId();
+                await RecordRestrictionStamper.ApplyAsync(
+                    this, restrictionsTouched, savingUserId, SavingUsersAccess(savingUserId), base.SaveChangesAsync, CancellationToken.None);
+            }
+            if (ownTransaction is not null)
+                await ownTransaction.CommitAsync(CancellationToken.None);
+        }
+        finally
+        {
+            if (ownTransaction is not null)
+                await ownTransaction.DisposeAsync();
+        }
 
         // A successful command that recorded its change needs no second, access row (D5).
         if (changeRowsAdded)
@@ -379,11 +477,32 @@ public class AppDbContext : DbContext, IApplicationDbContext
             entity.Entity.ClearDomainEvents();
         }
 
-        // Dispatch synchronously for immediate in-process consistency.
-        // Projection handlers are idempotent, so the outbox processor's later
-        // dispatch is a safe no-op.
+        // Dispatch synchronously for immediate in-process consistency, and mark what was delivered, so that the
+        // outbox processor delivers only what this could not. An event can still arrive twice (the process stopped
+        // between the dispatch and the mark, or the processor took the row meanwhile); projection handlers are
+        // idempotent, so that is safe: a record's projection writes its row again from the record as it stands.
+        // The content-version notices go last: a record's projection has then already written the row for the
+        // record's own events, and the notice finds it current (or brings it up to date where no event did).
+        if (contentChanges.Count > 0)
+        {
+            domainEvents.AddRange(contentChanges.Select(change => change.Event));
+            // A save with notices only resolved no tenant above: a failed dispatch then names the records' own
+            // jurisdiction in its log line, not none.
+            tenantId ??= contentChanges[0].JurisdictionId;
+        }
         if (domainEvents.Count > 0)
-            await DispatchCommittedEventsAsync(domainEvents, tenantId);
+        {
+            var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
+            // Only an event delivered in the jurisdiction its outbox row names is marked. The handlers read through
+            // this scope's jurisdiction filter, so a record of another jurisdiction is one they cannot see, and they
+            // leave its row alone without failing: a notice for a record saved from a scope with another tenant, or
+            // with none that can be told. The processor delivers each row in the row's own jurisdiction.
+            var deliveredIn = TryGetCurrentTenantId();
+            await MarkDeliveredAsync(delivered
+                .Select(index => outboxMessages[index])
+                .Where(message => message.JurisdictionId == deliveredIn)
+                .ToList());
+        }
 
         return result;
     }
@@ -415,20 +534,31 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>. The dispatch still awaits its handlers: a
     /// handler ends early only where it observes the token (between database commands; on SQLite a command waiting on a
     /// locked database ends at the provider's command timeout), and a handler's own save starts a dispatch with a
-    /// timeout of its own. When an event fails (a handler error, or the cancelled token), it and the events after it are left to
-    /// the outbox processor rather than dispatched here out of order: a later event's handler may read what the failed
-    /// one should have written (a link projection copies the incident's number from the incident's read model). The
-    /// processor delivers them in <c>OccurredOnUtc</c> order. Nothing is lost: every outbox row was written in the same
-    /// transaction, and none is marked processed here.
+    /// timeout of its own. When an event fails (a handler error, or the cancelled token), it and the events after it
+    /// are left to the outbox processor rather than dispatched here out of order: a handler may count on the events
+    /// before its own having been handled. The processor delivers them in <c>OccurredOnUtc</c> order. Nothing is
+    /// lost: every outbox row was written in the same transaction, and only the rows of the events returned here are
+    /// marked processed (<see cref="MarkDeliveredAsync"/>).
     /// </summary>
-    private async Task DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
+    /// <returns>
+    /// The positions of the events delivered to all their handlers, none of which asked for the outbox's delivery
+    /// (<see cref="DomainEventDelivery.LeaveToOutbox"/>: a handler that could not do all of the event's work in the
+    /// saving user's scope). Such an event is not a failure, and the events after it are still dispatched.
+    /// </returns>
+    private async Task<IReadOnlyList<int>> DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
     {
+        // Projections keep every record's read model, restricted ones included (roadmap 1.3, D19).
+        using var system = SystemAccess.Begin();
+        var delivered = new List<int>(domainEvents.Count);
         for (var i = 0; i < domainEvents.Count; i++)
         {
             try
             {
                 using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
+                using var delivery = DomainEventDelivery.Begin();
                 await _domainEventDispatcher.DispatchAsync(domainEvents[i], timeout.Token);
+                if (!delivery.LeftToOutbox)
+                    delivered.Add(i);
             }
             catch (Exception ex)
             {
@@ -439,8 +569,77 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     tenantId,
                     leftToOutbox.Select(domainEvent => domainEvent.AggregateId).Distinct().ToArray(),
                     leftToOutbox.Select(domainEvent => domainEvent.GetType().Name).Distinct().ToArray());
-                return;
+                return delivered;
             }
+        }
+
+        return delivered;
+    }
+
+    /// <summary>
+    /// Marks the outbox rows of the events the immediate dispatch delivered as processed, so the outbox processor
+    /// delivers only what the dispatch could not: the event it failed on and those after it, an event a handler left
+    /// to the outbox, an event delivered in another jurisdiction's scope than its row names, and every event of a
+    /// save whose process stopped before this point. At-least-once still holds.
+    /// Without the mark the processor delivered every event a second time, minutes late under write load.
+    /// <para>
+    /// One statement, on rows nobody has claimed: a row the processor took in the meantime (it is delivering the
+    /// event, or has delivered it or failed it for good) is left to the processor, and a claim the processor makes
+    /// with the row as it read it before the mark is refused by the new <c>RowVersion</c>. A row the processor tried
+    /// and gave back for a retry is unclaimed, and is marked: this delivery finished what that attempt did not.
+    /// The mark never fails the save, whose write has committed: if it cannot be written, the processor delivers the
+    /// events again, which is harmless.
+    /// </para>
+    /// <para>
+    /// Nothing is marked for a save inside a transaction its caller opened. That save has not committed: its
+    /// handlers, each on a connection of its own, could not see what it wrote and left their rows alone without
+    /// failing, and the mark would commit with it. The processor delivers those events once the caller has committed.
+    /// </para>
+    /// </summary>
+    private async Task MarkDeliveredAsync(IReadOnlyList<OutboxMessage> delivered)
+    {
+        if (delivered.Count == 0)
+            return;
+
+        var ids = delivered.Select(message => message.Id).ToList();
+        try
+        {
+            // The caller's own transaction is still open: see above. (Asked in here, since a context disposed during
+            // the dispatch answers with an exception, and the mark never fails the save.)
+            if (Database.CurrentTransaction is not null)
+                return;
+
+            var processedOnUtc = DateTime.UtcNow;
+            var rowVersion = Guid.NewGuid().ToByteArray();
+            // Not the caller's token: the events are delivered, and this only records that. A token of its own, as
+            // each event's dispatch has, so that a database that does not answer cannot hold the save for longer.
+            using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
+            // The ids go as one array parameter on PostgreSQL. SQLite, the tests' database, takes one parameter per
+            // id and at most about 32,000 of them: a save with more events than that would fail the mark there,
+            // which is caught below, and the processor would deliver them.
+            await OutboxMessages
+                .Where(m => ids.Contains(m.Id)
+                            && m.ProcessedOnUtc == null
+                            && m.ProcessingStartedOnUtc == null
+                            && !m.IsFailedPermanently)
+                .ExecuteUpdateAsync(
+                    set => set
+                        .SetProperty(m => m.ProcessedOnUtc, processedOnUtc)
+                        .SetProperty(m => m.Error, (string?)null)
+                        .SetProperty(m => m.RowVersion, rowVersion),
+                    timeout.Token);
+
+            // The rows were changed past the change tracker: a later read through this context takes them from the
+            // database, not from the copies this save added.
+            foreach (var message in delivered)
+                Entry(message).State = EntityState.Detached;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Could not mark {Count} delivered outbox messages processed; the outbox processor will deliver them again.",
+                delivered.Count);
         }
     }
 
@@ -516,6 +715,23 @@ public class AppDbContext : DbContext, IApplicationDbContext
         return _agencyScope.Value;
     }
 
+    /// <summary>
+    /// The jurisdiction this scope's queries are limited to, or null where there is none to tell (background work
+    /// that set no tenant; a principal with no jurisdiction).
+    /// </summary>
+    private Guid? TryGetCurrentTenantId()
+    {
+        try
+        {
+            var tenantId = CurrentTenantId;
+            return tenantId == Guid.Empty ? null : tenantId;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private Guid? TryGetCurrentUserId()
     {
         try
@@ -564,7 +780,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// SQLite has no IDENTITY columns, so RecordNumber (a SqlServer identity column)
     /// is assigned here for newly added aggregates. Mirrors the SqlServer seeds
     /// (10000 for most aggregates, 20000 for Location, 30000 for Narrative, 40000 for
-    /// PropertyItem, 50000 for Vehicle and for ProtectionOrder) and increments by one, keeping
+    /// PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant) and increments by one, keeping
     /// the short, sequential, URL-friendly numbers users expect. No-op on SqlServer.
     /// </summary>
     private void AssignSqliteRecordNumbers()
@@ -581,6 +797,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<PropertyItem>(seed: 40000);
         AssignSqliteRecordNumbers<Vehicle>(seed: 50000);
         AssignSqliteRecordNumbers<ProtectionOrder>(seed: 50000);
+        AssignSqliteRecordNumbers<Warrant>(seed: 60000);
     }
 
     private void AssignSqliteRecordNumbers<T>(long seed) where T : class
@@ -593,12 +810,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
         if (added.Count == 0)
             return;
 
-        // Highest existing sequential number for this entity, ignoring soft-delete /
-        // tenant filters (RecordNumber is unique table-wide) and ignoring any legacy
-        // random outliers so they don't inflate the next value.
+        // Highest existing number for this entity, ignoring soft-delete / tenant filters
+        // (RecordNumber is unique table-wide).
         var max = Set<T>()
             .IgnoreQueryFilters()
-            .Where(x => EF.Property<long>(x, "RecordNumber") < RandomRecordNumberThreshold)
             .Select(x => (long?)EF.Property<long>(x, "RecordNumber"))
             .Max() ?? (seed - 1);
 
@@ -622,9 +837,14 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// records, so neither moves it. What a save keeps in other tables (owned NIBRS segments, links, snapshots,
     /// profile items) does not move it here; a save handler that changes such a thing with the record calls
     /// <c>MarkContentChanged</c> itself.
+    /// <para>Returns a notice for each record of a type whose read model carries the version its content was copied
+    /// with (<see cref="ContentChangedNotice"/>) that this save gives a new version, whoever moved it: this method, or
+    /// a handler's own <c>MarkContentChanged</c>. The record's projection writes its row again on it, so the row never
+    /// keeps an older version than its record (which would refuse every save made from it).</para>
     /// </summary>
-    private void UpdateContentVersions()
+    private List<(IDomainEvent Event, Guid JurisdictionId)> UpdateContentVersions()
     {
+        var notices = new List<(IDomainEvent Event, Guid JurisdictionId)>();
         foreach (var entry in ChangeTracker.Entries())
         {
             if (entry.Entity is not IContentVersioned record || entry.Metadata.IsOwned())
@@ -638,8 +858,32 @@ public class AppDbContext : DbContext, IApplicationDbContext
                       && !record.IsSavedSeparately(p.Metadata.Name));
             if (changed)
                 record.MarkContentChanged();
+
+            // A new record, a version this method just moved, or one a handler moved itself before the save.
+            var moved = entry.State == EntityState.Added
+                || changed
+                || (entry.State == EntityState.Modified && entry.Property(nameof(IContentVersioned.ContentVersion)).IsModified);
+            if (moved && ContentChangedNotice(entry.Entity) is { } notice)
+                notices.Add(notice);
         }
+        return notices;
     }
+
+    /// <summary>
+    /// The notice for a record whose read model carries its content version: names, incidents, arrests, citations,
+    /// locations and narratives. Null for every other versioned record, whose answers take the version from the
+    /// record itself (<c>RecordVersionBehavior</c>).
+    /// </summary>
+    private static (IDomainEvent Event, Guid JurisdictionId)? ContentChangedNotice(object record) => record switch
+    {
+        Incident incident => (new RecordContentChangedDomainEvent<Incident>(incident.Id), incident.JurisdictionId),
+        Name name => (new RecordContentChangedDomainEvent<Name>(name.Id), name.JurisdictionId),
+        Arrest arrest => (new RecordContentChangedDomainEvent<Arrest>(arrest.Id), arrest.JurisdictionId),
+        Citation citation => (new RecordContentChangedDomainEvent<Citation>(citation.Id), citation.JurisdictionId),
+        Location location => (new RecordContentChangedDomainEvent<Location>(location.Id), location.JurisdictionId),
+        Narrative narrative => (new RecordContentChangedDomainEvent<Narrative>(narrative.Id), narrative.JurisdictionId),
+        _ => null,
+    };
 
     private void UpdateRowVersions()
     {
@@ -669,6 +913,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ApplyGlobalFilters(modelBuilder);
 
         ApplyJurisdictionConfiguration(modelBuilder);
+
+        ApplyVisibilityFilters(modelBuilder);
 
         // Automatically apply all IEntityTypeConfiguration
         // These should be defined in the same assembly as AppDbContext and
@@ -778,6 +1024,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<PropertyItem>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Vehicle>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
+        modelBuilder.Entity<Warrant>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
         // datetime2 is SQL Server-specific; SQLite stores DateTime as TEXT.
         modelBuilder.Entity<Incident>().Property(x => x.OccurredOn).HasColumnType("TEXT");
@@ -877,6 +1124,27 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     Expression.Lambda(Expression.OrElse(unscoped, agencyMatch), e));
             }
         }
+    }
+
+    /// <summary>
+    /// The Visibility filter (roadmap 1.3, D18): an incident, arrest or citation carrying a restriction the user does not
+    /// qualify for, and that they took no part in, is not found; a case follows its incident. The same test as
+    /// <c>WhereVisibleTo</c> applies on the read models. Off only in system mode (D19).
+    /// </summary>
+    private void ApplyVisibilityFilters(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Incident>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
+            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId));
+        modelBuilder.Entity<Arrest>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
+            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId));
+        modelBuilder.Entity<Citation>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
+            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId));
+        modelBuilder.Entity<Case>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
+            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified) != 0)
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.IncidentId && g.UserId == VisibilityUserId));
     }
 
     private void ApplyJurisdictionConfiguration(ModelBuilder modelBuilder)

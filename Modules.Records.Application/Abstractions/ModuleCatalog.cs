@@ -39,11 +39,14 @@ public static class ModuleCatalog
     public const string Property = "property";
     public const string Vehicles = "vehicles";
     public const string ProtectionOrders = "protection-orders";
+    public const string Warrants = "warrants";
     public const string Records = "records";
+    public const string Restricted = "restricted";
     public const string Reference = "reference";
     public const string Administration = "administration";
     public const string Audit = "audit";
     public const string Release = "release";
+    public const string CourtOrders = "court-orders";
 
     /// <summary>Every module, in the order the administrator sees them.</summary>
     public static readonly IReadOnlyList<ModuleInfo> All =
@@ -53,15 +56,19 @@ public static class ModuleCatalog
         new(Citations, "Citations", ["citation"], Switchable: true, [], "Citations and their printed form."),
         new(Cases, "Cases", ["case"], Switchable: true, [Incidents], "Follow-up investigations on incidents."),
         new(ProtectionOrders, "Protection orders", ["protection-order"], Switchable: true, [], "Protective orders, magistrate's orders for emergency protection and bond conditions protecting a victim."),
+        new(Warrants, "Warrants", ["warrant"], Switchable: true, [], "The warrants the agency holds for service, and the active warrants on a person's name record."),
         new(Names, "Master name index", ["name"], Switchable: false, [], "People and businesses, shared by the agencies of the jurisdiction."),
         new(Locations, "Locations", ["location"], Switchable: false, [], "The location index, shared by the agencies of the jurisdiction."),
         new(Property, "Property index", ["property"], Switchable: false, [], "The property index, shared by the agencies of the jurisdiction."),
         new(Vehicles, "Vehicle index", ["vehicle"], Switchable: false, [], "The vehicle index, shared by the agencies of the jurisdiction."),
         new(Records, "On every record", ["records", "nibrs"], Switchable: false, [], "Narratives, people on reports, mugshots, related records, NIBRS report status, the dashboard and map."),
+        new(Restricted, "Restricted records", ["restricted"], Switchable: false, [], "Who sees juvenile, sensitive and internal records without taking part in them."),
         new(Reference, "Reference data", ["charge", "picklist", "config"], Switchable: false, [], "Charges, picklists and the agency's settings."),
         new(Administration, "Administration", ["admin", "demo"], Switchable: false, [], "Users, roles, settings and reference data."),
         new(Audit, "Audit", ["audit"], Switchable: false, [], "The audit log."),
         new(Release, "Records release", ["release"], Switchable: true, [], "Public information requests, their deadlines and redacted release copies."),
+        // Not switchable: the queue carries statutory dates, and an order's effect never depends on a module being on.
+        new(CourtOrders, "Court orders", ["court-order"], Switchable: false, [], "Expunction, nondisclosure and sealing orders the agency received, the records each covers and what was done."),
     ];
 
     private static readonly IReadOnlyDictionary<string, ModuleInfo> ByKey =

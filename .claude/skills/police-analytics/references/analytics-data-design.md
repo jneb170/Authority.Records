@@ -145,9 +145,12 @@ identity, though aggregate counts can stay. See `modern-policing-practices`.
 
 - Read models live in `Modules.Records.Application/ReadModels` with EF configurations
   in `Shared.Infrastructure/Persistence/Configurations`. They are maintained by
-  handlers reacting to domain events, which are dispatched in process on save and
-  again through the outbox, and by scheduled rebuild services. Handlers must be
-  idempotent.
+  handlers reacting to domain events, which are dispatched in process on save (and
+  through the outbox only when that dispatch did not finish, or a handler left the
+  event to it), and by scheduled rebuild services. An event can still arrive twice, so
+  handlers must be idempotent, and a new handler is listed in
+  `DomainEventHandlerScopeTests` (ARCHITECTURE.md, "Outbox + Synchronous Dual
+  Dispatch").
 - Add analysis projections the same way: a read-model class, a configuration, a
   migration for each provider, a projector handling the relevant events, and a rebuild
   path that regenerates the table from the aggregate tables.

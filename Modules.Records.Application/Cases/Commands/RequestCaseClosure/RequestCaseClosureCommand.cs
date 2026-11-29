@@ -40,12 +40,13 @@ public sealed class RequestCaseClosureHandler(IApplicationDbContext db, ITenantP
         var userId = tenantProvider.GetUserId();
         CaseCommandSupport.EnsureIsInvestigator(caseRecord, userId, "close");
 
+        CaseCommandSupport.EnsureMayChooseClearedByArrest(db, request.Disposition);
         var hasArrest = await CaseCommandSupport.HasLinkedArrestAsync(db, caseRecord, cancellationToken);
         var openTasks = await CaseCommandSupport.CountOpenTasksAsync(db, caseRecord.Id, cancellationToken);
         var openFilings = await Filing.CaseFilingSupport.CountOpenFilingsAsync(db, caseRecord.Id, cancellationToken);
         var clearance = CaseClearance.From(request.ExceptionalClearance);
         if (clearance is not null)
-            await CaseClearance.EnsureDateNotInFutureAsync(db, caseRecord, clearance, cancellationToken);
+            await CaseClearance.EnsureRequestMayBeApprovedAsync(db, caseRecord, clearance, cancellationToken);
 
         var created = caseRecord.RequestClosure(request.Disposition, request.Reason, hasArrest, userId, DateTime.UtcNow, openTasks, openFilings,
             clearance);

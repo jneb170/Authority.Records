@@ -10,16 +10,17 @@ GitHub push (master)
         └── Deploy (SSH) ───────────► Lightsail instance  /opt/authority-records
                                         ├── caddy  :80/:443  Let's Encrypt TLS, HTTP→HTTPS, WebSockets
                                         ├── app    :8080     Blazor Server UI (Modules.Records.UI)
-                                        │     ├── volume app-db       → /data/db       (app.db, auth.db — SQLite)
+                                        │     ├── volume app-db       → /data/db       (SQLite files from before the 1.6D cutover)
                                         │     ├── volume app-keys     → /data/keys     (Data Protection keys)
                                         │     └── volume app-uploads  → /data/uploads  (mugshots; served only via /mugshots/{id})
-                                        └── db     :5432     PostgreSQL 16, reachable from app only (roadmap 1.6D)
+                                        └── db     :5432     PostgreSQL 16: the records and accounts, reachable from app only
                                               └── volume pg-data      → databases authority_app, authority_auth
 ```
 
-Until the 1.6D cutover the app image keeps its records in the SQLite files and the `db`
-container runs empty beside it; from the cutover the image uses PostgreSQL
-(`Documents/specs/1.6D-postgresql.md`). Which of the two an image uses is fixed in the image.
+Since the 1.6D cutover (`Documents/specs/1.6D-postgresql.md`, PR 6) the image keeps its records and accounts in
+PostgreSQL. The SQLite files are the demo as it was before: a rollback to an image from before the cutover uses them,
+and the cutover's first start read `auth.db` once to carry the accounts over. Which of the two an image uses is fixed
+in the image.
 
 | File | Purpose |
 |------|---------|
@@ -183,8 +184,8 @@ Push to `master` (or run **Actions → Build & Deploy (AWS Lightsail) → Run wo
    visitor. If either check fails, the deploy rolls back by itself and the run fails (see
    [Monitoring and rollback](#monitoring-and-rollback)).
 
-On first boot against the empty volume the app applies all SQLite migrations, seeds the
-demo account, and is ready at https://authorityrecords.dev.
+On first boot the app waits for the `db` container, applies the PostgreSQL migrations to
+both empty databases, seeds the demo account, and is ready at https://authorityrecords.dev.
 
 > **First smoke test before DNS is ready:** set `SITE_ADDRESS` to `:80` and browse to
 > `http://<STATIC_IP>`. Switch it back to the real hostnames once DNS resolves and redeploy
@@ -316,8 +317,8 @@ Anything previously set as an Azure App Service *Application setting* goes in
 `/opt/authority-records/app.env` (start from `deploy/aws/app.env.example`). Use `__` for
 nested keys, e.g. `Demo__RateLimit__WindowMinutes=60`. Deploys never overwrite this file.
 
-The database provider and paths are fixed in the image (`DefaultDatabaseProvider=Sqlite`,
-`/data/db/app.db`, `/data/db/auth.db`, `DataProtection__KeysPath=/data/keys`). Do not set
+The database provider and paths are fixed in the image (`DefaultDatabaseProvider=Postgres`,
+with the connection strings in `postgres.env` below, `DataProtection__KeysPath=/data/keys`). Do not set
 `DefaultDatabaseProvider` in `app.env`: `deploy.sh` reads it from the image to decide what
 to snapshot, restore and reset.
 
@@ -360,7 +361,8 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 - **Hide modules from the demo:** `Demo__DisabledModules=arrests,cases` (comma-separated module keys from
   `ModuleCatalog`: `incidents`, `arrests`, `citations`, `cases`). Applied to the demo agency after seeding, on
   every start; removing a key brings the module back with its data. An unknown key, or a core module, stops the
-  start, and a failure to apply it is logged as an error.
+  start, and a failure to apply it is logged as an error. Modules whose screens have not merged yet
+  (`DemoModules.WithoutScreens`: `warrants` until its React screens) are switched off whatever the setting says.
 - **Turn the demo off:** `Demo__Enabled=false`.
 - **Re-seed after visitors have changed the data:** this happens every night (see
   "Nightly reset" under [Monitoring and rollback](#monitoring-and-rollback)). To do it now,
@@ -373,32 +375,27 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
   IP to it.
 - **Manual snapshot** before risky changes:
   `aws lightsail create-instance-snapshot --instance-name authority-records --instance-snapshot-name pre-change-$(Get-Date -Format yyyyMMdd)`
-- **Copy the databases off the box:**
-  ```bash
-  cd /opt/authority-records
-  docker compose stop app
-  docker run --rm -v authority-records_app-db:/db -v "$PWD":/out alpine \
-    tar czf /out/db-backup.tgz -C /db .
-  docker compose start app
-  ```
-  then `scp` `db-backup.tgz` down. (Stopping the app guarantees the SQLite WAL is
-  checkpointed; snapshots of the running instance are crash-consistent, which SQLite
-  recovers from automatically.)
-- **PostgreSQL** (once the app uses it, from the 1.6D cutover): the daily instance
+- **Copy the databases off the box** (PostgreSQL, since the 1.6D cutover): the daily instance
   snapshot includes the `pg-data` volume. A dump of one database, without stopping
   anything: `(umask 077; docker compose exec -T db pg_dump -U postgres -Fc authority_app > app.dump)`
   (and the same for `authority_auth`, whose dump holds every password hash and authenticator
-  key: keep it mode 600 and off shared storage, and delete it when done). This section is rewritten for PostgreSQL by the
-  item's last pull request.
+  key: keep it mode 600 and off shared storage, and delete it when done), then `scp` them down.
+  The runbook's "Restore" section restores one.
+- **The SQLite files from before the cutover** (kept until 1.6D PR 8; `auth.db` holds the
+  pre-cutover password hashes and authenticator keys):
+  `(umask 077; docker run --rm -v authority-records_app-db:/db:ro alpine tar czf - -C /db . > db-backup.tgz)`.
+  The SQLite app no longer writes them, so nothing needs stopping. Keep the file mode 600 and off
+  shared storage, and delete it when done. The runbook's "Back up" covers the keys and the uploads
+  the same way.
 
 ### Scaling
 
 - Vertical: create a larger bundle from a snapshot (`medium_3_0` = 4 GB) and move the static IP.
-- Horizontal scale-out is **not** supported by this topology: SQLite and local mugshot
+- Horizontal scale-out is **not** supported by this topology: the PostgreSQL container and local mugshot
   storage are single-node, and Blazor Server circuits are stateful. Going multi-instance
-  would mean moving to RDS SQL Server (the SQL Server provider is still supported via
-  `DefaultDatabaseProvider=SqlServer` + `ConnectionStrings__DefaultConnection`), S3 for
-  mugshots, a shared Data Protection key store, and an ALB with sticky sessions.
+  would mean a managed PostgreSQL (RDS or Lightsail's own, the same connection strings in
+  `postgres.env`), S3 for mugshots, a shared Data Protection key store, and an ALB with
+  sticky sessions.
 
 ### Security notes
 

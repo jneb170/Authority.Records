@@ -16,6 +16,7 @@ public static partial class PicklistDefaults
     {
         PicklistTypes.ProtectionOrderType,
         PicklistTypes.ProtectionOrderCondition,
+        PicklistTypes.WarrantType,
     };
 
     /// <summary>
@@ -54,7 +55,7 @@ public static partial class PicklistDefaults
                 ("Substituted",    "Substituted service as the court ordered"),
                 ("Other",          "Other"),
             ],
-            _ => []
+            _ => WarrantDefaults(picklistType, state)
         };
 
     private static readonly IReadOnlyList<(string Value, string Label)> GenericOrderTypes =

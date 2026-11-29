@@ -36,6 +36,8 @@ public sealed class StrikeCaseActivityHandler(
         // The agency filter hides another agency's entries, so "not found" also covers "not yours".
         var entry = await db.CaseActivities.FirstOrDefaultAsync(a => a.Id == request.ActivityId, cancellationToken)
                     ?? throw new InvalidOperationException("Activity not found.");
+        // Nor an entry on a case the user may not see (a restriction, D17; a deleted incident, D30): the same answer.
+        await CaseCommandSupport.LoadAsync(db, entry.CaseId, cancellationToken, "Activity not found.");
         var userId = tenantProvider.GetUserId();
 
         var isManager = currentUser.HasPermission(Permissions.CaseSupervise);

@@ -53,6 +53,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => throw new NotImplementedException();
     public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
     public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
+    public DbSet<CourtOrder> CourtOrders => throw new NotImplementedException();
     public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
     public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
     public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
@@ -70,6 +71,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<VehicleStatusEntry> VehicleStatusEntries { get; set; } = null!;
     public DbSet<VehicleReadModel> VehicleReadModels { get; set; } = null!;
     public DbSet<ProtectionOrder> ProtectionOrders { get; set; } = null!;
+    public DbSet<Warrant> Warrants { get; set; } = null!;
     public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
     public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;
     public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
@@ -85,6 +87,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel { get; set; } = null!;
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
     public DbSet<IncidentContributor> IncidentContributors { get; set; } = null!;
+    public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
+    public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
     public DbSet<PicklistItem> PicklistItems { get; set; } = null!;
     public DbSet<PicklistSetting> PicklistSettings => throw new NotImplementedException();
     public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();

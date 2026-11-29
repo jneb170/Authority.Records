@@ -1201,6 +1201,16 @@
             },
             "type": "array"
           },
+          "incidentClearance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseIncidentClearanceDto"
+              }
+            ]
+          },
           "incidentHasLinkedArrest": {
             "type": [
               "null",
@@ -1754,6 +1764,31 @@
           "reason",
           "byUserId",
           "byName"
+        ],
+        "type": "object"
+      },
+      "CaseIncidentClearanceDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "date"
         ],
         "type": "object"
       },
@@ -6712,6 +6747,18 @@
               "boolean"
             ]
           },
+          "clearanceRemoveRefusal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearanceSetRefusal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "clearedByArrest": {
             "default": false,
             "type": "boolean"
@@ -10055,11 +10102,17 @@
         "properties": {
           "arrests": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "citations": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "dateOfBirth": {
             "format": "date-time",
@@ -10077,11 +10130,17 @@
           },
           "filings": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "involvements": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "nameId": {
             "format": "uuid",
@@ -10092,7 +10151,10 @@
           },
           "nibrsSegments": {
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "photos": {
             "format": "int32",
@@ -10108,6 +10170,13 @@
           "recordNumber": {
             "format": "int64",
             "type": "integer"
+          },
+          "warrants": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -11313,6 +11382,10 @@
           },
           "number": {
             "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -11320,9 +11393,126 @@
           "id",
           "number",
           "isReportable",
-          "isPrimary"
+          "isPrimary",
+          "recordNumber"
         ],
         "type": "object"
+      },
+      "NibrsArrestReportDto": {
+        "properties": {
+          "arrestDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "details": {
+            "$ref": "#/components/schemas/NibrsArresteeDetails"
+          },
+          "errorCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsFinding"
+            },
+            "type": "array"
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsLinkedIncidentDto"
+            },
+            "type": "array"
+          },
+          "isPrimary": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NibrsArrestSourceKind"
+          },
+          "notReportedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onceReportedKind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsArrestReportKind"
+              }
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsArrestRecordDto"
+            },
+            "type": "array"
+          },
+          "reportKind": {
+            "$ref": "#/components/schemas/NibrsArrestReportKind"
+          },
+          "reportStatus": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsReportStatusDto"
+              }
+            ]
+          },
+          "suggestions": {
+            "$ref": "#/components/schemas/NibrsArresteeSource"
+          },
+          "transactionNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warningCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "recordId",
+          "details",
+          "suggestions",
+          "reportKind",
+          "onceReportedKind",
+          "notReportedReason",
+          "transactionNumber",
+          "arrestDate",
+          "isPrimary",
+          "records",
+          "incidents",
+          "findings"
+        ],
+        "type": "object"
+      },
+      "NibrsArrestReportKind": {
+        "enum": [
+          "NotReportedYet",
+          "NotReportable",
+          "Arrestee",
+          "GroupB",
+          "WaitingForIncident"
+        ]
       },
       "NibrsArrestSourceKind": {
         "enum": [
@@ -11408,6 +11598,62 @@
         },
         "type": "object"
       },
+      "NibrsArresteeSource": {
+        "properties": {
+          "age": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestOffenseCandidates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "arrestOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ethnicity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "race": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sex": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeOfArrest": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "typeOfArrest",
+          "arrestOffenseCode",
+          "arrestOffenseCandidates",
+          "age",
+          "sex",
+          "race",
+          "ethnicity"
+        ],
+        "type": "object"
+      },
       "NibrsFinding": {
         "properties": {
           "errorNumber": {
@@ -11448,6 +11694,61 @@
           "Error",
           "Warning"
         ]
+      },
+      "NibrsLinkedIncidentDto": {
+        "properties": {
+          "canOpen": {
+            "type": "boolean"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "multipleArresteeIndicator": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportAsArrestee": {
+            "type": "boolean"
+          },
+          "reportsGroupA": {
+            "type": "boolean"
+          },
+          "sequenceLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "canOpen",
+          "incidentId",
+          "incidentNum",
+          "reportAsArrestee",
+          "reportsGroupA",
+          "sequenceLabel",
+          "multipleArresteeIndicator"
+        ],
+        "type": "object"
       },
       "NibrsMappingKind": {
         "type": "integer"
@@ -11490,6 +11791,20 @@
           "GroupA",
           "GroupB"
         ]
+      },
+      "NibrsOffensesAddedResponse": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "added"
+        ],
+        "type": "object"
       },
       "NibrsRelationship": {
         "properties": {
@@ -16317,6 +16632,81 @@
         ],
         "type": "object"
       },
+      "SaveIncidentOffenderRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentOffenderDetails"
+              }
+            ]
+          },
+          "openedNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
+      "SaveIncidentOffenseRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentOffenseDetails"
+              }
+            ]
+          },
+          "offenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "offenseCode",
+          "details"
+        ],
+        "type": "object"
+      },
+      "SaveIncidentVictimRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentVictimDetails"
+              }
+            ]
+          },
+          "openedNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
       "ScreenInCaseRequest": {
         "properties": {
           "investigatorUserId": {
@@ -16481,6 +16871,20 @@
           "date",
           "conditionsConfirmed",
           "reason"
+        ],
+        "type": "object"
+      },
+      "SetLinkReportingRequest": {
+        "properties": {
+          "reportAsArrestee": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "reportAsArrestee"
         ],
         "type": "object"
       },
@@ -19735,6 +20139,185 @@
         ]
       }
     },
+    "/api/v1/arrests/{id}/nibrs": {
+      "get": {
+        "description": "Needs arrest.read. suggestions' age, sex, race and ethnicity are given only to a reader of names. The apprehension's transaction number, arrest date and primary record, and the findings, are given only to a reader who may open every record of the apprehension. reportStatus is a Group B report's, recomputed now (null for an arrestee reported on its incidents); its currentFingerprint goes only to a holder of nibrs.report, and is what POST /nibrs/acceptance sends back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsArrestReportDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The arrest's NIBRS report: its arrestee details and suggestions, how it is reported, its apprehension and the findings",
+        "tags": [
+          "NIBRS"
+        ]
+      },
+      "put": {
+        "description": "Needs arrest.write. The arrest's edit rules apply: free on a draft, your lock afterwards (409); a closed arrest's are not changed. Blank fields take the arrest's suggestions: without name.read nothing from the name index, only the arrest's own record of the person (no ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NibrsArresteeDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace the arrest's NIBRS arrestee details (DE 43, 45 to 52)",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/nibrs/acceptance": {
+      "post": {
+        "description": "Needs nibrs.report and the right to open every record of the apprehension. The report is kept under the apprehension's primary record: any other record, or one not reported as a Group B report now, is a 422. expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency. acceptedOn is not after today; reference is optional (at most 50 characters). Takes no lock.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNibrsAcceptanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that the state accepted the Group B Arrest Report kept under this arrest as shown",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/nibrs/deletion": {
+      "post": {
+        "description": "Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already). deletedOn is not after today. Takes no lock.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNibrsDeletionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that the state deleted the Group B Arrest Report kept under this arrest",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/nibrs/links/{incidentId}": {
+      "put": {
+        "description": "Needs arrest.write and incident.read. The arrest's edit rules apply: free on a draft, your lock afterwards (409); a closed arrest's are not changed. reportAsArrestee is required. An incident that is not linked to the arrest, or that you may not read, is a 404; a voided or archived one is a 422 (incident.link.voided, incident.link.archived, naming the incident), as its links are.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "incidentId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLinkReportingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Say whether the arrest is reported as the linked incident's arrestee, which clears the incident",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
     "/api/v1/arrests/{id}/open": {
       "post": {
         "parameters": [
@@ -22073,6 +22656,185 @@
         ]
       }
     },
+    "/api/v1/citations/{id}/nibrs": {
+      "get": {
+        "description": "Needs citation.read. suggestions' age, sex, race and ethnicity are given only to a reader of names. The apprehension's transaction number, arrest date and primary record, and the findings, are given only to a reader who may open every record of the apprehension. reportStatus is a Group B report's, recomputed now (null for an arrestee reported on its incidents); its currentFingerprint goes only to a holder of nibrs.report, and is what POST /nibrs/acceptance sends back.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsArrestReportDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The citation's NIBRS report: its arrestee details and suggestions, how it is reported, its apprehension and the findings",
+        "tags": [
+          "NIBRS"
+        ]
+      },
+      "put": {
+        "description": "Needs citation.write. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. Blank fields take the citation's suggestions: without name.read nothing from the name index, only the citation's own record of the person (no ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422. typeOfArrest is always S for a citation and must be left blank.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NibrsArresteeDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace the citation's NIBRS arrestee details (DE 45 to 52)",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/nibrs/acceptance": {
+      "post": {
+        "description": "Needs nibrs.report and the right to open every record of the apprehension. The report is kept under the apprehension's primary record: any other record, or one not reported as a Group B report now, is a 422. expectedFingerprint is the reportStatus.currentFingerprint you were shown: a report changed since is a 409 concurrency. acceptedOn is not after today; reference is optional (at most 50 characters). Takes no lock.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNibrsAcceptanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that the state accepted the Group B Arrest Report kept under this citation as shown",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/nibrs/deletion": {
+      "post": {
+        "description": "Needs nibrs.report. For a report the state accepted (422 when it never did, or deleted it already). deletedOn is not after today. Takes no lock.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNibrsDeletionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that the state deleted the Group B Arrest Report kept under this citation",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/nibrs/links/{incidentId}": {
+      "put": {
+        "description": "Needs citation.write and incident.read. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. reportAsArrestee is required. An incident that is not linked to the citation, or that you may not read, is a 404; a voided or archived one is a 422 (incident.link.voided, incident.link.archived, naming the incident), as its links are.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "incidentId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLinkReportingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Say whether the citation is reported as the linked incident's arrestee, which clears the incident",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
     "/api/v1/citations/{id}/restore": {
       "post": {
         "parameters": [
@@ -23307,7 +24069,7 @@
             "description": "OK"
           }
         },
-        "summary": "One incident. A deleted incident still opens, read-only, with isDeleted set",
+        "summary": "One incident. A deleted incident opens, read-only with isDeleted set, only for those who may restore it",
         "tags": [
           "Incidents"
         ]
@@ -23357,7 +24119,7 @@
     },
     "/api/v1/incidents/{id}/actions": {
       "get": {
-        "description": "Each action is { allowed, code, reason }, asked of the action's own command without saving. The code is the one the command would refuse with (record.locked, incident.review.required, forbidden...), action.no-change where it would change nothing, or record.deleted for a deleted incident's actions other than restore. Read it with the incident and after each change.",
+        "description": "Each action is { allowed, code, reason }, asked of the action's own command without saving. The code is the one the command would refuse with (record.locked, incident.review.required, forbidden...), action.no-change where it would change nothing, or record.deleted for a deleted incident's actions other than restore. A deleted incident's actions are 404 for a caller who may not see deleted incidents (incident.delete), as the incident is. Read it with the incident and after each change.",
         "parameters": [
           {
             "in": "path",
@@ -24048,6 +24810,306 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/nibrs/offenders": {
+      "post": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). 201 with the offender's id. nameId links a person of the name index, as for a victim, with the same name.read rule. Refused (422) while the incident has offender 00, nothing known.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentOffenderDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a numbered offender (Offender Segment) to the incident",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/offenders/unknown": {
+      "post": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). 201 with the offender's id. Refused (422) when the incident has offenders already.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record that nothing is known about the offenders: the single offender 00",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/offenders/{offenderId}": {
+      "delete": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). An offender that is not on the incident is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "offenderId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove an offender and every victim's relationship to them",
+        "tags": [
+          "NIBRS"
+        ]
+      },
+      "put": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). As for a victim: blank descriptors refilled from a linked name, the name.read rule for moving the link and openedNameId. An offender that is not on the incident is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "offenderId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveIncidentOffenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace an offender",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/offenses": {
+      "post": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). 201 with the offense's id. offenseCode is a current Group A offense (a Group B, federal-only or duplicate code is a 422); details may leave required fields blank, as the incident's check lists them. At most 10 offenses.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveIncidentOffenseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a NIBRS offense (Offense Segment) to the incident",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/offenses/from-charges": {
+      "post": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). Every other field is left blank; a charge with several candidate codes, a conditional mapping or no Group A code is left for you to classify. added lists the codes added, none when nothing was.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsOffensesAddedResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add an offense for each linked charge that maps to exactly one Group A code not reported yet",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/offenses/{offenseId}": {
+      "delete": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). An offense that is not on the incident is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "offenseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a NIBRS offense, disconnecting its victims",
+        "tags": [
+          "NIBRS"
+        ]
+      },
+      "put": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). Every field is replaced. An offense that is not on the incident is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "offenseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveIncidentOffenseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace a NIBRS offense; a different offenseCode reclassifies it",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/nibrs/texas/family-violence": {
       "put": {
         "description": "Needs incident.write. Texas agencies only: 404 nibrs.texas.unavailable elsewhere. The NIBRS segments' lock rules apply.",
@@ -24196,6 +25258,124 @@
           }
         },
         "summary": "Replace a Texas sexual assault line",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/victims": {
+      "post": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). 201 with the victim's id. victimType (DE 25) is required. offenseCodes must be the incident's offenses and each relationship's offender one of its numbered offenders (422). nameId links a person of the name index (an individual or officer victim only): blank age, sex, race and ethnicity then take the name record's values as of the incident date. Linking a name needs name.read; without it, or for a name not in the index, the answer is a 422.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentVictimDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a victim (Victim Segment) to the incident",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/nibrs/victims/{victimId}": {
+      "delete": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). A victim that is not on the incident is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "victimId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a victim",
+        "tags": [
+          "NIBRS"
+        ]
+      },
+      "put": {
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). Every field is replaced, blank descriptors refilled from a linked name as on adding. Moving the link to another name needs name.read (422); without it a save that keeps the link copies nothing from the name. openedNameId is the nameId you were shown: a link moved to someone else since is a 422 nibrs.name.changed. A victim that is not on the incident is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "victimId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveIncidentVictimRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace a victim",
         "tags": [
           "NIBRS"
         ]

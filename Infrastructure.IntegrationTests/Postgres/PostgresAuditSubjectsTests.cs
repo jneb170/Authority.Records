@@ -56,8 +56,10 @@ public sealed class PostgresAuditSubjectsTests : IDisposable
             ResultCount = subjects.Count,
         };
 
-        var writer = new AppDbContextAuditWriter(
-            new Contexts(database), new AuditDisplayNameCache(), new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+        await using var services = new ServiceCollection()
+            .AddScoped<IApplicationDbContextFactory>(_ => new Contexts(database))
+            .BuildServiceProvider();
+        var writer = new AppDbContextAuditWriter(new AuditDisplayNameCache(), services.GetRequiredService<IServiceScopeFactory>());
         await writer.WriteAsync(entry, CancellationToken.None);
 
         await using var read = database.CreateAppContext();

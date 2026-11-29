@@ -101,6 +101,12 @@ public sealed class RecordNibrsAcceptanceHandler(
     {
         var jurisdictionId = tenant.GetJurisdictionId();
         var source = await NibrsReportCommandSupport.LoadReadableSourceAsync(db, jurisdictionId, request.SourceKind, request.SourceId, reader, cancellationToken);
+
+        // A Group B report is kept under the apprehension's primary record, and whether this record is that one is what
+        // the view withholds from a reader who may not open every record of the apprehension (isPrimary): so such a
+        // reader is refused before "not reported here" could say it.
+        if (request.SourceKind != NibrsReportSourceKind.Incident && !source.OpensEveryRecord)
+            throw NibrsReportCommandSupport.MayNotOpenEveryRecord();
         if (source.Current.Report is not { } report)
         {
             var why = source.Current.NotReported;
@@ -111,10 +117,7 @@ public sealed class RecordNibrsAcceptanceHandler(
         // Recording an acceptance confirms the whole report, and a refusal or a success would tell whoever sent a guessed
         // fingerprint whether the arrestee data it hashes matches: only a reader who may open every record behind it.
         if (!source.OpensEveryRecord)
-        {
-            throw new UnauthorizedAccessException(
-                "To record that the state accepted this report you need to be able to open every arrest and citation it reports.");
-        }
+            throw NibrsReportCommandSupport.MayNotOpenEveryRecord();
 
         var reportType = NibrsReportState.TypeOf(request.SourceKind);
         var settings = await AgencyNibrsSettings.GetAsync(db, source.AgencyId, cancellationToken);
@@ -202,6 +205,10 @@ public sealed class RecordNibrsDeletionHandler(
 /// <summary>The reads the acceptance and deletion commands share.</summary>
 internal static class NibrsReportCommandSupport
 {
+    /// <summary>The refusal of an acceptance by a caller who may not open every arrest and citation the report draws on.</summary>
+    public static UnauthorizedAccessException MayNotOpenEveryRecord() =>
+        new("To record that the state accepted this report you need to be able to open every arrest and citation it reports.");
+
     /// <summary>The source record's agency and record number, and its report as it stands.</summary>
     /// <param name="ReasonDetail">The caller may open whatever the detailed not-reported reason names.</param>
     /// <param name="OpensEveryRecord">The caller may open every arrest and citation the report draws on.</param>
@@ -247,28 +254,31 @@ internal static class NibrsReportCommandSupport
         // The detail can name another record of the apprehension ("reported under Citation CT-...") or say a linked
         // incident reports it as an arrestee, so it is given only to a caller who may open both (specification, "What
         // each view shows to whom"). A Group B report is the primary record's own data, which the caller can read.
+        // Recording an acceptance confirms the report, which is the primary record's data, and its answer says whether
+        // this record is the primary: only for a caller who may open every record of the apprehension.
         var opensApprehension = classified is null || NibrsArresteeViews.CanOpen(classified.Apprehension, reader);
         return new Source(agencyId, recordNumber, current,
             ReasonDetail: opensApprehension && reader.HasPermission(Permissions.IncidentRead),
-            OpensEveryRecord: true);
+            OpensEveryRecord: opensApprehension);
     }
 
     /// <summary>
-    /// Refuses a source the caller may not read. A deleted source is not returned by the soft-delete filter, and its
-    /// report is exactly the one the state must be asked to delete, so the source is read through every other filter
-    /// and <c>WhereVisibleTo</c>, ignoring only the soft-delete one: a deleted record is allowed exactly when the caller
-    /// could read it were it not deleted, including any record restriction <c>WhereVisibleTo</c> applies (roadmap 1.3).
+    /// Refuses a source the caller may not read. A deleted source's report is exactly the one the state must be asked to
+    /// delete, and that duty is <c>nibrs.report</c>'s, not the duty of whoever may restore the record (roadmap 1.3, D30,
+    /// the ruling of 2026-11-29). So a deleted record is allowed exactly when the caller could read it were it not
+    /// deleted: the agency, the source type's read permission and any record restriction still apply
+    /// (<c>WhereReadableDeletedOrNot</c>). Nothing of the deleted record is read back.
     /// </summary>
     public static async Task EnsureSourceReadableOrDeletedAsync(
         IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, NibrsReportSourceKind kind, Guid id, CancellationToken cancellationToken)
     {
         var readable = kind switch
         {
-            NibrsReportSourceKind.Incident => await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+            NibrsReportSourceKind.Incident => await db.Incidents.WhereReadableDeletedOrNot(access)
                 .AnyAsync(i => i.Id == id && i.JurisdictionId == jurisdictionId, cancellationToken),
-            NibrsReportSourceKind.Arrest => await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+            NibrsReportSourceKind.Arrest => await db.Arrests.WhereReadableDeletedOrNot(access)
                 .AnyAsync(a => a.Id == id && a.JurisdictionId == jurisdictionId, cancellationToken),
-            _ => await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+            _ => await db.Citations.WhereReadableDeletedOrNot(access)
                 .AnyAsync(c => c.Id == id && c.JurisdictionId == jurisdictionId, cancellationToken),
         };
         if (!readable)

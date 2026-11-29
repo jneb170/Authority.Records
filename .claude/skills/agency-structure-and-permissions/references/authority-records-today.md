@@ -46,7 +46,10 @@ any record (narratives, people on reports, mugshots, related records, dashboard 
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
 logged in the output log, `RecordOutput`), `records.pseudonym` for recording a victim's pseudonym on an incident (1.19, core), `release.read`, `release.write`,
 `release.prepare` and `release.issue` for the records request log and release copies (1.19, module `release`; Records holds all four,
-Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `case.read`,
+Supervisor and Admin read and log, Command reads; prepare and issue are restricted access), `court-order.read`,
+`court-order.write`, `court-order.confirm` and `court-order.carry-out` for the court order register (1.20 and 3.3, core
+module `court-orders`; Records holds all four and nobody else does, the administrator included: all four are
+restricted access, because the register names people a court has ordered the agency to forget or to shield), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `demo.test-data`, `super.audit-read` and `super.jurisdictions` for the Super role, and
@@ -83,13 +86,14 @@ still Identity roles, the same in every agency they belong to) and scope.
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
-locations, records, reference data, administration and audit are core. Protection orders (`protection-orders`, roadmap 1.18) can be switched off too: `protection-order.read` is in every role's reads, `.serve` with the writes, `.write` for supervisors and records, `.confidential` (the protected people's addresses and places) for records only, `.delete` with supervision; a role an agency edited gets none of them, since they guard nothing it could already do. A switched-off module is an `AgencyModule`
+locations, records, reference data, administration and audit are core. Protection orders (`protection-orders`, roadmap 1.18) can be switched off too: `protection-order.read` is in every role's reads, `.serve` with the writes, `.write` for supervisors and records, `.confidential` (the protected people's addresses and places) for records only, `.delete` with supervision; a role an agency edited gets none of them, since they guard nothing it could already do. Warrants (`warrants`, roadmap 1.16) likewise: `warrant.read` in every role's reads, `.serve` with the writes, `.recall` for dispatchers, records, supervisors and admins, `.write` and `.validate` for records, supervisors and admins, `.confidential` (sealed warrants) for records only, `.delete` with supervision. A switched-off module is an `AgencyModule`
 row in `app.db` (`GetAgencyModulesQuery`, `SetAgencyModuleCommand`, `GET`/`PUT /api/v1/modules`, `admin.roles`).
 `IAgencyModules` answers from a per-agency cache that the command clears; `IAgencyRolePermissions.IsGranted` asks it, so
 a module switched off, or one its module depends on (cases needs incidents), takes its permissions from everyone in
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
-demo agency on each start, and a bad key stops the start. A new permission area must join a module:
+demo agency on each start, and a bad key stops the start; `DemoModules.WithoutScreens` (server-built modules whose screens
+have not merged, warrants for now) are off whatever it says. A new permission area must join a module:
 `ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
@@ -110,7 +114,7 @@ units: the `InvestigativeUnit` picklist is retired, its items became top-level u
 locations, property) stay jurisdiction-wide; only their links to agency records are filtered (spec D29).
 
 **Restricted-access permissions (1.3, D27, D37).** A permission that opens records or details the rest of the agency
-may not see (`protection-order.confidential` now; `restricted.*`, sealing and release later) goes in
+may not see (`protection-order.confidential` and `warrant.confidential` now; `restricted.*`, sealing and release later) goes in
 `RolePermissions.RestrictedAccess`, deliberately: it is the only exemption `AdminRoleDefaultsTests` allows from "the
 Admin role holds by default every permission another default role holds", Admin never holds it by default, nobody adds
 it to a role without holding it, and giving a user a role that holds it is recorded in the access audit
@@ -140,6 +144,35 @@ page its Linked Incidents section (and an arrest its Primary Incident field); `G
 the name links panel and the relationships page name only the types the user can read when they find none; and a
 record print leaves out and names the section (`NotIncluded`) rather than print "none". Record restrictions and scopes extend
 `RecordAccess` in later slices.
+
+**Deleted records and cross-agency hygiene (1.3 PR 4a).** A deleted record is visible only to a holder of its type's
+delete permission beside its read (`incident.delete`, `arrest.delete`, `citation.delete`, `records.delete` for
+narratives, `name.delete`, `location.delete`, `property.delete` jurisdiction-wide; a case follows its incident; a photo is
+removed for everyone), and is "not found" for anyone else: `RecordAccess.CanSeeDeleted…`, applied by `WhereVisibleTo` and
+`AgencyRecordAccess`, so its narratives, people, charges and related records go with it. `DeletedRecordCatalog` lists
+every soft-deletable entity and `DeletedRecordCatalogTests` fails for a missing one. A report keeps a person whose name
+record was deleted, from its own copy, without that record's number. Only draft arrests and citations can be deleted
+(D31, as incidents); charges link only from the agency's own catalog (D32); a name merge's link counts are the caller's
+agency's, with one audit row per agency whose links moved (D35). `ParentIdQueryGuardTests` sends every query that takes a
+parent id with another agency's ids and expects nothing back; a new one is covered automatically. Two rulings: a NIBRS
+report state outlives its deleted source in the NIBRS queue, and its deletion at the state is recorded by whoever could
+read the source were it not deleted (D42, `WhereReadableDeletedOrNot`); a deleted record's actions are not found for a
+reader who may not see it (D43).
+
+**Record restrictions (1.3 PR 4b, first part).** A record with a juvenile subject is restricted in the save that makes
+it so (`RecordRestrictionStamper`, in the save's transaction), and from then on is visible only to a holder of
+`restricted.juvenile` or to a user with a grant on it (its author, a contributor who could see it at the time, the
+case's investigator, an open task's assignee); anyone else gets "not found". Enforced by the `Visibility` global filter
+on incidents, arrests, citations and cases, and by the same test inside `WhereVisibleTo` for their read models,
+involvements and NIBRS report states, so a new aggregate query is covered without doing anything, and a new read-model
+query is covered by calling `WhereVisibleTo` as before. Work for the system (event dispatch, the outbox, the rebuild,
+the seeder) runs inside `SystemAccess.Begin()`; never show a user anything read inside it. Default holders: Command
+and Supervisor (`restricted.juvenile` and `restricted.sensitive`), Records (`restricted.juvenile`); Admin holds
+neither, so an administrator sees a juvenile record only where they took part. Not built yet: Sensitive and Internal
+applied by a person, the access list, juvenile-only names, audit-viewer redaction, scopes, and an access row of its own
+for each open of a restricted record. When a new feature reads a record another record points at only to decide
+something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not
+say a hidden record exists, as the incident close check does.
 
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any
 signed-in user can reach any page that does not narrow it. Pages narrow with

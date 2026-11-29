@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Queries.GetMapMarkers;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Tests.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -190,7 +191,7 @@ public sealed class GetMapMarkersHandlerTests
     }
 
     private static LocationReadModel CreateLocation(Guid id, Guid jurisdictionId, string? coordinates) =>
-        LocationReadModel.Create(
+        ReadModelRows.Location(
             id, 6000, jurisdictionId,
             "100", null, "Main St", null, null, "Springfield",
             null, null, "12345", null,
@@ -201,7 +202,7 @@ public sealed class GetMapMarkersHandlerTests
     private static IncidentReadModel CreateIncident(
         Guid id, long recordNumber, Guid jurisdictionId, Guid agencyId, Guid locationId)
     {
-        var model = IncidentReadModel.Create(
+        var model = ReadModelRows.Incident(
             id, recordNumber, jurisdictionId, agencyId,
             new IncidentDetails { IncidentNum = $"INC-{recordNumber}", LocalNum = string.Empty, Description = "Test", CFSNum = string.Empty },
             RecordStatus.Open,
@@ -214,7 +215,7 @@ public sealed class GetMapMarkersHandlerTests
     private static ArrestReadModel CreateArrest(
         Guid id, long recordNumber, Guid jurisdictionId, Guid agencyId, Guid locationId, DateTime? arrestedAt = null)
     {
-        var model = ArrestReadModel.Create(
+        var model = ReadModelRows.Arrest(
             id, recordNumber, jurisdictionId, agencyId,
             null, arrestedAt ?? DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(),
             $"AR-{recordNumber}");
@@ -225,7 +226,7 @@ public sealed class GetMapMarkersHandlerTests
     private static CitationReadModel CreateCitation(
         Guid id, long recordNumber, Guid jurisdictionId, Guid agencyId, Guid locationId, DateTime? issueDate = null)
     {
-        var model = CitationReadModel.Create(
+        var model = ReadModelRows.Citation(
             id, recordNumber, jurisdictionId, agencyId,
             "Test violation", issueDate ?? DateTime.UtcNow, DateTime.UtcNow, Guid.NewGuid(),
             $"CT-{recordNumber}");
@@ -274,6 +275,7 @@ public sealed class GetMapMarkersHandlerTests
         public DbSet<VehicleStatusEntry> VehicleStatusEntries => throw new NotImplementedException();
         public DbSet<VehicleReadModel> VehicleReadModels => throw new NotImplementedException();
         public DbSet<ProtectionOrder> ProtectionOrders => throw new NotImplementedException();
+        public DbSet<Warrant> Warrants => throw new NotImplementedException();
         public DbSet<PropertyInvolvement> PropertyInvolvements => throw new NotImplementedException();
         public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers => throw new NotImplementedException();
         public DbSet<PropertyItemReadModel> PropertyItemReadModels => throw new NotImplementedException();
@@ -300,6 +302,7 @@ public sealed class GetMapMarkersHandlerTests
         public DbSet<AgencyPrintLogo> AgencyPrintLogos => throw new NotImplementedException();
         public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
         public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
+        public DbSet<CourtOrder> CourtOrders => throw new NotImplementedException();
         public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
         public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
         public DbSet<CaseReadModel> CaseReadModels => throw new NotImplementedException();
@@ -317,6 +320,8 @@ public sealed class GetMapMarkersHandlerTests
         public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel => throw new NotImplementedException();
         public DbSet<AgencySequenceCounter>         AgencySequenceCounters         => throw new NotImplementedException();
         public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
+        public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
+        public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
         public DbSet<PicklistItem>                  PicklistItems                  => throw new NotImplementedException();
         public DbSet<PicklistSetting>               PicklistSettings               => throw new NotImplementedException();
         public DbSet<NameInvolvement> NameInvolvements => throw new NotImplementedException();

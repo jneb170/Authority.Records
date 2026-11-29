@@ -40,14 +40,17 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
+                @* The case pages need incident.read as well as case.read (a case shows its incident), so the link does too. *@
                 <AuthorizeView Policy="@Permissions.CaseRead" Context="navCasesAuth">
-                    <NavLink class="nav-link" href="cases" @onclick="OnNavClicked" title="Cases">
-                        <i class="bi bi-folder2-open"></i>
-                        <span class="nav-link-label">
-                            <span class="nav-label-full">Cases</span>
-                            <span class="nav-label-short">Cases</span>
-                        </span>
-                    </NavLink>
+                    <AuthorizeView Policy="@Permissions.IncidentRead" Context="navCasesIncidentsAuth">
+                        <NavLink class="nav-link" href="cases" @onclick="OnNavClicked" title="Cases">
+                            <i class="bi bi-folder2-open"></i>
+                            <span class="nav-link-label">
+                                <span class="nav-label-full">Cases</span>
+                                <span class="nav-label-short">Cases</span>
+                            </span>
+                        </NavLink>
+                    </AuthorizeView>
                 </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.ArrestRead" Context="navArrestsAuth">
                     <NavLink class="nav-link" href="arrests" @onclick="OnNavClicked" title="Arrests">

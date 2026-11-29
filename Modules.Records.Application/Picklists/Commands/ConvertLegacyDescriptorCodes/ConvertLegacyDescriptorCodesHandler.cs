@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -69,8 +70,17 @@ public sealed class ConvertLegacyDescriptorCodesHandler : IRequestHandler<Conver
             var history = names.SelectMany(n => n.DescriptorHistory);
 
             // A bulk update bypasses SaveChanges: the converted names get a new content version here (1.25 PR 5), so a
-            // screen holding one from before cannot save the legacy code back over the conversion.
+            // screen holding one from before cannot save the legacy code back over the conversion. No projection runs
+            // for a bulk update, so the read-model rows are changed here too, each before its names (a row is told to
+            // be current by the version its name still has):
+            //  - a row that is current (it carries its name's version) takes the change and the names' new version;
+            //  - a row from before rows stored a version takes the change alone, as it always did;
+            //  - a row that is behind its name is left as it is. Its version already matches nothing, and the new one
+            //    would pass its older content off as current; the projection it is waiting for copies the name whole.
             var version = Guid.NewGuid();
+            IQueryable<NameReadModel> Current(IQueryable<NameReadModel> rows) => rows.Where(r =>
+                r.ContentVersion != Guid.Empty && names.Any(n => n.Id == r.Id && n.ContentVersion == r.ContentVersion));
+            IQueryable<NameReadModel> Unversioned(IQueryable<NameReadModel> rows) => rows.Where(r => r.ContentVersion == Guid.Empty);
             switch (code.PicklistType)
             {
                 case PicklistTypes.Race:
@@ -78,33 +88,42 @@ public sealed class ConvertLegacyDescriptorCodesHandler : IRequestHandler<Conver
                     if (code.Value == LegacyDescriptorCodes.HispanicRace &&
                         ncic.TryGetValue((PicklistTypes.Ethnicity, LegacyDescriptorCodes.HispanicEthnicity), out var hispanic))
                     {
+                        var withoutEthnicity = readModels.Where(n => n.RaceId == oldId && n.EthnicityId == null);
+                        await Current(withoutEthnicity)
+                            .ExecuteUpdateAsync(s => s.SetProperty(n => n.EthnicityId, hispanic).SetProperty(n => n.ContentVersion, version), cancellationToken);
+                        await Unversioned(withoutEthnicity)
+                            .ExecuteUpdateAsync(s => s.SetProperty(n => n.EthnicityId, hispanic), cancellationToken);
                         await names.Where(n => n.RaceId == oldId && n.EthnicityId == null)
                             .ExecuteUpdateAsync(s => s.SetProperty(n => n.EthnicityId, hispanic).SetProperty(n => n.ContentVersion, version), cancellationToken);
-                        await readModels.Where(n => n.RaceId == oldId && n.EthnicityId == null)
-                            .ExecuteUpdateAsync(s => s.SetProperty(n => n.EthnicityId, hispanic), cancellationToken);
                     }
+                    await Current(readModels.Where(n => n.RaceId == oldId))
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.RaceId, replacement).SetProperty(n => n.ContentVersion, version), cancellationToken);
+                    await Unversioned(readModels.Where(n => n.RaceId == oldId))
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.RaceId, replacement), cancellationToken);
                     await names.Where(n => n.RaceId == oldId)
                         .ExecuteUpdateAsync(s => s.SetProperty(n => n.RaceId, replacement).SetProperty(n => n.ContentVersion, version), cancellationToken);
-                    await readModels.Where(n => n.RaceId == oldId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.RaceId, replacement), cancellationToken);
                     break;
 
                 case PicklistTypes.HairColor:
                     changedNames.UnionWith(await names.Where(n => n.HairColorId == oldId).Select(n => n.Id).ToListAsync(cancellationToken));
+                    await Current(readModels.Where(n => n.HairColorId == oldId))
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.HairColorId, replacement).SetProperty(n => n.ContentVersion, version), cancellationToken);
+                    await Unversioned(readModels.Where(n => n.HairColorId == oldId))
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.HairColorId, replacement), cancellationToken);
                     await names.Where(n => n.HairColorId == oldId)
                         .ExecuteUpdateAsync(s => s.SetProperty(n => n.HairColorId, replacement).SetProperty(n => n.ContentVersion, version), cancellationToken);
-                    await readModels.Where(n => n.HairColorId == oldId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.HairColorId, replacement), cancellationToken);
                     await history.Where(e => e.HairColorId == oldId)
                         .ExecuteUpdateAsync(s => s.SetProperty(e => e.HairColorId, replacement), cancellationToken);
                     break;
 
                 case PicklistTypes.EyeColor:
                     changedNames.UnionWith(await names.Where(n => n.EyeColorId == oldId).Select(n => n.Id).ToListAsync(cancellationToken));
+                    await Current(readModels.Where(n => n.EyeColorId == oldId))
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.EyeColorId, replacement).SetProperty(n => n.ContentVersion, version), cancellationToken);
+                    await Unversioned(readModels.Where(n => n.EyeColorId == oldId))
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.EyeColorId, replacement), cancellationToken);
                     await names.Where(n => n.EyeColorId == oldId)
                         .ExecuteUpdateAsync(s => s.SetProperty(n => n.EyeColorId, replacement).SetProperty(n => n.ContentVersion, version), cancellationToken);
-                    await readModels.Where(n => n.EyeColorId == oldId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.EyeColorId, replacement), cancellationToken);
                     await history.Where(e => e.EyeColorId == oldId)
                         .ExecuteUpdateAsync(s => s.SetProperty(e => e.EyeColorId, replacement), cancellationToken);
                     break;
