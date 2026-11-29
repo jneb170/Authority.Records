@@ -142,6 +142,35 @@ the name links panel and the relationships page name only the types the user can
 record print leaves out and names the section (`NotIncluded`) rather than print "none". Record restrictions and scopes extend
 `RecordAccess` in later slices.
 
+**Deleted records and cross-agency hygiene (1.3 PR 4a).** A deleted record is visible only to a holder of its type's
+delete permission beside its read (`incident.delete`, `arrest.delete`, `citation.delete`, `records.delete` for
+narratives, `name.delete`, `location.delete`, `property.delete` jurisdiction-wide; a case follows its incident; a photo is
+removed for everyone), and is "not found" for anyone else: `RecordAccess.CanSeeDeleted…`, applied by `WhereVisibleTo` and
+`AgencyRecordAccess`, so its narratives, people, charges and related records go with it. `DeletedRecordCatalog` lists
+every soft-deletable entity and `DeletedRecordCatalogTests` fails for a missing one. A report keeps a person whose name
+record was deleted, from its own copy, without that record's number. Only draft arrests and citations can be deleted
+(D31, as incidents); charges link only from the agency's own catalog (D32); a name merge's link counts are the caller's
+agency's, with one audit row per agency whose links moved (D35). `ParentIdQueryGuardTests` sends every query that takes a
+parent id with another agency's ids and expects nothing back; a new one is covered automatically. Two rulings: a NIBRS
+report state outlives its deleted source in the NIBRS queue, and its deletion at the state is recorded by whoever could
+read the source were it not deleted (D42, `WhereReadableDeletedOrNot`); a deleted record's actions are not found for a
+reader who may not see it (D43).
+
+**Record restrictions (1.3 PR 4b, first part).** A record with a juvenile subject is restricted in the save that makes
+it so (`RecordRestrictionStamper`, in the save's transaction), and from then on is visible only to a holder of
+`restricted.juvenile` or to a user with a grant on it (its author, a contributor who could see it at the time, the
+case's investigator, an open task's assignee); anyone else gets "not found". Enforced by the `Visibility` global filter
+on incidents, arrests, citations and cases, and by the same test inside `WhereVisibleTo` for their read models,
+involvements and NIBRS report states, so a new aggregate query is covered without doing anything, and a new read-model
+query is covered by calling `WhereVisibleTo` as before. Work for the system (event dispatch, the outbox, the rebuild,
+the seeder) runs inside `SystemAccess.Begin()`; never show a user anything read inside it. Default holders: Command
+and Supervisor (`restricted.juvenile` and `restricted.sensitive`), Records (`restricted.juvenile`); Admin holds
+neither, so an administrator sees a juvenile record only where they took part. Not built yet: Sensitive and Internal
+applied by a person, the access list, juvenile-only names, audit-viewer redaction, scopes, and an access row of its own
+for each open of a restricted record. When a new feature reads a record another record points at only to decide
+something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not
+say a hidden record exists, as the incident close check does.
+
 **Page guards.** `Pages/_Imports.razor` applies `[Authorize]` to every page, so any
 signed-in user can reach any page that does not narrow it. Pages narrow with
 `[Authorize(Policy = Permissions.X)]`; `PermissionPolicyProvider` makes every permission name a policy,

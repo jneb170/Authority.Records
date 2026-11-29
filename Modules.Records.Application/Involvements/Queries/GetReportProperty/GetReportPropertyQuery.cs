@@ -87,6 +87,17 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
         // which only a reader who may read the vehicle index is shown; the others see the serial as unknown and a flag.
         var canReadVehicles = _currentUser.HasPermission(Permissions.VehicleRead);
 
+        // A deleted item's number is withheld from a reader who may not see deleted property items (D30), as a deleted
+        // name's is from the report's persons; the report keeps its copy of what was described.
+        var itemIds = involvements.Select(x => x.PropertyItemId).Distinct().ToList();
+        var deletedItems = _dbContext.Access.CanSeeDeletedPropertyItems || itemIds.Count == 0
+            ? []
+            : (await _dbContext.PropertyItems.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(p => itemIds.Contains(p.Id) && p.IsDeleted)
+                .Select(p => p.Id)
+                .ToListAsync(cancellationToken)).ToHashSet();
+
         var roleIds = involvements.Select(x => x.RoleId).Distinct().ToList();
         var roles = await _dbContext.PicklistItems.AsNoTracking()
             .Where(p => roleIds.Contains(p.Id))
@@ -101,7 +112,7 @@ public sealed class GetReportPropertyHandler : IRequestHandler<GetReportProperty
                 var code = copy?.PropertyDescriptionCode ?? string.Empty;
                 var withheld = copy?.TakenFromVehicle == true && !canReadVehicles;
                 return new ReportPropertyDto(
-                    x.Id, x.PropertyItemId, copy?.SourceRecordNumber ?? 0, x.ItemNumber,
+                    x.Id, x.PropertyItemId, deletedItems.Contains(x.PropertyItemId) ? 0 : copy?.SourceRecordNumber ?? 0, x.ItemNumber,
                     x.RoleId, role?.Value ?? string.Empty, role?.Label ?? string.Empty,
                     PropertyInvolvementRoles.LossTypeOf(role?.Value), x.SequenceNumber, x.InvolvedOn,
                     code, NibrsCodes.PropertyDescription.MeaningOf(code) ?? code, copy?.IsIdentifiable ?? true,

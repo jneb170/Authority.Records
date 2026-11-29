@@ -51,18 +51,23 @@ public static class RolePermissions
             [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperJurisdictions),
             // Every agency permission another default role holds, but the restricted-access ones (RestrictedAccess): the
             // agency administrator gives users their roles, and may give only what they hold (D37).
+            // So it sees juvenile and sensitive records only where it took part in them (D16, D27); an agency that wants its
+            // administrators to see them adds the permission on its Roles page.
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
-            [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead]),
+            [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead,
+                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
+                Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
+                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym]),
             // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
                 Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
                 .. WarrantDesk, Permissions.WarrantConfidential,
-                Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue]),
+                Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue,
+                Permissions.RestrictedJuvenile]),
             // Dispatchers take a court's recall at any hour (roadmap 1.16, D23).
             [RoleNames.Dispatcher] = Set([.. Reads, Permissions.WarrantRecall]),
             [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
@@ -89,6 +94,9 @@ public static class RolePermissions
         Permissions.ProtectionOrderConfidential,
         // Sealed warrants (roadmap 1.16, D21): need to know, the Records role only by default.
         Permissions.WarrantConfidential,
+        // Records others may not see (roadmap 1.3, D16): juvenile, sensitive and internal records.
+        Permissions.RestrictedJuvenile,
+        Permissions.RestrictedSensitive,
         // A duty kept apart from administration (roadmap 1.19): preparing a public copy is the records unit's work.
         Permissions.ReleasePrepare,
         // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.

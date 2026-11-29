@@ -278,7 +278,12 @@ public sealed partial class CaseManagementFlowTests
             await db.Database.ExecuteSqlRawAsync(
                 "UPDATE Arrests SET IsDeleted = 1 WHERE upper(Id) = upper({0})", arrest.Id.ToString());
         }
+        // Roadmap 1.3, D30: a deleted arrest is not found by a user without arrest.delete, nor is anything on it.
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
+        Assert.Equal("Narrative record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(
+            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete")))).Message);
+        // A supervisor, who may see and restore it, is told why its narratives can't be changed.
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor);
         Assert.Equal("arrest.narrative.deleted", (await Assert.ThrowsAsync<DomainException>(() => Send(
             new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete")))).Code);
     }

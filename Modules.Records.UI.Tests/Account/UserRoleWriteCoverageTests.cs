@@ -28,7 +28,7 @@ public sealed partial class UserRoleWriteCoverageTests
     {
         var root = FindSolutionRoot();
         var offenders = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !IsBuildOutput(path) && !IsTestProject(root, path))
+            .Where(path => !IsBuildOutput(path) && !IsTooling(root, path) && !IsTestProject(root, path))
             .Select(path => (Path: Relative(root, path), Text: File.ReadAllText(path)))
             .Where(file => RoleWrite().IsMatch(file.Text) && !Allowed.ContainsKey(file.Path))
             .Select(file => file.Path)
@@ -59,6 +59,10 @@ public sealed partial class UserRoleWriteCoverageTests
         path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
         || path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
         || path.Contains($"{Path.DirectorySeparatorChar}node_modules{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
+
+    // A hidden folder at the root (.claude, .git, .github) holds tooling, not the product: an agent's worktree under
+    // .claude/worktrees is a second copy of the code, and would read as role writes outside user administration (QA).
+    private static bool IsTooling(string root, string path) => Relative(root, path).StartsWith('.');
 
     private static bool IsTestProject(string root, string path) =>
         Relative(root, path).Split('/')[0] is var project

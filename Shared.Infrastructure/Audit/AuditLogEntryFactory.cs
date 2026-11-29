@@ -659,9 +659,14 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Nickname", "Loaded",
                     $"Standard nickname list loaded: {loaded.Added} pairs added.");
             // Merges carry ids, evidence codes and the reason; the message names no values.
+            // The count is what the agency the row is written in may see: the names' own changes and its own records'
+            // links; another agency's links are counted in that agency's own row (roadmap 1.3, D35).
             case NameMergedDomainEvent merged:
                 return new AuditLogMetadata("Warning", "Name", "Merged",
                     $"Names merged: one record retired into another ({merged.EntryCount} changes recorded for undoing).");
+            case NameMergeLinksMovedDomainEvent linksMoved:
+                return new AuditLogMetadata("Warning", "Name", "MergeLinksMoved",
+                    $"Name merge: {linksMoved.LinksMoved} link{(linksMoved.LinksMoved == 1 ? "" : "s")} on this agency's records moved to the surviving name.");
             case NameUnmergedDomainEvent:
                 return new AuditLogMetadata("Warning", "Name", "Unmerged",
                     "Name merge undone: the retired record is back in the index.");

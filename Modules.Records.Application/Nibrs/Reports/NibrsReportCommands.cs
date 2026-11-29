@@ -263,21 +263,22 @@ internal static class NibrsReportCommandSupport
     }
 
     /// <summary>
-    /// Refuses a source the caller may not read. A deleted source is not returned by the soft-delete filter, and its
-    /// report is exactly the one the state must be asked to delete, so the source is read through every other filter
-    /// and <c>WhereVisibleTo</c>, ignoring only the soft-delete one: a deleted record is allowed exactly when the caller
-    /// could read it were it not deleted, including any record restriction <c>WhereVisibleTo</c> applies (roadmap 1.3).
+    /// Refuses a source the caller may not read. A deleted source's report is exactly the one the state must be asked to
+    /// delete, and that duty is <c>nibrs.report</c>'s, not the duty of whoever may restore the record (roadmap 1.3, D30,
+    /// the ruling of 2026-11-29). So a deleted record is allowed exactly when the caller could read it were it not
+    /// deleted: the agency, the source type's read permission and any record restriction still apply
+    /// (<c>WhereReadableDeletedOrNot</c>). Nothing of the deleted record is read back.
     /// </summary>
     public static async Task EnsureSourceReadableOrDeletedAsync(
         IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, NibrsReportSourceKind kind, Guid id, CancellationToken cancellationToken)
     {
         var readable = kind switch
         {
-            NibrsReportSourceKind.Incident => await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+            NibrsReportSourceKind.Incident => await db.Incidents.WhereReadableDeletedOrNot(access)
                 .AnyAsync(i => i.Id == id && i.JurisdictionId == jurisdictionId, cancellationToken),
-            NibrsReportSourceKind.Arrest => await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+            NibrsReportSourceKind.Arrest => await db.Arrests.WhereReadableDeletedOrNot(access)
                 .AnyAsync(a => a.Id == id && a.JurisdictionId == jurisdictionId, cancellationToken),
-            _ => await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).WhereVisibleTo(access)
+            _ => await db.Citations.WhereReadableDeletedOrNot(access)
                 .AnyAsync(c => c.Id == id && c.JurisdictionId == jurisdictionId, cancellationToken),
         };
         if (!readable)

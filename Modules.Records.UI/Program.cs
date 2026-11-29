@@ -253,6 +253,12 @@ if (app.Environment.IsDevelopment())
     await SeedDevelopmentUsersAsync(scope.ServiceProvider);
 }
 
+// One-time, idempotent (roadmap 1.3): the restrictions and access grants of records from before them. Runs in system
+// mode and leaves it before the host starts, so no request ever inherits it.
+await Shared.Infrastructure.Persistence.RecordRestrictionBackfill.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RecordRestrictionBackfill)));
+
 {
     using var scope = app.Services.CreateScope();
     var maintenanceCoordinator = scope.ServiceProvider.GetRequiredService<ApplicationMaintenanceCoordinator>();
@@ -274,7 +280,9 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
 
     // A mistyped module key must stop the demo, not leave an unfinished module showing (roadmap 1.3).
     Modules.Records.UI.Demo.DemoModules.Parse(app.Configuration[Modules.Records.UI.Demo.DemoModules.ConfigKey]);
-    await DemoSeeder.SeedAsync(app.Services, demoLogger);
+    // The seeder builds records across restrictions, as the system (roadmap 1.3, D19); the scope ends before the host starts.
+    using (Modules.Records.Application.Abstractions.SystemAccess.Begin())
+        await DemoSeeder.SeedAsync(app.Services, demoLogger);
 }
 
 app.Run();

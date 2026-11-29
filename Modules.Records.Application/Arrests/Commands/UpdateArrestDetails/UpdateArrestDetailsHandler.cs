@@ -54,9 +54,11 @@ public sealed class UpdateArrestDetailsHandler : IRequestHandler<UpdateArrestDet
             ?? throw new InvalidOperationException("Linked name not found.");
 
         // A new primary incident must be one the user can read (roadmap 1.3); an unchanged one is kept, and a reader who
-        // cannot read incidents (shown none on the arrest) keeps the one the arrest has.
-        var primaryIncidentId = _dbContext.Access.CanReadIncidents ? request.PrimaryIncidentId : arrest.PrimaryIncidentId;
-        if (primaryIncidentId.HasValue && primaryIncidentId != arrest.PrimaryIncidentId)
+        // cannot read incidents, or may not see the one the arrest has (shown none on the arrest), keeps it
+        // (ArrestPrimaryIncident).
+        var (primaryIncidentId, primaryChosen) =
+            await ArrestPrimaryIncident.ResolveAsync(_dbContext, arrest, request.PrimaryIncidentId, cancellationToken);
+        if (primaryChosen && primaryIncidentId.HasValue)
         {
             var incidentExists = await _dbContext.Incidents
                 .AsNoTracking()

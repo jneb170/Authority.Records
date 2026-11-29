@@ -43,7 +43,7 @@ public sealed class CompleteCaseTaskHandler(
     {
         var task = await db.CaseTasks.FirstOrDefaultAsync(t => t.Id == request.TaskId, cancellationToken)
                    ?? throw new InvalidOperationException("Task not found.");
-        var caseRecord = await CaseCommandSupport.LoadAsync(db, task.CaseId, cancellationToken);
+        var caseRecord = await CaseCommandSupport.LoadAsync(db, task.CaseId, cancellationToken, "Task not found.");
         var userId = tenantProvider.GetUserId();
 
         CaseCommandSupport.EnsureCanDoTask(caseRecord, task, userId, currentUser);

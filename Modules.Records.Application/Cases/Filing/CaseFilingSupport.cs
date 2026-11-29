@@ -27,7 +27,7 @@ public static class CaseFilingSupport
     {
         var filing = await db.CaseFilings.FirstOrDefaultAsync(f => f.Id == filingId, cancellationToken)
                      ?? throw new InvalidOperationException("Filing not found.");
-        var caseRecord = await CaseCommandSupport.LoadAsync(db, filing.CaseId, cancellationToken);
+        var caseRecord = await CaseCommandSupport.LoadAsync(db, filing.CaseId, cancellationToken, "Filing not found.");
         return (caseRecord, filing);
     }
 

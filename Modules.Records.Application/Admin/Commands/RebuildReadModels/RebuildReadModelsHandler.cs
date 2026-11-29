@@ -2,6 +2,7 @@ using System.Diagnostics;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Filing;
 using Modules.Records.Application.Mugshots;
@@ -21,16 +22,21 @@ public sealed class RebuildReadModelsHandler
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
 
-    public RebuildReadModelsHandler(IApplicationDbContext db, ITenantProvider tenantProvider)
+    private readonly IRecordRestrictionMaintenance? _restrictions;
+
+    public RebuildReadModelsHandler(IApplicationDbContext db, ITenantProvider tenantProvider, IRecordRestrictionMaintenance? restrictions = null)
     {
         _db             = db;
         _tenantProvider = tenantProvider;
+        _restrictions   = restrictions;
     }
 
     public async Task<RebuildReadModelsResult> Handle(
         RebuildReadModelsCommand request,
         CancellationToken cancellationToken)
     {
+        // Every record's read model is rebuilt, restricted ones included, whoever asks (roadmap 1.3, D19).
+        using var system = SystemAccess.Begin();
         var sw  = Stopwatch.StartNew();
         var jid = _tenantProvider.GetJurisdictionId();
 
@@ -185,20 +191,13 @@ public sealed class RebuildReadModelsHandler
             .Where(i => i.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
 
-        // Pre-compute arrest/citation link counts per incident
-        var arrestCountByIncident = await _db.IncidentArrestLinks
-            .AsNoTracking()
-            .Where(l => l.JurisdictionId == jid)
-            .GroupBy(l => l.IncidentId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
+        // Pre-compute the counts of live arrests and citations per incident: a deleted one keeps its link but is not
+        // counted (roadmap 1.3, D30), as the projection counts them.
+        var arrestCountByIncident = await LiveIncidentLinks.CountByIncidentAsync(
+            LiveIncidentLinks.Arrests(_db).Where(l => l.JurisdictionId == jid).Select(l => l.IncidentId), cancellationToken);
 
-        var citationCountByIncident = await _db.IncidentCitationLinks
-            .AsNoTracking()
-            .Where(l => l.JurisdictionId == jid)
-            .GroupBy(l => l.IncidentId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
+        var citationCountByIncident = await LiveIncidentLinks.CountByIncidentAsync(
+            LiveIncidentLinks.Citations(_db).Where(l => l.JurisdictionId == jid).Select(l => l.IncidentId), cancellationToken);
 
         var incidentReadModels = incidents
             .Select(i => IncidentReadModel.From(
@@ -451,6 +450,10 @@ public sealed class RebuildReadModelsHandler
                 $"The read models are rebuilt, but the match keys of {unsettled.Count} name(s) could not be settled: each " +
                 "was saved during every attempt to write its keys. Run the rebuild again.",
                 new AggregateException(unsettled));
+
+        // Restrictions and access grants are recomputed from the records too (roadmap 1.3, D14).
+        if (_restrictions is not null)
+            await _restrictions.RecomputeAsync(jid, cancellationToken);
 
         sw.Stop();
         return new RebuildReadModelsResult(

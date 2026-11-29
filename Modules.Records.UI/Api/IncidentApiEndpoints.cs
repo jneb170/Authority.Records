@@ -46,9 +46,10 @@ namespace Modules.Records.UI.Api;
 /// lock timeout, 10 minutes by default), then release it. A save without the lock, or while another user holds it,
 /// is a 409 that names the holder (and says whether the agency lets the caller take the lock over); a save refused
 /// because the caller's own lock was taken over says who took it and why.
-/// <para>A deleted incident still opens, read-only, with <c>isDeleted</c> set, as on the incident page: the read
-/// model keeps it. Every change to the incident but restore is refused, and its narratives are not edited (they may
-/// still be deleted or restored, by those who may edit incidents).</para>
+/// <para>A deleted incident opens, read-only, with <c>isDeleted</c> set, as on the incident page, only for a user who
+/// may restore it (<c>incident.delete</c>); for anyone else it is a 404, like an id that does not exist, and so is
+/// everything on it (roadmap 1.3, D30). Every change to the incident but restore is refused, and its narratives are
+/// not edited (they may still be deleted or restored, by those who may see it).</para>
 /// </remarks>
 public static class IncidentApiEndpoints
 {
@@ -74,7 +75,7 @@ public static class IncidentApiEndpoints
             .WithDescription($"The check the incident pages run while a report is written (roadmap 2.7). Nothing is saved. "
                 + $"At most {FindPossibleDuplicateIncidentsQuery.MaxResults} incidents, the closest first.");
         incidents.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<IncidentDto>()
-            .WithSummary("One incident. A deleted incident still opens, read-only, with isDeleted set");
+            .WithSummary("One incident. A deleted incident opens, read-only with isDeleted set, only for those who may restore it");
         incidents.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<IncidentDto>()
             .WithSummary("One incident, by its record number (the number in the incident pages' addresses)");
         incidents.MapPost("/", CreateAsync).Produces<IncidentDto>(StatusCodes.Status201Created)
@@ -91,7 +92,8 @@ public static class IncidentApiEndpoints
             .WithSummary("What you may do with the incident now: each lifecycle and review action, allowed or with the refusal its command would give")
             .WithDescription("Each action is { allowed, code, reason }, asked of the action's own command without saving. The code is the one "
                 + "the command would refuse with (record.locked, incident.review.required, forbidden...), action.no-change where it would change "
-                + "nothing, or record.deleted for a deleted incident's actions other than restore. Read it with the incident and after each change.");
+                + "nothing, or record.deleted for a deleted incident's actions other than restore. A deleted incident's actions are 404 for a caller "
+                + "who may not see deleted incidents (incident.delete), as the incident is. Read it with the incident and after each change.");
         incidents.MapGet("/{id:guid}/readiness", GetReadinessAsync)
             .WithSummary("What the incident still needs before it can be opened or closed, under the agency's required-fields setting");
         incidents.MapPost("/{id:guid}/open", OpenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)

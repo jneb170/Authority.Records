@@ -13,8 +13,8 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261129161847_AddWarrants")]
-    partial class AddWarrants
+    [Migration("20261129161217_AddRecordRestrictions")]
+    partial class AddRecordRestrictions
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -6406,6 +6406,44 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("ProtectionOrders", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RecordAccessGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("GrantedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Reason")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.HasIndex("RecordId", "UserId", "Reason")
+                        .IsUnique();
+
+                    b.ToTable("RecordAccessGrants", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.RecordOutput", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6811,6 +6849,35 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsUnique();
 
                     b.ToTable("ReleaseRequests", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.RestrictedRecord", b =>
+                {
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Restrictions")
+                        .HasColumnType("integer");
+
+                    b.HasKey("RecordId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("RestrictedRecords", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Vehicle", b =>
@@ -7264,233 +7331,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("AgencyId", "OwnerType", "OwnerId");
 
                     b.ToTable("VictimPseudonyms", (string)null);
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Warrant", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AgencyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal?>("BondAmount")
-                        .HasPrecision(10, 2)
-                        .HasColumnType("numeric(10,2)");
-
-                    b.Property<string>("BondKind")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<string>("BondNote")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<Guid?>("BondTypeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CaseId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CautionNote")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<Guid?>("CitationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("ContentVersion")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CourtCaseNumber")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("DeleteReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<DateTime?>("DeletedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("DeletedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("EnteredByUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly?>("ExpiresOn")
-                        .HasColumnType("date");
-
-                    b.Property<string>("Extradition")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
-
-                    b.Property<string>("ExtraditionLimits")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<Guid?>("FactsLastEditedByUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("IncidentId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsSealed")
-                        .HasColumnType("boolean");
-
-                    b.Property<DateOnly>("IssuedOn")
-                        .HasColumnType("date");
-
-                    b.Property<string>("IssuingCourtName")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<string>("IssuingCourtOri")
-                        .HasMaxLength(9)
-                        .HasColumnType("character varying(9)");
-
-                    b.Property<string>("IssuingState")
-                        .HasMaxLength(2)
-                        .HasColumnType("character varying(2)");
-
-                    b.Property<string>("JudgeName")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<Guid>("JurisdictionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Level")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<DateTime?>("LockedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("LockedByUserId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("ModifiedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("ModifiedBy")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("NotEnteredReason")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<string>("OwnerAgencyName")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<string>("OwnerAgencyOri")
-                        .HasMaxLength(9)
-                        .HasColumnType("character varying(9)");
-
-                    b.Property<string>("PaperLocation")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<DateOnly>("ReceivedOn")
-                        .HasColumnType("date");
-
-                    b.Property<long>("RecordNumber")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 60000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
-                    NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 60000L, null, null, null, null, null);
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasColumnType("bytea");
-
-                    b.Property<string>("SealedReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("StateFileOwner")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.Property<DateOnly?>("SubjectDateOfBirthOnWarrant")
-                        .HasColumnType("date");
-
-                    b.Property<bool>("SubjectIsJuvenile")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("SubjectNameAsOnWarrant")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<Guid>("SubjectNameId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("TypeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("ValidationBaseIsValidation")
-                        .HasColumnType("boolean");
-
-                    b.Property<DateOnly>("ValidationBaseOn")
-                        .HasColumnType("date");
-
-                    b.Property<long>("Version")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("WarrantNumber")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<string>("WarrantStatus")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("RecordNumber")
-                        .IsUnique();
-
-                    b.HasIndex("SubjectNameId");
-
-                    b.HasIndex("AgencyId", "ReceivedOn");
-
-                    b.HasIndex("AgencyId", "ValidationBaseOn");
-
-                    b.HasIndex("AgencyId", "WarrantStatus");
-
-                    b.ToTable("Warrants", (string)null);
                 });
 
             modelBuilder.Entity("Shared.Infrastructure.Outbox.DeadLetterMessage", b =>
@@ -9807,581 +9647,6 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         });
 
                     b.Navigation("DutiesDone");
-                });
-
-            modelBuilder.Entity("Modules.Records.Domain.Entities.Warrant", b =>
-                {
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantCautionLine", "Cautions", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("CautionId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantCautionLines", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantCharge", "Charges", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid?>("ChargeId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<int>("Counts")
-                                .HasColumnType("integer");
-
-                            b1.Property<string>("NcicOffenseCode")
-                                .HasMaxLength(4)
-                                .HasColumnType("character varying(4)");
-
-                            b1.Property<string>("OffenseText")
-                                .HasMaxLength(200)
-                                .HasColumnType("character varying(200)");
-
-                            b1.Property<string>("OriginalCaseNumber")
-                                .HasMaxLength(50)
-                                .HasColumnType("character varying(50)");
-
-                            b1.Property<int>("Sequence")
-                                .HasColumnType("integer");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantCharges", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantConfirmation", "Confirmations", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<DateTime>("ConfirmedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<string>("Note")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<string>("Outcome")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.Property<DateTime>("RecordedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("RecordedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("With")
-                                .IsRequired()
-                                .HasMaxLength(30)
-                                .HasColumnType("character varying(30)");
-
-                            b1.Property<string>("WithWhom")
-                                .HasMaxLength(100)
-                                .HasColumnType("character varying(100)");
-
-                            b1.Property<string>("WithdrawReason")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime?>("WithdrawnAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid?>("WithdrawnByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantConfirmations", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantLocate", "Locates", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<DateOnly>("HeldSince")
-                                .HasColumnType("date");
-
-                            b1.Property<string>("HoldingAgency")
-                                .IsRequired()
-                                .HasMaxLength(100)
-                                .HasColumnType("character varying(100)");
-
-                            b1.Property<string>("HoldingReference")
-                                .HasMaxLength(50)
-                                .HasColumnType("character varying(50)");
-
-                            b1.Property<string>("Pickup")
-                                .HasMaxLength(300)
-                                .HasColumnType("character varying(300)");
-
-                            b1.Property<DateTime>("RecordedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("RecordedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("WithdrawReason")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime?>("WithdrawnAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid?>("WithdrawnByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantLocates", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantSecondPartyCheck", "SecondPartyChecks", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("Note")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime>("RecordedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("RecordedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<DateTime?>("SupersededAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("WithdrawReason")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime?>("WithdrawnAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid?>("WithdrawnByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantSecondPartyChecks", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantService", "Services", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid?>("ArrestId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("ByText")
-                                .HasMaxLength(100)
-                                .HasColumnType("character varying(100)");
-
-                            b1.Property<Guid?>("ByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid?>("ConfirmationId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("Method")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.Property<string>("Note")
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)");
-
-                            b1.Property<string>("Place")
-                                .HasMaxLength(200)
-                                .HasColumnType("character varying(200)");
-
-                            b1.Property<DateTime>("RecordedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("RecordedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<DateTime>("ServedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("WithdrawReason")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime?>("WithdrawnAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid?>("WithdrawnByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("ArrestId");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantServices", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantServiceAttempt", "ServiceAttempts", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("AddressTried")
-                                .HasMaxLength(200)
-                                .HasColumnType("character varying(200)");
-
-                            b1.Property<DateTime>("AttemptedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<string>("ByText")
-                                .HasMaxLength(100)
-                                .HasColumnType("character varying(100)");
-
-                            b1.Property<Guid?>("ByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid?>("LocationId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("Note")
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)");
-
-                            b1.Property<DateTime>("RecordedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("RecordedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("ResultId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("WithdrawReason")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime?>("WithdrawnAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid?>("WithdrawnByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantServiceAttempts", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantStateFileEntry", "StateFileEntries", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("ByText")
-                                .HasMaxLength(100)
-                                .HasColumnType("character varying(100)");
-
-                            b1.Property<Guid?>("ByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("Kind")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.Property<string>("Note")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<string>("Number")
-                                .HasMaxLength(15)
-                                .HasColumnType("character varying(15)");
-
-                            b1.Property<DateOnly>("On")
-                                .HasColumnType("date");
-
-                            b1.Property<DateTime>("RecordedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("RecordedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("WithdrawReason")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime?>("WithdrawnAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid?>("WithdrawnByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantStateFileEntries", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantStatusEntry", "StatusEntries", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("CancelReason")
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.Property<DateOnly>("EffectiveOn")
-                                .HasColumnType("date");
-
-                            b1.Property<bool>("IsLateRecall")
-                                .HasColumnType("boolean");
-
-                            b1.Property<string>("Kind")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.Property<string>("LearnedFrom")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.Property<DateOnly>("LearnedOn")
-                                .HasColumnType("date");
-
-                            b1.Property<string>("Note")
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)");
-
-                            b1.Property<DateTime>("RecordedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("RecordedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid?>("SupersededByWarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("WithdrawReason")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime?>("WithdrawnAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid?>("WithdrawnByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantStatusEntries", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantSubjectRelink", "SubjectRelinks", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("FromNameId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("Reason")
-                                .IsRequired()
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime>("RecordedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("RecordedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("ToNameId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("WithdrawReason")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime?>("WithdrawnAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid?>("WithdrawnByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantSubjectRelinks", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.OwnsMany("Modules.Records.Domain.Entities.WarrantValidation", "Validations", b1 =>
-                        {
-                            b1.Property<Guid>("Id")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("Contact")
-                                .HasMaxLength(100)
-                                .HasColumnType("character varying(100)");
-
-                            b1.Property<string>("ContactKind")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.Property<string>("Note")
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)");
-
-                            b1.Property<string>("Outcome")
-                                .IsRequired()
-                                .HasMaxLength(20)
-                                .HasColumnType("character varying(20)");
-
-                            b1.Property<DateTime>("RecordedAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid>("RecordedByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<DateOnly>("ValidatedOn")
-                                .HasColumnType("date");
-
-                            b1.Property<Guid>("WarrantId")
-                                .HasColumnType("uuid");
-
-                            b1.Property<string>("WithdrawReason")
-                                .HasMaxLength(500)
-                                .HasColumnType("character varying(500)");
-
-                            b1.Property<DateTime?>("WithdrawnAtUtc")
-                                .HasColumnType("timestamp with time zone");
-
-                            b1.Property<Guid?>("WithdrawnByUserId")
-                                .HasColumnType("uuid");
-
-                            b1.HasKey("Id");
-
-                            b1.HasIndex("WarrantId");
-
-                            b1.ToTable("WarrantValidations", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("WarrantId");
-                        });
-
-                    b.Navigation("Cautions");
-
-                    b.Navigation("Charges");
-
-                    b.Navigation("Confirmations");
-
-                    b.Navigation("Locates");
-
-                    b.Navigation("SecondPartyChecks");
-
-                    b.Navigation("ServiceAttempts");
-
-                    b.Navigation("Services");
-
-                    b.Navigation("StateFileEntries");
-
-                    b.Navigation("StatusEntries");
-
-                    b.Navigation("SubjectRelinks");
-
-                    b.Navigation("Validations");
                 });
 
             modelBuilder.Entity("Modules.Records.Application.ReadModels.AuditLogReadModel", b =>

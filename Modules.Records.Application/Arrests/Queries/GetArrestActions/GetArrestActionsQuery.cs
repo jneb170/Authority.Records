@@ -47,23 +47,23 @@ public sealed class GetArrestActionsHandler(
 {
     public async Task<ArrestActionsDto?> Handle(GetArrestActionsQuery request, CancellationToken cancellationToken)
     {
-        // As the arrest's own read finds it: visible to the caller, and still found once deleted.
+        // As the arrest's own read finds it: visible to the caller. A deleted arrest is there only for a caller who may
+        // see deleted arrests (roadmap 1.3, D30: arrest.delete beside arrest.read), who alone may restore it; for anyone
+        // else its actions are not found, as the arrest is on every other route. WhereVisibleTo holds that rule.
         var arrest = await db.Arrests.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .WhereVisibleTo(db.Access)
             .Where(a => a.Id == request.ArrestId)
             .Select(a => new { a.Status, a.IsDeleted, a.IsFinalized })
             .FirstOrDefaultAsync(cancellationToken);
-        // A deleted arrest is otherwise a 404 on every route but restore, which needs arrest.delete: only a caller who may
-        // restore it learns it is there.
-        if (arrest is null || (arrest.IsDeleted && !currentUser.HasPermission(Permissions.ArrestDelete)))
+        if (arrest is null)
             return null;
 
         var id = request.ArrestId;
         Task<RecordActionDto> Check<TRequest>(TRequest command) where TRequest : IRequest =>
             TransitionChecks.CheckAsync(services, currentUser, command, cancellationToken);
 
-        // A deleted arrest's commands do not find it: only its restore is asked.
+        // A deleted arrest's commands do not find it: only its restore is asked, of a caller who may see it.
         if (arrest.IsDeleted)
         {
             var deleted = RecordActionDto.No(RecordActionDto.DeletedCode, "This arrest is deleted. Restore it first.");
