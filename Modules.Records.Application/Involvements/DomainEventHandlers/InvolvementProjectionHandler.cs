@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Involvements.DomainEventHandlers;
 /// <summary>
 /// Projects involvements of every index into <see cref="InvolvementReadModel"/>. Each event
 /// refreshes the row from the involvement as it is now (<see cref="InvolvementReadModelSync"/>), rather than
-/// applying the event's payload, so a replayed or out-of-order event (the outbox redelivers what was already
+/// applying the event's payload, so a replayed or out-of-order event (the outbox can deliver again what was already
 /// dispatched in-process) can never resurrect an unlinked involvement or undo a later change.
 /// </summary>
 public sealed class InvolvementProjectionHandler :
