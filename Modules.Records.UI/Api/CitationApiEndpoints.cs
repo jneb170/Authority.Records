@@ -245,7 +245,7 @@ public static class CitationApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverCitationLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Citation, id, async ct =>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.Citation, id, async ct =>
         await sender.Send(new GetCitationByIdQuery(id), ct) is { } citation
             ? new LockState(citation.IsLocked, citation.LockedByUserId)
             : null);

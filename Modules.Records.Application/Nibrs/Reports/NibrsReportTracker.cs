@@ -100,8 +100,9 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
     /// <summary>
     /// A merge, unmerge or relink moves the person an arrest or citation is grouped by (its apprehension), or the
     /// person of an incident's offender, whom a Segment 9 line's arrest transaction number follows (T-936). The
-    /// incident's own events carry the incident only as their aggregate, which an outbox delivery does not restore,
-    /// so those are tracked when delivered in process; the record's NIBRS view recomputes either way.
+    /// incident's own events carry the incident only as their aggregate, which the outbox keeps
+    /// (<see cref="DomainEvent.AggregateId"/>), so they are tracked on both deliveries; the record's NIBRS view
+    /// recomputes either way.
     /// </summary>
     public Task Handle(NameLinkMovedDomainEvent e, CancellationToken ct) => e.RecordType switch
     {

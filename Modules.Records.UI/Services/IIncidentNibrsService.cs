@@ -23,4 +23,10 @@ public interface IIncidentNibrsService
 
     /// <summary>DE 2A Cargo Theft: true, false, or null to clear the answer.</summary>
     Task SetCargoTheftAsync(Guid incidentId, bool? cargoTheft);
+
+    /// <summary>Clears the incident by exceptional means (DE 4, DE 5), or replaces its clearance, with the reason.</summary>
+    Task SetExceptionalClearanceAsync(Guid incidentId, string code, DateOnly date, bool conditionsConfirmed, string reason);
+
+    /// <summary>Removes the incident's exceptional clearance (DE 4 back to N), with the reason.</summary>
+    Task RemoveExceptionalClearanceAsync(Guid incidentId, string reason);
 }

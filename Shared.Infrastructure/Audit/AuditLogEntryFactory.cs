@@ -174,8 +174,17 @@ internal static partial class AuditLogEntryFactory
     private static bool IsLockOverridden(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockOverriddenDomainEvent<>);
 
-    private static string Truncate(string value, int maxLength) =>
-        value.Length <= maxLength ? value : value[..(maxLength - 1)] + "…";
+    private static string Truncate(string value, int maxLength)
+    {
+        if (value.Length <= maxLength)
+            return value;
+
+        // Never between the two halves of a character outside the basic plane: Npgsql refuses half of one.
+        var cut = maxLength - 1;
+        if (char.IsHighSurrogate(value[cut - 1]))
+            cut--;
+        return value[..cut] + "…";
+    }
 
     public static AuditLogReadModel CreateSystemLockExpired(
         Guid jurisdictionId,

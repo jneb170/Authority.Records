@@ -1,16 +1,21 @@
 @inject IIncidentNibrsService NibrsService
+@inject ICurrentUserContext CurrentUser
+@inject IAgencyClock Clock
 @using Modules.Records.Application.DTOs
 @using Modules.Records.Application.Incidents.Nibrs.Queries
 @using Modules.Records.Domain.Common
 @using Modules.Records.Domain.Common.Nibrs
 @using Modules.Records.Domain.Entities
 @using Modules.Records.UI.Helpers
+@using Microsoft.JSInterop
 @using Modules.Records.UI.Services
 
 @*
     The incident's NIBRS Group A segments: offenses (DE 6-13), victims (DE 23-35) and offenders
-    (DE 36-39A), with the findings of the NIBRS check. Edits apply at once while the page is in
-    modify mode (the incident lock), like narratives. A field appears only when the offense needs it.
+    (DE 36-39A), the administrative answers (DE 1, 2A, 4, 5), the findings of the NIBRS check and the
+    report's status with the state. Segment edits apply at once while the page is in modify mode (the
+    incident lock), like narratives. The exceptional clearance (incident.clear) and recording the state's
+    answer (nibrs.report) take no lock. A field appears only when the offense needs it.
 *@
 <div class="card mb-3" id="nibrs-section">
     <div class="card-body">
@@ -77,6 +82,7 @@
             @OffendersBlock()
             @AdministrativeBlock()
             @FindingsBlock()
+            <NibrsReportStatusPanel Status="_data.ReportStatus" RecordLabel="incident" Today="AgencyToday" OnChanged="LoadAsync" />
         }
     </div>
 </div>
@@ -91,6 +97,12 @@
 @code {
     [Parameter] public Guid IncidentId { get; set; }
     [Parameter] public bool CanModify { get; set; }
+
+    /// <summary>
+    /// The incident's exceptional clearance may still change: false once it is voided, archived or deleted, which the
+    /// server refuses. What its case allows (still open, or the reader is its investigator) comes with the NIBRS data.
+    /// </summary>
+    [Parameter] public bool ClearanceMayChange { get; set; } = true;
 
     /// <summary>Bumped by the page after it saves, so suggestions from newly linked charges show.</summary>
     [Parameter] public int Revision { get; set; }
@@ -114,6 +126,16 @@
 
         if (_loadedFor == (IncidentId, CanModify, Revision))
             return;
+
+        // Another incident in the same component (an in-page link): nothing typed for the last one is kept for this one.
+        if (_loadedFor?.Item1 != IncidentId)
+        {
+            _editing = null;
+            _error = null;
+            _clearance = null;
+            _clearanceError = null;
+            _clearanceReason = null;
+        }
 
         _loadedFor = (IncidentId, CanModify, Revision);
         if (!CanModify)
@@ -813,10 +835,28 @@
         // DE 2A is asked only when the agency reports it (NibrsReportsCargoTheft), for the offenses it
         // applies to, or to clear an answer left from an offense since removed.
         var showCargoTheft = admin.ReportsCargoTheft && (admin.UsesCargoTheft || admin.CargoTheft is not null);
-        if (!showCargoTheft && admin.ExceptionalClearance is null)
-            return;
+        var canClear = CurrentUser.HasPermission(Permissions.IncidentClear) && ClearanceMayChange;
 
         <h6 class="mt-3 mb-1 small text-uppercase text-muted">Administrative</h6>
+        <div class="small mb-1" data-testid="nibrs-ori">
+            ORI (DE 1):
+            @if (admin.Ori is { Length: > 0 } ori)
+            {
+                <span class="font-monospace">@ori</span>
+            }
+            else
+            {
+                <span class="text-danger">not set</span>
+                @if (CurrentUser.HasPermission(Permissions.AdminConfig))
+                {
+                    <span>, set the agency's ORI in <a href="admin/configurations">Configuration</a></span>
+                }
+                else
+                {
+                    <span>, ask an administrator to set the agency's ORI</span>
+                }
+            }
+        </div>
         @if (showCargoTheft)
         {
             <div class="d-flex align-items-center gap-2 flex-wrap small mb-1">
@@ -837,13 +877,188 @@
                 }
             </div>
         }
-        @if (admin.ExceptionalClearance is not null)
+        @if (admin.ClearedByArrest)
         {
-            <div class="small" data-testid="nibrs-exceptional-clearance">
-                Cleared exceptionally (DE 4): @admin.ExceptionalClearanceLabel, on @admin.ExceptionalClearanceDate?.ToString("yyyy-MM-dd") (DE 5)
+            <div class="small mb-1" data-testid="nibrs-cleared-by-arrest">
+                <i class="bi bi-person-check me-1" aria-hidden="true"></i>Cleared by arrest: an arrestee is reported on this incident.
+            </div>
+        }
+        <div @ref="_clearanceLine" tabindex="-1" class="d-flex align-items-center gap-2 flex-wrap small mb-1" data-testid="nibrs-exceptional-clearance">
+            @if (admin.ExceptionalClearance is not null)
+            {
+                <span>Cleared exceptionally (DE 4): @admin.ExceptionalClearanceLabel, on @admin.ExceptionalClearanceDate?.ToString("yyyy-MM-dd") (DE 5)</span>
+            }
+            else if (canClear)
+            {
+                <span class="text-muted">Not cleared exceptionally (DE 4 = N).</span>
+            }
+            @if (canClear && _clearance is null && _editing is null)
+            {
+                @if (admin.ClearanceSetRefusal is null)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0" disabled="@_busy" @onclick="StartClearance"
+                            aria-label="@(admin.ExceptionalClearance is null ? null : "Change the exceptional clearance")">
+                        @(admin.ExceptionalClearance is null ? "Clear exceptionally" : "Change")
+                    </button>
+                }
+                @if (admin.ExceptionalClearance is not null && admin.ClearanceRemoveRefusal is null)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-danger py-0" disabled="@_busy" @onclick="StartClearanceRemoval"
+                            aria-label="Remove the exceptional clearance">Remove</button>
+                }
+            }
+        </div>
+        @if (canClear && ClearanceRefusalNote(admin) is { } refused)
+        {
+            <div class="small text-muted mb-1" data-testid="nibrs-clearance-refused">
+                <i class="bi bi-info-circle me-1" aria-hidden="true"></i>@refused
+            </div>
+        }
+        @if (_clearance is not null && _clearanceError is not null)
+        {
+            <div class="alert alert-danger py-2 small mb-2" role="alert" data-testid="nibrs-clearance-error">@_clearanceError</div>
+        }
+        @if (_clearance == ClearanceForm.Set)
+        {
+            <div class="border rounded p-2 mb-2" data-testid="nibrs-clearance-form">
+                <div class="record-fields-grid">
+                    <ExceptionalClearanceFields @ref="_clearanceFields" Form="_clearanceForm" IdPrefix="nibrs-clearance" Today="AgencyToday" />
+                    <div class="record-field-span-full">
+                        <FormField Label="@(admin.ExceptionalClearance is null ? "What the conditions rest on" : "Why the clearance changes")" For="nibrs-clearance-reason" Required="true">
+                            <textarea id="nibrs-clearance-reason" class="form-control form-control-sm" rows="2" maxlength="500" @bind="_clearanceReason"></textarea>
+                        </FormField>
+                    </div>
+                </div>
+                <div class="d-flex gap-2">
+                    <BusyButton Class="btn btn-sm btn-primary" OnClick="SaveClearanceAsync" BusyText="Saving…">Save clearance</BusyButton>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="CancelClearance">Cancel</button>
+                </div>
+            </div>
+        }
+        else if (_clearance == ClearanceForm.Remove)
+        {
+            <div class="border rounded p-2 mb-2" data-testid="nibrs-clearance-removal-form">
+                <FormField Label="Why the clearance is removed" For="nibrs-clearance-removal-reason" Required="true">
+                    <textarea @ref="_removalReason" id="nibrs-clearance-removal-reason" class="form-control form-control-sm" rows="2" maxlength="500" @bind="_clearanceReason"></textarea>
+                </FormField>
+                <div class="d-flex gap-2">
+                    <BusyButton Class="btn btn-sm btn-danger" OnClick="RemoveClearanceAsync" BusyText="Saving…">Remove clearance</BusyButton>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="CancelClearance">Cancel</button>
+                </div>
             </div>
         }
     };
+
+    private enum ClearanceForm { Set, Remove }
+
+    /// <summary>Why a change the buttons leave out would be refused: once, when setting and removing are refused alike.</summary>
+    private static string? ClearanceRefusalNote(IncidentNibrsAdministrativeDto admin) =>
+        admin.ClearanceSetRefusal is { } set
+            ? admin.ClearanceRemoveRefusal is { } remove && remove != set ? $"{set} {remove}" : set
+            : admin.ClearanceRemoveRefusal;
+
+    private ClearanceForm? _clearance;
+    private ExceptionalClearanceForm _clearanceForm = new();
+    private string? _clearanceReason;
+    private string? _clearanceError;
+
+    private DateOnly AgencyToday => DateOnly.FromDateTime(Clock.Today);
+
+    // Focus follows the clearance forms: into a form that opens, back to the clearance line when it closes, as the
+    // button that opened it is gone.
+    private ExceptionalClearanceFields? _clearanceFields;
+    private ElementReference _removalReason;
+    private ElementReference _clearanceLine;
+    private ClearanceFocus? _focus;
+
+    private enum ClearanceFocus { SetForm, RemovalForm, Line }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus is not { } target)
+            return;
+        _focus = null;
+        try
+        {
+            switch (target)
+            {
+                case ClearanceFocus.SetForm when _clearanceFields is not null:
+                    await _clearanceFields.FocusAsync();
+                    break;
+                case ClearanceFocus.RemovalForm:
+                    await _removalReason.FocusAsync();
+                    break;
+                case ClearanceFocus.Line:
+                    await _clearanceLine.FocusAsync();
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            // The element is gone, or there is no browser to focus in (prerendering).
+        }
+    }
+
+    private void StartClearance()
+    {
+        var admin = _data!.Administrative;
+        _clearanceForm = new ExceptionalClearanceForm
+        {
+            Code = admin.ExceptionalClearance,
+            Date = admin.ExceptionalClearanceDate ?? AgencyToday,
+        };
+        _clearanceReason = null;
+        _clearanceError = null;
+        _clearance = ClearanceForm.Set;
+        _focus = ClearanceFocus.SetForm;
+    }
+
+    private void StartClearanceRemoval()
+    {
+        _clearanceReason = null;
+        _clearanceError = null;
+        _clearance = ClearanceForm.Remove;
+        _focus = ClearanceFocus.RemovalForm;
+    }
+
+    private void CancelClearance()
+    {
+        _clearance = null;
+        _clearanceError = null;
+        _focus = ClearanceFocus.Line;
+    }
+
+    // The clearance takes no lock and works on a closed incident; the command refuses it while another user holds the
+    // lock, while the case is open, or once the incident is cleared by arrest on or before the date.
+    private Task SaveClearanceAsync() => ClearanceAsync(() => NibrsService.SetExceptionalClearanceAsync(
+        IncidentId, _clearanceForm.Code ?? string.Empty, _clearanceForm.Date ?? default, _clearanceForm.ConditionsConfirmed, _clearanceReason ?? string.Empty));
+
+    private Task RemoveClearanceAsync() => ClearanceAsync(() => NibrsService.RemoveExceptionalClearanceAsync(IncidentId, _clearanceReason ?? string.Empty));
+
+    // Not RunAsync: a refusal is shown by the clearance form, which sits below the segments, and an offense, victim or
+    // offender form open at the same time is left as it is. Either way the section is read again: a refusal often
+    // means the incident or its case changed since the page loaded, and the buttons should say what is allowed now.
+    private async Task ClearanceAsync(Func<Task> send)
+    {
+        _busy = true;
+        _clearanceError = null;
+        try
+        {
+            await send();
+            _clearance = null;
+            _focus = ClearanceFocus.Line;
+        }
+        catch (Exception ex)
+        {
+            _clearanceError = UiErrors.Describe(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        await LoadAsync();
+    }
 
     private async Task OnCargoTheftChanged(ChangeEventArgs e)
     {

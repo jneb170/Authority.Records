@@ -159,7 +159,12 @@ public sealed partial class Incident
             Id, previousCode, previousDate, null, null, ConditionsConfirmed: false, text, null, context.UserId, null, selfApproved));
     }
 
-    private void EnsureCanChangeClearance(IModificationContext context, TimeSpan lockTimeout)
+    /// <summary>
+    /// The incident's state still lets its exceptional clearance change: it is not deleted, voided or archived. A
+    /// request to close its case as cleared exceptionally is refused on the same terms, so no approver is left with a
+    /// request they cannot approve. Whether another user holds the lock is checked only when the clearance changes.
+    /// </summary>
+    public void EnsureClearanceMayChange()
     {
         if (IsDeleted)
             throw new DomainException("record.deleted", "Deleted incidents can't be changed.");
@@ -169,7 +174,11 @@ public sealed partial class Incident
 
         if (Status == RecordStatus.Archived)
             throw new DomainException("record.archived", "Archived incidents can't be changed.");
+    }
 
+    private void EnsureCanChangeClearance(IModificationContext context, TimeSpan lockTimeout)
+    {
+        EnsureClearanceMayChange();
         EnsureNotLockedByAnother(context.UserId, lockTimeout, $"Incident {IncidentNum}");
     }
 

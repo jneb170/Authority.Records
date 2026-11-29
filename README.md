@@ -41,57 +41,55 @@ Browser ──(Blazor Server circuit)──▶ Modules.Records.UI
 
 ## Tech stack
 
-.NET 10 · Blazor Server (Razor Components, Interactive Server) · EF Core (SQLite in production, SQL Server supported) · ASP.NET Core Identity · MediatR · FluentValidation · QuestPDF · xUnit · Docker · Caddy · AWS Lightsail · GitHub Actions
+.NET 10 · Blazor Server (Razor Components, Interactive Server) · EF Core (PostgreSQL; in-memory SQLite for the tests) · ASP.NET Core Identity · MediatR · FluentValidation · QuestPDF · xUnit · Docker · Caddy · AWS Lightsail · GitHub Actions
 
 ## Running locally
 
-Requires the .NET 10 SDK.
+Requires the .NET 10 SDK and PostgreSQL 15 or later. The records and the accounts are two PostgreSQL databases (roadmap 1.6D). SQLite is only the tests' in-memory database, and SQL Server is no longer supported.
+
+The quickest way is the script that runs the app the way the demo host does (published output, Production environment, the demo agency seeded). On Linux it installs and starts PostgreSQL if needed and creates its own role and databases:
 
 ```bash
-DefaultDatabaseProvider=Sqlite dotnet run --project Modules.Records.UI
+scripts/run-local-demo.sh --fresh   # http://127.0.0.1:8080
+scripts/run-local-demo.sh --stop
 ```
 
-The app listens on <https://localhost:51753> and <http://localhost:51754>. It uses local SQLite files in `Modules.Records.UI/App_Data/`. The defaults are in `Modules.Records.UI/appsettings.Development.defaults.json`, and your gitignored `appsettings.Development.json` or `ConnectionStrings__SqliteAppConnection` / `ConnectionStrings__SqliteAuthConnection` environment variables override them. Leave out `DefaultDatabaseProvider` to use SQL Server instead (see below). Either way, migrations apply on startup, and the demo agency, demo users and sample dataset are seeded automatically.
-
-### SQL Server connection
-
-No database credentials are committed. The default connection (`DefaultConnection` in `Shared.Infrastructure/appsettings.json`) is Windows integrated security against a local default instance:
-
-```
-Server=localhost;Database=AuthorityRecords;Integrated Security=True;TrustServerCertificate=True;
-```
-
-To use a SQL login or another server, put the connection string in user secrets. `Modules.Records.UI` and `Shared.Infrastructure` share one user-secrets store, so this one setting covers both the running UI (in Development) and the EF design-time tools (`dotnet ef`, `scripts/update-db.ps1`):
+For `dotnet run`, give the app the two connection strings. No connection string with a password is committed, so put them in user secrets (`Modules.Records.UI` and `Shared.Infrastructure` share one store, which also serves `dotnet ef`) or in the `ConnectionStrings__PostgresAppConnection` and `ConnectionStrings__PostgresAuthConnection` environment variables:
 
 ```bash
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=localhost;Database=AuthorityRecords;User Id=<login>;Password=<password>;TrustServerCertificate=True;" --project Modules.Records.UI
+dotnet user-secrets set "ConnectionStrings:PostgresAppConnection" "Host=localhost;Database=authority_app;Username=<role>;Password=<password>" --project Modules.Records.UI
+dotnet user-secrets set "ConnectionStrings:PostgresAuthConnection" "Host=localhost;Database=authority_auth;Username=<role>;Password=<password>" --project Modules.Records.UI
+dotnet run --project Modules.Records.UI
 ```
 
-Or set the `ConnectionStrings__DefaultConnection` environment variable. It overrides user secrets, and it is the only override outside the Development environment (for example `scripts/update-db.ps1 -Environment Production`).
+The app listens on <https://localhost:51753> and <http://localhost:51754>. On startup it creates the two databases when they are missing (the role must be allowed to, or must own them), applies the migrations, and seeds the demo agency, demo users and sample dataset.
 
-`dotnet ef migrations add`, `migrations script` and `has-pending-model-changes` don't connect to a database, so they work without any of this.
+`dotnet ef migrations add` and `has-pending-model-changes` don't connect to a database; the command for adding a migration is in the "Migrations" section of [`.claude/skills/production-operations/references/runbook.md`](.claude/skills/production-operations/references/runbook.md).
 
-Or run the production container:
+Or build the production container. It needs the same two connection strings, pointing at a PostgreSQL server it can reach; [`deploy/aws/docker-compose.yml`](deploy/aws/docker-compose.yml) runs it beside its own `db` container.
 
 ```bash
 docker build -t authority-records .
 ```
 
 ```bash
-docker run --rm -p 8080:8080 authority-records
+docker run --rm -p 8080:8080 \
+  -e ConnectionStrings__PostgresAppConnection="Host=<host>;Database=authority_app;Username=<role>;Password=<password>" \
+  -e ConnectionStrings__PostgresAuthConnection="Host=<host>;Database=authority_auth;Username=<role>;Password=<password>" \
+  authority-records
 ```
 
 Then open <http://localhost:8080>.
 
 ## Working in the cloud
 
-To work from any machine with a browser, open the repository in GitHub Codespaces (**Code → Codespaces → Create codespace on master**). The dev container in [`.devcontainer/`](.devcontainer/devcontainer.json) comes with the .NET 10 SDK, C# Dev Kit, an HTTPS dev certificate and restored packages, and it points the app at local SQLite files. In its terminal:
+To work from any machine with a browser, open the repository in GitHub Codespaces (**Code → Codespaces → Create codespace on master**). The dev container in [`.devcontainer/`](.devcontainer/devcontainer.json) comes with the .NET 10 SDK, C# Dev Kit, an HTTPS dev certificate and restored packages. In its terminal:
 
 ```bash
-dotnet run --project Modules.Records.UI
+scripts/run-local-demo.sh --fresh
 ```
 
-The app opens on forwarded port 51753. `dotnet test ./Authority.Records.sln` and `scripts/run-local-demo.sh` (port 8080) work there too. The same container works locally with VS Code's **Dev Containers: Reopen in Container**.
+The script installs and starts PostgreSQL in the container, and the app opens on forwarded port 8080. `dotnet test ./Authority.Records.sln` works there too and needs no database. `dotnet run --project Modules.Records.UI` (forwarded port 51753) needs a PostgreSQL server and the two connection strings, as above. The same container works locally with VS Code's **Dev Containers: Reopen in Container**.
 
 ## Tests
 

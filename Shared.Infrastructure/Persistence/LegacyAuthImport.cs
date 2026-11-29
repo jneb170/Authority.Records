@@ -76,8 +76,10 @@ public static class LegacyAuthImport
         }
         if (!databasesAreEmpty)
         {
-            logger.LogInformation(
-                "The SQLite accounts named by {SettingName} are not imported: they go only into databases that hold no rows yet, as at the cutover.",
+            // A warning, so Production's log says on every start which accounts are in use: after the cutover these
+            // databases' own, never the SQLite file's again (Documents/specs/1.6D-postgresql.md, section 7).
+            logger.LogWarning(
+                "The SQLite accounts named by {SettingName} are not imported: they go only into databases that hold no rows yet, as at the cutover. The accounts in use are the PostgreSQL database's.",
                 SqlitePathKey);
             return;
         }
@@ -117,7 +119,7 @@ public static class LegacyAuthImport
         }
         if (occupied.Contains(users.Display))
         {
-            logger.LogInformation("The PostgreSQL accounts database already has users; the SQLite accounts are not imported.");
+            logger.LogWarning("The PostgreSQL accounts database already has users; the SQLite accounts are not imported.");
             return;
         }
         if (occupied.Count > 0)

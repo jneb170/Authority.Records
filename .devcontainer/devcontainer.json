@@ -4,13 +4,10 @@
 {
   "name": "Authority.Records",
   "image": "mcr.microsoft.com/devcontainers/dotnet:2-10.0-noble",
-  "containerEnv": {
-    // There is no SQL Server in the container, so `dotnet run` uses the SQLite provider
-    // (as production does). Migrations and demo seeding run on startup.
-    "DefaultDatabaseProvider": "Sqlite",
-    "ConnectionStrings__SqliteAppConnection": "Data Source=/home/vscode/.local/share/Authority.Records/app.db;Cache=Shared;Foreign Keys=True",
-    "ConnectionStrings__SqliteAuthConnection": "Data Source=/home/vscode/.local/share/Authority.Records/auth.db;Cache=Shared;Foreign Keys=True"
-  },
+  // The app runs on PostgreSQL (roadmap 1.6D); the tests need no database. To run it here, use
+  // scripts/run-local-demo.sh (port 8080), which installs and starts PostgreSQL in the container.
+  // `dotnet run` needs a PostgreSQL server and the connection strings PostgresAppConnection and
+  // PostgresAuthConnection, in user secrets or ConnectionStrings__* variables (never in a tracked file).
   "postCreateCommand": "dotnet dev-certs https && dotnet restore",
   "portsAttributes": {
     "51753": {

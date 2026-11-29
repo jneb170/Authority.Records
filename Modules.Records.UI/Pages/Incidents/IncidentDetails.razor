@@ -561,7 +561,8 @@ else if (_incident is not null)
         </div>
     }
 
-    <IncidentNibrsSection IncidentId="_incident.Id" CanModify="@(_modifyMode && !_incident.IsVoided)" Revision="_nibrsRevision" />
+    <IncidentNibrsSection IncidentId="_incident.Id" CanModify="@(_modifyMode && !_incident.IsVoided)" Revision="_nibrsRevision"
+                          ClearanceMayChange="@(!_incident.IsVoided && !_incident.IsDeleted && _incident.Status != nameof(RecordStatus.Archived))" />
 
     @* An approved report's own narratives are fixed, even in an amendment (1.1 PR 3): supplements add to it. *@
     @if (_modifyMode && NarrativesFixed)
