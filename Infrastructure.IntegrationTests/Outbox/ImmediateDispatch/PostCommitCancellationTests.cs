@@ -171,13 +171,100 @@ public sealed class PostCommitCancellationTests : IDisposable
             // the events and so was left with them.
             Assert.Equal(4, messages.Count);
             Assert.Equal(2, messages.Count(m => m.Type.Contains(nameof(IncidentCreatedDomainEvent))));
-            Assert.All(messages, m => Assert.Null(m.ProcessedOnUtc)); // never marked done by the immediate dispatch
+            Assert.All(messages, m => Assert.Null(m.ProcessedOnUtc)); // none was delivered, so none is marked
         }
 
         await RunOutboxPassAsync();
 
         Assert.True(await ReadModelExistsAsync(failing.Id), "the outbox's next pass delivers the failed event");
         Assert.True(await ReadModelExistsAsync(next.Id), "and the one after it");
+    }
+
+    [Fact]
+    public async Task An_event_the_save_delivered_is_marked_processed_and_the_outbox_does_not_deliver_it_again()
+    {
+        var incident = NewIncident("Delivered once");
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Incidents.Add(incident);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True(await ReadModelExistsAsync(incident.Id));
+        Assert.Equal(1, _misbehaveOnce.DeliveriesOf(incident.Id));
+        // Its created event and the notice of its first content version: both delivered, both marked.
+        var messages = await OutboxOfAsync(incident.Id);
+        Assert.Equal(2, messages.Count);
+        Assert.All(messages, m => Assert.NotNull(m.ProcessedOnUtc));
+
+        await RunOutboxPassAsync();
+
+        Assert.Equal(1, _misbehaveOnce.DeliveriesOf(incident.Id));
+    }
+
+    [Fact]
+    public async Task The_events_before_a_failed_one_are_marked_and_only_the_rest_is_delivered_by_the_outbox()
+    {
+        var delivered = NewIncident("Before the failure");
+        var failing = NewIncident("Its handler fails once");
+        _misbehaveOnce.Fail(failing.Id);
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Incidents.Add(delivered);
+            db.Incidents.Add(failing);
+            await db.SaveChangesAsync();
+        }
+
+        // The first incident's created event was delivered before the failure. The failed event and the two notices,
+        // which are dispatched last, were not.
+        Assert.True(await ReadModelExistsAsync(delivered.Id));
+        Assert.False(await ReadModelExistsAsync(failing.Id));
+        var before = await OutboxOfAsync(delivered.Id);
+        Assert.NotNull(before.Single(m => m.Type.Contains(nameof(IncidentCreatedDomainEvent))).ProcessedOnUtc);
+        Assert.Null(before.Single(m => m.Type.Contains(nameof(RecordContentChangedDomainEvent<Incident>))).ProcessedOnUtc);
+        Assert.All(await OutboxOfAsync(failing.Id), m => Assert.Null(m.ProcessedOnUtc));
+
+        await RunOutboxPassAsync();
+
+        Assert.True(await ReadModelExistsAsync(failing.Id), "the outbox's pass delivers the failed event");
+        Assert.Equal(1, _misbehaveOnce.DeliveriesOf(delivered.Id));
+        Assert.Equal(2, _misbehaveOnce.DeliveriesOf(failing.Id));
+        Assert.All((await OutboxOfAsync(delivered.Id)).Concat(await OutboxOfAsync(failing.Id)), m => Assert.NotNull(m.ProcessedOnUtc));
+    }
+
+    [Fact]
+    public async Task An_event_a_handler_left_to_the_outbox_is_delivered_again_and_the_events_after_it_are_not()
+    {
+        var left = NewIncident("Its handler could not do all of the work in the saving user's scope");
+        var next = NewIncident("After it");
+        _misbehaveOnce.LeaveToOutbox(left.Id);
+
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Incidents.Add(left);
+            db.Incidents.Add(next);
+            await db.SaveChangesAsync();
+        }
+
+        // Not a failure: the event's other handlers ran, and so did the events after it. Only its own outbox row
+        // stays for the processor.
+        Assert.True(await ReadModelExistsAsync(left.Id));
+        Assert.True(await ReadModelExistsAsync(next.Id));
+        var ofLeft = await OutboxOfAsync(left.Id);
+        Assert.Null(ofLeft.Single(m => m.Type.Contains(nameof(IncidentCreatedDomainEvent))).ProcessedOnUtc);
+        Assert.NotNull(ofLeft.Single(m => m.Type.Contains(nameof(RecordContentChangedDomainEvent<Incident>))).ProcessedOnUtc);
+        Assert.All(await OutboxOfAsync(next.Id), m => Assert.NotNull(m.ProcessedOnUtc));
+
+        await RunOutboxPassAsync();
+
+        Assert.Equal(2, _misbehaveOnce.DeliveriesOf(left.Id));
+        Assert.Equal(1, _misbehaveOnce.DeliveriesOf(next.Id));
+        Assert.All(await OutboxOfAsync(left.Id), m => Assert.NotNull(m.ProcessedOnUtc));
     }
 
     [Fact]
@@ -243,6 +330,14 @@ public sealed class PostCommitCancellationTests : IDisposable
         Details = new IncidentDetails { IncidentNum = $"INC-{Guid.NewGuid():N}"[..20], LocalNum = "", Description = description }
     });
 
+    private async Task<List<OutboxMessage>> OutboxOfAsync(Guid aggregateId)
+    {
+        using var scope = _provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().OutboxMessages.AsNoTracking()
+            .Where(m => m.AggregateId == aggregateId)
+            .ToListAsync();
+    }
+
     private async Task<bool> IncidentWasSavedAsync(Guid id)
     {
         using var scope = _provider.CreateScope();
@@ -301,25 +396,39 @@ public sealed class PostCommitCancellationTests : IDisposable
     }
 
     /// <summary>
-    /// Spoils the first delivery of one incident's creation: fails it, as a handler bug would, or hangs until its token
-    /// is cancelled, as a handler waiting on a locked database would.
+    /// Spoils the first delivery of one incident's creation: fails it, as a handler bug would; hangs until its token
+    /// is cancelled, as a handler waiting on a locked database would; or leaves the event to the outbox, as a handler
+    /// does that could not do all of its work in the saving user's scope. Counts every delivery it sees.
     /// </summary>
     private sealed class MisbehaveOnce : INotificationHandler<IncidentCreatedDomainEvent>
     {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> _deliveries = new();
         private Guid? _target;
         private bool _hang;
+        private bool _leave;
 
         public bool HangWasCancelled { get; private set; }
 
-        public void Fail(Guid incidentId) => (_target, _hang) = (incidentId, false);
+        /// <summary>How many times an incident's creation was delivered to the handlers.</summary>
+        public int DeliveriesOf(Guid incidentId) => _deliveries.GetValueOrDefault(incidentId);
 
-        public void Hang(Guid incidentId) => (_target, _hang) = (incidentId, true);
+        public void Fail(Guid incidentId) => (_target, _hang, _leave) = (incidentId, false, false);
+
+        public void Hang(Guid incidentId) => (_target, _hang, _leave) = (incidentId, true, false);
+
+        public void LeaveToOutbox(Guid incidentId) => (_target, _hang, _leave) = (incidentId, false, true);
 
         public async Task Handle(IncidentCreatedDomainEvent notification, CancellationToken cancellationToken)
         {
+            _deliveries.AddOrUpdate(notification.IncidentId, 1, (_, count) => count + 1);
             if (_target is not { } target || notification.IncidentId != target)
                 return;
             _target = null;
+            if (_leave)
+            {
+                Modules.Records.Application.Common.DomainEventDelivery.LeaveToOutbox();
+                return;
+            }
             if (!_hang)
                 throw new InvalidOperationException("Simulated projection failure.");
             try

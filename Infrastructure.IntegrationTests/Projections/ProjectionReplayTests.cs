@@ -482,6 +482,86 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.False(notices[1].IsFailedPermanently);
     }
 
+    // A save marks the outbox rows of the events it delivered, in one statement, and the outbox processor delivers
+    // only what is left. On both databases, because the statement and its race with the processor's claim are theirs.
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_event_the_save_delivered_is_marked_processed_and_the_processor_does_not_deliver_it_again(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Delivered once");
+        await SaveAsync(db => db.Incidents.Add(incident));
+
+        // Its created event and the notice of its first content version.
+        var messages = await OutboxOfAsync(incident.Id);
+        Assert.Equal(2, messages.Count);
+        Assert.All(messages, m =>
+        {
+            Assert.NotNull(m.ProcessedOnUtc);
+            Assert.Null(m.ProcessingStartedOnUtc);
+            Assert.Null(m.Error);
+        });
+
+        // The row is then left behind its record: the description changes in the incident's table with no event and
+        // no projection. A second delivery of either event would bring the row up to date; the processor has none.
+        await SaveAsync(db => db.Incidents.Where(i => i.Id == incident.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(i => i.Description, "Changed with no event")));
+        await ProcessOutboxAsync();
+
+        Assert.Equal("Delivered once", await IncidentReadModelDescriptionAsync(incident.Id));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_outbox_row_the_processor_claimed_while_the_save_delivered_its_event_is_left_to_the_processor(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Claimed meanwhile");
+        // The save is delivering the created event (its projection is about to write the row) when the processor's
+        // pass reaches that event's outbox row and claims it.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<IncidentReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == incident.Id),
+            () => SaveAsync(async db => (await db.OutboxMessages
+                .SingleAsync(m => m.AggregateId == incident.Id && m.Type.Contains(nameof(IncidentCreatedDomainEvent)))).MarkProcessing()));
+        await SaveAsync(db => db.Incidents.Add(incident));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the row was claimed during the save's delivery");
+        var messages = await OutboxOfAsync(incident.Id);
+        var created = messages.Single(m => m.Type.Contains(nameof(IncidentCreatedDomainEvent)));
+        var notice = messages.Single(m => m.Type.Contains(nameof(RecordContentChangedDomainEvent<Incident>)));
+        // The claimed row is the processor's to finish: not marked, its claim as it was. The other row is marked.
+        Assert.Null(created.ProcessedOnUtc);
+        Assert.NotNull(created.ProcessingStartedOnUtc);
+        Assert.NotNull(notice.ProcessedOnUtc);
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_claim_made_with_an_outbox_row_as_it_was_before_the_save_marked_it_is_refused(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Marked meanwhile");
+        // The processor's pass reads the event's outbox row while the save is still delivering the event, and tries
+        // to claim it only after the save has marked it.
+        await using var processor = NewContext();
+        OutboxMessage? read = null;
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<IncidentReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == incident.Id),
+            async () => read = await processor.OutboxMessages
+                .SingleAsync(m => m.AggregateId == incident.Id && m.Type.Contains(nameof(IncidentCreatedDomainEvent))));
+        await SaveAsync(db => db.Incidents.Add(incident));
+
+        Assert.NotNull(read);
+        Assert.Null(read.ProcessedOnUtc);
+        read.MarkProcessing();
+        // The mark gave the row a new RowVersion, so the claim matches no row, and the processor goes on to the next
+        // message instead of delivering this one again.
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => processor.SaveChangesAsync());
+        var stored = (await OutboxOfAsync(incident.Id)).Single(m => m.Id == read.Id);
+        Assert.NotNull(stored.ProcessedOnUtc);
+        Assert.Null(stored.ProcessingStartedOnUtc);
+    }
+
     [Theory, MemberData(nameof(Databases))]
     public async Task A_sync_that_read_the_record_before_a_save_of_its_version_alone_writes_the_newer_version_in_the_end(string database)
     {
@@ -2246,8 +2326,9 @@ public sealed class ProjectionReplayTests : IDisposable
 
     /// <summary>
     /// Has the outbox processor deliver one stored event again (the <paramref name="nth"/> event of its type for the
-    /// aggregate, oldest first) after newer saves were projected: what the processor does for every event some time
-    /// after its save, and what an outbox retry or a process stopped between the commit and the dispatch leaves.
+    /// aggregate, oldest first) after newer saves were projected: what an outbox retry leaves, or a process stopped
+    /// between a commit and marking its events delivered, or an event a handler left to the outbox. (A save marks the
+    /// events it delivered, so the helper takes the mark off the one it wants delivered.)
     /// </summary>
     private async Task RedeliverAsync<TEvent>(Guid aggregateId, int nth)
     {
@@ -2269,13 +2350,20 @@ public sealed class ProjectionReplayTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        await new OutboxProcessor(
-            _provider,
-            _provider.GetRequiredService<DomainEventTypeRegistry>(),
-            _provider.GetRequiredService<IApplicationActivityTracker>(),
-            _provider.GetRequiredService<IOptions<ApplicationMaintenanceOptions>>(),
-            NullLogger<OutboxProcessor>.Instance).ProcessOutboxMessages(CancellationToken.None);
+        await ProcessOutboxAsync();
     }
+
+    /// <summary>The outbox processor's next pass, as the host runs it.</summary>
+    private Task ProcessOutboxAsync() => new OutboxProcessor(
+        _provider,
+        _provider.GetRequiredService<DomainEventTypeRegistry>(),
+        _provider.GetRequiredService<IApplicationActivityTracker>(),
+        _provider.GetRequiredService<IOptions<ApplicationMaintenanceOptions>>(),
+        NullLogger<OutboxProcessor>.Instance).ProcessOutboxMessages(CancellationToken.None);
+
+    private Task<List<OutboxMessage>> OutboxOfAsync(Guid aggregateId) => ReadAsync(db => db.OutboxMessages.AsNoTracking()
+        .Where(m => m.AggregateId == aggregateId)
+        .ToListAsync());
 
     public void Dispose()
     {

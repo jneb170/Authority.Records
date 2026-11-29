@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -312,6 +313,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers();
         StampOwningUnits();
         Guid? tenantId = null;
+        // The outbox rows of this save's events and notices, in the order they are dispatched below.
+        var outboxMessages = new List<OutboxMessage>();
 
         var domainEntities = ChangeTracker.Entries<AggregateRoot>()
             .Where(e =>
@@ -350,7 +353,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
             foreach (var domainEvent in domainEvents)
             {
-                OutboxMessages.Add(new OutboxMessage(domainEvent, tenantId.Value));
+                var outboxMessage = new OutboxMessage(domainEvent, tenantId.Value);
+                OutboxMessages.Add(outboxMessage);
+                outboxMessages.Add(outboxMessage);
 
                 aggregatesById.TryGetValue(domainEvent.AggregateId, out var aggregate);
                 AuditLogReadModels.Add(AuditLogEntryFactory.CreateFromDomainEvent(
@@ -366,7 +371,11 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // but not as one: nobody did this, so it writes no audit row. The jurisdiction is the record's own, so a save
         // with no signed-in user (background work) needs no tenant either.
         foreach (var (contentChanged, jurisdictionId) in contentChanges)
-            OutboxMessages.Add(new OutboxMessage(contentChanged, jurisdictionId));
+        {
+            var outboxMessage = new OutboxMessage(contentChanged, jurisdictionId);
+            OutboxMessages.Add(outboxMessage);
+            outboxMessages.Add(outboxMessage);
+        }
 
         // Roadmap 1.4: every change row added in this save, whether built above or added by a handler itself, carries
         // the request it was written in, so its access row and its change rows can be read together.
@@ -385,10 +394,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
             entity.Entity.ClearDomainEvents();
         }
 
-        // Dispatch synchronously for immediate in-process consistency.
-        // Projection handlers are idempotent, so the outbox processor's later
-        // delivery of the same events is safe: a record's projection writes its
-        // row again from the record as it stands.
+        // Dispatch synchronously for immediate in-process consistency, and mark what was delivered, so that the
+        // outbox processor delivers only what this could not. An event can still arrive twice (the process stopped
+        // between the dispatch and the mark, or the processor took the row meanwhile); projection handlers are
+        // idempotent, so that is safe: a record's projection writes its row again from the record as it stands.
         // The content-version notices go last: a record's projection has then already written the row for the
         // record's own events, and the notice finds it current (or brings it up to date where no event did).
         if (contentChanges.Count > 0)
@@ -399,7 +408,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
             tenantId ??= contentChanges[0].JurisdictionId;
         }
         if (domainEvents.Count > 0)
-            await DispatchCommittedEventsAsync(domainEvents, tenantId);
+        {
+            var delivered = await DispatchCommittedEventsAsync(domainEvents, tenantId);
+            await MarkDeliveredAsync(delivered.Select(index => outboxMessages[index]).ToList());
+        }
 
         return result;
     }
@@ -434,16 +446,26 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// timeout of its own. When an event fails (a handler error, or the cancelled token), it and the events after it
     /// are left to the outbox processor rather than dispatched here out of order: a handler may count on the events
     /// before its own having been handled. The processor delivers them in <c>OccurredOnUtc</c> order. Nothing is
-    /// lost: every outbox row was written in the same transaction, and none is marked processed here.
+    /// lost: every outbox row was written in the same transaction, and only the rows of the events returned here are
+    /// marked processed (<see cref="MarkDeliveredAsync"/>).
     /// </summary>
-    private async Task DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
+    /// <returns>
+    /// The positions of the events delivered to all their handlers, none of which asked for the outbox's delivery
+    /// (<see cref="DomainEventDelivery.LeaveToOutbox"/>: a handler that could not do all of the event's work in the
+    /// saving user's scope). Such an event is not a failure, and the events after it are still dispatched.
+    /// </returns>
+    private async Task<IReadOnlyList<int>> DispatchCommittedEventsAsync(IReadOnlyList<IDomainEvent> domainEvents, Guid? tenantId)
     {
+        var delivered = new List<int>(domainEvents.Count);
         for (var i = 0; i < domainEvents.Count; i++)
         {
             try
             {
                 using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
+                using var delivery = DomainEventDelivery.Begin();
                 await _domainEventDispatcher.DispatchAsync(domainEvents[i], timeout.Token);
+                if (!delivery.LeftToOutbox)
+                    delivered.Add(i);
             }
             catch (Exception ex)
             {
@@ -454,8 +476,61 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     tenantId,
                     leftToOutbox.Select(domainEvent => domainEvent.AggregateId).Distinct().ToArray(),
                     leftToOutbox.Select(domainEvent => domainEvent.GetType().Name).Distinct().ToArray());
-                return;
+                return delivered;
             }
+        }
+
+        return delivered;
+    }
+
+    /// <summary>
+    /// Marks the outbox rows of the events the immediate dispatch delivered as processed, so the outbox processor
+    /// delivers only what the dispatch could not: the event it failed on and those after it, an event a handler left
+    /// to the outbox, and every event of a save whose process stopped before this point. At-least-once still holds.
+    /// Without the mark the processor delivered every event a second time, minutes late under write load.
+    /// <para>
+    /// One statement, on rows nobody has claimed: a row the processor took in the meantime (it is delivering the
+    /// event, or has delivered or failed it) is left to the processor, and a claim the processor makes with the row
+    /// as it read it before the mark is refused by the new <c>RowVersion</c>. The mark never fails the save, whose
+    /// write has committed: if it cannot be written, the processor delivers the events again, which is harmless.
+    /// </para>
+    /// </summary>
+    private async Task MarkDeliveredAsync(IReadOnlyList<OutboxMessage> delivered)
+    {
+        if (delivered.Count == 0)
+            return;
+
+        var ids = delivered.Select(message => message.Id).ToList();
+        try
+        {
+            var processedOnUtc = DateTime.UtcNow;
+            var rowVersion = Guid.NewGuid().ToByteArray();
+            // Not the caller's token: the events are delivered, and this only records that. A token of its own, as
+            // each event's dispatch has, so that a database that does not answer cannot hold the save for longer.
+            using var timeout = new CancellationTokenSource(_immediateDispatchTimeout);
+            await OutboxMessages
+                .Where(m => ids.Contains(m.Id)
+                            && m.ProcessedOnUtc == null
+                            && m.ProcessingStartedOnUtc == null
+                            && !m.IsFailedPermanently)
+                .ExecuteUpdateAsync(
+                    set => set
+                        .SetProperty(m => m.ProcessedOnUtc, processedOnUtc)
+                        .SetProperty(m => m.Error, (string?)null)
+                        .SetProperty(m => m.RowVersion, rowVersion),
+                    timeout.Token);
+
+            // The rows were changed past the change tracker: a later read through this context takes them from the
+            // database, not from the copies this save added.
+            foreach (var message in delivered)
+                Entry(message).State = EntityState.Detached;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Could not mark {Count} delivered outbox messages processed; the outbox processor will deliver them again.",
+                delivered.Count);
         }
     }
 

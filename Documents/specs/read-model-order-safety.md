@@ -13,7 +13,9 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         through `XReadModel.From`/`Refresh`, the mapping `RebuildReadModelsHandler` uses too. The incident's counts
         come from its link rows, and a name's and an arrest's photo from its mugshot links. Cases, property items,
         involvements and the vehicle index (#313) already worked this way.
-  - [ ] (c) Marking a delivered event processed was built and then taken out of PR A (independent review of #340):
+  - [x] (c) An event the immediate dispatch delivered has its outbox row marked processed, so the processor delivers
+        only the rest (2026-11-29, "After PR B" below says how). Before that:
+        Marking a delivered event processed was built and then taken out of PR A (independent review of #340):
         the projections that then still copied their event (incident–arrest, incident–citation and narrative link
         rows, mugshots and mugshot links; state-based since 2026-11-29, see "After PR B") and the state-based ones
         without the re-check (cases, property items, involvements, name match keys) rely on the processor's ordered
@@ -192,11 +194,45 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
           event at all, so neither delivery ever covered them. Changing which identifier types are state ids
           re-keys no name until a rebuild. Changing an agency's time zone does not write again the cases whose
           arrests have no stored instant yet (rows the time backfill has not reached).
-  - [ ] Before (c): check every handler of a domain event (projections and the others: the NIBRS tracker, the review
-        freeze, notifications) for reads that keep the agency filter, as the case projection did. In process an event
-        is handled in the scope of whoever saved; such a read skips another agency's record and has relied on the
-        outbox's delivery, which is unscoped.
-  - Bring (c) back, with a test that a delivered event is not delivered again and a failed one is.
+  - [x] Before (c): every handler of a domain event was checked for reads that keep the agency filter (2026-11-29).
+        In process an event is handled in the scope of whoever saved; such a read skips another agency's record, and
+        relied on the outbox's delivery, which has no user and is jurisdiction-wide.
+        - The projections: each goes through a sync that reads its record past the agency filter (incidents, arrests,
+          citations, cases and everything a case's row is made from, involvements, property items, vehicles) or a
+          type that has none (names, locations, narratives, photos, links). The lock take-over and owning-unit
+          handlers call the same syncs. Nothing to change.
+        - No save with events runs inside an explicit transaction (the two maintenance paths that open one write with
+          set-based updates only), so no handler runs against data that is not committed yet.
+        - **The NIBRS report tracker is the one handler whose work depends on the scope.** It works one agency at a
+          time through that agency's own filters: the report rows are agency-owned, and the loaders it uses are the
+          ones the NIBRS screens use. In a request it cannot do another agency's share, whatever its first reads
+          are allowed to see. It is not given a wider read; see the next item.
+  - [x] (c) is back (2026-11-29): `AppDbContext.SaveChangesAsync` marks the outbox rows of the events its dispatch
+        delivered (`MarkDeliveredAsync`).
+        - One statement, on rows nobody has claimed (not processed, no claim, not failed for good), with a new
+          `RowVersion`. A row the processor took in the meantime is left to the processor; a claim the processor
+          makes with a row as it read it before the mark is refused. The mark never fails the save.
+        - Left unprocessed, for the processor: the event the dispatch failed on and every event after it in the save
+          (they were not dispatched), and every event of a save whose process stopped before the mark.
+        - **A handler can leave its event to the outbox** (`DomainEventDelivery.LeaveToOutbox()`, a flag the dispatch
+          hands down for each event). It is not a failure: the event's other handlers and the events after it run
+          and are marked as usual. The NIBRS tracker calls it when an event names a record it cannot place in the
+          request's agency (a merge that moves the person of another agency's arrest; a link event that names
+          another agency's arrest beside this agency's incident), and the processor's delivery does that agency's
+          share, as it always has. No filter is set aside, and no row of one agency is read or written for another.
+          (The conductor had allowed the tracker's first reads to look past the agency filter; that alone could not
+          have marked the other agency's report, because the reads after them are agency-filtered too.) The
+          tracker's first reads now come before its "nothing accepted" check, which in a request sees one agency's
+          report rows only: one or two reads by id more for an agency with no accepted report.
+        - Tests. A delivered event is marked and not delivered again; the events before a failed one are marked and
+          only the rest is delivered by the processor; an event a handler left is delivered again and the events
+          after it are not (`PostCommitCancellationTests`). On both databases (`ProjectionReplayTests`): a delivered
+          event is not delivered again (a row left behind on purpose stays behind after the processor's pass); a
+          row the processor claimed during the save's delivery is left to it; a claim made with the row as it was
+          before the mark is refused. The tracker (`NibrsReportStatusFlowTests`): both cross-agency cases, each
+          proving the other agency's accepted report is marked changed once the processor delivers and that every
+          report row is its own agency's; and an event of the request's own agency is tracked in the request and
+          not delivered again.
   - [x] The read models' leftover factories and payload mutators are retired (2026-11-29): `Create` on the six
         record rows, the link and photo rows and involvements, and `ApplyDetailsChanged`, `ApplyStatusChange`,
         `IncrementArrestCount` and the rest. No application code called them once every row was written from its
