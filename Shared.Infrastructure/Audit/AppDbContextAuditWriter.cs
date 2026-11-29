@@ -21,14 +21,23 @@ namespace Shared.Infrastructure.Audit;
 /// Blazor circuit does not pile up contexts. A busy database is retried once before the write is reported failed.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Each write takes a scope of its own from the root (<see cref="IServiceScopeFactory"/>) and builds its context there,
+/// never from the caller's scope. A Blazor circuit disposes its scope when its tab closes, while a page's request may
+/// still be running; the row that records that request must still be written, and a context built from the disposed
+/// scope would throw <see cref="ObjectDisposedException"/> and read as an audit failure (CJIS AU-5) when nothing was
+/// lost. The scope also keeps two audited reads running at once (a page loading its parts with <c>Task.WhenAll</c>) off
+/// the caller's one scoped <c>AuthDbContext</c> when the actor's name is looked up.
+/// </para>
+/// <para>
 /// Each attempt is bounded by its command timeout, not only by the caller's token: Microsoft.Data.Sqlite runs an async
 /// command synchronously and checks the token only before it starts, and waits on a locked database for the command
 /// timeout (30 s by default). Two attempts of <see cref="AttemptTimeout"/> and the delay between them fit inside
 /// <c>AuditBehavior.WriteTimeout</c>, so a long write elsewhere (a read-model rebuild) refuses a read after about four
 /// seconds, not thirty, and the retry still runs.
+/// </para>
 /// </remarks>
 internal sealed class AppDbContextAuditWriter(
-    IApplicationDbContextFactory contexts,
     AuditDisplayNameCache names,
     IServiceScopeFactory scopes) : IAuditWriter
 {
@@ -39,15 +48,13 @@ internal sealed class AppDbContextAuditWriter(
 
     public async Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
     {
+        // Not the caller's scope, which may already be disposed (see the remarks). Identity's services are built in it
+        // only on a cache miss, so a read whose actor's name is cached builds none.
+        await using var scope = scopes.CreateAsyncScope();
         if (!names.TryGetCached(entry.UserId, out var displayName))
-        {
-            // A scope of its own: the request's (a Blazor circuit's) AuthDbContext is scoped, and two audited reads
-            // running at once (a page loading its parts with Task.WhenAll) must not share it. Only on a cache miss, so
-            // a read whose actor's name is cached builds no Identity services.
-            await using var scope = scopes.CreateAsyncScope();
             displayName = await names.GetAsync(entry.UserId, scope.ServiceProvider.GetService<IUserLookupService>(), cancellationToken);
-        }
 
+        var contexts = scope.ServiceProvider.GetRequiredService<IApplicationDbContextFactory>();
         for (var attempt = 1; ; attempt++)
         {
             try

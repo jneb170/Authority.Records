@@ -3,6 +3,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Behaviors;
@@ -358,6 +359,109 @@ public sealed class AuditBehaviorTests
             Behavior<ViewThing, string?>().Handle(new ViewThing(1), _ => throw new UnauthorizedAccessException("no"), default));
     }
 
+    [Fact]
+    public async Task A_row_that_cannot_be_written_alerts_audit_staff()
+    {
+        // CJIS AU-5: a lost row is always a critical, whatever the request.
+        var logger = new ListLogger<AuditBehavior<ViewThing, string?>>();
+        _writer.FailWith = new InvalidOperationException("database is locked");
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+            Behavior<ViewThing, string?>(logger: logger).Handle(new ViewThing(1), _ => Task.FromResult<string?>("the record"), default));
+
+        var alert = Assert.Single(logger.Entries, e => e.Level == LogLevel.Critical);
+        Assert.Contains("CJIS AU-5", alert.Message);
+        Assert.IsType<InvalidOperationException>(alert.Exception);
+    }
+
+    // --- When the caller leaves ------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_read_that_fails_after_its_circuit_closed_is_cancelled_and_raises_no_alert()
+    {
+        // The tab was closed while the page loaded: Blazor disposed the circuit's scope, and the context the handler was
+        // reading through with it, so the handler threw what the disposal broke.
+        var logger = new ListLogger<AuditBehavior<ViewThing, string?>>();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            Behavior<ViewThing, string?>(callerLeft: true, logger: logger)
+                .Handle(new ViewThing(1), _ => ReadThroughADisposedScope(), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Cancelled, entry.Outcome);
+        Assert.Equal("Information", entry.Severity);
+        using var payload = JsonDocument.Parse(entry.Payload);
+        Assert.Equal(nameof(ObjectDisposedException), payload.RootElement.GetProperty("Error").GetString());
+        Assert.True(payload.RootElement.GetProperty("CallerLeft").GetBoolean());
+        Assert.DoesNotContain(logger.Entries, e => e.Level == LogLevel.Critical);
+    }
+
+    [Fact]
+    public async Task The_same_failure_with_the_caller_still_there_is_failed()
+    {
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            Behavior<ViewThing, string?>().Handle(new ViewThing(1), _ => ReadThroughADisposedScope(), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Failed, entry.Outcome);
+        Assert.Equal("Warning", entry.Severity);
+        using var payload = JsonDocument.Parse(entry.Payload);
+        Assert.False(payload.RootElement.TryGetProperty("CallerLeft", out _));
+    }
+
+    [Fact]
+    public async Task A_cancelled_token_alone_does_not_make_a_failure_a_cancellation()
+    {
+        // The token says only that someone cancelled (the page itself, for a superseded search); a request it cancels
+        // throws OperationCanceledException, which is Cancelled anyway. Anything else it throws is still a failure.
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            Behavior<ViewThing, string?>().Handle(new ViewThing(1), _ => throw new IOException("Unable to read data from the transport connection"), cancelled.Token));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Failed, entry.Outcome);
+        using var payload = JsonDocument.Parse(entry.Payload);
+        Assert.False(payload.RootElement.TryGetProperty("CallerLeft", out _));
+    }
+
+    [Fact]
+    public async Task A_refusal_keeps_its_outcome_when_the_caller_left()
+    {
+        // A refused attempt is what the security officer looks for, so closing the tab at that moment must not hide it.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Behavior<ViewThing, string?>(callerLeft: true).Handle(new ViewThing(1), _ => throw new UnauthorizedAccessException("no"), default));
+
+        Assert.Equal(AuditOutcomes.Denied, Assert.Single(_writer.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task A_row_that_cannot_be_written_still_alerts_when_the_caller_left()
+    {
+        // The caller leaving explains the request's failure, never the row's: a row that is lost is a real audit loss.
+        var logger = new ListLogger<AuditBehavior<ViewThing, string?>>();
+        _writer.FailWith = new InvalidOperationException("database is down");
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            Behavior<ViewThing, string?>(callerLeft: true, logger: logger)
+                .Handle(new ViewThing(1), _ => ReadThroughADisposedScope(), default));
+
+        var alert = Assert.Single(logger.Entries, e => e.Level == LogLevel.Critical);
+        Assert.Contains("CJIS AU-5", alert.Message);
+    }
+
+    [Fact]
+    public async Task An_origin_that_cannot_say_whether_its_caller_left_is_taken_to_mean_it_has_not()
+    {
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            new AuditBehavior<ViewThing, string?>(_writer, new BrokenOrigin(), new Tenant(Jurisdiction, Agency, User),
+                    new NoAuditIdentifierTokenizer(), _coalescer)
+                .Handle(new ViewThing(1), _ => ReadThroughADisposedScope(), default));
+
+        Assert.Equal(AuditOutcomes.Failed, Assert.Single(_writer.Entries).Outcome);
+    }
+
     // --- Coalescing (D18) ---------------------------------------------------------------------------------------
 
     [Fact]
@@ -577,9 +681,24 @@ public sealed class AuditBehaviorTests
     private Task<TResponse> Run<TRequest, TResponse>(TRequest request, TResponse response) where TRequest : notnull =>
         Behavior<TRequest, TResponse>().Handle(request, _ => Task.FromResult(response), default);
 
-    private AuditBehavior<TRequest, TResponse> Behavior<TRequest, TResponse>(IAuditIdentifierTokenizer? tokenizer = null)
+    private AuditBehavior<TRequest, TResponse> Behavior<TRequest, TResponse>(
+        IAuditIdentifierTokenizer? tokenizer = null, bool callerLeft = false, ILogger<AuditBehavior<TRequest, TResponse>>? logger = null)
         where TRequest : notnull =>
-        new(_writer, new Origin(), new Tenant(Jurisdiction, Agency, User), tokenizer ?? new NoAuditIdentifierTokenizer(), _coalescer);
+        new(_writer, new Origin { CallerLeft = callerLeft }, new Tenant(Jurisdiction, Agency, User),
+            tokenizer ?? new NoAuditIdentifierTokenizer(), _coalescer, logger);
+
+    /// <summary>
+    /// What a disposed scope does to a request still running on it: the framework throws (as the DI container, EF Core
+    /// and Npgsql throw theirs), and the exception reaches the behavior with the framework's frame on top. One thrown in
+    /// this assembly would read as this application's own refusal.
+    /// </summary>
+    private static Task<string?> ReadThroughADisposedScope()
+    {
+        var stream = new MemoryStream();
+        stream.Dispose();
+        stream.ReadByte();
+        return Task.FromResult<string?>(null);
+    }
 
     private static InvalidOperationException NotFoundFromOurCode()
     {
@@ -634,6 +753,27 @@ public sealed class AuditBehaviorTests
         public string Source => AuditSources.Web;
         public string? ClientAddress => "203.0.113.9";
         public string? SessionId => "session-1";
+        public bool CallerLeft { get; init; }
+    }
+
+    private sealed class BrokenOrigin : IAuditOrigin
+    {
+        public string Source => AuditSources.Web;
+        public string? ClientAddress => null;
+        public string? SessionId => null;
+        public bool CallerLeft => throw new ObjectDisposedException("CircuitClientAddress");
+    }
+
+    private sealed class ListLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception), exception));
     }
 
     private sealed class Tenant(Guid jurisdiction, Guid agency, Guid user) : ITenantProvider
