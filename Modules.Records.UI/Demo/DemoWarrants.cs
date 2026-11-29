@@ -14,7 +14,7 @@ namespace Modules.Records.UI.Demo;
 /// Warrants on seeded names (roadmap 1.16, PR 3), one of each case a reader meets, dated from the seeding day:
 /// <list type="bullet">
 /// <item>an active felony warrant, armed and dangerous, entered in TCIC and validated;</item>
-/// <item>an active capias pro fine for a Class C failure to appear, not yet checked against the warrant;</item>
+/// <item>an active capias pro fine for a Class C failure to appear, kept in the local file only (not entered, so no check applies);</item>
 /// <item>the burglary warrant in the demo story, served by Marcus Carter's seeded arrest (or in custody, if that arrest is
 /// not finalized);</item>
 /// <item>a municipal failure-to-appear warrant recalled when the defendant appeared, cancelled in TCIC;</item>

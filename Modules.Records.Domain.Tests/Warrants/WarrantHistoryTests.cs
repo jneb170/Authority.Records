@@ -217,9 +217,10 @@ public sealed class WarrantHistoryTests
     [Fact]
     public void Only_this_agencys_own_state_file_entry_is_left_to_clear_when_closed()
     {
-        // Another agency keeps the record (D32): an entry noted here is not ours to clear.
+        // Another agency keeps the record (D32): this agency records no entry of it, and has nothing to clear.
         var theirs = Create(WarrantStateFileOwner.OtherAgency);
-        theirs.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByText: "Their operator"), Clerk, Today);
+        Assert.Throws<DomainException>(() =>
+            theirs.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByText: "Their operator"), Clerk, Today));
         theirs.RecordStatus(new(WarrantStatusKind.Recalled, Today, Today, WarrantSource.Clerk), Clerk, Today);
         Assert.False(theirs.StateClearPending());
 
@@ -257,6 +258,26 @@ public sealed class WarrantHistoryTests
         warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByUserId: Officer), Officer, Today);
         warrant.RecordSecondPartyCheck(Clerk, "Checked against the paper warrant");
         Assert.False(warrant.CheckPending());
+    }
+
+    [Fact]
+    public void An_entry_recorded_in_the_state_file_keeps_the_warrant_this_agencys()
+    {
+        var warrant = Create();
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByText: "TCIC"), Clerk, Today);
+        var handOver = new WarrantDetails
+        {
+            TypeId = warrant.TypeId, WarrantNumber = warrant.WarrantNumber, IssuingCourtName = warrant.IssuingCourtName, IssuedOn = warrant.IssuedOn,
+            ReceivedOn = warrant.ReceivedOn, SubjectNameId = warrant.SubjectNameId, SubjectNameAsOnWarrant = warrant.SubjectNameAsOnWarrant,
+            Level = warrant.Level, Charges = [new(null, "Theft")], Extradition = warrant.Extradition,
+            StateFileOwner = WarrantStateFileOwner.NotEntered, NotEnteredReason = "Local only",
+        };
+        Assert.Throws<DomainException>(() => warrant.Update(handOver, new TestContext(Clerk), Today));
+
+        // Once recorded cancelled there, it can be handed over.
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Cancelled, Today, ByText: "TCIC"), Clerk, Today);
+        warrant.Update(handOver, new TestContext(Clerk), Today);
+        Assert.False(warrant.KeepsStateFileEntry());
     }
 
     [Fact]

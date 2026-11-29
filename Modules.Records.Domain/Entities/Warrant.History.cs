@@ -394,6 +394,10 @@ public sealed partial class Warrant
             throw Invalid("The date cannot be in the future.");
         if (input.On < ReceivedOn.AddDays(-1))
             throw Invalid("The date cannot be before the warrant was received.");
+        // D32: only an agency that keeps the warrant's entry records one being made or changed; otherwise nothing would
+        // ask for its check, its validation or its clear.
+        if (input.Kind is WarrantStateFileEntryKind.Entered or WarrantStateFileEntryKind.Modified && !KeepsStateFileEntry())
+            throw Invalid("This agency does not keep this warrant's state file entry. Record that it does before recording an entry.");
         var byText = OneActor(input.ByUserId, input.ByText, "Who made the entry");
         var number = Clean(input.Number, StateFileNumberMaxLength, "The state file number")?.ToUpperInvariant();
         if (number is not null && !number.All(char.IsAsciiLetterOrDigit))

@@ -28,8 +28,10 @@ public sealed record WarrantUnsealedDomainEvent(Guid WarrantId, Guid ChangedByUs
 /// A name merge, unmerge or relink moved the subject to another name (D27): <paramref name="MergeId"/> for a merge or an
 /// unmerge, and for a relink (<paramref name="Relinked"/>) the two names and its reason, typed text the audit row scrubs
 /// as it scrubs every reason, as other records' relinks carry theirs. For a sealed warrant it carries none of them, only
-/// whether it was a relink, so the trail does not tie the warrant to a person for a reader who may not see it (D21);
-/// the warrant's own relink history (<c>WarrantSubjectRelinks</c>) keeps who, whom and why.
+/// whether it was a relink, so the event itself names no one (D21). Rows written in the same request (the merge's own
+/// row, or a refused relink's access row naming both names) can still be paired with it by an auditor, who may see that
+/// a sealed warrant exists (D21, 1.3 D17). The warrant's own relink history (<c>WarrantSubjectRelinks</c>) keeps who,
+/// whom and why.
 /// </summary>
 public sealed record WarrantSubjectMovedDomainEvent(
     Guid WarrantId, Guid? MergeId, Guid ChangedByUserId,

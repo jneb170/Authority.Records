@@ -227,6 +227,8 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
         EnsureCanModify(context);
 
         var before = Snapshot();
+        var subjectBefore = SubjectNameId;
+        var keptBefore = KeepsStateFileEntry();
         ApplyFacts(details, agencyToday);
         ApplyCharges(details.Charges);
         ApplyCautions(details.CautionIds);
@@ -239,11 +241,22 @@ public sealed partial class Warrant : LockableAggregateRoot<Warrant>, IMultiTena
             throw new DomainException("warrant.closed",
                 "This warrant is closed, so only its notes and the paper's location can change. Withdraw the closing entry to correct it.");
 
+        // D32: while this agency's entry is recorded as in the state file, the agency keeps it; handing it over would
+        // silence its check, validation and clear while the record is still there.
+        if (keptBefore && !KeepsStateFileEntry() && LatestStateFileEntry() is
+                { Kind: WarrantStateFileEntryKind.Entered or WarrantStateFileEntryKind.Modified or WarrantStateFileEntryKind.Located })
+            throw Invalid("This agency's entry is recorded as in the state file. Record it cancelled or cleared there before saying another agency keeps it.");
+
         if (changed.Any(IsEntryFact))
         {
             FactsLastEditedByUserId = context.UserId;
             OnEntryFactsChanged(context.UserId);
         }
+
+        // A different wanted person chosen on the warrant's own form is a correction like a relink (D27): kept in the
+        // relink history with who, whom and when, so the trail never loses the person a warrant named.
+        if (SubjectNameId != subjectBefore)
+            RecordRelink(subjectBefore, SubjectNameId, "Changed with the warrant's facts", context.UserId);
 
         if (changed.Contains(nameof(ReceivedOn)))
             RecomputeValidationBase();

@@ -86,7 +86,8 @@ public sealed record WarrantHistoryDto(
     IReadOnlyList<WarrantStatusEntryDto> StatusEntries,
     IReadOnlyList<WarrantCheckDto> Checks,
     IReadOnlyList<WarrantValidationDto> Validations,
-    IReadOnlyList<WarrantStateFileEntryDto> StateFileEntries);
+    IReadOnlyList<WarrantStateFileEntryDto> StateFileEntries,
+    IReadOnlyList<WarrantRelinkDto> Relinks);
 
 public sealed record WarrantWithdrawalDto(Guid ByUserId, DateTime AtUtc, string Reason);
 
@@ -113,6 +114,12 @@ public sealed record WarrantCheckDto(Guid Id, Guid CheckedByUserId, DateTime Che
 
 public sealed record WarrantValidationDto(Guid Id, DateOnly ValidatedOn, WarrantValidationContact ContactKind, string? Contact,
     WarrantValidationOutcome Outcome, string? Note, Guid RecordedByUserId, DateTime RecordedAtUtc, WarrantWithdrawalDto? Withdrawal);
+
+/// <summary>
+/// A change of the wanted person (D27): by a relink, with its reason, or on the warrant's form. The two names only for a
+/// reader of names (null otherwise, never shown as none).
+/// </summary>
+public sealed record WarrantRelinkDto(Guid Id, Guid? FromNameId, Guid? ToNameId, string Reason, Guid RecordedByUserId, DateTime RecordedAtUtc);
 
 public sealed record WarrantStateFileEntryDto(Guid Id, WarrantStateFileEntryKind Kind, DateOnly On, Guid? ByUserId, string? ByText,
     string? Number, string? Note, Guid RecordedByUserId, DateTime RecordedAtUtc, WarrantWithdrawalDto? Withdrawal);

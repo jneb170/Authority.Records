@@ -48,7 +48,8 @@ public sealed record GetWarrantsPageQuery(
     DateOnly? ReceivedTo = null,
     DateOnly? IssuedFrom = null,
     DateOnly? IssuedTo = null,
-    [property: AuditRedact(AuditMask.FreeText)] string? Search = null,
+    // A warrant or court case number, perhaps a sealed warrant's (D21): tokenized, never kept readable.
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.CourtDocumentNumber)] string? Search = null,
     [property: AuditKeep] string SortField = WarrantSortFields.Received,
     bool SortDescending = true,
     int PageNumber = 1,

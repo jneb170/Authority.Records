@@ -303,6 +303,10 @@ public static class SettingsCatalog
             DefaultFor = _ => SealedWarrantNoticeModes.Default,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.All),
+            // Switching to the notice would show an administrator who may not read sealed warrants which people have
+            // one, and switching to Hidden removes an officer-safety notice: only a holder of the sealed-warrant
+            // permission (with admin.config, the command's own) may change it (D21, D37).
+            Permission = Modules.Records.Application.Abstractions.Permissions.WarrantConfidential,
         },
         new()
         {

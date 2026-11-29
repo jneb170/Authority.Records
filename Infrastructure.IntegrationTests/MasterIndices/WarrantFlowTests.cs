@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
@@ -973,5 +974,65 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         var warrant = (await Send(new GetWarrantByIdQuery(created.Id)))!;
         Assert.Equal(WarrantStatus.Served, warrant.Status);
         Assert.Contains(WarrantAttention.ServiceNeedsReview, warrant.Attention);
+    }
+
+    // ---- PR 3, review round 3 ----
+
+    [Fact]
+    public async Task Only_a_reader_of_sealed_warrants_changes_what_other_readers_see_of_them()
+    {
+        // An administrator who may not read sealed warrants must not switch Hidden to the notice and learn who has one.
+        ActWith(RolePermissions.For(RoleNames.Admin));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new SetAgencyConfigurationCommand(ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.Hidden)));
+
+        ActWith(new HashSet<string>([.. RolePermissions.For(RoleNames.Admin), Permissions.WarrantConfidential]));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.SealedWarrantNotice, SealedWarrantNoticeModes.Hidden));
+    }
+
+    [Fact]
+    public async Task A_warrant_number_searched_is_never_readable_in_the_audit_trail()
+    {
+        var created = await CreateWarrantAsync(await CreateNameAsync("Sample", "Searched"));
+        ActWith(RecordsClerk);
+        Assert.Single((await Send(new GetWarrantsPageQuery(Search: WarrantNumber))).Items);
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.EventType.Contains("GetWarrantsPage") || a.Message.Contains("GetWarrantsPage"))
+            .Select(a => a.Message + " " + a.Payload).ToListAsync();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.DoesNotContain(WarrantNumber, r));
+    }
+
+    [Fact]
+    public async Task A_subject_changed_on_the_form_is_kept_in_the_relink_history()
+    {
+        var first = await CreateNameAsync("Sample", "First");
+        var second = await CreateNameAsync("Sample", "Second");
+        var created = await CreateWarrantAsync(first);
+        ActWith(RecordsClerk);
+        await Send(new UpdateWarrantCommand(created.Id, await DetailsAsync(second)));
+
+        var relink = Assert.Single((await Send(new GetWarrantByIdQuery(created.Id)))!.History.Relinks);
+        Assert.Equal((first, second), (relink.FromNameId, relink.ToNameId));
+
+        // A reader who may not read names sees that it changed, not between whom.
+        ActWith(new HashSet<string>(RecordsClerk.Where(p => p != Permissions.NameRead)));
+        relink = Assert.Single((await Send(new GetWarrantByIdQuery(created.Id)))!.History.Relinks);
+        Assert.Null(relink.FromNameId);
+    }
+
+    [Fact]
+    public async Task The_history_rules_reach_a_screen_as_field_errors()
+    {
+        var created = await CreateWarrantAsync(await CreateNameAsync("Sample", "Fields"));
+        ActWith(RecordsClerk);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new RecordWarrantStatusCommand(created.Id, new(WarrantStatusKind.Cancelled, AgencyToday(), AgencyToday(), WarrantSource.Clerk, Note: "Dup"))));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new RecordWarrantServiceCommand(created.Id, new(WarrantServiceMethod.Surrendered, DateTime.UtcNow.AddHours(-1)))));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new RecordWarrantStateFileEntryCommand(created.Id, new(WarrantStateFileEntryKind.Entered, AgencyToday(), ByText: "TCIC", Number: "W-12"))));
     }
 }

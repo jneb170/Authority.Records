@@ -127,6 +127,13 @@ public sealed record WithdrawWarrantEntryCommand(
     public override string ToString() => $"{nameof(WithdrawWarrantEntryCommand)} {{ WarrantId = {WarrantId}, Kind = {Kind} }}";
 }
 
+/// <summary>The domain's rule for who did it: a user of the agency or a name written out, exactly one.</summary>
+internal static class WarrantActorRule
+{
+    public static bool OneActor(Guid? userId, string? text) =>
+        (userId is null) != string.IsNullOrWhiteSpace(text) && userId != Guid.Empty;
+}
+
 public sealed class RecordWarrantConfirmationCommandValidator : AbstractValidator<RecordWarrantConfirmationCommand>
 {
     public RecordWarrantConfirmationCommandValidator()
@@ -152,6 +159,8 @@ public sealed class RecordWarrantServiceAttemptCommandValidator : AbstractValida
         {
             RuleFor(x => x.Input.AttemptedAtUtc).NotEmpty();
             RuleFor(x => x.Input.ResultId).NotEmpty().WithMessage("The attempt's result is required.");
+            RuleFor(x => x.Input.ByText).Must((x, text) => WarrantActorRule.OneActor(x.Input.ByUserId, text))
+                .WithMessage("Who attempted service: a user of the agency or a name written out, one of them.");
             RuleFor(x => x.Input.ByText).MaximumLength(Warrant.ByTextMaxLength);
             RuleFor(x => x.Input.AddressTried).MaximumLength(Warrant.PlaceMaxLength);
             RuleFor(x => x.Input.Note).MaximumLength(Warrant.HistoryNoteMaxLength);
@@ -186,6 +195,10 @@ public sealed class RecordWarrantServiceCommandValidator : AbstractValidator<Rec
         RuleFor(x => x.Input.ServedAtUtc).NotEmpty().When(x => x.Input is not null);
         When(x => x.Input is not null, () =>
         {
+            RuleFor(x => x.Input.ArrestId).Null().When(x => x.Input.Method != WarrantServiceMethod.Arrested)
+                .WithMessage("Only service by arrest names an arrest.");
+            RuleFor(x => x.Input.ByText).Must((x, text) => WarrantActorRule.OneActor(x.Input.ByUserId, text))
+                .WithMessage("Who served the warrant: a user of the agency or a name written out, one of them.");
             RuleFor(x => x.Input.ByText).MaximumLength(Warrant.ByTextMaxLength);
             RuleFor(x => x.Input.Place).MaximumLength(Warrant.PlaceMaxLength);
             RuleFor(x => x.Input.Note).MaximumLength(Warrant.HistoryNoteMaxLength);
@@ -208,6 +221,17 @@ public sealed class RecordWarrantStatusCommandValidator : AbstractValidator<Reco
         RuleFor(x => x.Input.Note).NotEmpty()
             .When(x => x.Input is { Kind: WarrantStatusKind.Cancelled } or { LearnedFrom: WarrantSource.Other })
             .WithMessage("Add a note saying why, or from whom.");
+        When(x => x.Input is not null, () =>
+        {
+            RuleFor(x => x.Input.CancelReason).NotNull().IsInEnum().When(x => x.Input.Kind == WarrantStatusKind.Cancelled)
+                .WithMessage("A cancellation gives its reason (entered in error or a duplicate).");
+            RuleFor(x => x.Input.CancelReason).Null().When(x => x.Input.Kind != WarrantStatusKind.Cancelled)
+                .WithMessage("Only a cancellation gives a cancel reason.");
+            RuleFor(x => x.Input.SupersededByWarrantId).NotEmpty().When(x => x.Input.Kind == WarrantStatusKind.Superseded)
+                .WithMessage("A superseded warrant names the later warrant.");
+            RuleFor(x => x.Input.SupersededByWarrantId).Null().When(x => x.Input.Kind != WarrantStatusKind.Superseded)
+                .WithMessage("Only a superseded warrant names a later warrant.");
+        });
     }
 }
 
@@ -240,7 +264,10 @@ public sealed class RecordWarrantStateFileEntryCommandValidator : AbstractValida
         When(x => x.Input is not null, () =>
         {
             RuleFor(x => x.Input.ByText).MaximumLength(Warrant.ByTextMaxLength);
-            RuleFor(x => x.Input.Number).MaximumLength(Warrant.StateFileNumberMaxLength);
+            RuleFor(x => x.Input.Number).MaximumLength(Warrant.StateFileNumberMaxLength)
+                .Must(n => n is null || n.Trim().All(char.IsAsciiLetterOrDigit)).WithMessage("The state file number is letters and digits.");
+            RuleFor(x => x.Input.ByText).Must((x, text) => WarrantActorRule.OneActor(x.Input.ByUserId, text))
+                .WithMessage("Who made the entry: a user of the agency or a name written out, one of them.");
             RuleFor(x => x.Input.Note).MaximumLength(Warrant.ShortNoteMaxLength);
         });
     }

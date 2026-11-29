@@ -23,6 +23,7 @@ internal sealed class WarrantPresenter
     private readonly WarrantAgency _agency;
     private readonly IReadOnlySet<Guid> _serviceNeedsReview;
     private readonly bool _canReadLocations;
+    private readonly bool _canReadNames;
 
     private WarrantPresenter(
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
@@ -33,9 +34,11 @@ internal sealed class WarrantPresenter
         DateOnly today,
         WarrantAgency agency,
         IReadOnlySet<Guid> serviceNeedsReview,
-        bool canReadLocations)
+        bool canReadLocations,
+        bool canReadNames)
     {
         _canReadLocations = canReadLocations;
+        _canReadNames = canReadNames;
         _agency = agency;
         _serviceNeedsReview = serviceNeedsReview;
         _picklist = picklist;
@@ -103,7 +106,7 @@ internal sealed class WarrantPresenter
         var links = withLinks ? await WarrantLinks.LoadAsync(db, warrants, cancellationToken) : WarrantLinks.Empty;
         var needsReview = await ServiceNeedsReviewAsync(db, warrants, cancellationToken);
         return new WarrantPresenter(picklist, charges, names, facts, links, agency.Today(nowUtc), agency, needsReview,
-            db.Access.CanReadLocations);
+            db.Access.CanReadLocations, db.Access.CanReadNames);
     }
 
     /// <summary>
@@ -334,7 +337,9 @@ internal sealed class WarrantPresenter
         w.Validations.OrderBy(v => v.ValidatedOn).ThenBy(v => v.RecordedAtUtc).Select(v => new WarrantValidationDto(
             v.Id, v.ValidatedOn, v.ContactKind, v.Contact, v.Outcome, v.Note, v.RecordedByUserId, v.RecordedAtUtc, WithdrawalOf(v))).ToList(),
         w.StateFileEntries.OrderBy(e => e.On).ThenBy(e => e.RecordedAtUtc).Select(e => new WarrantStateFileEntryDto(
-            e.Id, e.Kind, e.On, e.ByUserId, e.ByText, e.Number, e.Note, e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e))).ToList());
+            e.Id, e.Kind, e.On, e.ByUserId, e.ByText, e.Number, e.Note, e.RecordedByUserId, e.RecordedAtUtc, WithdrawalOf(e))).ToList(),
+        w.SubjectRelinks.OrderBy(r => r.RecordedAtUtc).Select(r => new WarrantRelinkDto(
+            r.Id, _canReadNames ? r.FromNameId : null, _canReadNames ? r.ToNameId : null, r.Reason, r.RecordedByUserId, r.RecordedAtUtc)).ToList());
 
     private static WarrantWithdrawalDto? WithdrawalOf(WarrantHistoryEntry entry) =>
         entry.WithdrawnAtUtc is { } at ? new(entry.WithdrawnByUserId!.Value, at, entry.WithdrawReason ?? string.Empty) : null;
