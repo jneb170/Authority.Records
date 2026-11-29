@@ -1467,18 +1467,26 @@ else if (_arrest is not null)
         _lastServerRenewUtc = DateTime.UtcNow;
         _lockTimer = new System.Threading.Timer(async _ =>
         {
-            _lockSecondsRemaining--;
-            if (_lockSecondsRemaining <= 0)
+            // An async timer callback: an exception it lets out ends the process.
+            try
             {
-                await InvokeAsync(async () =>
+                _lockSecondsRemaining--;
+                if (_lockSecondsRemaining <= 0)
                 {
-                    await ExitModifyModeAsync();
-                    StateHasChanged();
-                });
+                    await InvokeAsync(async () =>
+                    {
+                        await ExitModifyModeAsync();
+                        StateHasChanged();
+                    });
+                }
+                else
+                {
+                    await InvokeAsync(StateHasChanged);
+                }
             }
-            else
+            catch (OperationCanceledException)
             {
-                await InvokeAsync(StateHasChanged);
+                // The circuit has closed and refuses new requests (CircuitRequests); the lock expires on its own.
             }
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     }

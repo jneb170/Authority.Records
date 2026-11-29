@@ -128,16 +128,29 @@ public sealed class CircuitClientAddress
 }
 
 /// <summary>
-/// Marks the circuit closed when Blazor closes it (roadmap 1.4, CJIS AU-5). Blazor runs the circuit handlers' closing
-/// hooks before it disposes the circuit's scope, so a page request still running then (a Home page whose tab was closed
-/// while it loaded) reads <see cref="IAuditOrigin.CallerLeft"/> as true when the disposed scope makes it fail, and
-/// <c>AuditBehavior</c> records it as cancelled rather than failed.
+/// Closes the circuit's scope in order when Blazor closes the circuit. Blazor awaits the circuit handlers' closing hooks
+/// before it disposes the circuit's scope, so this one:
+/// <list type="number">
+/// <item>marks the circuit closed (roadmap 1.4, CJIS AU-5): a page request still running then (a Home page whose tab was
+/// closed while it loaded) reads <see cref="IAuditOrigin.CallerLeft"/> as true if it fails, and <c>AuditBehavior</c>
+/// records it as cancelled rather than failed;</item>
+/// <item>refuses the circuit's new requests and waits for its running ones (<see cref="CircuitRequests"/>, roadmap 1.6D),
+/// so that Blazor does not dispose the records contexts they are reading through.</item>
+/// </list>
 /// </summary>
-public sealed class CircuitCloseHandler(CircuitClientAddress circuit) : CircuitHandler
+public sealed class CircuitCloseHandler(
+    CircuitClientAddress circuit,
+    CircuitRequests requests,
+    ILogger<CircuitCloseHandler> logger) : CircuitHandler
 {
-    public override Task OnCircuitClosedAsync(Circuit closed, CancellationToken cancellationToken)
+    public override async Task OnCircuitClosedAsync(Circuit closed, CancellationToken cancellationToken)
     {
         circuit.MarkClosed();
-        return Task.CompletedTask;
+        if (!await requests.CloseAsync(CircuitRequests.DrainTimeout))
+        {
+            logger.LogWarning(
+                "A closed circuit still had {Count} request(s) running after {Timeout}; its scope is disposed under them.",
+                requests.Running, CircuitRequests.DrainTimeout);
+        }
     }
 }
