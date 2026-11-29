@@ -454,7 +454,8 @@ between (1.25 PR 5).
   the client has not seen, and a client that finds the version it began with knows the
   record has not moved. Each record read model row stores the
   `LockableAggregateRoot.ContentVersion` its content was copied with (the projection's
-  sync and the rebuild copy both together) and its `ToDto()` carries it;
+  sync copies both together, and the rebuild does for the types it rebuilds) and its
+  `ToDto()` carries it;
   `RecordVersionBehavior` settles it against the record's own, read as the answer is made.
   Where they agree, it stands. Where a projection has left the row behind, the item gets a
   version that matches nothing: a save made from its older content is refused 409 instead
@@ -462,7 +463,8 @@ between (1.25 PR 5).
   it; property items and vehicles, whose read models do not) gets the record's own. Add a
   new record DTO's shapes (alone, a list, a page) to that behavior; a new record read
   model stores
-  `ContentVersion`, copies it in `From`/`Refresh`, and gets its line in
+  `ContentVersion` as a concurrency token (its configuration says why), copies it in
+  `From`/`Refresh`, and gets its line in
   `AppDbContext.ContentChangedNotice` and a handler for
   `RecordContentChangedDomainEvent<T>` in its projection.
 - **A row follows every version move.** With each save that gives a name, incident,

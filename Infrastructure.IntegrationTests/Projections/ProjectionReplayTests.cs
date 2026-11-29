@@ -518,6 +518,51 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
+    public async Task A_sync_never_writes_its_changes_onto_a_row_another_sync_wrote_since_it_read_the_row(string database)
+    {
+        Start(database);
+        var incident = NewIncident("First");
+        await SaveAsync(db => db.Incidents.Add(incident));
+
+        // The description is changed and then changed back, each a save of its own with a new version, and a slow
+        // sync has read the incident in between, at the changed description.
+        await SaveAsync(db => db.Incidents.Where(i => i.Id == incident.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(i => i.Description, "Changed").SetProperty(i => i.ContentVersion, Guid.NewGuid())));
+        var readInBetween = await ReadAsync(db => db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id));
+        var latest = Guid.NewGuid();
+        await SaveAsync(db => db.Incidents.Where(i => i.Id == incident.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(i => i.Description, "First").SetProperty(i => i.ContentVersion, latest)));
+
+        // A sync as IncidentReadModelSync stages it reads the incident as it stands and the row, which still says
+        // "First", as this sync's incident does. Before it saves, the slow sync writes what it read.
+        await using var db = NewContext();
+        var stages = 0;
+        await RecordReadModelSync.RunAsync(
+            db,
+            async ct =>
+            {
+                stages++;
+                var read = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id, ct);
+                var row = await db.IncidentReadModels.SingleAsync(r => r.Id == incident.Id, ct);
+                if (stages == 1)
+                    await SaveAsync(async other => (await other.IncidentReadModels.SingleAsync(r => r.Id == incident.Id)).Refresh(readInBetween, 0, 0));
+                row.Refresh(read, 0, 0);
+                return (new RecordRevision(read.Version, read.ContentVersion), row);
+            },
+            ct => db.Incidents.AsNoTracking().Where(i => i.Id == incident.Id)
+                .Select(i => (RecordRevision?)new RecordRevision(i.Version, i.ContentVersion)).FirstOrDefaultAsync(ct),
+            CancellationToken.None);
+
+        // A save writes the columns that differ from the row as the sync read it, and the description did not: written
+        // onto the slow sync's row, that would be the latest version beside the older description, a row a user could
+        // save from and so put the older description back. The save applies only to the row as it was read, so this
+        // one failed and the sync ran again, on the row as the slow sync left it.
+        Assert.Equal(latest, await ReadAsync(r => r.IncidentReadModels.Where(m => m.Id == incident.Id).Select(m => m.ContentVersion).SingleAsync()));
+        Assert.Equal("First", await IncidentReadModelDescriptionAsync(incident.Id));
+        Assert.Equal(2, stages);
+    }
+
+    [Theory, MemberData(nameof(Databases))]
     public async Task The_descriptor_conversion_gives_the_names_new_version_only_to_rows_that_are_current(string database)
     {
         Start(database);

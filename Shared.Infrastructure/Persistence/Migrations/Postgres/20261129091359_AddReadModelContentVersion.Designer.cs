@@ -13,7 +13,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261129065310_AddReadModelContentVersion")]
+    [Migration("20261129091359_AddReadModelContentVersion")]
     partial class AddReadModelContentVersion
     {
         /// <inheritdoc />
@@ -55,6 +55,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("ContentVersion")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")
@@ -447,6 +448,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(50)");
 
                     b.Property<Guid>("ContentVersion")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<string>("CourtAppearanceTimeZoneId")
@@ -616,6 +618,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("integer");
 
                     b.Property<Guid>("ContentVersion")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")
@@ -798,6 +801,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(250)");
 
                     b.Property<Guid>("ContentVersion")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<string>("Coordinates")
@@ -1052,6 +1056,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("ContentVersion")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")
@@ -1291,6 +1296,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("text");
 
                     b.Property<Guid>("ContentVersion")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")

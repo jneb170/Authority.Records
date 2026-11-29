@@ -18,11 +18,11 @@ public sealed class NarrativeReadModel
     public DateTime UpdatedAtUtc { get; private set; }
 
     /// <summary>
-    /// The narrative's content version when this row was copied from it (<c>NarrativeReadModelSync</c>, and the rebuild). An
+    /// The narrative's content version when this row was copied from it (<c>NarrativeReadModelSync</c>). An
     /// answer built from the row carries it, and <c>RecordVersionBehavior</c> checks it against the record's: a row
     /// left behind is told by its older version, and a save made from its content is refused rather than written
     /// over the newer save. Empty on a row written before the column
-    /// existed, until the narrative's next event or a rebuild.
+    /// existed, until the narrative's next event (the read-model rebuild does not write narratives).
     /// </summary>
     public Guid ContentVersion { get; private set; }
 

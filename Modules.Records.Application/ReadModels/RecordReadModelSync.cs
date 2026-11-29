@@ -9,7 +9,9 @@ namespace Modules.Records.Application.ReadModels;
 /// sync would leave the older state in the row until the outbox's later delivery. So after writing, the record's
 /// revision (<see cref="RecordRevision"/>) is read again: if it has moved since the sync read the record, the sync runs
 /// again. A row another sync added first (two first deliveries of one record at once) is detached and the sync runs
-/// again, as a refresh of that row.
+/// again, as a refresh of that row. So is a row another sync wrote after this one read it: a save writes only the
+/// columns that differ from the row as read, which is right only on that row, so the row's content version is a
+/// concurrency token and the save matches no row.
 /// </summary>
 internal static class RecordReadModelSync
 {
@@ -39,7 +41,7 @@ internal static class RecordReadModelSync
             }
             catch (DbUpdateException ex) when (row is not null && attempt < MaxAttempts)
             {
-                // Only a failure of this row is retried: another sync added or removed it in between. A failure of a
+                // Only a failure of this row is retried: another sync added, wrote or removed it in between. A failure of a
                 // row the caller staged (a link), or any other, is the caller's to handle, and is thrown at once.
                 if (!await IsThisRowsOwnAsync(db, ex, row, cancellationToken))
                     throw;
@@ -68,7 +70,8 @@ internal static class RecordReadModelSync
     /// <summary>
     /// Whether a failed save failed on the sync's own row, because another sync wrote it first.
     /// <list type="bullet">
-    /// <item>An update or a delete that matched no row (the other sync removed it) is reported by EF itself, for the
+    /// <item>An update or a delete that matched no row (the other sync removed it, or wrote it and so gave it another
+    /// content version, the row's concurrency token) is reported by EF itself, for the
     /// one command whose count was off, so the entries it names are exact on every provider.</item>
     /// <item>A key conflict (the other sync added the row) is the database's error, and what it names is not: a
     /// provider that sends each command by itself (SQLite) names the failing row, and one that sends the save as a

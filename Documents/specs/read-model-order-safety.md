@@ -50,7 +50,8 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         the row the sync was adding is in the database (`IApplicationDbContext.AddedRowIsInDatabaseAsync`). A staged
         row's failure is thrown at once on every database, and the test's change to the row is a real one.
 - [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
-  - [x] `ContentVersion` on each row, copied with its content by the sync and by the rebuild, and carried by the row's
+  - [x] `ContentVersion` on each row, copied with its content by the sync and by the rebuild (which writes names,
+        incidents, arrests and citations, not locations or narratives), and carried by the row's
         `ToDto()`. Columns saved separately (`IsSavedSeparately`) do not move it. Agreed with the API track
         (2026-11-27 02:16 UTC), which drops "Record versions from the read models" from the 1.25 list.
   - [x] **A version in an answer is one at which the record and the content shown agreed** (`RecordVersionBehavior`,
@@ -82,14 +83,19 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         moves only the content version raises no event, so the counter alone let an older sync of the same record
         write last and leave the row with a version its record no longer had (and the user's next save refused)
         until the outbox delivered the notice again.
+  - [x] The row's `ContentVersion` is a concurrency token (review round 3). A sync saves only the columns that
+        differ from the row as it read it. Two syncs of one record, where a value had been changed and changed
+        back, could leave the newer sync's version beside the older sync's value: a row at the record's current
+        version with older content, the one thing the version must never vouch for. The newer sync's save now
+        matches no row, and it runs again on the row as the other left it.
   - Accepted cost: a record's save now syncs its row once more at commit and once more from the outbox (the notice
     after the save's own events, whose handlers have usually just written the same row), and writes one more outbox
     row. The second sync finds nothing to change and writes nothing.
   - [ ] Tell the Incidents (web) track: the narrative editor takes its base version from the list, so a lagging list
         row will get 409 `concurrency`, which its screen should word as "someone saved meanwhile".
   - One PostgreSQL migration (`AddReadModelContentVersion`): six `uuid NOT NULL DEFAULT` zero columns. Existing rows
-    keep the zero until their record's next event or a rebuild, and meanwhile are given the record's version as
-    before.
+    keep the zero until their record's next event (or, for the four types it writes, a rebuild), and meanwhile are
+    given the record's version as before.
 - [ ] **After PR B** (the conductor, 2026-11-27 03:33 UTC; this session, Opus 5.5 `xhigh`):
   - Convert the projections that still copy their event to write from current state: the incident–arrest,
     incident–citation and narrative link rows, mugshots and mugshot links. A link event delivered after its unlink can
