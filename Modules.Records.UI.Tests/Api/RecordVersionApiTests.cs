@@ -190,7 +190,7 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
-    public async Task ARowLeftBehind_HandsOutItsOwnVersion_SoASaveMadeFromItIsRefused()
+    public async Task ARowLeftBehind_IsGivenAVersionThatMatchesNothing_SoASaveMadeFromItIsRefused()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var lastName = $"Behind{Guid.NewGuid():N}";
@@ -200,26 +200,37 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
 
         // Another save commits and its projection has not run yet: the list and the detail still show the older name.
         var newer = $"Newer{Guid.NewGuid():N}";
-        await host.SaveNameWithoutProjectingAsync(id, newer);
+        var recordsVersion = await host.SaveNameWithoutProjectingAsync(id, newer);
         var behind = await JsonAsync(await officer.GetAsync(path));
         Assert.Equal(lastName, behind.GetProperty("lastOrBusinessName").GetString());
-        // The version that goes out is the one that older content was copied with, not the record's current one.
-        Assert.Equal(first, behind.GetProperty("version").GetGuid());
+        // The older content goes out with a version that is neither the record's current one (a save made from this
+        // read would pass the check and write the older content over the newer save) nor the one the edit began with
+        // (a page that compares the two would take the record for unchanged). The list says the same.
+        var behindVersion = behind.GetProperty("version").GetGuid();
+        Assert.NotEqual(recordsVersion, behindVersion);
+        Assert.NotEqual(first, behindVersion);
+        Assert.NotEqual(Guid.Empty, behindVersion);
+        var listed = (await JsonAsync(await officer.GetAsync($"/api/v1/names?nameContains={lastName}"))).GetProperty("items")
+            .EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == id).GetProperty("version").GetGuid();
+        Assert.NotEqual(recordsVersion, listed);
+        Assert.NotEqual(first, listed);
 
-        // So a save made from that read is refused, where it used to write the older content over the newer save.
+        // So a save made from that read is refused, with the version it carried and with the one the edit began with.
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"{path}/lock")).StatusCode);
-        var refused = await Problem.ReadAsync(
-            await officer.PutAsync(path, new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Stale", expectedVersion = first }),
-            HttpStatusCode.Conflict);
-        Assert.Equal("concurrency", Problem.Code(refused));
+        foreach (var stale in new[] { behindVersion, first })
+        {
+            var refused = await Problem.ReadAsync(
+                await officer.PutAsync(path, new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Stale", expectedVersion = stale }),
+                HttpStatusCode.Conflict);
+            Assert.Equal("concurrency", Problem.Code(refused));
+        }
 
-        // Taking the lock projected the name again: a read now carries the newer content with its version, and a
-        // save made from it goes through.
+        // Taking the lock projected the name again: a read now carries the newer content with the record's version,
+        // and a save made from it goes through.
         var current = await JsonAsync(await officer.GetAsync(path));
         Assert.Equal(newer, current.GetProperty("lastOrBusinessName").GetString());
-        var version = current.GetProperty("version").GetGuid();
-        Assert.NotEqual(first, version);
-        var saved = await JsonAsync(await officer.PutAsync(path, new { nameType = "Person", lastOrBusinessName = newer, firstName = "Fresh", expectedVersion = version }));
+        Assert.Equal(recordsVersion, current.GetProperty("version").GetGuid());
+        var saved = await JsonAsync(await officer.PutAsync(path, new { nameType = "Person", lastOrBusinessName = newer, firstName = "Fresh", expectedVersion = recordsVersion }));
         Assert.Equal("Fresh", saved.GetProperty("firstName").GetString());
     }
 

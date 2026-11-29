@@ -34,7 +34,7 @@ internal static class ArrestReadModelSync
             {
                 if (readModel is not null)
                     db.ArrestReadModels.Remove(readModel);
-                return (arrest.Version, readModel);
+                return (new RecordRevision(arrest.Version, arrest.ContentVersion), readModel);
             }
             var primaryMugshotUrl = await MugshotPreviews.PrimaryUrlAsync(db, MugshotOwnerTypes.Arrest, arrestId, ct);
             if (readModel is null)
@@ -46,12 +46,12 @@ internal static class ArrestReadModelSync
             {
                 readModel.Refresh(arrest, primaryMugshotUrl);
             }
-            return (arrest.Version, readModel);
+            return (new RecordRevision(arrest.Version, arrest.ContentVersion), readModel);
         },
         ct => db.Arrests
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
             .Where(x => x.Id == arrestId)
-            .Select(x => (long?)x.Version)
+            .Select(x => (RecordRevision?)new RecordRevision(x.Version, x.ContentVersion))
             .FirstOrDefaultAsync(ct),
         cancellationToken);
 }

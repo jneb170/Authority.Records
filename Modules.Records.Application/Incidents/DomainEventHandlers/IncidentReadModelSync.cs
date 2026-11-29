@@ -42,12 +42,12 @@ internal static class IncidentReadModelSync
             {
                 readModel.Refresh(incident, arrestCount, citationCount);
             }
-            return (incident.Version, readModel);
+            return (new RecordRevision(incident.Version, incident.ContentVersion), readModel);
         },
         ct => db.Incidents
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
             .Where(i => i.Id == incidentId)
-            .Select(i => (long?)i.Version)
+            .Select(i => (RecordRevision?)new RecordRevision(i.Version, i.ContentVersion))
             .FirstOrDefaultAsync(ct),
         cancellationToken);
 }

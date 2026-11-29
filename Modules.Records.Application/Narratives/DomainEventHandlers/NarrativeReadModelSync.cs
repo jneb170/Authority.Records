@@ -46,12 +46,12 @@ internal static class NarrativeReadModelSync
             {
                 readModel.Refresh(narrative);
             }
-            return (narrative.Version, readModel);
+            return (new RecordRevision(narrative.Version, narrative.ContentVersion), readModel);
         },
         ct => db.Narratives
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(n => n.Id == narrativeId)
-            .Select(n => (long?)n.Version)
+            .Select(n => (RecordRevision?)new RecordRevision(n.Version, n.ContentVersion))
             .FirstOrDefaultAsync(ct),
         cancellationToken);
         return narrative;

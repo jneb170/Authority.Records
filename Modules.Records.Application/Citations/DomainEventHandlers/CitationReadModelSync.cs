@@ -32,7 +32,7 @@ internal static class CitationReadModelSync
             {
                 if (readModel is not null)
                     db.CitationReadModels.Remove(readModel);
-                return (citation.Version, readModel);
+                return (new RecordRevision(citation.Version, citation.ContentVersion), readModel);
             }
 
             if (readModel is null)
@@ -44,12 +44,12 @@ internal static class CitationReadModelSync
             {
                 readModel.Refresh(citation);
             }
-            return (citation.Version, readModel);
+            return (new RecordRevision(citation.Version, citation.ContentVersion), readModel);
         },
         ct => db.Citations
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
             .Where(x => x.Id == citationId)
-            .Select(x => (long?)x.Version)
+            .Select(x => (RecordRevision?)new RecordRevision(x.Version, x.ContentVersion))
             .FirstOrDefaultAsync(ct),
         cancellationToken);
 }

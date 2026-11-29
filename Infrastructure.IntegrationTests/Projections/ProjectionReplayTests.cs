@@ -468,6 +468,43 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
+    public async Task A_sync_that_read_the_record_before_a_save_of_its_version_alone_writes_the_newer_version_in_the_end(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Version only");
+        await SaveAsync(db => db.Incidents.Add(incident));
+
+        // A sync as IncidentReadModelSync stages it, with one thing in between: after it has read the incident and
+        // before it reads the row, a save that moves only the content version commits (charges only: no event, so the
+        // event counter stays where it was), and that save's own notice writes the row with the newer version.
+        await using var db = NewContext();
+        var stages = 0;
+        await RecordReadModelSync.RunAsync(
+            db,
+            async ct =>
+            {
+                stages++;
+                var read = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id, ct);
+                if (stages == 1)
+                    await SaveAsync(async other => (await other.Incidents.SingleAsync(i => i.Id == incident.Id)).MarkContentChanged());
+                var row = await db.IncidentReadModels.SingleAsync(r => r.Id == incident.Id, ct);
+                row.Refresh(read, 0, 0);
+                return (new RecordRevision(read.Version, read.ContentVersion), row);
+            },
+            ct => db.Incidents.AsNoTracking().Where(i => i.Id == incident.Id)
+                .Select(i => (RecordRevision?)new RecordRevision(i.Version, i.ContentVersion)).FirstOrDefaultAsync(ct),
+            CancellationToken.None);
+
+        // The slower sync wrote the version it had read over the newer one, saw that the record had moved although
+        // its event counter had not, and wrote again: the row is not left with a version its record no longer has,
+        // which would refuse the user's next save.
+        Assert.Equal(2, stages);
+        Assert.Equal(
+            await ReadAsync(r => r.Incidents.Where(i => i.Id == incident.Id).Select(i => i.ContentVersion).SingleAsync()),
+            await ReadAsync(r => r.IncidentReadModels.Where(m => m.Id == incident.Id).Select(m => m.ContentVersion).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
     public async Task A_record_nobody_has_edited_names_no_editor_on_its_row_until_someone_edits_it(string database)
     {
         Start(database);
@@ -559,11 +596,12 @@ public sealed class ProjectionReplayTests : IDisposable
         await using var db = NewContext();
         var stages = 0;
 
-        // The record's Version is never the one the sync read: another save commits during each attempt.
+        // The record's revision is never the one the sync read: another save commits during each attempt.
+        var content = Guid.NewGuid();
         await Assert.ThrowsAsync<InvalidOperationException>(() => RecordReadModelSync.RunAsync(
             db,
-            _ => { stages++; return Task.FromResult<(long?, object?)>((stages, null)); },
-            _ => Task.FromResult<long?>(stages + 1),
+            _ => { stages++; return Task.FromResult<(RecordRevision?, object?)>((new RecordRevision(stages, content), null)); },
+            _ => Task.FromResult<RecordRevision?>(new RecordRevision(stages + 1, content)),
             CancellationToken.None));
 
         Assert.Equal(RecordReadModelSync.MaxAttempts, stages);
@@ -615,9 +653,9 @@ public sealed class ProjectionReplayTests : IDisposable
                     {
                         row.Refresh(incident, 1, 0);
                     }
-                    return (incident.Version, row);
+                    return (new RecordRevision(incident.Version, incident.ContentVersion), row);
                 },
-                _ => Task.FromResult<long?>(incident.Version),
+                _ => Task.FromResult<RecordRevision?>(new RecordRevision(incident.Version, incident.ContentVersion)),
                 CancellationToken.None));
 
             // Thrown at once, for the caller (the dispatch) to handle.

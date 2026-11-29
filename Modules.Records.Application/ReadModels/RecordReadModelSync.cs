@@ -7,9 +7,9 @@ namespace Modules.Records.Application.ReadModels;
 /// Runs a record's read-model sync until the row it wrote is the record's latest state. A sync reads the record, then
 /// writes its row; another save of the record can commit in between, and its own sync can write first, so the slower
 /// sync would leave the older state in the row until the outbox's later delivery. So after writing, the record's
-/// <c>Version</c> (persisted, one more for every event) is read again: if it has moved since the sync read the record,
-/// the sync runs again. A row another sync added first (two first deliveries of one record at once) is detached and the
-/// sync runs again, as a refresh of that row.
+/// revision (<see cref="RecordRevision"/>) is read again: if it has moved since the sync read the record, the sync runs
+/// again. A row another sync added first (two first deliveries of one record at once) is detached and the sync runs
+/// again, as a refresh of that row.
 /// </summary>
 internal static class RecordReadModelSync
 {
@@ -19,19 +19,19 @@ internal static class RecordReadModelSync
     /// <param name="db">The projection's context.</param>
     /// <param name="stage">
     /// Reads the record and stages its row (added, refreshed or removed), without saving. Returns the record's
-    /// <c>Version</c> it read (null when the record is not visible, and nothing was staged) and the row it staged, if any.
+    /// revision as it read it (null when the record is not visible, and nothing was staged) and the row it staged, if any.
     /// </param>
-    /// <param name="currentVersion">The record's <c>Version</c> now (null when it is not visible).</param>
+    /// <param name="currentRevision">The record's revision now (null when it is not visible).</param>
     /// <param name="cancellationToken">The projection's token.</param>
     public static async Task RunAsync(
         IApplicationDbContext db,
-        Func<CancellationToken, Task<(long? Version, object? Row)>> stage,
-        Func<CancellationToken, Task<long?>> currentVersion,
+        Func<CancellationToken, Task<(RecordRevision? Revision, object? Row)>> stage,
+        Func<CancellationToken, Task<RecordRevision?>> currentRevision,
         CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
-            var (version, row) = await stage(cancellationToken);
+            var (revision, row) = await stage(cancellationToken);
             try
             {
                 // Also saves what the caller staged before it (a link handler's link row).
@@ -48,9 +48,9 @@ internal static class RecordReadModelSync
                 continue;
             }
 
-            if (version is null)
+            if (revision is null)
                 return;
-            if (await currentVersion(cancellationToken) == version)
+            if (await currentRevision(cancellationToken) == revision)
                 return;
             if (attempt >= MaxAttempts)
             {
@@ -93,3 +93,12 @@ internal static class RecordReadModelSync
         }
     }
 }
+
+/// <summary>
+/// What a read-model sync compares to learn that its record moved while it wrote the row: the event counter
+/// (<c>Version</c>, one more for every event the record raised) and the content version (a new value for every save
+/// of the record's content). Both, because a save can move either without the other: a lock step raises an event and
+/// leaves the content version, and a save that changes only what the record keeps in other tables (an incident's
+/// charges) moves the content version and raises no event.
+/// </summary>
+internal readonly record struct RecordRevision(long Version, Guid ContentVersion);

@@ -449,15 +449,19 @@ between (1.25 PR 5).
 
 - **Every record answer carries `version`** (incidents, arrests, names, locations,
   narratives; citations from slice C): a list item, a read, a create, a save, a
-  transition. It is opaque (a GUID today). It is the record's
-  `LockableAggregateRoot.ContentVersion` **as of the content the answer carries**: each
-  record read model row stores the version its content was copied with (the projection's
-  sync and the rebuild copy both together) and its `ToDto()` carries it. So a row a
-  projection left behind hands out the older version, and a save made from its older
-  content is refused 409 instead of written over the newer save. `RecordVersionBehavior`
-  fills the record's own version only where an answer carries none: a row from before rows
-  stored it, and property items and vehicles, whose read models do not. Add a new record
-  DTO's shapes (alone, a list, a page) to that behavior; a new record read model stores
+  transition. It is opaque (a GUID today). **A version in an answer is one at which the
+  record and the content shown agreed**, so a save sent back with it writes over nothing
+  the client has not seen, and a client that finds the version it began with knows the
+  record has not moved. Each record read model row stores the
+  `LockableAggregateRoot.ContentVersion` its content was copied with (the projection's
+  sync and the rebuild copy both together) and its `ToDto()` carries it;
+  `RecordVersionBehavior` settles it against the record's own, read as the answer is made.
+  Where they agree, it stands. Where a projection has left the row behind, the item gets a
+  version that matches nothing: a save made from its older content is refused 409 instead
+  of written over the newer save. An item with no version (a row from before rows stored
+  it; property items and vehicles, whose read models do not) gets the record's own. Add a
+  new record DTO's shapes (alone, a list, a page) to that behavior; a new record read
+  model stores
   `ContentVersion`, copies it in `From`/`Refresh`, and gets its line in
   `AppDbContext.ContentChangedNotice` and a handler for
   `RecordContentChangedDomainEvent<T>` in its projection.
@@ -469,7 +473,9 @@ between (1.25 PR 5).
   the row with the older version, and the next save from a fresh read would be refused.
   It is a notice from the persistence layer, not an aggregate's event: no audit row, not
   in `DomainEvents`. A screen can still meet a 409 from a read taken in the moment before
-  a projection ran; word it as "someone saved meanwhile" and read again.
+  a projection ran; word it as "someone saved meanwhile" and read again. Do not treat two
+  different versions from two reads as two saves: a row that is behind gets a new
+  non-matching version on every read until its projection runs.
 - **Every record save takes `expectedVersion`** in its body (not `If-Match`: a list item
   carries its version too, and no header could): the `version` the client read. The
   command checks it once the lock is checked (`EnsureVersion`), and a save over a newer

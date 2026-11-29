@@ -32,7 +32,7 @@ internal static class LocationReadModelSync
             {
                 if (readModel is not null)
                     db.LocationReadModels.Remove(readModel);
-                return (location.Version, readModel);
+                return (new RecordRevision(location.Version, location.ContentVersion), readModel);
             }
 
             if (readModel is null)
@@ -44,12 +44,12 @@ internal static class LocationReadModelSync
             {
                 readModel.Refresh(location);
             }
-            return (location.Version, readModel);
+            return (new RecordRevision(location.Version, location.ContentVersion), readModel);
         },
         ct => db.Locations
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(x => x.Id == locationId)
-            .Select(x => (long?)x.Version)
+            .Select(x => (RecordRevision?)new RecordRevision(x.Version, x.ContentVersion))
             .FirstOrDefaultAsync(ct),
         cancellationToken);
 }

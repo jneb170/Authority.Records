@@ -31,8 +31,9 @@ public sealed class LocationReadModel
 
     /// <summary>
     /// The location's content version when this row was copied from it (<c>LocationReadModelSync</c>, and the rebuild). An
-    /// answer built from the row carries it, so a row left behind hands out the older version and a save made from
-    /// its content is refused rather than written over the newer save. Empty on a row written before the column
+    /// answer built from the row carries it, and <c>RecordVersionBehavior</c> checks it against the record's: a row
+    /// left behind is told by its older version, and a save made from its content is refused rather than written
+    /// over the newer save. Empty on a row written before the column
     /// existed, until the location's next event or a rebuild.
     /// </summary>
     public Guid ContentVersion { get; private set; }

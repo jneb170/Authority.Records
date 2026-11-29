@@ -51,10 +51,16 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         row's failure is thrown at once on every database, and the test's change to the row is a real one.
 - [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
   - [x] `ContentVersion` on each row, copied with its content by the sync and by the rebuild, and carried by the row's
-        `ToDto()`. `RecordVersionBehavior` gives the aggregate's version only to an answer that carries none (a row
-        from before the migration; property items and vehicles, whose read models have no column). Columns saved
-        separately (`IsSavedSeparately`) do not move it. Agreed with the API track (2026-11-27 02:16 UTC), which drops
-        "Record versions from the read models" from the 1.25 list.
+        `ToDto()`. Columns saved separately (`IsSavedSeparately`) do not move it. Agreed with the API track
+        (2026-11-27 02:16 UTC), which drops "Record versions from the read models" from the 1.25 list.
+  - [x] **A version in an answer is one at which the record and the content shown agreed** (`RecordVersionBehavior`,
+        which still reads the records' own versions, one query per type in the answer). Where the row's version is
+        the record's, it stands. Where the row is behind, the item gets a version that matches nothing. An item
+        with none (a row from before the migration; property items and vehicles) gets the record's. The first cut
+        handed out the row's own older version instead; the self-review found that the Blazor arrest, citation and
+        name pages compare a fresh read's version with the one their edit began with to learn that nobody else
+        saved, and a row behind at that moment would have passed that comparison. A version that matches nothing
+        refuses the save and fails every such comparison, on any client.
   - [x] **A row follows every version move** (found while building PR B, 2026-11-29). A record's version also moves
         on saves its projection never heard about: a save that changes only what the record keeps in other tables
         (an incident's charges, an arrest's links and snapshot: the handler's `MarkContentChanged`), and events the
@@ -68,11 +74,13 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         names' versions with `ExecuteUpdate`, sets their rows' too.
   - [x] Citations: `CitationDtoMapper` builds from the row's `ToDto`, so a citation answer carries the row's version
         like the others.
-  - Known and narrow: the sync's re-check reads the record's `Version` (one more for every event), and a save that
-    moves only the content version raises no event. If such a save's sync and an older sync of the same record
-    race, the older one can write last and leave the row with the older content and the older version, until the
-    outbox delivers the notice again (seconds). A save made from that row is refused, never written over the newer
-    one. Closing it means re-checking `ContentVersion` too; it is with the re-check work after PR B.
+  - [x] The sync's re-check compares the content version as well as the event counter (`RecordRevision`). A save that
+        moves only the content version raises no event, so the counter alone let an older sync of the same record
+        write last and leave the row with a version its record no longer had (and the user's next save refused)
+        until the outbox delivered the notice again.
+  - Accepted cost: a record's save now syncs its row once more at commit and once more from the outbox (the notice
+    after the save's own events, whose handlers have usually just written the same row), and writes one more outbox
+    row. The second sync finds nothing to change and writes nothing.
   - [ ] Tell the Incidents (web) track: the narrative editor takes its base version from the list, so a lagging list
         row will get 409 `concurrency`, which its screen should word as "someone saved meanwhile".
   - One PostgreSQL migration (`AddReadModelContentVersion`): six `uuid NOT NULL DEFAULT` zero columns. Existing rows

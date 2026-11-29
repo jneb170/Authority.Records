@@ -10,17 +10,22 @@ using Modules.Records.Domain.Common.Primitives;
 namespace Modules.Records.Application.Common.Behaviors;
 
 /// <summary>
-/// Gives every record in an answer the content version that goes with the content it carries (1.25 PR 5): an
-/// incident, arrest, citation, name, location, narrative, property item or vehicle, alone, in a list or in a page.
+/// Settles the content version of every record in an answer (1.25 PR 5): an incident, arrest, citation, name,
+/// location, narrative, property item or vehicle, alone, in a list or in a page. The rule: <b>a version in an answer
+/// is one at which the record and the content shown agreed when the answer was made</b>, so that a save sent back
+/// with it writes over nothing the client has not seen, and a client that finds the version it began with knows
+/// the record has not moved. Each item's version is compared with its record's own, read now:
 /// <list type="bullet">
-/// <item>An answer built from a record read model (the first six) already carries the version its row was copied
-/// with, and keeps it: the version travels with its content. A row a projection left behind therefore hands out an
-/// older version, and a save made from its older content is refused (409 <c>concurrency</c>) rather than written
-/// over the newer save. Every save that moves a record's version has its row written again
-/// (<c>RecordContentChangedDomainEvent</c>), so a row is behind only until its record's projection has run.</item>
-/// <item>An answer with no version (a row from before its read model stored one, or a type whose read model does
-/// not: property items and vehicles) is given the record's own, as before. One query per such record type.</item>
+/// <item>An answer built from a record read model (the first six types) carries the version its row was copied
+/// with. Where that is the record's version, it stands: the content is current.</item>
+/// <item>Where it is not, a projection has left the row behind its record. The item is given a version that matches
+/// nothing, so a save made from its older content is refused (409 <c>concurrency</c>) rather than written over the
+/// newer save, and no comparison takes the record for unchanged. Every save that moves a record's version has its
+/// row written again (<c>RecordContentChangedDomainEvent</c>), so this lasts only until that projection has run.</item>
+/// <item>An item with no version (a row from before its read model stored one, or a type whose read model does
+/// not: property items and vehicles) is given the record's own, as before.</item>
 /// </list>
+/// One query per record type in the answer.
 /// </summary>
 public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider services)
     : IPipelineBehavior<TRequest, TResponse>
@@ -97,18 +102,20 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
     }
 
     /// <summary>
-    /// Gives the items that carry no version their record's, read with the tenant filters (a deleted incident still
-    /// reads, so deleted records count). An item that carries one keeps it: it came with the item's content.
+    /// Settles each item's version against its record's own, read now with the tenant filters (a deleted incident
+    /// still reads, so deleted records count): kept where they agree, the record's where the item carries none, and
+    /// one that matches nothing where the item's content is behind its record. An item whose record this context
+    /// cannot read is left as it came.
     /// </summary>
     private static async Task<IReadOnlyList<TDto>> StampAsync<TRecord, TDto>(
         IQueryable<TRecord> records, IReadOnlyList<TDto> items, Func<TDto, Guid> id, Func<TDto, Guid> version,
         Func<TDto, Guid, TDto> stamp, CancellationToken cancellationToken)
         where TRecord : LockableAggregateRoot<TRecord>
     {
-        var ids = items.Where(item => version(item) == Guid.Empty).Select(id).Distinct().ToList();
-        if (ids.Count == 0)
+        if (items.Count == 0)
             return items;
 
+        var ids = items.Select(id).Distinct().ToList();
         var versions = await records
             .AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
@@ -116,8 +123,12 @@ public sealed class RecordVersionBehavior<TRequest, TResponse>(IServiceProvider 
             .Select(r => new { r.Id, r.ContentVersion })
             .ToDictionaryAsync(r => r.Id, r => r.ContentVersion, cancellationToken);
 
-        return items
-            .Select(item => version(item) == Guid.Empty ? stamp(item, versions.GetValueOrDefault(id(item))) : item)
-            .ToList();
+        return items.Select(item =>
+        {
+            var carried = version(item);
+            if (!versions.TryGetValue(id(item), out var current) || carried == current)
+                return item;
+            return stamp(item, carried == Guid.Empty ? current : Guid.NewGuid());
+        }).ToList();
     }
 }

@@ -392,7 +392,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // The content-version notices go last: a record's projection has then already written the row for the
         // record's own events, and the notice finds it current (or brings it up to date where no event did).
         if (contentChanges.Count > 0)
+        {
             domainEvents.AddRange(contentChanges.Select(change => change.Event));
+            // A save with notices only resolved no tenant above: a failed dispatch then names the records' own
+            // jurisdiction in its log line, not none.
+            tenantId ??= contentChanges[0].JurisdictionId;
+        }
         if (domainEvents.Count > 0)
             await DispatchCommittedEventsAsync(domainEvents, tenantId);
 

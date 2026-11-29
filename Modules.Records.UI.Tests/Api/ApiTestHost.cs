@@ -410,17 +410,20 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// immediate dispatch failed, or has not finished): the name gets a new last name and a new content version
     /// straight in its table, with no event and no projection.
     /// </summary>
-    public async Task SaveNameWithoutProjectingAsync(Guid nameId, string lastName)
+    /// <returns>The name's new content version.</returns>
+    public async Task<Guid> SaveNameWithoutProjectingAsync(Guid nameId, string lastName)
     {
+        var version = Guid.NewGuid();
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = "UPDATE Names SET LastOrBusinessName = $name, ContentVersion = $version WHERE upper(Id) = upper($id)";
         command.Parameters.AddWithValue("$name", lastName);
-        command.Parameters.AddWithValue("$version", Guid.NewGuid().ToString().ToUpperInvariant());
+        command.Parameters.AddWithValue("$version", version.ToString().ToUpperInvariant());
         command.Parameters.AddWithValue("$id", nameId.ToString());
         if (await command.ExecuteNonQueryAsync() != 1)
             throw new InvalidOperationException($"Name {nameId} was not found.");
+        return version;
     }
 
     /// <summary>Makes a name's read-model row one from before rows stored the content version (an empty version).</summary>

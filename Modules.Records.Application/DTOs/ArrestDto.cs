@@ -43,9 +43,10 @@ public sealed record ArrestDto(
 
     /// <summary>
     /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
-    /// newer one is refused. It is the version this answer's content was copied with: the read model's row carries it,
-    /// so a row a projection left behind hands out the older version and a save made from it is refused.
-    /// <c>RecordVersionBehavior</c> fills it from the record only for a row written before rows stored it.
+    /// newer one is refused. It is a version at which the record and this answer's content agreed: the read model's
+    /// row carries the version it was copied with, and <c>RecordVersionBehavior</c> keeps it where it is still the
+    /// record's, and gives one that matches nothing where a projection has left the row behind (so a save made from
+    /// the older content is refused).
     /// </summary>
     public Guid Version { get; init; }
 
