@@ -1048,6 +1048,93 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
+    public async Task A_name_that_cannot_be_settled_fails_the_rebuild_only_after_the_other_names_are_settled(string database)
+    {
+        Start(database);
+        // The rebuild settles names in the order of their ids: the first of these two is saved during every attempt
+        // to write its keys, the second is the one whose keys only the rebuild can put right.
+        var two = new[] { NewName("Rebuilt"), NewName("Rebuilt") }.OrderBy(n => n.Id.ToString(), StringComparer.Ordinal).ToArray();
+        var (busy, renamed) = (two[0], two[1]);
+        await SaveAsync(db => db.Names.AddRange(busy, renamed));
+        var oldKeys = await LastNameKeysAsync(renamed.Id);
+        Assert.NotEmpty(oldKeys);
+
+        string[] surnames = ["Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Gum", "Hazel", "Ivy"];
+        var renames = 0;
+        Func<Task> renameDuringTheKeySync = null!;
+        renameDuringTheKeySync = async () =>
+        {
+            var surname = surnames[renames++];
+            await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == busy.Id), surname));
+            if (renames < surnames.Length)
+                _beforeReadModelRead.Arm(IsReadOfANamesKeys, renameDuringTheKeySync);
+        };
+        // The second name is renamed between the rebuild's check of which names have keys and its save of them, so
+        // it is left with the rebuild's older set beside the rename's (the test above). The first is saved too, so
+        // that the rebuild settles it, first; from then on it is saved again during each of that sync's attempts.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.NameId == renamed.Id),
+            async () =>
+            {
+                await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == renamed.Id), "Okafor"));
+                await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == busy.Id), "Unsettled"));
+                _beforeReadModelRead.Arm(IsReadOfANamesKeys, renameDuringTheKeySync);
+            });
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RebuildAsync);
+
+        Assert.Contains("could not be settled", failure.Message);
+        // Every attempt of every round the rebuild gives a name was used on the first one.
+        Assert.Equal(surnames.Length, renames);
+        // And the second, after it in the rebuild's order, has the keys of its name as it stands, and only those.
+        var keys = await LastNameKeysAsync(renamed.Id);
+        Assert.NotEmpty(keys);
+        Assert.Empty(keys.Intersect(oldKeys));
+
+        Task<List<string>> LastNameKeysAsync(Guid nameId) => ReadAsync(db => db.NameMatchKeyReadModels
+            .Where(k => k.NameId == nameId).Select(k => k.LastNameKey).Distinct().ToListAsync());
+
+        static bool IsReadOfANamesKeys(string command) =>
+            command.Contains("FROM \"NameMatchKeyReadModels\"") && command.Contains("\"NameId\" = ");
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_duplicate_scan_that_finished_before_the_rebuild_settled_a_names_keys_is_asked_for_again(string database)
+    {
+        Start(database);
+        var name = NewName("Rebuilt");
+        var scanned = NameDuplicateScanState.For(_jurisdictionId);
+        scanned.Completed(DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(-1), namesScanned: 1, pairsFound: 0, pairsClosed: 0);
+        await SaveAsync(db => { db.Names.Add(name); db.NameDuplicateScanStates.Add(scanned); });
+
+        // The rebuild asks for a full scan once the keys are rebuilt. A name was renamed while it added them, so it
+        // writes that name's keys again as its last step. In between, a scan runs and finishes: it read the keys the
+        // rebuild is about to replace, and its end wrote over the rebuild's request.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
+            async () =>
+            {
+                await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Okafor"));
+                _beforeReadModelRead.Arm(
+                    command => command.Contains("FROM \"NameMatchKeyReadModels\"") && command.Contains("\"NameId\" = "),
+                    () => SaveAsync(async db =>
+                    {
+                        var state = await db.NameDuplicateScanStates.SingleAsync(s => s.JurisdictionId == _jurisdictionId);
+                        Assert.Null(state.LastScanStartedAtUtc);
+                        state.Completed(DateTime.UtcNow, DateTime.UtcNow, namesScanned: 1, pairsFound: 0, pairsClosed: 0);
+                    }));
+            });
+        await RebuildAsync();
+
+        Assert.True(_beforeReadModelRead.Fired, "a scan finished between the rebuild's request and its last step");
+        // The next scan looks at every name again, with the keys as the rebuild left them.
+        Assert.Null(await ReadAsync(db => db.NameDuplicateScanStates
+            .Where(s => s.JurisdictionId == _jurisdictionId).Select(s => s.LastScanStartedAtUtc).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
     public async Task An_involvement_item_or_vehicle_removed_while_the_rebuild_adds_its_row_has_no_row_afterwards(string database)
     {
         Start(database);

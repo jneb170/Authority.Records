@@ -166,7 +166,11 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
           for a name that was saved during every attempt: a sync that gives up has written keys older than the name,
           which a projection leaves to the outbox's delivery of its event, and the rebuild has no event (independent
           review: the first cut ran it after the keys and could have stopped the rebuild there, with the later types'
-          rows cleared; catching and going on would have left those keys). Test.
+          rows cleared; catching and going on would have left those keys). Test. A name that cannot be settled fails
+          the rebuild only after every other name has had its turn (in the order of their ids), and when the step
+          wrote any name's keys again the rebuild asks for the full duplicate scan once more, stored at once: a scan
+          that finished since the first request read the keys just replaced, and wrote over that request (second
+          independent review, two nits). Two tests.
         - A case's row was not written again when a merge, an unmerge or a relink moved an arrest's person or a
           filing's defendant (`NameLinkMovedDomainEvent` is the only event of that), though a filing covers the
           arrests of its defendant: the case stayed in or out of "To file" until its next event. The case projection

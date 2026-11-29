@@ -411,18 +411,40 @@ public sealed class RebuildReadModelsHandler
         // rebuild's (the two sets share no surname form), and both were left. That projection found the name unmoved
         // and stopped, so the rebuild looks again itself: the keys of every name saved since it read them are written
         // from the name as it stands now. A save that commits after this finds one set and replaces it whole. Last,
-        // so that a name that cannot be settled fails the rebuild with every type's rows in place.
+        // so that a name that cannot be settled fails the rebuild with every type's rows in place, and only after
+        // every other name has had its turn: one name that is being saved over and over does not leave the names
+        // after it with two sets.
         var readRevisions = names.ToDictionary(n => n.Id, n => new RecordRevision(n.Version, n.ContentVersion));
         var revisionsNow = await _db.Names
             .Where(n => n.JurisdictionId == jid)
+            .OrderBy(n => n.Id)
             .Select(n => new { n.Id, n.Version, n.ContentVersion })
             .ToListAsync(cancellationToken);
+        var keysWrittenAgain = false;
+        List<Exception>? unsettled = null;
         foreach (var now in revisionsNow)
         {
             if (readRevisions.TryGetValue(now.Id, out var read) && read == new RecordRevision(now.Version, now.ContentVersion))
                 continue;
-            await SettleMatchKeysAsync(now.Id, cancellationToken);
+            keysWrittenAgain = true;
+            try
+            {
+                await SettleMatchKeysAsync(now.Id, cancellationToken);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException)
+            {
+                (unsettled ??= []).Add(ex);
+            }
         }
+        // A duplicate scan that ran since step 2a asked for a full one read the keys this step has just replaced, and
+        // a pair it queued from them would stay queued, so the next scan looks at every name once more.
+        if (keysWrittenAgain)
+            await NameDuplicateScanRequests.RequestFullScanNowAsync(_db, jid, cancellationToken);
+        if (unsettled is not null)
+            throw new InvalidOperationException(
+                $"The read models are rebuilt, but the match keys of {unsettled.Count} name(s) could not be settled: each " +
+                "was saved during every attempt to write its keys. Run the rebuild again.",
+                new AggregateException(unsettled));
 
         sw.Stop();
         return new RebuildReadModelsResult(
@@ -450,8 +472,8 @@ public sealed class RebuildReadModelsHandler
     /// with the name unmoved. A sync gives up when the name was saved during each of its attempts, and by then it has
     /// written keys older than the name: a projection leaves that to the outbox, which delivers its event again, but
     /// the rebuild has no event, so it runs the sync again itself (up to <see cref="MaxAddAttempts"/> times, each of
-    /// several attempts; a name still being saved after that fails the rebuild, which says so rather than leave keys
-    /// nothing would correct).
+    /// several attempts; a name still being saved after that throws, and the rebuild, once it has settled the other
+    /// names, fails and says so rather than leave keys nothing would correct).
     /// </summary>
     private async Task SettleMatchKeysAsync(Guid nameId, CancellationToken cancellationToken)
     {
