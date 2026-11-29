@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Entities;
+
 namespace Modules.Records.Application.ReadModels;
 
 public sealed class IncidentArrestLinkReadModel
@@ -31,5 +33,29 @@ public sealed class IncidentArrestLinkReadModel
             ArrestId = arrestId,
             LinkedAtUtc = linkedAtUtc
         };
+    }
+
+    /// <summary>
+    /// The row for <paramref name="link"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from
+    /// a link to its row: the projection (<c>IncidentArrestLinkReadModelSync</c>) and the read-model rebuild both use it, so the two
+    /// cannot drift. The incident's numbers are a copy taken when the row was written; the lists that show them
+    /// take them from the incident's own row.
+    /// </summary>
+    public static IncidentArrestLinkReadModel From(IncidentArrestLink link, long incidentRecordNumber, string incidentNum)
+    {
+        var readModel = new IncidentArrestLinkReadModel { Id = link.Id };
+        readModel.Refresh(link, incidentRecordNumber, incidentNum);
+        return readModel;
+    }
+
+    /// <summary>Copies every column from <paramref name="link"/> as it stands. A removed link has no row; the caller removes it.</summary>
+    public void Refresh(IncidentArrestLink link, long incidentRecordNumber, string incidentNum)
+    {
+        JurisdictionId = link.JurisdictionId;
+        IncidentId = link.IncidentId;
+        IncidentRecordNumber = incidentRecordNumber;
+        IncidentNum = incidentNum;
+        ArrestId = link.ArrestId;
+        LinkedAtUtc = link.LinkedAtUtc;
     }
 }

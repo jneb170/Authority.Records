@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Entities;
+
 namespace Modules.Records.Application.ReadModels;
 
 public sealed class MugshotLinkReadModel
@@ -38,8 +40,31 @@ public sealed class MugshotLinkReadModel
         };
     }
 
-    public void ApplyPrimaryChanged(bool isPrimary)
+    /// <summary>
+    /// The row for <paramref name="link"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from
+    /// a photo's link to its row: the projection (<c>MugshotLinkReadModelSync</c>) and the read-model rebuild both
+    /// use it, so the two cannot drift.
+    /// </summary>
+    public static MugshotLinkReadModel From(MugshotLink link)
     {
-        IsPrimary = isPrimary;
+        var readModel = new MugshotLinkReadModel { Id = link.Id };
+        readModel.Refresh(link);
+        return readModel;
+    }
+
+    /// <summary>
+    /// Copies every column from <paramref name="link"/> as it stands: its owner (a merge moves a photo to another
+    /// name under the same link), whether it is the owner's primary photo, and its place in the order. A removed
+    /// link has no row; the caller removes it.
+    /// </summary>
+    public void Refresh(MugshotLink link)
+    {
+        JurisdictionId = link.JurisdictionId;
+        MugshotId = link.MugshotId;
+        OwnerType = link.OwnerType;
+        OwnerId = link.OwnerId;
+        IsPrimary = link.IsPrimary;
+        DisplayOrder = link.DisplayOrder;
+        LinkedAtUtc = link.LinkedAtUtc;
     }
 }

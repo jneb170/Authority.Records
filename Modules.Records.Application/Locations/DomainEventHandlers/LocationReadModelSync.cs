@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Locations.DomainEventHandlers;
 internal static class LocationReadModelSync
 {
     public static Task SyncAsync(IApplicationDbContext db, Guid locationId, CancellationToken cancellationToken) =>
-        RecordReadModelSync.RunAsync(db, async ct =>
+        RecordReadModelSync.RunAsync<RecordRevision>(db, async ct =>
         {
             // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
             var location = await db.Locations

@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
 
@@ -49,6 +50,37 @@ public sealed class MugshotReadModel
             CreatedAtUtc = createdAtUtc,
             UpdatedAtUtc = createdAtUtc
         };
+    }
+
+    /// <summary>
+    /// The row for <paramref name="mugshot"/> as it stands now. This and <see cref="Refresh"/> are the one mapping
+    /// from a photo to its row: the projection (<c>MugshotReadModelSync</c>) and the read-model rebuild both use it,
+    /// so the two cannot drift.
+    /// </summary>
+    public static MugshotReadModel From(Mugshot mugshot)
+    {
+        var readModel = new MugshotReadModel { Id = mugshot.Id };
+        readModel.Refresh(mugshot);
+        return readModel;
+    }
+
+    /// <summary>
+    /// Copies every column from <paramref name="mugshot"/> as it stands. A deleted photo has no row; the caller
+    /// removes it.
+    /// </summary>
+    public void Refresh(Mugshot mugshot)
+    {
+        JurisdictionId = mugshot.JurisdictionId;
+        AgencyId = mugshot.AgencyId;
+        FileName = mugshot.FileName;
+        ContentType = mugshot.ContentType;
+        FileSizeBytes = mugshot.FileSizeBytes;
+        StoragePath = mugshot.StoragePath;
+        PublicUrl = mugshot.PublicUrl;
+        CapturedAtUtc = mugshot.CapturedAtUtc;
+        CreatedBy = mugshot.CreatedBy;
+        CreatedAtUtc = mugshot.CreatedAt;
+        UpdatedAtUtc = mugshot.CreatedAt;
     }
 
     public MugshotDto ToDto(MugshotLinkReadModel link) => new(

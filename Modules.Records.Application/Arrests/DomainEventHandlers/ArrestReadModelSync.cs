@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Arrests.DomainEventHandlers;
 internal static class ArrestReadModelSync
 {
     public static Task SyncAsync(IApplicationDbContext db, Guid arrestId, CancellationToken cancellationToken) =>
-        RecordReadModelSync.RunAsync(db, async ct =>
+        RecordReadModelSync.RunAsync<RecordRevision>(db, async ct =>
         {
             // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
             var arrest = await db.Arrests

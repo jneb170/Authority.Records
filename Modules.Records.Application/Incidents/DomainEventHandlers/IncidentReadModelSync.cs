@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Incidents.DomainEventHandlers;
 internal static class IncidentReadModelSync
 {
     public static Task SyncAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
-        RecordReadModelSync.RunAsync(db, async ct =>
+        RecordReadModelSync.RunAsync<RecordRevision>(db, async ct =>
         {
             // Deleted incidents included (their row stays, flagged), and whatever the reader's agency: the row follows
             // the incident. The jurisdiction filter stays on.

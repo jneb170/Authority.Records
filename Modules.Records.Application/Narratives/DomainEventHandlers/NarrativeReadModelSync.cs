@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
-using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Narratives.DomainEventHandlers;
 
@@ -14,14 +13,11 @@ namespace Modules.Records.Application.Narratives.DomainEventHandlers;
 /// </summary>
 internal static class NarrativeReadModelSync
 {
-    /// <returns>The narrative as it stands, or null when this context cannot see it.</returns>
-    public static async Task<Narrative?> SyncAsync(IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken)
-    {
-        Narrative? narrative = null;
-        await RecordReadModelSync.RunAsync(db, async ct =>
+    public static Task SyncAsync(IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken) =>
+        RecordReadModelSync.RunAsync<RecordRevision>(db, async ct =>
         {
             // Deleted narratives included, so that their row is removed. The jurisdiction filter stays on.
-            narrative = await db.Narratives
+            var narrative = await db.Narratives
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .AsNoTracking()
                 .FirstOrDefaultAsync(n => n.Id == narrativeId, ct);
@@ -54,7 +50,5 @@ internal static class NarrativeReadModelSync
             .Select(n => (RecordRevision?)new RecordRevision(n.Version, n.ContentVersion))
             .FirstOrDefaultAsync(ct),
         cancellationToken);
-        return narrative;
-    }
 }
 

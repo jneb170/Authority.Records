@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common.Primitives;
 
 namespace Modules.Records.Application.ReadModels;
 
@@ -7,8 +8,8 @@ namespace Modules.Records.Application.ReadModels;
 /// Runs a record's read-model sync until the row it wrote is the record's latest state. A sync reads the record, then
 /// writes its row; another save of the record can commit in between, and its own sync can write first, so the slower
 /// sync would leave the older state in the row until the outbox's later delivery. So after writing, the record's
-/// revision (<see cref="RecordRevision"/>) is read again: if it has moved since the sync read the record, the sync runs
-/// again. A row another sync added first (two first deliveries of one record at once) is detached and the sync runs
+/// revision (<see cref="RecordRevision"/> for a record; for a link or a photo, what its own sync says moves it) is
+/// read again: if it has moved since the sync read the record, the sync runs again. A row another sync added first (two first deliveries of one record at once) is detached and the sync runs
 /// again, as a refresh of that row. So is a row another sync wrote after this one read it: a save writes only the
 /// columns that differ from the row as read, which is right only on that row, so the row's content version is a
 /// concurrency token and the save matches no row.
@@ -18,25 +19,29 @@ internal static class RecordReadModelSync
     /// <summary>How many times a sync runs before it fails, and leaves its event to the outbox's later delivery.</summary>
     public const int MaxAttempts = 3;
 
+    /// <typeparam name="TRevision">What tells one state of the record from the next.</typeparam>
     /// <param name="db">The projection's context.</param>
     /// <param name="stage">
     /// Reads the record and stages its row (added, refreshed or removed), without saving. Returns the record's
-    /// revision as it read it (null when the record is not visible, and nothing was staged) and the row it staged, if any.
+    /// revision as it read it and the row it staged, if any. A null revision ends the sync after the save, with no
+    /// second look: the record is not visible to this context and nothing was staged, or it is gone for good (a
+    /// link that was removed) and its row's removal was staged.
     /// </param>
-    /// <param name="currentRevision">The record's revision now (null when it is not visible).</param>
+    /// <param name="currentRevision">The record's revision now (null when it is not visible, or gone).</param>
     /// <param name="cancellationToken">The projection's token.</param>
-    public static async Task RunAsync(
+    public static async Task RunAsync<TRevision>(
         IApplicationDbContext db,
-        Func<CancellationToken, Task<(RecordRevision? Revision, object? Row)>> stage,
-        Func<CancellationToken, Task<RecordRevision?>> currentRevision,
+        Func<CancellationToken, Task<(TRevision? Revision, object? Row)>> stage,
+        Func<CancellationToken, Task<TRevision?>> currentRevision,
         CancellationToken cancellationToken)
+        where TRevision : struct, IEquatable<TRevision>
     {
         for (var attempt = 1; ; attempt++)
         {
             var (revision, row) = await stage(cancellationToken);
             try
             {
-                // Also saves what the caller staged before it (a link handler's link row).
+                // Also saves anything the caller staged before it.
                 await db.SaveChangesAsync(cancellationToken);
             }
             catch (DbUpdateException ex) when (row is not null && attempt < MaxAttempts)
@@ -52,7 +57,7 @@ internal static class RecordReadModelSync
 
             if (revision is null)
                 return;
-            if (await currentRevision(cancellationToken) == revision)
+            if (Nullable.Equals(await currentRevision(cancellationToken), revision))
                 return;
             if (attempt >= MaxAttempts)
             {
@@ -105,3 +110,16 @@ internal static class RecordReadModelSync
 /// charges) moves the content version and raises no event.
 /// </summary>
 internal readonly record struct RecordRevision(long Version, Guid ContentVersion);
+
+/// <summary>
+/// Whether a link this context cannot see is gone. A link is removed from its table when it is unlinked, so a link
+/// that is in no jurisdiction's rows any more is gone for good (its id is never used again) and its read-model row goes
+/// with it. One that exists, but not for this context, is another jurisdiction's: no evidence of anything, and its row
+/// is left as it is.
+/// </summary>
+internal static class LinkPresence
+{
+    public static async Task<bool> IsGoneAsync<TLink>(IQueryable<TLink> links, Guid linkId, CancellationToken cancellationToken)
+        where TLink : AggregateRoot =>
+        !await links.IgnoreQueryFilters().AnyAsync(l => l.Id == linkId && !l.IsDeleted, cancellationToken);
+}

@@ -492,7 +492,7 @@ public sealed class ProjectionReplayTests : IDisposable
         // event counter stays where it was), and that save's own notice writes the row with the newer version.
         await using var db = NewContext();
         var stages = 0;
-        await RecordReadModelSync.RunAsync(
+        await RecordReadModelSync.RunAsync<RecordRevision>(
             db,
             async ct =>
             {
@@ -537,7 +537,7 @@ public sealed class ProjectionReplayTests : IDisposable
         // "First", as this sync's incident does. Before it saves, the slow sync writes what it read.
         await using var db = NewContext();
         var stages = 0;
-        await RecordReadModelSync.RunAsync(
+        await RecordReadModelSync.RunAsync<RecordRevision>(
             db,
             async ct =>
             {
@@ -707,7 +707,7 @@ public sealed class ProjectionReplayTests : IDisposable
 
         // The record's revision is never the one the sync read: another save commits during each attempt.
         var content = Guid.NewGuid();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => RecordReadModelSync.RunAsync(
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RecordReadModelSync.RunAsync<RecordRevision>(
             db,
             _ => { stages++; return Task.FromResult<(RecordRevision?, object?)>((new RecordRevision(stages, content), null)); },
             _ => Task.FromResult<RecordRevision?>(new RecordRevision(stages + 1, content)),
@@ -747,7 +747,7 @@ public sealed class ProjectionReplayTests : IDisposable
             db.IncidentReadModels.Add(IncidentReadModel.From(other, 0, 0));
             var stages = 0;
 
-            await Assert.ThrowsAsync<DbUpdateException>(() => RecordReadModelSync.RunAsync(
+            await Assert.ThrowsAsync<DbUpdateException>(() => RecordReadModelSync.RunAsync<RecordRevision>(
                 db,
                 async ct =>
                 {
@@ -1051,6 +1051,333 @@ public sealed class ProjectionReplayTests : IDisposable
         Task<(string?, string?)> PhotosAsync() => ReadAsync(async db => (
             await db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync(),
             await db.ArrestReadModels.Where(r => r.Id == arrest.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync()));
+    }
+
+    // ── Link rows and photo rows follow the link and the photo, not the event ────────────────────────────────────
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_arrest_link_delivered_again_after_its_unlink_leaves_no_link_row(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Arrest unlinked");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, null, ArrestedAt, "AR-UNLINK");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Arrests.Add(arrest); });
+        var link = new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId);
+        await SaveAsync(db => db.IncidentArrestLinks.Add(link));
+        Assert.True(await HasRowAsync());
+        await SaveAsync(async db =>
+        {
+            var unlinked = await db.IncidentArrestLinks.SingleAsync(l => l.Id == link.Id);
+            unlinked.Unlink(_userId);
+            db.IncidentArrestLinks.Remove(unlinked);
+        });
+        Assert.False(await HasRowAsync());
+
+        // The link's event, delivered again after the link it describes is gone.
+        await RedeliverAsync<ArrestLinkedToIncidentDomainEvent>(link.Id, nth: 0);
+
+        Assert.False(await HasRowAsync());
+        Assert.Equal(0, await ArrestCountAsync(incident.Id));
+
+        Task<bool> HasRowAsync() => ReadAsync(db => db.IncidentArrestLinkReadModels.AnyAsync(r => r.Id == link.Id));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_citation_link_delivered_again_after_its_unlink_leaves_no_link_row(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Citation unlinked");
+        var citation = new Citation(_jurisdictionId, _agencyId, "Unlinked", IssuedAt, "CT-UNLINK");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Citations.Add(citation); });
+        var link = new IncidentCitationLink(_jurisdictionId, incident.Id, citation.Id, _userId);
+        await SaveAsync(db => db.IncidentCitationLinks.Add(link));
+        Assert.True(await HasRowAsync());
+        await SaveAsync(async db =>
+        {
+            var unlinked = await db.IncidentCitationLinks.SingleAsync(l => l.Id == link.Id);
+            unlinked.Unlink(_userId);
+            db.IncidentCitationLinks.Remove(unlinked);
+        });
+        Assert.False(await HasRowAsync());
+
+        await RedeliverAsync<CitationLinkedToIncidentDomainEvent>(link.Id, nth: 0);
+
+        Assert.False(await HasRowAsync());
+        Assert.Equal(0, await ReadAsync(db => db.IncidentReadModels.Where(r => r.Id == incident.Id).Select(r => r.CitationCount).SingleAsync()));
+
+        Task<bool> HasRowAsync() => ReadAsync(db => db.IncidentCitationLinkReadModels.AnyAsync(r => r.Id == link.Id));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_link_sync_that_read_the_link_before_its_unlink_removes_the_row_in_the_end(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Linked and unlinked at once");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, null, ArrestedAt, "AR-RACE");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Arrests.Add(arrest); });
+        var link = new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId);
+
+        // The link's projection has read the link and is about to add its row when the unlink commits. The unlink's
+        // own projection finds no row to remove. The slower one then adds the row of a link that is gone, and no
+        // later event of that link will ever remove it.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<IncidentArrestLinkReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == link.Id),
+            () => SaveAsync(async db =>
+            {
+                var unlinked = await db.IncidentArrestLinks.SingleAsync(l => l.Id == link.Id);
+                unlinked.Unlink(_userId);
+                db.IncidentArrestLinks.Remove(unlinked);
+            }));
+        await SaveAsync(db => db.IncidentArrestLinks.Add(link));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the unlink committed while the link's row was being added");
+        Assert.False(await ReadAsync(db => db.IncidentArrestLinkReadModels.AnyAsync(r => r.Id == link.Id)));
+        Assert.Equal(0, await ArrestCountAsync(incident.Id));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_photo_link_delivered_again_after_its_unlink_leaves_no_link_row(string database)
+    {
+        Start(database);
+        var name = NewName("Photo unlinked");
+        var photo = NewMugshot("front");
+        await SaveAsync(db => { db.Names.Add(name); db.Mugshots.Add(photo); });
+        var link = new MugshotLink(_jurisdictionId, photo.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 0);
+        await SaveAsync(db => db.MugshotLinks.Add(link));
+        Assert.True(await HasRowAsync());
+        await SaveAsync(async db =>
+        {
+            var unlinked = await db.MugshotLinks.SingleAsync(l => l.Id == link.Id);
+            unlinked.Unlink(_userId);
+            db.MugshotLinks.Remove(unlinked);
+        });
+        Assert.False(await HasRowAsync());
+
+        await RedeliverAsync<MugshotLinkedToOwnerDomainEvent>(link.Id, nth: 0);
+
+        Assert.False(await HasRowAsync());
+        Assert.Null(await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync()));
+
+        Task<bool> HasRowAsync() => ReadAsync(db => db.MugshotLinkReadModels.AnyAsync(r => r.Id == link.Id));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_primary_photo_change_delivered_again_after_a_newer_one_leaves_the_newer_primary(string database)
+    {
+        Start(database);
+        var name = NewName("Two photos");
+        var front = NewMugshot("front");
+        var side = NewMugshot("side");
+        await SaveAsync(db => { db.Names.Add(name); db.Mugshots.Add(front); db.Mugshots.Add(side); });
+        var frontLink = new MugshotLink(_jurisdictionId, front.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 0);
+        var sideLink = new MugshotLink(_jurisdictionId, side.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: false, displayOrder: 1);
+        await SaveAsync(db => db.MugshotLinks.AddRange(frontLink, sideLink));
+
+        // The primary moves to the side photo, and then back to the front one.
+        await SetPrimaryAsync(frontIsPrimary: false);
+        await SetPrimaryAsync(frontIsPrimary: true);
+        Assert.Equal((true, false), await PrimariesAsync());
+
+        // The front photo's first change (no longer the primary), delivered again after it became the primary again.
+        await RedeliverAsync<MugshotOwnerPrimaryChangedDomainEvent>(frontLink.Id, nth: 0);
+
+        Assert.Equal((true, false), await PrimariesAsync());
+        Assert.Equal(front.PublicUrl,
+            await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync()));
+
+        Task SetPrimaryAsync(bool frontIsPrimary) => SaveAsync(async db =>
+        {
+            (await db.MugshotLinks.SingleAsync(l => l.Id == frontLink.Id)).SetPrimary(frontIsPrimary);
+            (await db.MugshotLinks.SingleAsync(l => l.Id == sideLink.Id)).SetPrimary(!frontIsPrimary);
+        });
+        Task<(bool, bool)> PrimariesAsync() => ReadAsync(async db => (
+            await db.MugshotLinkReadModels.Where(r => r.Id == frontLink.Id).Select(r => r.IsPrimary).SingleAsync(),
+            await db.MugshotLinkReadModels.Where(r => r.Id == sideLink.Id).Select(r => r.IsPrimary).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_primary_photo_change_whose_link_row_is_missing_writes_the_row_and_the_owners_photo(string database)
+    {
+        Start(database);
+        var name = NewName("Row missing");
+        var front = NewMugshot("front");
+        var side = NewMugshot("side");
+        await SaveAsync(db => { db.Names.Add(name); db.Mugshots.Add(front); db.Mugshots.Add(side); });
+        var frontLink = new MugshotLink(_jurisdictionId, front.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 0);
+        var sideLink = new MugshotLink(_jurisdictionId, side.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: false, displayOrder: 1);
+        await SaveAsync(db => db.MugshotLinks.AddRange(frontLink, sideLink));
+        await SaveAsync(async db =>
+        {
+            (await db.MugshotLinks.SingleAsync(l => l.Id == frontLink.Id)).SetPrimary(false);
+            (await db.MugshotLinks.SingleAsync(l => l.Id == sideLink.Id)).SetPrimary(true);
+        });
+
+        // The side photo's link row is lost (its link event's projection failed), and the name still shows no photo.
+        await SaveAsync(async db =>
+        {
+            await db.MugshotLinkReadModels.Where(r => r.Id == sideLink.Id).ExecuteDeleteAsync();
+            await db.NameReadModels.Where(r => r.Id == name.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.PrimaryMugshotUrl, (string?)null));
+        });
+
+        // The outbox delivers the side photo's change to primary: it writes the row it did not find, and the name's photo.
+        await RedeliverAsync<MugshotOwnerPrimaryChangedDomainEvent>(sideLink.Id, nth: 0);
+
+        Assert.True(await ReadAsync(db => db.MugshotLinkReadModels.Where(r => r.Id == sideLink.Id).Select(r => r.IsPrimary).SingleAsync()));
+        Assert.Equal(side.PublicUrl,
+            await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_photo_moved_to_another_name_stays_there_when_its_unlink_from_the_first_is_delivered_again(string database)
+    {
+        Start(database);
+        var retired = NewName("Retired");
+        var survivor = NewName("Survivor");
+        var photo = NewMugshot("front");
+        await SaveAsync(db => { db.Names.Add(retired); db.Names.Add(survivor); db.Mugshots.Add(photo); });
+        var link = new MugshotLink(_jurisdictionId, photo.Id, MugshotOwnerTypes.Name, retired.Id, _userId, isPrimary: true, displayOrder: 0);
+        await SaveAsync(db => db.MugshotLinks.Add(link));
+        // A merge moves the photo: to the read side, an unlink from the retired name and a link to the survivor, both
+        // events of the one link.
+        await SaveAsync(async db => (await db.MugshotLinks.SingleAsync(l => l.Id == link.Id))
+            .MoveToOwner(survivor.Id, isPrimary: true, displayOrder: 0, _userId));
+        Assert.Equal(survivor.Id, await OwnerAsync());
+
+        // The unlink, delivered again after the link to the survivor was projected.
+        await RedeliverAsync<MugshotUnlinkedFromOwnerDomainEvent>(link.Id, nth: 0);
+
+        Assert.Equal(survivor.Id, await OwnerAsync());
+        Assert.Equal((null, photo.PublicUrl), await ReadAsync(async db => (
+            await db.NameReadModels.Where(r => r.Id == retired.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync(),
+            await db.NameReadModels.Where(r => r.Id == survivor.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync())));
+
+        Task<Guid?> OwnerAsync() => ReadAsync(db => db.MugshotLinkReadModels
+            .Where(r => r.Id == link.Id).Select(r => (Guid?)r.OwnerId).SingleOrDefaultAsync());
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_photo_delete_delivered_again_after_its_restore_leaves_the_photos_row(string database)
+    {
+        Start(database);
+        var photo = NewMugshot("front");
+        await SaveAsync(db => db.Mugshots.Add(photo));
+        Assert.True(await HasRowAsync());
+
+        await SaveAsync(async db => (await db.Mugshots.SingleAsync(m => m.Id == photo.Id)).SoftDelete(_userId));
+        Assert.False(await HasRowAsync());
+        // Its creation, delivered again after the delete, does not bring the row back.
+        await RedeliverAsync<MugshotCreatedDomainEvent>(photo.Id, nth: 0);
+        Assert.False(await HasRowAsync());
+
+        await SaveAsync(async db => (await db.Mugshots.IgnoreQueryFilters().SingleAsync(m => m.Id == photo.Id)).Restore(_userId));
+        Assert.True(await HasRowAsync());
+        // Nor does its delete, delivered again after the restore, remove it.
+        await RedeliverAsync<MugshotSoftDeletedDomainEvent>(photo.Id, nth: 0);
+        Assert.True(await HasRowAsync());
+
+        Task<bool> HasRowAsync() => ReadAsync(db => db.MugshotReadModels.AnyAsync(r => r.Id == photo.Id));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_narrative_link_delivered_again_after_the_narrative_was_deleted_leaves_no_link_row(string database)
+    {
+        Start(database);
+        var incident = NewIncident("With a narrative");
+        var narrative = new Narrative(_jurisdictionId, "Statement", "What the witness said.");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Narratives.Add(narrative); });
+        var link = new NarrativeLink(_jurisdictionId, narrative.Id, NarrativeOwnerTypes.Incident, incident.Id, _userId, displayOrder: 0);
+        await SaveAsync(db => db.NarrativeLinks.Add(link));
+        Assert.True(await HasRowAsync());
+
+        await SaveAsync(async db => (await db.Narratives.SingleAsync(n => n.Id == narrative.Id)).SoftDelete(_userId));
+        Assert.False(await HasRowAsync());
+        // The link's event, delivered again while its narrative is deleted: the incident's list must not get it back.
+        await RedeliverAsync<NarrativeLinkedToOwnerDomainEvent>(link.Id, nth: 0);
+        Assert.False(await HasRowAsync());
+
+        await SaveAsync(async db => (await db.Narratives.IgnoreQueryFilters().SingleAsync(n => n.Id == narrative.Id)).Restore(_userId));
+        Assert.True(await HasRowAsync());
+        // And the delete, delivered again after the restore, leaves the link listed.
+        await RedeliverAsync<NarrativeSoftDeletedDomainEvent>(narrative.Id, nth: 0);
+        Assert.True(await HasRowAsync());
+
+        Task<bool> HasRowAsync() => ReadAsync(db => db.NarrativeLinkReadModels.AnyAsync(r => r.Id == link.Id));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_narrative_link_sync_that_read_the_narrative_before_its_delete_removes_the_row_in_the_end(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Narrative deleted at once");
+        var narrative = new Narrative(_jurisdictionId, "Statement", "What the witness said.");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Narratives.Add(narrative); });
+        var link = new NarrativeLink(_jurisdictionId, narrative.Id, NarrativeOwnerTypes.Incident, incident.Id, _userId, displayOrder: 0);
+
+        // The link's projection has read the link and its narrative and is about to add the row when the narrative is
+        // deleted. The delete's own projection finds no link row to remove. The slower one then lists a deleted
+        // narrative on its incident, and the link itself never changes again.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NarrativeLinkReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == link.Id),
+            () => SaveAsync(async db => (await db.Narratives.SingleAsync(n => n.Id == narrative.Id)).SoftDelete(_userId)));
+        await SaveAsync(db => db.NarrativeLinks.Add(link));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the narrative was deleted while its link's row was being added");
+        Assert.False(await ReadAsync(db => db.NarrativeLinkReadModels.AnyAsync(r => r.Id == link.Id)));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_photo_link_sync_that_read_the_link_before_a_newer_change_writes_the_newer_one_in_the_end(string database)
+    {
+        Start(database);
+        var name = NewName("Primary twice");
+        var photo = NewMugshot("front");
+        await SaveAsync(db => { db.Names.Add(name); db.Mugshots.Add(photo); });
+        var link = new MugshotLink(_jurisdictionId, photo.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 0);
+        await SaveAsync(db => db.MugshotLinks.Add(link));
+
+        // The photo stops being the primary; just before that save's projection writes the link's row, another save
+        // makes it the primary again, and its own projection finds the row saying so already.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<MugshotLinkReadModel>()
+                .Any(e => e.State == EntityState.Modified && e.Entity.Id == link.Id),
+            () => SaveAsync(async db => (await db.MugshotLinks.SingleAsync(l => l.Id == link.Id)).SetPrimary(true)));
+        await SaveAsync(async db => (await db.MugshotLinks.SingleAsync(l => l.Id == link.Id)).SetPrimary(false));
+
+        Assert.True(_beforeReadModelWrite.Fired, "the newer change committed while the older one's row was being written");
+        Assert.True(await ReadAsync(db => db.MugshotLinkReadModels.Where(r => r.Id == link.Id).Select(r => r.IsPrimary).SingleAsync()));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task The_rebuild_writes_the_same_link_and_photo_rows_as_the_projections(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Linked");
+        var name = NewName("Linked");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-LINKED");
+        var citation = new Citation(_jurisdictionId, _agencyId, "Linked", IssuedAt, "CT-LINKED");
+        var photo = NewMugshot("front");
+        await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(name); db.Arrests.Add(arrest); db.Citations.Add(citation); db.Mugshots.Add(photo); });
+        var arrestLink = new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId);
+        var citationLink = new IncidentCitationLink(_jurisdictionId, incident.Id, citation.Id, _userId);
+        var photoLink = new MugshotLink(_jurisdictionId, photo.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 0);
+        await SaveAsync(db => { db.IncidentArrestLinks.Add(arrestLink); db.IncidentCitationLinks.Add(citationLink); db.MugshotLinks.Add(photoLink); });
+
+        var projected = await RowsAsync();
+        await RebuildAsync();
+        var rebuilt = await RowsAsync();
+
+        Assert.Equivalent(projected, rebuilt, strict: true);
+        // A link row names its incident as the incident stands.
+        Assert.Equal(("INC-REPLAY", "INC-REPLAY"), (projected.ArrestLink.IncidentNum, projected.CitationLink.IncidentNum));
+
+        Task<(IncidentArrestLinkReadModel ArrestLink, IncidentCitationLinkReadModel CitationLink, MugshotReadModel Photo, MugshotLinkReadModel PhotoLink)> RowsAsync() =>
+            ReadAsync(async db => (
+                await db.IncidentArrestLinkReadModels.AsNoTracking().SingleAsync(r => r.Id == arrestLink.Id),
+                await db.IncidentCitationLinkReadModels.AsNoTracking().SingleAsync(r => r.Id == citationLink.Id),
+                await db.MugshotReadModels.AsNoTracking().SingleAsync(r => r.Id == photo.Id),
+                await db.MugshotLinkReadModels.AsNoTracking().SingleAsync(r => r.Id == photoLink.Id)));
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────────────

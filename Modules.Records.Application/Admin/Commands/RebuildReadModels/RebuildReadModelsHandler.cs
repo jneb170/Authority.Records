@@ -239,17 +239,11 @@ public sealed class RebuildReadModelsHandler
 
         var incidentLookup = incidentReadModels.ToDictionary(r => r.Id);
 
+        // The rows come from the mapping the projection writes them with (IncidentArrestLinkReadModel.From).
         var arrestLinkReadModels = arrestLinks.Select(l =>
         {
             incidentLookup.TryGetValue(l.IncidentId, out var inc);
-            return IncidentArrestLinkReadModel.Create(
-                id:                    l.Id,
-                jurisdictionId:        l.JurisdictionId,
-                incidentId:            l.IncidentId,
-                incidentRecordNumber:  inc?.RecordNumber ?? 0,
-                incidentNum:           inc?.IncidentNum  ?? string.Empty,
-                arrestId:              l.ArrestId,
-                linkedAtUtc:           l.LinkedAtUtc);
+            return IncidentArrestLinkReadModel.From(l, inc?.RecordNumber ?? 0, inc?.IncidentNum ?? string.Empty);
         }).ToList();
 
         await AddRebuiltRowsAsync(_db.IncidentArrestLinkReadModels, arrestLinkReadModels, row => row.Id, jid, cancellationToken, replacePresent: true);
@@ -263,14 +257,7 @@ public sealed class RebuildReadModelsHandler
         var citationLinkReadModels = citationLinks.Select(l =>
         {
             incidentLookup.TryGetValue(l.IncidentId, out var inc);
-            return IncidentCitationLinkReadModel.Create(
-                id:                    l.Id,
-                jurisdictionId:        l.JurisdictionId,
-                incidentId:            l.IncidentId,
-                incidentRecordNumber:  inc?.RecordNumber ?? 0,
-                incidentNum:           inc?.IncidentNum  ?? string.Empty,
-                citationId:            l.CitationId,
-                linkedAtUtc:           l.LinkedAtUtc);
+            return IncidentCitationLinkReadModel.From(l, inc?.RecordNumber ?? 0, inc?.IncidentNum ?? string.Empty);
         }).ToList();
 
         await AddRebuiltRowsAsync(_db.IncidentCitationLinkReadModels, citationLinkReadModels, row => row.Id, jid, cancellationToken, replacePresent: true);
@@ -286,31 +273,12 @@ public sealed class RebuildReadModelsHandler
             .AsNoTracking()
             .Where(l => l.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
-        var mugshotReadModels = mugshots.Select(m => MugshotReadModel.Create(
-            m.Id,
-            m.JurisdictionId,
-            m.AgencyId,
-            m.FileName,
-            m.ContentType,
-            m.FileSizeBytes,
-            m.StoragePath,
-            m.PublicUrl,
-            m.CapturedAtUtc,
-            m.CreatedBy,
-            m.CreatedAt)).ToList();
+        var mugshotReadModels = mugshots.Select(MugshotReadModel.From).ToList();
 
         await AddRebuiltRowsAsync(_db.MugshotReadModels, mugshotReadModels, row => row.Id, jid, cancellationToken);
 
         // ── 9. Rebuild Mugshot Links ──────────────────────────────────────────
-        var mugshotLinkReadModels = mugshotLinks.Select(l => MugshotLinkReadModel.Create(
-            l.Id,
-            l.JurisdictionId,
-            l.MugshotId,
-            l.OwnerType,
-            l.OwnerId,
-            l.IsPrimary,
-            l.DisplayOrder,
-            l.LinkedAtUtc)).ToList();
+        var mugshotLinkReadModels = mugshotLinks.Select(MugshotLinkReadModel.From).ToList();
 
         await AddRebuiltRowsAsync(_db.MugshotLinkReadModels, mugshotLinkReadModels, row => row.Id, jid, cancellationToken);
 

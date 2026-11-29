@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Names.DomainEventHandlers;
 internal static class NameReadModelSync
 {
     public static Task SyncAsync(IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken) =>
-        RecordReadModelSync.RunAsync(db, async ct =>
+        RecordReadModelSync.RunAsync<RecordRevision>(db, async ct =>
         {
             // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
             var name = await db.Names

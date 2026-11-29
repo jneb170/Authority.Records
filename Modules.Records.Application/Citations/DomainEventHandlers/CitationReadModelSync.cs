@@ -14,7 +14,7 @@ namespace Modules.Records.Application.Citations.DomainEventHandlers;
 internal static class CitationReadModelSync
 {
     public static Task SyncAsync(IApplicationDbContext db, Guid citationId, CancellationToken cancellationToken) =>
-        RecordReadModelSync.RunAsync(db, async ct =>
+        RecordReadModelSync.RunAsync<RecordRevision>(db, async ct =>
         {
             // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
             var citation = await db.Citations

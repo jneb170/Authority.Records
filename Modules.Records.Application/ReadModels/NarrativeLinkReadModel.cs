@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Entities;
+
 namespace Modules.Records.Application.ReadModels;
 
 /// <summary>
@@ -41,5 +43,31 @@ public sealed class NarrativeLinkReadModel
             LinkedAtUtc    = linkedAtUtc,
             IsSupplement   = isSupplement,
         };
+    }
+
+    /// <summary>
+    /// The row for <paramref name="link"/> as it stands now. This and <see cref="Refresh"/> are the one mapping from
+    /// a narrative's link to its row (<c>NarrativeLinkReadModelSync</c>).
+    /// </summary>
+    public static NarrativeLinkReadModel From(NarrativeLink link)
+    {
+        var readModel = new NarrativeLinkReadModel { Id = link.Id };
+        readModel.Refresh(link);
+        return readModel;
+    }
+
+    /// <summary>
+    /// Copies every column from <paramref name="link"/> as it stands. A removed link, and the link of a deleted
+    /// narrative, has no row; the caller removes it.
+    /// </summary>
+    public void Refresh(NarrativeLink link)
+    {
+        JurisdictionId = link.JurisdictionId;
+        NarrativeId    = link.NarrativeId;
+        OwnerType      = link.OwnerType;
+        OwnerId        = link.OwnerId;
+        DisplayOrder   = link.DisplayOrder;
+        LinkedAtUtc    = link.LinkedAtUtc;
+        IsSupplement   = link.IsSupplement;
     }
 }
