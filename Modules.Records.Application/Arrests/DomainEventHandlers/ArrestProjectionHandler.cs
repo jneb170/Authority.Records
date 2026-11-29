@@ -18,6 +18,7 @@ public sealed class ArrestProjectionHandler :
     INotificationHandler<ArrestSoftDeletedDomainEvent>,
     INotificationHandler<ArrestRestoredDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Arrest>>,
+    INotificationHandler<RecordContentChangedDomainEvent<Arrest>>,
     INotificationHandler<LockReleasedDomainEvent<Arrest>>
 {
     private readonly IApplicationDbContext _dbContext;
@@ -48,6 +49,11 @@ public sealed class ArrestProjectionHandler :
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     public Task Handle(LockReleasedDomainEvent<Arrest> notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.AggregateId, cancellationToken);
+
+    // Every save that gives the arrest a new content version, whatever its other events said or left out (a change
+    // kept in another table): the row takes the new version with the content it belongs to.
+    public Task Handle(RecordContentChangedDomainEvent<Arrest> notification, CancellationToken cancellationToken)
         => SyncAsync(notification.AggregateId, cancellationToken);
 
     private Task SyncAsync(Guid arrestId, CancellationToken cancellationToken)

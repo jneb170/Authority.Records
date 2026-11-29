@@ -16,7 +16,7 @@ namespace Modules.Records.Application.Arrests.DomainEventHandlers;
 internal static class ArrestReadModelSync
 {
     public static Task SyncAsync(IApplicationDbContext db, Guid arrestId, CancellationToken cancellationToken) =>
-        RecordReadModelSync.RunAsync(db, async ct =>
+        RecordReadModelSync.RunAsync<PhotoOwnerRevision>(db, async ct =>
         {
             // Deleted ones included, so that their row is removed. The jurisdiction filter stays on.
             var arrest = await db.Arrests
@@ -34,7 +34,7 @@ internal static class ArrestReadModelSync
             {
                 if (readModel is not null)
                     db.ArrestReadModels.Remove(readModel);
-                return (arrest.Version, readModel);
+                return (new PhotoOwnerRevision(arrest.Version, arrest.ContentVersion, null), readModel);
             }
             var primaryMugshotUrl = await MugshotPreviews.PrimaryUrlAsync(db, MugshotOwnerTypes.Arrest, arrestId, ct);
             if (readModel is null)
@@ -46,12 +46,21 @@ internal static class ArrestReadModelSync
             {
                 readModel.Refresh(arrest, primaryMugshotUrl);
             }
-            return (arrest.Version, readModel);
+            return (new PhotoOwnerRevision(arrest.Version, arrest.ContentVersion, primaryMugshotUrl), readModel);
         },
-        ct => db.Arrests
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
-            .Where(x => x.Id == arrestId)
-            .Select(x => (long?)x.Version)
-            .FirstOrDefaultAsync(ct),
+        async ct =>
+        {
+            var arrest = await db.Arrests
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+                .Where(x => x.Id == arrestId)
+                .Select(x => new { x.Version, x.ContentVersion, x.IsDeleted })
+                .FirstOrDefaultAsync(ct);
+            if (arrest is null)
+                return null;
+            // A deleted arrest has no row, so no photo to compare.
+            return new PhotoOwnerRevision(arrest.Version, arrest.ContentVersion, arrest.IsDeleted
+                ? null
+                : await MugshotPreviews.PrimaryUrlAsync(db, MugshotOwnerTypes.Arrest, arrestId, ct));
+        },
         cancellationToken);
 }

@@ -1,7 +1,5 @@
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
@@ -11,8 +9,8 @@ namespace Modules.Records.Application.Names.DomainEventHandlers;
 /// <summary>
 /// Keeps <see cref="NameMatchKeyReadModel"/> in step with the Master Name Index. Every event
 /// rebuilds all of a name's keys (primary, aliases, additional dates of birth and SIDs) from the
-/// Name as it is now, and writes nothing when they already match, so a replayed or out-of-order
-/// event is harmless.
+/// Name as it is now (<see cref="NameMatchKeyReadModelSync"/>), and writes nothing when they already match, so a
+/// replayed or out-of-order event is harmless.
 /// </summary>
 public sealed class NameMatchKeyProjectionHandler :
     INotificationHandler<NameCreatedDomainEvent>,
@@ -72,34 +70,6 @@ public sealed class NameMatchKeyProjectionHandler :
             ? RefreshAsync(nameId, cancellationToken)
             : Task.CompletedTask;
 
-    private async Task RefreshAsync(Guid nameId, CancellationToken cancellationToken)
-    {
-        var name = await _dbContext.Names
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .AsNoTracking()
-            .Where(n => n.Id == nameId)
-            .WithMatchDetail()
-            .FirstOrDefaultAsync(cancellationToken);
-
-        IReadOnlyList<NameMatchKeyReadModel> desired = [];
-        if (name is not null && !name.IsDeleted && !name.IsRetired)
-        {
-            var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_dbContext, name.JurisdictionId, cancellationToken);
-            desired = NameMatchKeyReadModel.KeysFor(name, stateIdTypeIds);
-        }
-
-        var existing = await _dbContext.NameMatchKeyReadModels
-            .Where(k => k.NameId == nameId)
-            .ToListAsync(cancellationToken);
-
-        if (SameKeys(existing, desired))
-            return;
-
-        _dbContext.NameMatchKeyReadModels.RemoveRange(existing);
-        _dbContext.NameMatchKeyReadModels.AddRange(desired);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    private static bool SameKeys(IReadOnlyCollection<NameMatchKeyReadModel> a, IReadOnlyCollection<NameMatchKeyReadModel> b) =>
-        a.Count == b.Count && a.Select(k => k.Signature()).ToHashSet().SetEquals(b.Select(k => k.Signature()));
+    private Task RefreshAsync(Guid nameId, CancellationToken cancellationToken) =>
+        NameMatchKeyReadModelSync.SyncAsync(_dbContext, nameId, cancellationToken);
 }
