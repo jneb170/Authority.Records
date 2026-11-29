@@ -1,9 +1,9 @@
-// The home page (features/home): the classic home's dashboard over the routes the API has, with links to the classic
-// page for what it has no route for yet.
+// The home page (features/home): the area tiles, the report review queues and the work waiting for the user. The classic
+// home's counts, activity feed and map are dropped by decision (Documents/specs/web-home.md).
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
-test('the home page welcomes the user, offers each area, and links to the classic page for the rest', async ({
+test('the home page welcomes the user, offers each area, and has no classic-only counts, feed or map', async ({
   page,
 }) => {
   const noErrors = watchForErrors(page);
@@ -18,7 +18,7 @@ test('the home page welcomes the user, offers each area, and links to the classi
   await homeNavLink.click();
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await expect(homeNavLink).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { level: 2, name: 'Recent activity' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Recent activity' })).toHaveCount(0);
   // No record list is read: a list read is audited as naming the records on its page.
   expect(lists).toEqual([]);
   await expect(page.getByText(/Welcome back,/)).toBeVisible();
@@ -33,11 +33,8 @@ test('the home page welcomes the user, offers each area, and links to the classi
   await page.goBack();
   await expect(homeNavLink).toHaveAttribute('aria-current', 'page');
 
-  // What the API has no route for yet is on the classic home page.
   for (const title of ['Current records', 'Recent activity', 'Activity map'])
-    await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible();
-  const classicLinks = page.getByRole('link', { name: /classic home page/ });
-  await expect(classicLinks).toHaveCount(3);
-  for (const link of await classicLinks.all()) await expect(link).toHaveAttribute('href', '/');
+    await expect(page.getByRole('heading', { level: 2, name: title })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /classic home page/ })).toHaveCount(0);
   noErrors();
 });
