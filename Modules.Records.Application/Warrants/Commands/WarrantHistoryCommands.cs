@@ -184,6 +184,14 @@ public sealed class RecordWarrantServiceCommandValidator : AbstractValidator<Rec
         RuleFor(x => x.Input.ArrestId).NotEmpty().When(x => x.Input is { Method: WarrantServiceMethod.Arrested })
             .WithMessage("Service by arrest names the arrest.");
         RuleFor(x => x.Input.ServedAtUtc).NotEmpty().When(x => x.Input is not null);
+        When(x => x.Input is not null, () =>
+        {
+            RuleFor(x => x.Input.ByText).MaximumLength(Warrant.ByTextMaxLength);
+            RuleFor(x => x.Input.Place).MaximumLength(Warrant.PlaceMaxLength);
+            RuleFor(x => x.Input.Note).MaximumLength(Warrant.HistoryNoteMaxLength);
+            RuleFor(x => x.Input.Note).NotEmpty().When(x => x.Input.Method == WarrantServiceMethod.Other)
+                .WithMessage("Say how the warrant was served.");
+        });
     }
 }
 
@@ -197,6 +205,9 @@ public sealed class RecordWarrantStatusCommandValidator : AbstractValidator<Reco
         RuleFor(x => x.Input.EffectiveOn).NotEmpty().When(x => x.Input is not null);
         RuleFor(x => x.Input.LearnedOn).NotEmpty().When(x => x.Input is not null);
         RuleFor(x => x.Input.Note).MaximumLength(Warrant.HistoryNoteMaxLength).When(x => x.Input is not null);
+        RuleFor(x => x.Input.Note).NotEmpty()
+            .When(x => x.Input is { Kind: WarrantStatusKind.Cancelled } or { LearnedFrom: WarrantSource.Other })
+            .WithMessage("Add a note saying why, or from whom.");
     }
 }
 
@@ -208,7 +219,15 @@ public sealed class RecordWarrantValidationCommandValidator : AbstractValidator<
         RuleFor(x => x.Input.ValidatedOn).NotEmpty().When(x => x.Input is not null);
         RuleFor(x => x.Input.ContactKind).IsInEnum().When(x => x.Input is not null);
         RuleFor(x => x.Input.Outcome).IsInEnum().When(x => x.Input is not null);
+        RuleFor(x => x.Input.Contact).MaximumLength(Warrant.WithWhomMaxLength).When(x => x.Input is not null);
+        RuleFor(x => x.Input.Note).MaximumLength(Warrant.HistoryNoteMaxLength).When(x => x.Input is not null);
     }
+}
+
+public sealed class RecordWarrantSecondPartyCheckCommandValidator : AbstractValidator<RecordWarrantSecondPartyCheckCommand>
+{
+    public RecordWarrantSecondPartyCheckCommandValidator() =>
+        RuleFor(x => x.Note).MaximumLength(Warrant.ShortNoteMaxLength);
 }
 
 public sealed class RecordWarrantStateFileEntryCommandValidator : AbstractValidator<RecordWarrantStateFileEntryCommand>
@@ -218,6 +237,12 @@ public sealed class RecordWarrantStateFileEntryCommandValidator : AbstractValida
         RuleFor(x => x.Input).NotNull();
         RuleFor(x => x.Input.Kind).IsInEnum().When(x => x.Input is not null);
         RuleFor(x => x.Input.On).NotEmpty().When(x => x.Input is not null);
+        When(x => x.Input is not null, () =>
+        {
+            RuleFor(x => x.Input.ByText).MaximumLength(Warrant.ByTextMaxLength);
+            RuleFor(x => x.Input.Number).MaximumLength(Warrant.StateFileNumberMaxLength);
+            RuleFor(x => x.Input.Note).MaximumLength(Warrant.ShortNoteMaxLength);
+        });
     }
 }
 
@@ -298,11 +323,16 @@ public sealed class WarrantHistoryHandlers :
             // finalized so its arrestee can no longer change, of this warrant's subject (a merged name counts as its survivor).
             var arrest = await _db.Arrests.AsNoTracking().WhereVisibleTo(_db.Access)
                 .Where(a => a.Id == arrestId)
-                .Select(a => new { a.NameId, a.IsFinalized })
+                .Select(a => new { a.NameId, a.IsFinalized, a.ArrestedAtUtc, a.ArrestedAt })
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? throw new InvalidOperationException("Arrest not found.");
             if (!arrest.IsFinalized)
                 throw Warrant.Invalid("Serve the warrant with the arrest once the arrest is finalized.");
+            // An arrest made before the warrant was issued cannot have served it (the issue date is the court's calendar
+            // date; a day either way covers any time zone, as the domain's own date checks do). An arrest from before
+            // #134 has only its wall-clock time.
+            if (DateOnly.FromDateTime(arrest.ArrestedAtUtc ?? arrest.ArrestedAt) < warrant.IssuedOn.AddDays(-1))
+                throw Warrant.Invalid("That arrest was made before the warrant was issued, so it cannot have served it.");
             var arrestee = arrest.NameId is { } nameId
                 ? (await ActiveNames.FindAsync(_db, nameId, warrant.JurisdictionId, cancellationToken))?.Id
                 : null;
@@ -343,7 +373,7 @@ public sealed class WarrantHistoryHandlers :
         var id = warrant.RecordStatus(request.Input, _tenant.GetUserId(), agency.Today(DateTime.UtcNow), agency.Today);
         await _db.SaveChangesAsync(cancellationToken);
 
-        return new WarrantStatusResult(id, warrant.StateClearPending(), WarrantPresenter.StateClearReminder(warrant));
+        return new WarrantStatusResult(id, warrant.StateClearPending(), WarrantPresenter.StateClearReminder(warrant, agency.State));
     }
 
     public async Task<Guid> Handle(RecordWarrantSecondPartyCheckCommand request, CancellationToken cancellationToken)

@@ -122,8 +122,9 @@ public sealed class WarrantDetailsValidator : AbstractValidator<WarrantDetails>
         RuleFor(x => x.SubjectNameAsOnWarrant).NotEmpty().MaximumLength(Warrant.SubjectNameMaxLength);
         RuleFor(x => x.Level).IsInEnum();
         RuleFor(x => x.Charges).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("A warrant needs at least one charge.")
-            .Must(c => c.Count <= Warrant.MaxCharges).WithMessage($"A warrant has at most {Warrant.MaxCharges} charges.");
-        RuleForEach(x => x.Charges).ChildRules(c =>
+            .Must(c => c.Count <= Warrant.MaxCharges).WithMessage($"A warrant has at most {Warrant.MaxCharges} charges.")
+            .Must(c => c.All(charge => charge is not null)).WithMessage("Each charge is either chosen from the charge list or written out, one of them.");
+        RuleForEach(x => x.Charges).Where(charge => charge is not null).ChildRules(c =>
         {
             c.RuleFor(x => x).Must(x => (x.ChargeId is null) != string.IsNullOrWhiteSpace(x.OffenseText) && x.ChargeId != Guid.Empty)
                 .WithMessage("Each charge is either chosen from the charge list or written out, one of them.");

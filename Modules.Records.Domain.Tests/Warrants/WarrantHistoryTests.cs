@@ -230,6 +230,36 @@ public sealed class WarrantHistoryTests
     }
 
     [Fact]
+    public void A_re_entry_in_the_state_file_restarts_the_first_validation()
+    {
+        var warrant = Create();
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today.AddDays(-20), ByText: "TCIC"), Clerk, Today);
+        warrant.RecordValidation(new(Today.AddDays(-10), WarrantValidationContact.Court, WarrantValidationOutcome.StillValid), Clerk, Today);
+        Assert.Equal(Today.AddDays(-10).AddMonths(12), warrant.ValidationDueOn(90, 12));
+
+        // Purged and entered again: a new record in the file, whose first validation is due from the new entry (N1).
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Purged, Today.AddDays(-2), ByText: "TCIC"), Clerk, Today);
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByText: "TCIC"), Clerk, Today);
+        Assert.Equal(Today.AddDays(90), warrant.ValidationDueOn(90, 12));
+
+        // A later "still valid" counts again.
+        warrant.RecordValidation(new(Today, WarrantValidationContact.Court, WarrantValidationOutcome.StillValid), Clerk, Today);
+        Assert.Equal(Today.AddMonths(12), warrant.ValidationDueOn(90, 12));
+    }
+
+    [Fact]
+    public void The_person_who_entered_the_warrant_may_check_an_entry_someone_else_made()
+    {
+        var warrant = Create();
+        // Before any state file entry the creator is its maker, so may not check it (D17).
+        Assert.Throws<DomainException>(() => warrant.RecordSecondPartyCheck(Clerk, null));
+
+        warrant.RecordStateFileEntry(new(WarrantStateFileEntryKind.Entered, Today, ByUserId: Officer), Officer, Today);
+        warrant.RecordSecondPartyCheck(Clerk, "Checked against the paper warrant");
+        Assert.False(warrant.CheckPending());
+    }
+
+    [Fact]
     public void Another_agencys_warrant_has_no_check_or_validation_of_ours()
     {
         var warrant = Create(WarrantStateFileOwner.OtherAgency);

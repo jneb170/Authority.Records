@@ -199,11 +199,19 @@ internal sealed class WarrantPresenter
     }
 
     /// <summary>D19: the reminder after a warrant entered in the state file leaves the active file here.</summary>
-    public static string? StateClearReminder(Warrant warrant) => warrant.StateClearPending()
-        ? warrant.WarrantStatus == WarrantStatus.Served
-            ? "Recorded as entered in TCIC/NCIC: clear it there now, and record the clear here."
-            : "Recorded as entered in TCIC/NCIC: cancel it there now, and record the cancel here."
-        : null;
+    /// <summary>
+    /// D19's reminder, naming the state's file only where the state profile knows it (TCIC in Texas), so an agency
+    /// elsewhere is never told of a Texas system.
+    /// </summary>
+    public static string? StateClearReminder(Warrant warrant, StateProfile state)
+    {
+        if (!warrant.StateClearPending())
+            return null;
+        var files = state.WarrantStateSystem is { } system ? $"{system}/NCIC" : "the state file and NCIC";
+        return warrant.WarrantStatus == WarrantStatus.Served
+            ? $"Recorded as entered in {files}: clear it there now, and record the clear here."
+            : $"Recorded as entered in {files}: cancel it there now, and record the cancel here.";
+    }
 
     /// <summary>The status sentence: what the reader must know first, the most urgent first.</summary>
     public string SentenceFor(Warrant warrant)
@@ -244,7 +252,7 @@ internal sealed class WarrantPresenter
                 parts.Add($"Served after a recall effective {Date(recall.EffectiveOn)}: review the arrest and release.");
             if (ServiceNeedsReview(warrant))
                 parts.Add("Service needs review: the arrest names another person.");
-            if (StateClearReminder(warrant) is { } reminder)
+            if (StateClearReminder(warrant, _agency.State) is { } reminder)
                 parts.Add(reminder);
         }
         parts.Add("Per this agency's records: confirm before acting.");

@@ -168,6 +168,14 @@ public sealed class SoftDeleteWarrantHandler : IRequestHandler<SoftDeleteWarrant
         var timeout = await LockTimeoutResolver.ResolveAsync(_db, warrant.AgencyId, cancellationToken);
         if (warrant.IsLockedByAnother(_tenant.GetUserId(), timeout))
             throw new DomainException("record.locked", "This warrant is being edited by another user. Try again when it is released.");
+        // Named by another warrant as the one that supersedes it (D5), it has a history too: deleted, the earlier warrant
+        // would read "superseded" by nothing. The refusal is the history refusal word for word, so it names no other
+        // warrant (which may be sealed).
+        if (await _db.Warrants.AsNoTracking().AnyAsync(w => w.Id != warrant.Id && w.StatusEntries.Any(e =>
+                e.Kind == WarrantStatusKind.Superseded && e.SupersededByWarrantId == warrant.Id && e.WithdrawnAtUtc == null),
+                cancellationToken))
+            throw new DomainException("warrant.delete.not-allowed",
+                "This warrant has a history, so it cannot be deleted. Close it as cancelled (entered in error) instead.");
 
         warrant.SoftDelete(_tenant.GetUserId(), request.Reason);
         await _db.SaveChangesAsync(cancellationToken);

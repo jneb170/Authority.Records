@@ -121,8 +121,8 @@ public sealed partial class Warrant
 
     /// <summary>
     /// The date the next validation counts from (D18), kept by the aggregate: the last validation that found the warrant
-    /// still valid (<see cref="ValidationBaseIsValidation"/>), else the latest entry in the state file (a modification
-    /// does not restart the cycle), else the date received.
+    /// still valid (<see cref="ValidationBaseIsValidation"/>), unless the warrant was entered in the state file again after
+    /// it; else the latest entry in the state file (a modification does not restart the cycle); else the date received.
     /// </summary>
     public DateOnly ValidationBaseOn { get; private set; }
     public bool ValidationBaseIsValidation { get; private set; }
@@ -336,14 +336,17 @@ public sealed partial class Warrant
         EnsureHistoryCanChange();
         EnsureActive("A second-party check");
         if (!KeepsStateFileEntry())
-            throw Invalid("Another agency keeps this warrant's state file entry, so its check is theirs.");
+            throw Invalid("This agency does not keep this warrant's state file entry, so it has no check of ours.");
         // The entry that stands in the state file: both whoever the entry names as its operator and whoever recorded it
         // here are its makers, so neither may check it (an operator named by text, or a colleague named, hides no one).
         var operative = _stateFileEntries
             .Where(e => !e.IsWithdrawn && e.Kind is WarrantStateFileEntryKind.Entered or WarrantStateFileEntryKind.Modified)
             .OrderBy(e => e.On).ThenBy(e => e.RecordedAtUtc)
             .LastOrDefault();
-        if (userId == EnteredByUserId || userId == FactsLastEditedByUserId
+        // D17: the check compares the state file entry with the warrant, so it is refused to that entry's makers, and to
+        // whoever last changed the facts; the person who entered the warrant here is refused only while no state file
+        // entry stands (before one, they are its maker), so a two-person unit can always clear it.
+        if ((operative is null && userId == EnteredByUserId) || userId == FactsLastEditedByUserId
             || (operative is not null && (operative.ByUserId == userId || operative.RecordedByUserId == userId)))
             throw new DomainException("warrant.check.self",
                 "The second-party check is made by someone other than the person who entered or last changed the warrant.");
@@ -362,7 +365,7 @@ public sealed partial class Warrant
         EnsureHistoryCanChange();
         EnsureActive("A validation");
         if (!KeepsStateFileEntry())
-            throw Invalid("Another agency keeps this warrant's state file entry, so its validation is theirs.");
+            throw Invalid("This agency does not keep this warrant's state file entry, so it has no validation of ours.");
         EnsureCount(_validations);
         if (!Enum.IsDefined(input.ContactKind) || !Enum.IsDefined(input.Outcome))
             throw Invalid("Whom was contacted, and the outcome, are required.");
@@ -461,18 +464,21 @@ public sealed partial class Warrant
             .Where(v => !v.IsWithdrawn && v.Outcome == WarrantValidationOutcome.StillValid)
             .OrderBy(v => v.ValidatedOn).ThenBy(v => v.RecordedAtUtc)
             .LastOrDefault();
-        if (lastValid is not null)
+        // N1, D18: the first validation counts from the entry in the state file; a modification does not restart it.
+        var entered = _stateFileEntries
+            .Where(e => !e.IsWithdrawn && e.Kind == WarrantStateFileEntryKind.Entered)
+            .OrderBy(e => e.On).ThenBy(e => e.RecordedAtUtc)
+            .LastOrDefault();
+
+        // A re-entry (D19: a new Entered after a cancel or purge) is a new record in the file, so its first validation
+        // is due again from it, even after an earlier "still valid".
+        if (lastValid is not null && (entered is null || entered.On <= lastValid.ValidatedOn))
         {
             ValidationBaseOn = lastValid.ValidatedOn;
             ValidationBaseIsValidation = true;
             return;
         }
 
-        // N1, D18: the first validation counts from the entry in the state file; a modification does not restart it.
-        var entered = _stateFileEntries
-            .Where(e => !e.IsWithdrawn && e.Kind == WarrantStateFileEntryKind.Entered)
-            .OrderBy(e => e.On).ThenBy(e => e.RecordedAtUtc)
-            .LastOrDefault();
         ValidationBaseOn = entered?.On ?? ReceivedOn;
         ValidationBaseIsValidation = false;
     }

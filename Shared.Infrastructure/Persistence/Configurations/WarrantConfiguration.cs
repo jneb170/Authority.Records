@@ -6,7 +6,8 @@ namespace Shared.Infrastructure.Persistence.Configurations;
 
 /// <summary>
 /// Warrants (roadmap 1.16). Calendar dates are <see cref="DateOnly"/> (D7), so none of them enters
-/// <c>DateTimeKindConvention</c>; the only instants are the audit stamps and <see cref="Warrant.DeletedAtUtc"/>. Enums are
+/// <c>DateTimeKindConvention</c>; the instants (the audit stamps, <see cref="Warrant.DeletedAtUtc"/> and the history's
+/// <c>…AtUtc</c> columns) are UTC by their names. Enums are
 /// stored as their names. The row version guards the status as it guards every aggregate: two closings saved at once
 /// both change the row, so the second is refused (D5).
 /// </summary>

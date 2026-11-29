@@ -864,4 +864,114 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         Assert.Equal(WarrantStatus.Recalled, saved.WarrantStatus);
         Assert.Single(saved.StatusEntries);
     }
+
+    // ---- PR 3, review round 2 ----
+
+    [Fact]
+    public async Task A_warrant_that_supersedes_another_cannot_be_deleted()
+    {
+        var subject = await CreateNameAsync("Sample", "Later");
+        var earlier = await CreateWarrantAsync(subject);
+        var later = await CreateWarrantAsync(subject);
+        ActWith(RecordsClerk);
+        await Send(new RecordWarrantStatusCommand(earlier.Id,
+            new(WarrantStatusKind.Superseded, AgencyToday(), AgencyToday(), WarrantSource.Clerk, SupersededByWarrantId: later.Id)));
+
+        ActWith(Supervisor);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteWarrantCommand(later.Id, "Entered in error")));
+        Assert.Equal("warrant.delete.not-allowed", refused.Code);
+    }
+
+    [Fact]
+    public async Task An_arrest_made_before_the_warrant_was_issued_cannot_serve_it()
+    {
+        var subject = await CreateNameAsync("Sample", "Earlier");
+        var created = await CreateWarrantAsync(subject);
+        Guid arrestId;
+        await using (var db = CreateDb())
+        {
+            var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, subject, DateTime.UtcNow.AddDays(-60), "AR-OLD-1");
+            arrest.Finalize();
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+            arrestId = arrest.Id;
+        }
+
+        ActWith(Officer);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new RecordWarrantServiceCommand(created.Id, ByArrest(arrestId))));
+        Assert.Contains("before the warrant was issued", refused.Message);
+    }
+
+    [Fact]
+    public async Task A_charge_list_holding_nothing_is_a_validation_failure()
+    {
+        var subject = await CreateNameAsync("Sample", "NullCharge");
+        ActWith(RecordsClerk);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(async () =>
+            await Send(new CreateWarrantCommand(await DetailsAsync(subject) with { Charges = [null!] })));
+    }
+
+    [Fact]
+    public async Task Outside_Texas_the_clear_reminder_names_no_Texas_system()
+    {
+        await SetAgencySettingAsync(AgencyB, ConfigurationKeys.AgencyState, "OK");
+        ActAs(UserB, AgencyB);
+        ActWith(RecordsClerk);
+        var created = await Send(new CreateWarrantCommand(await DetailsAsync(await CreateNameAsync("Okla", "Clear"), "ARREST")));
+        await Send(new RecordWarrantStateFileEntryCommand(created.Id, new(WarrantStateFileEntryKind.Entered, AgencyToday(), ByText: "OLETS")));
+
+        var result = await Send(new RecordWarrantStatusCommand(created.Id, new(WarrantStatusKind.Recalled, AgencyToday(), AgencyToday(), WarrantSource.Clerk)));
+        Assert.Equal("Recorded as entered in the state file and NCIC: cancel it there now, and record the cancel here.", result.Reminder);
+        Assert.DoesNotContain("TCIC", (await Send(new GetWarrantByIdQuery(created.Id)))!.StatusSentence);
+    }
+
+    [Fact]
+    public async Task The_attention_worklist_holds_each_kind_a_person_must_act_on_and_history_leaves_the_version_alone()
+    {
+        var today = AgencyToday();
+        var notConfirmed = await CreateWarrantAsync(await CreateNameAsync("Sample", "Unconfirmed"));
+        var noLongerValid = await CreateWarrantAsync(await CreateNameAsync("Sample", "Invalid"));
+        var located = await CreateWarrantAsync(await CreateNameAsync("Sample", "Held"));
+        var quiet = await CreateWarrantAsync(await CreateNameAsync("Sample", "Quiet"));
+        ActWith(RecordsClerk);
+        var before = (await Send(new GetWarrantByIdQuery(notConfirmed.Id)))!.Version;
+        await Send(new RecordWarrantConfirmationCommand(notConfirmed.Id,
+            new(DateTime.UtcNow.AddMinutes(-30), WarrantConfirmedWith.Court, WarrantConfirmationOutcome.NotConfirmed)));
+        await Send(new RecordWarrantValidationCommand(noLongerValid.Id, new(today, WarrantValidationContact.Court, WarrantValidationOutcome.NoLongerValid)));
+        await Send(new RecordWarrantLocateCommand(located.Id, new("Lakeview County Sheriff's Office", today)));
+
+        var worklist = (await Send(new GetWarrantsPageQuery(NeedsAttentionOnly: true))).Items.Select(i => i.Id).ToList();
+        Assert.Contains(notConfirmed.Id, worklist);
+        Assert.Contains(noLongerValid.Id, worklist);
+        Assert.Contains(located.Id, worklist);
+        Assert.DoesNotContain(quiet.Id, worklist);
+
+        // A history entry is not an edit of the facts: the version a clerk began editing with still saves.
+        Assert.Equal(before, (await Send(new GetWarrantByIdQuery(notConfirmed.Id)))!.Version);
+        await Send(new AcquireWarrantLockCommand(notConfirmed.Id));
+        await Send(new UpdateWarrantCommand(notConfirmed.Id, await DetailsAsync((await Send(new GetWarrantByIdQuery(notConfirmed.Id)))!.Subject.NameId) with { JudgeName = "Hon. Sample" }, before));
+    }
+
+    [Fact]
+    public async Task An_unmerge_that_parts_the_arrestee_from_the_subject_flags_the_service_for_review()
+    {
+        // D15: served by an arrest of the same person through a merge; the unmerge says they were two people.
+        var subject = await CreateNameAsync("Sample", "Kept");
+        var arrestee = await CreateNameAsync("Sample", "Parted");
+        var created = await CreateWarrantAsync(subject);
+        var arrest = await ArrestAsync(arrestee, finalized: true);
+        ActWith(Supervisor);
+        var merge = await Send(new MergeNamesCommand(subject, arrestee, [], "Same person"));
+
+        ActWith(Officer);
+        await Send(new RecordWarrantServiceCommand(created.Id, ByArrest(arrest)));
+        Assert.DoesNotContain(WarrantAttention.ServiceNeedsReview, (await Send(new GetWarrantByIdQuery(created.Id)))!.Attention);
+
+        ActWith(Supervisor);
+        await Send(new UnmergeNameCommand(merge.MergeId, "Not the same person"));
+        ActWith(Officer);
+        var warrant = (await Send(new GetWarrantByIdQuery(created.Id)))!;
+        Assert.Equal(WarrantStatus.Served, warrant.Status);
+        Assert.Contains(WarrantAttention.ServiceNeedsReview, warrant.Attention);
+    }
 }
