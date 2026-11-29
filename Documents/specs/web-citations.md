@@ -27,15 +27,19 @@ listed under [Build on what exists](#build-on-what-exists).
     read only, including the issue checklist.
   - Navigation entry moves to `to`, the router line, permission names, route guards, Vitest, Playwright and axe
     crawl entries.
-- [ ] **PR 3a. Editing the citation's own details under the lock.** Modify, Save and Release with the shared
+- [x] **PR 3a. Editing the citation's own details under the lock.** Modify, Save and Release with the shared
       `LockBanner`, record versions and the shared form refresh; citation number, description, issue date and time
-      (the repeated hour, a zone other than the agency's), court, location (the shared `LocationPicker`).
+      (the repeated hour, a zone other than the agency's), court, location (the shared `LocationPicker`). An issued
+      citation through "Correct issued citation…" with its warning (`LockBanner` gained `modifyLabel`). Built with PR 6
+      as one PR, "entry and correction". The save sends every part it does not edit back exactly as read
+      (`citationForm.ts`, `toUpdateCitationRequest`), because a part left out is deleted.
 - [ ] **PR 3b. The defendant and the snapshot, under the lock.** The defendant (name search; a new name through
       `DuplicateReview`), the snapshot ("Defendant at the time of the citation") with the SSN keep-or-replace.
 - [ ] **PR 4. The rest of the form, under the lock:** officer, vehicle, offense and court appearance, the
       state's form fields, violation flags.
 - [ ] **PR 5. Charges and incidents, under the lock**, staged and sent in the one save.
-- [ ] **PR 6. New citation**, `/app/citations/new` and `?incident=<id>`, in one press.
+- [x] **PR 6. New citation**, `/app/citations/new` and `?incident=<id>`, in one press: since #382 one POST carries the
+      defendant, place, court, incidents and charges, so there is no second step.
 - [ ] **PR 7. Issue and delete.** The issue checklist before Issue, Issue under the lock, delete for a draft with
       Undo on the list.
 - [ ] **PR 8. Narratives, print and export.** The shared `NarrativesSection`; the state's printed citation (a link
@@ -303,15 +307,14 @@ citations have no primary incident), charges (citation-eligible, searched as in 
 - **Before anything is sent**, the whole form, including what the second step saves, passes its Zod rules, among
   them the court where `/picklists/Court/setting` requires it, so a citation is not created only for the save after
   it to be refused on a rule the form could have checked.
-- **The create takes** only the issue date, number, description, time unknown and incident record numbers, so the
-  screen creates, then saves the rest (defendant, location, court, charges) as one save of the new draft built from
-  the 201 answer, without the lock (a draft nobody holds saves without it).
-- **If the 201 carries only `{ recordNumber }`** (a role that may create but not read), there is no id to save to:
-  the screen says "Citation #n created. Your role cannot open it." and sends nothing more; the rest typed is listed
-  as not saved. The defendant, location, court and charges fields are therefore disabled for a role without
-  `citation.read`, with that reason.
-- **If the second step fails** (a refusal, a 429 `demo-limit`, no connection), the citation opens in Modify with
-  those values staged and the server's answer shown; nothing typed is lost.
+- **The create takes everything the form holds** (#382: `defendantNameId`, `locationId`, `courtId`, `chargeIds`, with
+  the issue date, number, description, time unknown and incident record numbers), so the screen sends one POST and
+  nothing is saved in a second step. The court is still checked only on the save (`SaveCitationPageCommandValidator`),
+  so the form asks for it first where the agency requires it.
+- **If the 201 carries only `{ recordNumber }`** (a role that may create but not read), the screen says "Citation #n
+  was created. Your role cannot open it." Everything typed went in the one POST, so nothing is left unsaved.
+- **An incident the create would refuse** (voided, archived, or a report waiting for review: `IncidentLinkRules`) is
+  not preselected from `?incident=`, and the Incidents section says why.
 - "Create and start another" keeps the issue date, court and location. The New hotkey opens the screen.
 
 ### Issue and delete (PR 7)
@@ -399,10 +402,16 @@ switched off for this agency" when the agency has switched the module off.
 | Delete | Pending only, offered outside other users' locks | Draft-only delete is the owner's rule and the server's (`citation.delete.not-draft`) |
 | Print | Links to the classic print page (`/texas-print`) | It loads the logged PDF once and gates on the state; no `/api/v1` print route yet |
 | State-specific fields | Shown only where the API says the state has them | `StateProfile` decides, never a check for "TX" on the client |
-| Charges and defendant on create | Create, then one save of the new draft | The create contract lacks them; one press for the officer |
+| Charges and defendant on create | One POST (since #382) | The create contract takes them; one press for the officer, and nothing left half saved |
 | Void | Not built | The domain has no void; voids need a reason and supervisor approval (`rms-data-entry`), which is a roadmap item, not a screen |
 
 ## API gaps
+
+**Since #382 merged (2026-11-29):** 1 (`hasStateCitationForm`, `citationMinimumWaivedOnEarlierHearingDemand`), 2
+(`GET /citations/violation-flags`), 4 (the create takes the defendant, place, court and charges), 8 (the create applies
+`IncidentLinkRules`), 10 (`refreshAtTimeOfName`), 11 (`needsCorrection`, now shown on every list row and the record), 12,
+13 and 15 (`citationNumber` on the search) are on master. The screens use 4, 8 and 11 so far; the rest are for the
+slices that edit those parts. 9 still waits on the owner, 6 and 7 as below.
 
 Sent to the citations session (session_01NCKqUjFmwigY47FNFP6sEE) as they were found; none is worked around on the
 client. Its answer (2026-11-27): 8 in its cases PR, straight after #296; 1, 2, 4 and 5 in its "citations to page
@@ -412,7 +421,7 @@ delete and restore; 7 waits on the Permissions track's deleted-records filter, t
 
 Its second answer (2026-11-27, after #296 merged) supersedes the first where they differ: everything but 9 and 14
 goes in its "citations to page parity" PR, after its cases PR (#352). That PR carries 1 (`hasStateCitationForm` and
-`earlierHearingWaivesMinimum` on `ClientSettingsDto`), 2 (`GET /citations/violation-flags`), 4, 10, 11, 12, 13, 15,
+`citationMinimumWaivedOnEarlierHearingDemand` on `ClientSettingsDto`), 2 (`GET /citations/violation-flags`), 4, 10, 11, 12, 13, 15,
 and the take-over's `expectedHolderUserId` with the citations line of `takeOverRoutes.ts`, which it owns. 5 is
 answered: the appearance stays a time on the clock with its zone, and no `courtAppearanceChoice` is coming. 9 waits
 on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 7 wait as above.
@@ -420,7 +429,7 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
 1. **The state's citation profile on the client.** `ClientSettingsDto` carries `state` only. The screens need, from
    `StateProfile`: whether the state has its own printed citation form (Print, docket and page) and whether a
    demanded earlier hearing waives the minimum days. Coming as two booleans on `ClientSettingsDto` (working names
-   `hasStateCitationForm`, `earlierHearingWaivesMinimum`). Until then those inputs show only where the record
+   `hasStateCitationForm`, `citationMinimumWaivedOnEarlierHearingDemand`). Until then those inputs show only where the record
    already holds a value, and Print is not offered.
 2. **The violation flag catalogue's labels and groups** over HTTP (coming as `GET /citations/violation-flags`). The contract has the keys (`ViolationFlagKey`,
    an enum of names such as `UnableToStop`), not what the form calls them or how it groups them; the grid must not

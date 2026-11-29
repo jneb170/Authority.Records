@@ -1,0 +1,254 @@
+// The citation record's editing, with the router, the session and the API replaced: Modify on a pending citation;
+// "Correct issued citation…", never Modify or its key, on an issued one, and only after the warning; the save body
+// carries the change and sends every other part back as the newest read has it.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
+import type { Citation } from './api';
+
+const settings = {
+  agencyId: 'a',
+  agencyName: 'Demo',
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  ambiguousLocalTime: 'Ask',
+  nonexistentLocalTime: 'Reject',
+  state: 'TX',
+  lockTimeoutSeconds: 600,
+  narrativeLockTimeoutSeconds: 600,
+  hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
+  hasStateCitationForm: true,
+  citationMinimumWaivedOnEarlierHearingDemand: false,
+};
+const id = 'cccc0000-0000-4000-8000-000000000001';
+let user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
+let record: Citation;
+const saved: unknown[] = [];
+let saveAnswer: unknown;
+let acquired = 0;
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useBlocker: () => ({ status: 'idle' }),
+  useNavigate: () => vi.fn(),
+  useRouterState: () => undefined,
+}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => user,
+  hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
+}));
+vi.mock('../arrests/api', async (original) => ({
+  ...(await original<typeof import('../arrests/api')>()),
+  picklistQuery: (type: string) => ({
+    queryKey: ['picklists', type],
+    queryFn: () =>
+      Promise.resolve(
+        type === 'Court'
+          ? [
+              { id: 'court1', label: 'Municipal Court' },
+              { id: 'court2', label: 'Justice Court' },
+            ]
+          : [],
+      ),
+  }),
+  picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
+  picklistSettingQuery: (type: string) => ({
+    queryKey: ['setting', type],
+    queryFn: () => Promise.resolve({ picklistType: type, isRequired: false }),
+  }),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  citationQuery: (cid: string) => ({ queryKey: ['citations', 'detail', cid], queryFn: () => Promise.resolve(record) }),
+  issueCheckQuery: (cid: string) => ({
+    queryKey: ['citations', 'detail', cid, 'issue-check'],
+    queryFn: () => Promise.resolve({ problems: [], warnings: [] }),
+  }),
+  displayNamesQuery: () => ({ queryKey: ['users'], queryFn: () => Promise.resolve({}) }),
+  picklistLabelsQuery: () => ({ queryKey: ['labels'], queryFn: () => Promise.resolve({ court1: 'Municipal Court' }) }),
+  citationLockRoutes: () => ({
+    acquire: () => {
+      acquired += 1;
+      record = { ...record, isLocked: true, lockedByUserId: 'me' };
+      return Promise.resolve();
+    },
+    renew: () => Promise.resolve(),
+    release: () => {
+      record = { ...record, isLocked: false, lockedByUserId: null };
+      return Promise.resolve();
+    },
+    releaseUrl: '/api/v1/citations/x/lock',
+  }),
+  saveCitation: async (_id: string, body: unknown) => {
+    saved.push(body);
+    if (saveAnswer instanceof Error) throw saveAnswer;
+    record = { ...record, ...(body as object), version: 'v8' } as Citation;
+    return record;
+  },
+}));
+
+const { CitationScreen } = await import('./CitationScreen');
+
+function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <CitationScreen id={id} />
+    </QueryClientProvider>,
+  );
+}
+
+const base = {
+  id,
+  recordNumber: 40001,
+  jurisdictionId: 'j',
+  agencyId: 'a',
+  version: 'v7',
+  citationNum: 'CT-1',
+  description: 'Speeding',
+  issueDate: '2026-11-20T14:05:00',
+  issuedAtZone: 'CST',
+  issuedAtTimeUnknown: false,
+  isIssued: false,
+  isLocked: false,
+  lockedByUserId: null,
+  courtId: 'court1',
+  locationId: null,
+  defendantNameId: null,
+  defendantName: '',
+  defendantNameRecordNumber: null,
+  createdBy: 'me',
+  modifiedBy: null,
+  createdAtUtc: '2026-11-20T20:05:00',
+  updatedAtUtc: '2026-11-20T20:05:00',
+  courtAppearanceZone: 'America/Chicago',
+  atTimeOfName: null,
+  officerProfile: { sourceNameId: null, sourceNameRecordNumber: null, officerName: 'Ofc. Chen' },
+  vehicle: { plateNumber: 'ABC1234', isCommercial: false, carriesHazardousMaterial: false },
+  offenseDetails: {
+    courtAppearanceDateTime: '2026-12-15T09:00:00',
+    defendantDemandedEarlierHearing: false,
+    affidavitSignedDate: '2026-11-20T00:00:00',
+  },
+  texasDetails: { docketNumber: 'D-1', pageNumber: null },
+  violationFlags: [],
+  needsCorrection: false,
+} as unknown as Citation;
+
+describe('editing a citation', () => {
+  beforeEach(() => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
+    record = base;
+    saved.length = 0;
+    saveAnswer = undefined;
+    acquired = 0;
+  });
+
+  it('modifies a pending citation at once and saves the change with every other part as read', async () => {
+    const { container } = mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(acquired).toBe(1);
+    const description = screen.getByRole('textbox', { name: 'Description' });
+    await userEvent.clear(description);
+    await userEvent.type(description, 'Speeding in a school zone');
+    expect((await axe(container)).violations).toEqual([]);
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      description: 'Speeding in a school zone',
+      citationNum: 'CT-1',
+      courtId: 'court1',
+      issueDate: '2026-11-20T14:05:00',
+      issueTimeUnknown: null,
+      expectedVersion: 'v7',
+      atTimeOfName: null,
+      violationFlags: null,
+      officerProfile: { officerName: 'Ofc. Chen' },
+      vehicle: { plateNumber: 'ABC1234' },
+      offenseDetails: { courtAppearanceDateTime: '2026-12-15T09:00:00', affidavitSignedDate: '2026-11-20' },
+      texasDetails: { docketNumber: 'D-1', pageNumber: null },
+    });
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+  });
+
+  it('offers "Correct issued citation…" on an issued one, never Modify, and takes the lock only after the warning', async () => {
+    record = { ...base, isIssued: true };
+    mount();
+    const correct = await screen.findByRole('button', { name: /Correct issued citation…/ });
+    expect(screen.queryByRole('button', { name: /^Modify/ })).not.toBeInTheDocument();
+    // The Modify key does nothing on an issued citation.
+    fireEvent.keyDown(document.body, { key: 'F2' });
+    expect(acquired).toBe(0);
+
+    await userEvent.click(correct);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Correct this issued citation?' });
+    expect(within(dialog).getByText(/a change here does not change it/)).toBeInTheDocument();
+    expect((await axe(dialog)).violations).toEqual([]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(acquired).toBe(0);
+
+    await userEvent.click(screen.getByRole('button', { name: /Correct issued citation…/ }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Correct this issued citation?' })).getByRole('button', {
+        name: 'Continue',
+      }),
+    );
+    await screen.findByText(/You are editing/);
+    expect(acquired).toBe(1);
+    expect(screen.getByText('Correcting an issued citation')).toBeInTheDocument();
+  });
+
+  it('refuses to clear an issued citation’s number before sending anything', async () => {
+    record = { ...base, isIssued: true, isLocked: true, lockedByUserId: 'me' };
+    mount();
+    // Held by this user already (another tab): resuming an issued citation's edit asks first too.
+    await userEvent.click(await screen.findByRole('button', { name: /Resume editing/ }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Correct this issued citation?' })).getByRole('button', {
+        name: 'Continue',
+      }),
+    );
+    await screen.findByText(/You are editing/);
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Citation number' }));
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    expect((await screen.findAllByText('An issued citation keeps its citation number.')).length).toBeGreaterThan(0);
+    expect(saved).toHaveLength(0);
+  });
+
+  it('asks before clearing a pending citation’s saved number, which is not assigned again', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Citation number' }));
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Clear the citation number?' });
+    expect(saved).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Clear it and save' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ citationNum: null });
+  });
+
+  it('ends the edit on a version conflict and keeps the values read only', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    saveAnswer = new ApiProblem(409, { status: 409, code: 'concurrency', title: 'Changed' });
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    expect(await screen.findByText('This citation changed since you began editing')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show the newest version' })).toBeInTheDocument();
+  });
+
+  it('offers no Modify or correction without citation.write', async () => {
+    user = { userId: 'me', permissions: ['citation.read', 'picklist.read'] };
+    mount();
+    expect(await screen.findByText('You can read this citation but not edit it.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Modify|Correct issued/ })).not.toBeInTheDocument();
+  });
+});

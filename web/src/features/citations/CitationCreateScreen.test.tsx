@@ -1,0 +1,171 @@
+// The new-citation screen with the router, the session and the API replaced: one POST with what was entered, the court
+// asked for first where the agency requires it, a role that may create but not read told so, and an incident the create
+// would refuse never preselected.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+
+const settings = {
+  agencyId: 'a',
+  agencyName: 'Demo',
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  ambiguousLocalTime: 'Ask',
+  nonexistentLocalTime: 'Reject',
+  state: 'TX',
+  lockTimeoutSeconds: 600,
+  narrativeLockTimeoutSeconds: 600,
+  hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
+};
+let user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read', 'incident.read'] };
+const navigate = vi.fn<(nav: Record<string, unknown>) => void>();
+const posted: unknown[] = [];
+let postAnswer: unknown;
+let courtRequired = false;
+let fromIncident: unknown;
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useBlocker: () => ({ status: 'idle' }),
+  useNavigate: () => navigate,
+}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => user,
+  hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
+}));
+vi.mock('../arrests/api', async (original) => ({
+  ...(await original<typeof import('../arrests/api')>()),
+  picklistQuery: (type: string) => ({
+    queryKey: ['picklists', type],
+    queryFn: () => Promise.resolve(type === 'Court' ? [{ id: 'court1', label: 'Municipal Court' }] : []),
+  }),
+  picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
+  picklistSettingQuery: (type: string) => ({
+    queryKey: ['setting', type, courtRequired],
+    queryFn: () => Promise.resolve({ picklistType: type, isRequired: courtRequired }),
+  }),
+  fromIncidentQuery: (iid: string) => ({
+    queryKey: ['incidents', 'detail', iid],
+    queryFn: () => Promise.resolve(fromIncident),
+  }),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  postCitation: (body: unknown) => {
+    posted.push(body);
+    return Promise.resolve(postAnswer);
+  },
+}));
+
+const { CitationCreateScreen } = await import('./CitationCreateScreen');
+
+function mount(incidentId?: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <CitationCreateScreen incidentId={incidentId} />
+    </QueryClientProvider>,
+  );
+}
+
+const create = () => userEvent.click(screen.getByRole('button', { name: /^Create the citation/ }));
+
+describe('a new citation', () => {
+  beforeEach(() => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read', 'incident.read'] };
+    navigate.mockClear();
+    posted.length = 0;
+    postAnswer = { id: 'cccc0000-0000-4000-8000-000000000009', recordNumber: 40009 };
+    courtRequired = false;
+    fromIncident = undefined;
+  });
+
+  it('creates it in one press and opens it, saying it was created', async () => {
+    const { container } = mount();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), 'Speeding');
+    expect((await axe(container)).violations).toEqual([]);
+    await create();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({
+      description: 'Speeding',
+      issueTimeUnknown: false,
+      entryTimeZoneId: 'America/Chicago',
+      citationNum: null,
+      defendantNameId: null,
+      courtId: null,
+      incidentRecordNumbers: [],
+      chargeIds: [],
+    });
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    const nav = navigate.mock.calls[0]?.[0] as { to: string; params: unknown; state: (p: object) => object };
+    expect(nav).toMatchObject({
+      to: '/citations/$citationId',
+      params: { citationId: 'cccc0000-0000-4000-8000-000000000009' },
+    });
+    expect(nav.state({})).toEqual({ citationCreated: 40009 });
+  });
+
+  it('asks for the court where the agency requires one, before anything is sent', async () => {
+    courtRequired = true;
+    mount();
+    await screen.findByText('Court');
+    await waitFor(() => expect(screen.getAllByText('*').length).toBeGreaterThan(1));
+    await create();
+    expect((await screen.findAllByText('Court is required.')).length).toBeGreaterThan(0);
+    expect(posted).toHaveLength(0);
+  });
+
+  it('refuses an issue time in the future on the agency clock', async () => {
+    mount();
+    const when = screen.getByLabelText(/Issue date and time/);
+    await userEvent.clear(when);
+    await userEvent.type(when, '2099-01-01T09:00');
+    await create();
+    expect((await screen.findAllByText('Issue time cannot be in the future.')).length).toBeGreaterThan(0);
+    expect(posted).toHaveLength(0);
+  });
+
+  it('tells a role that may create but not read that the citation exists', async () => {
+    user = { userId: 'me', permissions: ['citation.write', 'picklist.read'] };
+    postAnswer = { recordNumber: 40010 };
+    mount();
+    await create();
+    expect(await screen.findByText('Citation #40010 was created')).toBeInTheDocument();
+    expect(screen.getByText(/Your role cannot open it/)).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('preselects the incident it came from, but never a voided one', async () => {
+    fromIncident = {
+      id: 'iiii0000-0000-4000-8000-000000000001',
+      recordNumber: 10123,
+      status: 'Open',
+      reviewStatus: 'None',
+      details: { incidentNum: '26-000123' },
+    };
+    const { unmount } = mount('iiii0000-0000-4000-8000-000000000001');
+    const linked = await screen.findByRole('list', { name: 'Incidents the citation will be linked to' });
+    expect(within(linked).getByText('26-000123')).toBeInTheDocument();
+    await create();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ incidentRecordNumbers: [10123] });
+    unmount();
+
+    posted.length = 0;
+    fromIncident = { ...(fromIncident as object), status: 'Voided' };
+    mount('iiii0000-0000-4000-8000-000000000001');
+    expect(await screen.findByText('Not linked to the incident you came from')).toBeInTheDocument();
+    expect(screen.getByText('Not linked to an incident yet.')).toBeInTheDocument();
+  });
+
+  it('says so to a role that cannot create citations', () => {
+    user = { userId: 'me', permissions: ['citation.read'] };
+    mount();
+    expect(screen.getByText('Your role cannot create citations.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create the citation/ })).not.toBeInTheDocument();
+  });
+});
