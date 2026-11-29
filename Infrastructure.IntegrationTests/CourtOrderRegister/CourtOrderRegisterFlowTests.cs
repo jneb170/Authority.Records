@@ -3,6 +3,8 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
+using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Abstractions;
@@ -568,6 +570,58 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var back = await GetAsync(logged.Id);
         Assert.Equal(CourtOrders.Received, back.Status);
         Assert.Null(back.Confirmed);
+    }
+
+    [Fact]
+    public async Task The_two_person_rule_is_switched_off_only_by_an_administrator_who_may_confirm_in_the_register()
+    {
+        var setting = ConfigurationKeys.CourtOrderConfirmation;
+        var admin = RolePermissions.For(RoleNames.Admin);
+        Assert.Contains(Permissions.AdminConfig, admin);
+        Assert.DoesNotContain(Permissions.CourtOrderConfirm, admin);
+
+        // The administrator is kept out of the register, so cannot lift its two-person rule: not by setting it, and
+        // not by a reset or a delete of a stored value either.
+        ActWith(admin);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new SetAgencyConfigurationCommand(setting, CourtOrders.SameUserMayConfirm)));
+        Assert.Contains(Permissions.CourtOrderConfirm, refused.Message);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ResetAgencySettingCommand(setting)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new DeleteAgencyConfigurationCommand(setting)));
+
+        // Nor can the people the rule binds: a records clerk holds the register's permissions and not admin.config.
+        var records = RolePermissions.For(RoleNames.Records);
+        Assert.Contains(Permissions.CourtOrderConfirm, records);
+        Assert.DoesNotContain(Permissions.AdminConfig, records);
+        ActWith(records);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new SetAgencyConfigurationCommand(setting, CourtOrders.SameUserMayConfirm)));
+
+        // The other three register permissions do not stand in for the one the rule is about.
+        ActWith(new HashSet<string>([.. admin, Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderCarryOut]));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new SetAgencyConfigurationCommand(setting, CourtOrders.SameUserMayConfirm)));
+
+        // Nothing was stored by the refusals: the rule still holds.
+        ActWith(Clerk);
+        var (arrestId, _) = await ArrestAsync();
+        var logged = await LogAsync();
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Remove));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        Assert.False((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
+
+        // Someone who holds both changes it, and can put the rule back the same three ways.
+        ActWith(new HashSet<string>([.. admin, Permissions.CourtOrderConfirm]));
+        await Send(new SetAgencyConfigurationCommand(setting, CourtOrders.SameUserMayConfirm));
+        ActWith(Clerk);
+        Assert.True((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
+        ActWith(admin);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ResetAgencySettingCommand(setting)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new DeleteAgencyConfigurationCommand(setting)));
+        ActWith(new HashSet<string>([.. admin, Permissions.CourtOrderConfirm]));
+        await Send(new ResetAgencySettingCommand(setting));
+        ActWith(Clerk);
+        Assert.False((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
     }
 
     [Fact]
