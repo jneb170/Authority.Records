@@ -224,6 +224,9 @@ public sealed class CourtOrderTests
         Assert.Equal("court-order.date", Code(() => Log(receipt: Receipt(Today.AddDays(1)))));
         Assert.Equal("court-order.date", Code(() => Log(receipt: Receipt(new DateOnly(2026, 11, 1))))); // before it was signed
         Assert.Equal("court-order.date", Code(() => Log(details: Details() with { FinalOn = Today.AddDays(2) })));
+        // Finality unlocks a removal (D5), so a date before the order was signed is a typing error, not a final order.
+        Assert.Equal("court-order.date", Code(() => Log(details: Details() with { FinalOn = new DateOnly(2026, 11, 1) })));
+        Assert.Equal(new DateOnly(2026, 11, 2), Log(details: Details() with { FinalOn = new DateOnly(2026, 11, 2) }).FinalOn);
         Assert.Equal("court-order.date", Code(() => Log(details: Details() with { SubjectDateOfBirth = Today.AddDays(1) })));
         Assert.Equal("court-order.kind", Code(() => Log(CourtOrderKinds.TexasNondisclosure, Details(returnOnly: true))));
         Assert.Equal("court-order.subject", Code(() => Log(details: Details() with { SubjectName = "  " })));
@@ -411,6 +414,32 @@ public sealed class CourtOrderTests
         order.ReopenScope();
         Assert.Equal(CourtOrders.Received, order.Status);
         Assert.Equal("court-order.status", Code(order.ReopenScope));
+    }
+
+    [Fact]
+    public void Correcting_what_the_order_says_while_the_scope_waits_makes_the_version_the_confirmer_read_stale()
+    {
+        var order = Scoped();
+        var read = order.ScopeVersion;
+        order.Update(Details(court: "County Court at Law No. 5"), null, Today);
+        Assert.Equal(CourtOrders.Scoped, order.Status); // the scope did not change, so it stays declared
+        Assert.Equal("court-order.scope.stale", Code(() => order.Confirm(read, Supervisor, true, Now)));
+
+        read = order.ScopeVersion;
+        var matter = order.AddMatter(
+            new CourtOrderMatterDetails("Criminal trespass", new DateOnly(2025, 3, 9), null, null, null, null), Today);
+        Assert.Equal("court-order.scope.stale", Code(() => order.Confirm(read, Supervisor, true, Now)));
+
+        read = order.ScopeVersion;
+        order.RemoveMatter(matter);
+        Assert.Equal("court-order.scope.stale", Code(() => order.Confirm(read, Supervisor, true, Now)));
+
+        // Once confirmed, a correction (the day the order became final is usually typed later) keeps the confirmation.
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now);
+        var confirmed = order.ScopeVersion;
+        order.Update(Details(), null, Today);
+        Assert.Equal(CourtOrders.Confirmed, order.Status);
+        Assert.Equal(confirmed, order.ScopeVersion);
     }
 
     [Fact]

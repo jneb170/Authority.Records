@@ -188,7 +188,10 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     public Guid? HeldByUserId { get; private set; }
     public bool IsOnHold => HoldReason is not null;
 
-    /// <summary>Changes with every change to the scope; a confirmation names the version it confirms (D32).</summary>
+    /// <summary>
+    /// Changes with every change to the scope, and with a correction to the order's details or matters while the scope
+    /// waits for its second person; a confirmation names the version it confirms (D32).
+    /// </summary>
     public Guid ScopeVersion { get; private set; }
 
     public DateTime LoggedAtUtc { get; private set; }
@@ -283,6 +286,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         ApplyDetails(kind, details, ReceivedFrom, today);
         HearingOn = hearingOn;
         ClearProposedClose();
+        WhatTheOrderSaysChanged();
         MarkContentChanged();
         AddDomainEvent(Changed("details corrected"));
     }
@@ -350,6 +354,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         EnsureBeforeCarryOut();
         var matter = AddMatterCore(details, today);
         ClearProposedClose();
+        WhatTheOrderSaysChanged();
         MarkContentChanged();
         AddDomainEvent(Changed("matter added"));
         return matter.Id;
@@ -362,6 +367,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             ?? throw new DomainException("court-order.matter", "That matter is not on this order.");
         _matters.Remove(matter);
         ClearProposedClose();
+        WhatTheOrderSaysChanged();
         MarkContentChanged();
         AddDomainEvent(Changed("matter removed"));
     }
@@ -618,6 +624,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             if (date is { } d && d > today)
                 throw new DomainException("court-order.date", $"The order cannot be {what} on a day that has not come yet.");
         }
+        if (details.SignedOn is { } signedOn && details.FinalOn is { } finalOn && finalOn < signedOn)
+            throw new DomainException("court-order.date", "The order cannot be final before the day it was signed.");
         if (details.SubjectDateOfBirth is { } dob && dob > today)
             throw new DomainException("court-order.date", "The date of birth cannot be in the future.");
         if (ReceivedOn is { } received && details.SignedOn is { } signed && signed > received)
@@ -727,6 +735,18 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             Status = CourtOrders.Received;
             AddDomainEvent(new CourtOrderStatusChangedDomainEvent(Id, Year, Number, from, Status));
         }
+    }
+
+    /// <summary>
+    /// A scope waiting for its second person is judged against what the order says (who, which court, which matters),
+    /// so a correction to that makes the version they read stale and they read the order again (D32). The status
+    /// stays: the scope itself did not change. A confirmed scope keeps its confirmation, because the day an order
+    /// became final is usually typed after it; that correction is in the audit trail.
+    /// </summary>
+    private void WhatTheOrderSaysChanged()
+    {
+        if (Status == CourtOrders.Scoped)
+            ScopeVersion = Guid.NewGuid();
     }
 
     private void ClearScopeSteps()

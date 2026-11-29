@@ -58,7 +58,7 @@ public sealed record LoggedCourtOrder(Guid Id, string Number, string Status, Dat
 
 /// <summary>Corrects an order's details as received. The kind is fixed.</summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record UpdateCourtOrderCommand(
     Guid Id,
     Guid? ExpectedVersion,
@@ -78,7 +78,7 @@ public sealed record UpdateCourtOrderCommand(
 /// was told the first could not be matched, or a correction of the receipt already recorded. The dates run from it.
 /// </summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record RecordCourtOrderReceiptCommand(
     Guid Id, Guid? ExpectedVersion, DateOnly ReceivedOn, string ReceivedFrom, string ReceivedBy) : IRequest;
 
@@ -87,16 +87,16 @@ public sealed record RecordCourtOrderReceiptCommand(
 /// only an earlier date where the law sets it (D9).
 /// </summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record SetCourtOrderDueDateCommand(
     Guid Id, Guid? ExpectedVersion, DateOnly DueOn, [property: AuditRedact(AuditMask.Omit)] string? Note) : IRequest;
 
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record AddCourtOrderMatterCommand(Guid Id, Guid? ExpectedVersion, CourtOrderMatterInput Matter) : IRequest<Guid>;
 
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record RemoveCourtOrderMatterCommand(Guid Id, Guid? ExpectedVersion, Guid MatterId) : IRequest;
 
 /// <summary>
@@ -111,7 +111,7 @@ public sealed record RemoveCourtOrderMatterCommand(Guid Id, Guid? ExpectedVersio
 /// worked, never which arrest it reaches.
 /// </remarks>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record AddCourtOrderScopeLineCommand(
     Guid Id,
     Guid? ExpectedVersion,
@@ -122,8 +122,12 @@ public sealed record AddCourtOrderScopeLineCommand(
     [property: AuditRedact(AuditMask.Omit)] string? Note = null,
     bool? RetainClosed = null) : IRequest<Guid>;
 
+/// <summary>
+/// Changes what is to happen to a record in the scope. Like adding it, this needs the record readable by the caller;
+/// otherwise not found.
+/// </summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record ChangeCourtOrderScopeLineCommand(
     Guid Id,
     Guid? ExpectedVersion,
@@ -133,18 +137,19 @@ public sealed record ChangeCourtOrderScopeLineCommand(
     [property: AuditRedact(AuditMask.Omit)] string? Note = null,
     bool? RetainClosed = null) : IRequest;
 
+/// <summary>Takes a record out of the scope. Like adding it, this needs the record readable by the caller; otherwise not found.</summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record RemoveCourtOrderScopeLineCommand(Guid Id, Guid? ExpectedVersion, Guid LineId) : IRequest;
 
 /// <summary>The clerk declares that every record the order covers is on it.</summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record DeclareCourtOrderScopeCompleteCommand(Guid Id, Guid? ExpectedVersion) : IRequest;
 
 /// <summary>Opens a scope that was declared complete, voiding its confirmation.</summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record ReopenCourtOrderScopeCommand(Guid Id, Guid? ExpectedVersion) : IRequest;
 
 /// <summary>
@@ -152,17 +157,17 @@ public sealed record ReopenCourtOrderScopeCommand(Guid Id, Guid? ExpectedVersion
 /// confirmer read; a scope that changed since is refused (<c>court-order.scope.stale</c>).
 /// </summary>
 [RequiresPermission(Permissions.CourtOrderConfirm)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record ConfirmCourtOrderScopeCommand(Guid Id, Guid ScopeVersion) : IRequest;
 
 /// <summary>Puts an order on hold (D7): an appeal, a litigation hold, or the adviser's review.</summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record HoldCourtOrderCommand(
     Guid Id, Guid? ExpectedVersion, string Reason, [property: AuditRedact(AuditMask.Omit)] string? Note = null) : IRequest;
 
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record ReleaseCourtOrderHoldCommand(Guid Id, Guid? ExpectedVersion) : IRequest;
 
 /// <summary>
@@ -171,13 +176,13 @@ public sealed record ReleaseCourtOrderHoldCommand(Guid Id, Guid? ExpectedVersion
 /// at once.
 /// </summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record ProposeCourtOrderCloseCommand(
     Guid Id, Guid? ExpectedVersion, string Outcome, [property: AuditRedact(AuditMask.Omit)] string? Note = null) : IRequest;
 
 /// <summary>Takes back a proposed close.</summary>
 [RequiresPermission(Permissions.CourtOrderWrite)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record CancelCourtOrderCloseCommand(Guid Id, Guid? ExpectedVersion) : IRequest;
 
 /// <summary>
@@ -185,7 +190,7 @@ public sealed record CancelCourtOrderCloseCommand(Guid Id, Guid? ExpectedVersion
 /// read; a proposal that changed since is refused (<c>court-order.scope.stale</c>).
 /// </summary>
 [RequiresPermission(Permissions.CourtOrderConfirm)]
-[Audited(AuditKind.Change)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
 public sealed record ConfirmCourtOrderCloseCommand(Guid Id, string Outcome) : IRequest;
 
 /// <summary>The agency's court order settings, read through the settings catalog.</summary>
@@ -266,6 +271,19 @@ internal static class CourtOrderRules
         return found.Found ? found.Number : throw new InvalidOperationException("Record not found.");
 
         static (bool, long?) Row(List<long?> rows) => rows.Count == 0 ? (false, null) : (true, rows[0]);
+    }
+
+    /// <summary>
+    /// A line is changed or taken out only by someone who could have put its record on the order: the record type's
+    /// read permission and the record in reach (D21; rule book: a write that touches a record needs its read
+    /// permission). Otherwise not found, as when adding it. A line that is not on the order is left to the order's own
+    /// refusal.
+    /// </summary>
+    public static async Task RequireLineRecordReadableAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, Guid lineId, CancellationToken cancellationToken)
+    {
+        if (order.ScopeLines.FirstOrDefault(l => l.Id == lineId) is { } line)
+            await RecordNumberAsync(db, access, line.RecordType, line.RecordId, cancellationToken);
     }
 
     /// <summary>The person a scope line names must be a name record the caller can read; otherwise not found.</summary>
@@ -608,7 +626,9 @@ public sealed class ChangeCourtOrderScopeLineHandler(IApplicationDbContext db, I
         CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
-        await CourtOrderRules.RequirePersonAsync(db, db.Access, request.PersonNameId, cancellationToken);
+        var access = db.Access;
+        await CourtOrderRules.RequireLineRecordReadableAsync(db, access, order, request.LineId, cancellationToken);
+        await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         order.ChangeScopeLine(request.LineId, request.Disposition, request.PersonNameId, request.Note, request.RetainClosed);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -622,6 +642,7 @@ public sealed class RemoveCourtOrderScopeLineHandler(IApplicationDbContext db, I
         CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
+        await CourtOrderRules.RequireLineRecordReadableAsync(db, db.Access, order, request.LineId, cancellationToken);
         order.RemoveScopeLine(request.LineId);
         await db.SaveChangesAsync(cancellationToken);
     }

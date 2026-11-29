@@ -15,17 +15,22 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// The court order queue (roadmap 1.20, decision D6): orders in the statuses asked for, by default every one with work
 /// still to do, by the date each is worked to. The subject is not in the list: a queue row is a number, a kind and a date.
 /// </summary>
+/// <remarks>
+/// The kind filter is left out of the audit row: the row names every order it listed, so a kept kind would tell the
+/// trail which orders are expunctions (D25: the trail says an order was worked, not what kind it is).
+/// </remarks>
 [RequiresPermission(Permissions.CourtOrderRead)]
 [Audited(AuditKind.List)]
 public sealed record GetCourtOrdersQuery(
     [property: AuditKeep] IReadOnlyList<string>? Statuses = null,
-    [property: AuditKeep] string? KindCode = null,
+    [property: AuditRedact(AuditMask.Omit)] string? KindCode = null,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<CourtOrderListItemDto>>;
 
 /// <summary>One order in the queue.</summary>
 /// <param name="DueIsStatutory">True when the law sets <paramref name="DueOn"/>; false for an agency target.</param>
 /// <param name="DaysLeft">Calendar days from today to <paramref name="DueOn"/>; negative when it has passed. Null once the order is closed.</param>
+/// <param name="NoticeDueOn">The last day to tell the court the order cannot be matched or nothing is held, where the law sets one; null once the scope is declared.</param>
 public sealed record CourtOrderListItemDto(
     Guid Id,
     string Number,
@@ -160,6 +165,13 @@ internal static class CourtOrderViews
     public static int? DaysLeft(CourtOrder order, DateOnly today) =>
         order.IsOpen && order.DueOn is { } due ? due.DayNumber - today.DayNumber : null;
 
+    /// <summary>
+    /// The last day for the cannot-identify and no-records answers, shown until the scope is declared (D9): both are
+    /// open only to a received order whose scope is still open.
+    /// </summary>
+    public static DateOnly? NoticeDueOn(CourtOrder order) =>
+        order.Status == CourtOrders.Received ? order.NoticeDueOn : null;
+
     public static string DateRuleText(CourtOrderDateRule rule, int targetDays) =>
         rule.Days is { } days
             ? $"{days} {(rule.BusinessDays ? "business days (Monday to Friday)" : "days")} after receipt ({rule.Basis})"
@@ -196,7 +208,7 @@ public sealed class GetCourtOrdersHandler(IApplicationDbContext db, ITenantProvi
         var items = rows.Select(o => new CourtOrderListItemDto(
             o.Id, o.DisplayNumber, o.KindCode, CourtOrderViews.KindLabel(o.KindCode), o.Effect, o.Status,
             CourtOrders.StatusLabel(o.Status), o.ReceivedOn, o.DueOn, o.DueBasis, o.StatutoryDueOn is not null,
-            CourtOrderViews.DaysLeft(o, today), o.IsOpen ? o.NoticeDueOn : null, o.IsOnHold, o.ScopeLines.Count,
+            CourtOrderViews.DaysLeft(o, today), CourtOrderViews.NoticeDueOn(o), o.IsOnHold, o.ScopeLines.Count,
             o.ContentVersion.ToString())).ToList();
         return new PagedResult<CourtOrderListItemDto>(items, total, page, request.PageSize);
     }
@@ -238,7 +250,7 @@ public sealed class GetCourtOrderHandler(
             kind?.Authority ?? order.Authority, order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn,
             order.SubjectName, order.SubjectDateOfBirth, order.ReturnOnly, kind?.ReturnOnlyHelp, order.HearingOn,
             order.ReceivedOn, order.ReceivedFrom, order.ReceivedBy, order.StatutoryDueOn, order.DueOn, order.DueBasis,
-            order.DueSetByHand, order.DueNote, CourtOrderViews.DaysLeft(order, today), order.IsOpen ? order.NoticeDueOn : null,
+            order.DueSetByHand, order.DueNote, CourtOrderViews.DaysLeft(order, today), CourtOrderViews.NoticeDueOn(order),
             order.Status, CourtOrders.StatusLabel(order.Status), order.HoldReason, order.HoldNote,
             new CourtOrderStepDto(order.LoggedAtUtc, order.LoggedByUserId, names.GetValueOrDefault(order.LoggedByUserId)),
             Step(order.ScopedAtUtc, order.ScopedByUserId), Step(order.ConfirmedAtUtc, order.ConfirmedByUserId),

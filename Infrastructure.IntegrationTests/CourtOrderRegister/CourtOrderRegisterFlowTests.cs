@@ -75,6 +75,8 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var listed = Assert.Single((await Send(new GetCourtOrdersQuery())).Items);
         Assert.Equal(logged.Id, listed.Id);
         Assert.False(listed.DueIsStatutory);
+        // A list by kind names every order it showed, so its row must not keep the kind.
+        Assert.Single((await Send(new GetCourtOrdersQuery(KindCode: CourtOrderKinds.TexasExpunction))).Items);
 
         // D25: the outbox and the audit trail outlive the order, so they never carry the subject, the court, the cause
         // number, a matter or the tracking number: only the order's number.
@@ -132,6 +134,15 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.Withdrawn, "Not ours.")));
         Assert.Equal("Court order record not found.", error.Message);
+        // The trail calls it what it is, as the HTTP API will (404): not found, not a refused change. And it names the
+        // order the attempt was made on: a refused change keeps no criteria, so nothing else would.
+        await using (var db = CreateDb())
+        {
+            var refusal = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .SingleAsync(a => a.RequestName != null && a.RequestName.Contains("ProposeCourtOrderClose"));
+            Assert.Equal(Modules.Records.Application.Abstractions.Audit.AuditOutcomes.NotFound, refusal.Outcome);
+            Assert.Equal(logged.Id, refusal.AggregateId);
+        }
 
         // Each agency numbers its own orders.
         Assert.EndsWith("-000001", (await LogAsync()).Number);
@@ -170,6 +181,17 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         }
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Remove));
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.NameRecord, nameId, CourtOrders.Remove));
+
+        // Changing a line, or taking it out, needs its record readable too: the same answer as for adding it.
+        var arrestLineId = (await GetAsync(logged.Id)).ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord).Id;
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.ArrestRead])));
+        var changed = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, arrestLineId, CourtOrders.Retain, null, "Paragraph 6.", RetainClosed: true)));
+        Assert.Equal(unknown.Message, changed.Message);
+        var removed = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RemoveCourtOrderScopeLineCommand(logged.Id, null, arrestLineId)));
+        Assert.Equal(unknown.Message, removed.Message);
+        ActWith(Clerk);
 
         var order = await GetAsync(logged.Id);
         Assert.Equal(2, order.ScopeLines.Count);
@@ -336,6 +358,26 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var order = await GetAsync(logged.Id);
         Assert.Equal(new DateOnly(2026, 12, 18), order.DueOn);
         Assert.Equal(new DateOnly(2026, 12, 28), order.StatutoryDueOn);
+    }
+
+    [Fact]
+    public async Task A_juvenile_sealings_notice_date_is_shown_until_the_scope_is_declared()
+    {
+        var (arrestId, _) = await ArrestAsync();
+        var receivedOn = Today.AddDays(-3);
+        var logged = await LogAsync(CourtOrderKinds.TexasJuvenileSealing, receivedOn);
+
+        // D9: the cannot-identify and no-records answers are due on the 30th day (Family Code 58.259(d), (e)).
+        Assert.Equal(receivedOn.AddDays(CourtOrderKinds.TexasJuvenileSealingNoticeDays), (await GetAsync(logged.Id)).NoticeDueOn);
+        Assert.NotNull((await Send(new GetCourtOrdersQuery())).Items.Single().NoticeDueOn);
+
+        // Once the scope is declared neither answer is open any more, so the date is no longer shown.
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Seal));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        var scoped = await GetAsync(logged.Id);
+        Assert.Equal(CourtOrders.Scoped, scoped.Status);
+        Assert.Null(scoped.NoticeDueOn);
+        Assert.Null((await Send(new GetCourtOrdersQuery())).Items.Single().NoticeDueOn);
     }
 
     [Fact]
