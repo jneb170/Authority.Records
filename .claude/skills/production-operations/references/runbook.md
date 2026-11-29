@@ -386,7 +386,6 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | Symptom in logs | Likely cause |
 |---|---|
 | Exception during startup mentioning a migration | A migration failed; the app will not start. Fix forward or restore |
-| `database is locked` / `SQLITE_BUSY` | Long write transaction or a bulk job contending with users |
 | Antiforgery or cookie decryption errors for all users after a redeploy | Data Protection keys volume missing or unreadable |
 | Repeated outbox failures or dead-letter writes | A projection handler is throwing; read models will be stale |
 | Caddy certificate errors | DNS not pointing at the instance, or ports 80 and 443 blocked |

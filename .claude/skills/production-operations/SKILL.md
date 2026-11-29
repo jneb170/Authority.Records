@@ -28,7 +28,7 @@ application in three ways:
 | You are working on | Read |
 |---|---|
 | Deploying, verifying, rolling back, backing up, restoring, migrations, logs, incident response on the current stack | `references/runbook.md` |
-| What separates the demo deployment from one a department could run; SQLite versus SQL Server; hosting for CJIS; a readiness checklist | `references/agency-readiness.md` |
+| What separates the demo deployment from one a department could run; what the database gives an agency; hosting for CJIS; a readiness checklist | `references/agency-readiness.md` |
 | PostgreSQL or Npgsql: adding a `DateTime` property, an index filter, raw SQL in a migration, a text search or sort; a failing PostgreSQL step in `Build & Test`; anything in roadmap item 1.6D | `references/postgresql.md`, and the plan in `Documents/specs/1.6D-postgresql.md` |
 | Loading an agency's existing records from its old system | `references/legacy-data-import.md` |
 
@@ -67,7 +67,7 @@ inside the application.
   `app.env`. This is a `CLAUDE.md` convention and applies to documentation examples too.
 - Do not remove or rename a Docker volume in `deploy/aws/docker-compose.yml`. The
   databases, the Data Protection keys and the mugshots live on them.
-- Do not change `AppDbContext` from transient or put the SQLite files on network storage.
+- Do not change `AppDbContext` from transient or put the PostgreSQL data directory on network storage.
 - Do not disable a failing migration or edit an applied migration. Add a new one.
 - Do not delete audit trail rows to save space. Retention has a legal minimum; see
   `ncic-cjis`.
@@ -78,7 +78,7 @@ inside the application.
 ## Honesty about verification
 
 The procedures taken from `Documents/aws-deployment-guide.md` reflect what the repository
-documents. Procedures this skill adds (online SQLite backup, restore drill, expand and
+documents. Procedures this skill adds (`pg_dump` backup, restore drill, expand and
 contract migrations) are standard practice but had not been executed against this
 deployment when the skill was written. Each is marked. The first time one is used, run it
 against a local instance, correct the skill if it was wrong, and remove the mark.

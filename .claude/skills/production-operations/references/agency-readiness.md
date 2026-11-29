@@ -137,7 +137,9 @@ What that means for an agency:
 
 - **Concurrency and scale-out.** Row-level locking and many concurrent writers. More than one app
   instance still needs shared files and keys (see "Deployment shapes").
-- **Recovery.** `pg_dump` snapshots today (the runbook's "Back up"). Point-in-time recovery needs
+- **Recovery.** Today: the daily instance snapshot, and the copies `deploy.sh` keeps inside the cluster
+  before a deploy or a reset. The runbook's `pg_dump` backup is written and not yet exercised.
+  Point-in-time recovery needs
   WAL archiving or a managed service, which the demo does not have.
 - **Encryption at rest.** Not built in: the disk's, or a managed service's.
 - **Reporting access.** Analysts can be given a read-only role or a replica, never the app's role.
