@@ -6,6 +6,21 @@ review (section 6). Nothing here is implemented yet. Each change lists what it s
 costs in coverage (most cost none), and the model and effort to build it with, following
 `CLAUDE.md`'s "Suggesting next steps".
 
+**Status (29 November, PR #412).** The owner approved the five recommended choices in section 5,
+and this PR implements the plan except as noted:
+
+- **Done:** A1, A3, A4 (2 + 2 shards), A5, A6, A7, A8; B1, B2, B3, B6, B10 in the `ship` skill; B4
+  (the `ARCHITECTURE.md` index, `http-api-conventions` area notes moved to `references/areas.md`);
+  C1 (the environment's setup script, saved; it runs from the next fresh session) and C2
+  (`scripts/test-postgres.sh`); D2 (the crawl waits for CSS transitions before measuring).
+- **Partly:** A2 folds only the PostgreSQL smoke into `a11y.yml` (one "Changes" job and one app build
+  fewer); `deploy.yml`'s PR jobs stay a separate workflow, which keeps the required check names and
+  `master`'s concurrency as they were. B5 moves the API area list and the model rules (now the
+  `next-steps` skill) out of `CLAUDE.md`, which goes from 18 KB to 16 KB, not under 9 KB: the rest is
+  conventions every session needs, and the "Sprint paused" section goes when the sprint closes.
+- **Not in this PR:** D1 and D3, rated Opus `xhigh` (step 3 and step 10), for a session at that effort.
+  B7–B9 are conductor practice and need no code.
+
 **What changed in the brief.** The live demo no longer has to be up and current at all times:
 nobody is relying on it right now. So `master` still has to build and pass its tests, but a
 broken or out-of-date demo for a few hours is acceptable. Quality is not relaxed: every check
