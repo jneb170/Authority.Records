@@ -69,8 +69,8 @@ internal static class CaseClearance
         if (!removing && caseRecord.Status != CaseStatus.Closed)
         {
             return new DirectClearanceCheck(new DomainException("nibrs.clearance.case-open",
-                $"Incident {incident.IncidentNum} has a case that is still open. Clear it exceptionally by closing the case as "
-                + "\"Cleared by exceptional means\"."), SelfApproved: false);
+                $"Incident {incident.IncidentNum} has a case that is still open, so its exceptional clearance is set by closing "
+                + "the case as \"Cleared by exceptional means\"."), SelfApproved: false);
         }
 
         if (caseRecord.PrimaryInvestigatorUserId != userId)

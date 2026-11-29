@@ -74,7 +74,7 @@ public sealed class IncidentNibrsClearanceTests : IDisposable
     public void A_change_the_server_would_refuse_is_not_offered_and_the_section_says_why()
     {
         _user.Permissions = [Permissions.IncidentRead, Permissions.IncidentClear];
-        const string open = "Incident 2026-0001 has a case that is still open. Clear it exceptionally by closing the case.";
+        const string open = "Incident 2026-0001 has a case that is still open, so its exceptional clearance is set by closing the case.";
         const string own = "You are the investigator on this incident's case, so someone else changes its exceptional clearance.";
 
         var section = Render(Data(setRefusal: open));
