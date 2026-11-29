@@ -476,7 +476,7 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
-    public async Task A_failure_of_a_row_the_caller_staged_is_not_retried_as_the_read_models_own(string database)
+    public async Task A_failure_of_a_row_the_caller_staged_is_thrown_to_the_caller(string database)
     {
         Start(database);
         var incident = NewIncident("Synced");
@@ -545,6 +545,67 @@ public sealed class ProjectionReplayTests : IDisposable
 
         Task<List<string>> LastNameKeysAsync() => ReadAsync(db => db.NameMatchKeyReadModels
             .Where(k => k.NameId == name.Id).Select(k => k.LastNameKey).Distinct().ToListAsync());
+    }
+
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_record_deleted_while_the_rebuild_adds_its_type_has_no_row_afterwards(string database)
+    {
+        Start(database);
+        var name = NewName("Deleted");
+        var kept = NewName("Kept");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, null, ArrestedAt, "AR-DELETED");
+        var citation = new Citation(_jurisdictionId, _agencyId, "Deleted meanwhile", IssuedAt, "CT-DELETED");
+        await SaveAsync(db => { db.Names.Add(name); db.Names.Add(kept); db.Arrests.Add(arrest); db.Citations.Add(citation); });
+        Assert.NotEmpty(await KeysAsync(name.Id));
+
+        // The rebuild has read the names and cleared the rows, and is about to add them, when the name is deleted. Its
+        // delete finds no row and no keys to remove, and neither does the outbox's second delivery of it; the rebuild
+        // then adds the row and the keys it read before the delete.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<NameReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == name.Id),
+            async () =>
+            {
+                await SaveAsync(async db => (await db.Names.SingleAsync(n => n.Id == name.Id)).SoftDelete(_userId));
+                await RedeliverAsync<NameSoftDeletedDomainEvent>(name.Id, nth: 0);
+            });
+        await RebuildAsync();
+
+        Assert.True(_beforeReadModelWrite.Fired, "the name was deleted during the rebuild");
+        Assert.False(await ReadAsync(db => db.NameReadModels.AnyAsync(r => r.Id == name.Id)));
+        Assert.Empty(await KeysAsync(name.Id));
+        // Only the deleted name's: the other keeps its row and its keys.
+        Assert.True(await ReadAsync(db => db.NameReadModels.AnyAsync(r => r.Id == kept.Id)));
+        Assert.NotEmpty(await KeysAsync(kept.Id));
+
+        // The same for an arrest and for a citation, whose deleted records have no row either.
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<ArrestReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == arrest.Id),
+            async () =>
+            {
+                await SaveAsync(async db => (await db.Arrests.SingleAsync(a => a.Id == arrest.Id)).SoftDelete(_userId));
+                await RedeliverAsync<ArrestSoftDeletedDomainEvent>(arrest.Id, nth: 0);
+            });
+        await RebuildAsync();
+        Assert.True(_beforeReadModelWrite.Fired, "the arrest was deleted during the rebuild");
+        Assert.False(await ReadAsync(db => db.ArrestReadModels.AnyAsync(r => r.Id == arrest.Id)));
+
+        _beforeReadModelWrite.Arm(
+            context => context.ChangeTracker.Entries<CitationReadModel>()
+                .Any(e => e.State == EntityState.Added && e.Entity.Id == citation.Id),
+            async () =>
+            {
+                await SaveAsync(async db => (await db.Citations.SingleAsync(c => c.Id == citation.Id)).SoftDelete(_userId));
+                await RedeliverAsync<CitationSoftDeletedDomainEvent>(citation.Id, nth: 0);
+            });
+        await RebuildAsync();
+        Assert.True(_beforeReadModelWrite.Fired, "the citation was deleted during the rebuild");
+        Assert.False(await ReadAsync(db => db.CitationReadModels.AnyAsync(r => r.Id == citation.Id)));
+        Assert.True(await ReadAsync(db => db.NameReadModels.AnyAsync(r => r.Id == kept.Id)));
+
+        Task<List<string>> KeysAsync(Guid nameId) => ReadAsync(db => db.NameMatchKeyReadModels
+            .Where(k => k.NameId == nameId).Select(k => k.LastNameKey).Distinct().ToListAsync());
     }
 
     [Theory, MemberData(nameof(Databases))]
@@ -853,7 +914,7 @@ public sealed class ProjectionReplayTests : IDisposable
 
         public bool Fired { get; private set; }
 
-        public void Arm(Func<DbContext, bool> when, Func<Task> then) => (_when, _then) = (when, then);
+        public void Arm(Func<DbContext, bool> when, Func<Task> then) => (_when, _then, Fired) = (when, then, false);
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)

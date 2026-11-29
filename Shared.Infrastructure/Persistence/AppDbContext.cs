@@ -373,7 +373,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
         // Dispatch synchronously for immediate in-process consistency.
         // Projection handlers are idempotent, so the outbox processor's later
-        // dispatch is a safe no-op.
+        // delivery of the same events is safe: a record's projection writes its
+        // row again from the record as it stands.
         if (domainEvents.Count > 0)
             await DispatchCommittedEventsAsync(domainEvents, tenantId);
 

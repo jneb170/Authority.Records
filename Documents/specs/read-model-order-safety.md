@@ -33,7 +33,13 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         rewrites it. The present rows are read before each attempt, so a name renamed meanwhile keeps only its new
         keys unless its projection writes between that read and the save (then both until the rename's second
         delivery), and the mugshots and their links are read again just before they are written (round 4). A link row
-        removed between the read and the save is left out, not added back (round 5).
+        removed between the read and the save is left out, not added back (round 5). A record deleted after the
+        rebuild read it leaves no row to keep, and its delete found none to remove, so after adding the names, their
+        match keys (also for a name merged away), the arrests and the citations, the rebuild removes the rows of those
+        deleted since (round 6).
+  - [x] `ProjectionReplayTests` runs on PostgreSQL as well as SQLite (the application's database since the 1.6D
+        cutover). One contract differs there: a failed batch names every entry, so a failure of a row the caller
+        staged is retried to the last attempt before it is thrown.
 - [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
   - `ContentVersion` on each row, copied with its content by the sync and by the rebuild. `RecordVersionBehavior`
     stamps the row's version, and the aggregate's only where the row has `Guid.Empty` (a row from before the

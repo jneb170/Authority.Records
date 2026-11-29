@@ -105,6 +105,15 @@ public sealed class RebuildReadModelsHandler
             .ToList();
 
         await AddRebuiltRowsAsync(_db.NameReadModels, nameReadModels, row => row.Id, jid, cancellationToken);
+        // A name deleted since the read above is among the rows just added, and its delete, delivered while the rows
+        // were cleared, found no row to remove. A delete that commits after this finds the row and removes it itself.
+        var deletedNames = _db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => n.JurisdictionId == jid && n.IsDeleted)
+            .Select(n => n.Id);
+        await _db.NameReadModels
+            .Where(r => r.JurisdictionId == jid && deletedNames.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 2a. Rebuild name match keys (search before create) ───────────────
         var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_db, jid, cancellationToken);
@@ -116,6 +125,14 @@ public sealed class RebuildReadModelsHandler
         // delivery of the rename rewrites the set whole.
         await AddRebuiltRowsAsync(_db.NameMatchKeyReadModels, nameMatchKeys, key => key.NameId, jid, cancellationToken,
             keyColumn: nameof(NameMatchKeyReadModel.NameId));
+        // As for the name rows above: a name deleted or merged away since the read has no keys.
+        var namesWithoutKeys = _db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(n => n.JurisdictionId == jid && (n.IsDeleted || n.MergedIntoNameId != null))
+            .Select(n => n.Id);
+        await _db.NameMatchKeyReadModels
+            .Where(k => k.JurisdictionId == jid && namesWithoutKeys.Contains(k.NameId))
+            .ExecuteDeleteAsync(cancellationToken);
         // The keys were cleared and rebuilt (new kinds of key included after an upgrade), and a
         // scan running meanwhile saw them part-built, so the next duplicate scan looks at every name.
         await NameDuplicateScanRequests.RequestFullScanAsync(_db, jid, cancellationToken);
@@ -135,6 +152,14 @@ public sealed class RebuildReadModelsHandler
             .ToList();
 
         await AddRebuiltRowsAsync(_db.ArrestReadModels, arrestReadModels, row => row.Id, jid, cancellationToken);
+        // As for the names: an arrest deleted since the read above has no row.
+        var deletedArrests = _db.Arrests
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(a => a.JurisdictionId == jid && a.IsDeleted)
+            .Select(a => a.Id);
+        await _db.ArrestReadModels
+            .Where(r => r.JurisdictionId == jid && deletedArrests.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 4. Rebuild Citations ─────────────────────────────────────────────
         var citations = await _db.Citations
@@ -146,6 +171,14 @@ public sealed class RebuildReadModelsHandler
         var citationReadModels = citations.Select(CitationReadModel.From).ToList();
 
         await AddRebuiltRowsAsync(_db.CitationReadModels, citationReadModels, row => row.Id, jid, cancellationToken);
+        // As for the names: a citation deleted since the read above has no row.
+        var deletedCitations = _db.Citations
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(c => c.JurisdictionId == jid && c.IsDeleted)
+            .Select(c => c.Id);
+        await _db.CitationReadModels
+            .Where(r => r.JurisdictionId == jid && deletedCitations.Contains(r.Id))
+            .ExecuteDeleteAsync(cancellationToken);
 
         // ── 5. Rebuild Incidents (include soft-deleted — they stay in read model as IsDeleted=true) ──
         var incidents = await _db.AllIncidentsWithDeleted

@@ -33,20 +33,28 @@ public sealed class DomainEventRoundTripTests
     public void Every_property_of_a_domain_event_survives_the_outbox(string typeName)
     {
         var type = Type.GetType(typeName, throwOnError: true)!;
-        var sent = (IDomainEvent)new Samples().Of(type, depth: 0)!;
+        // A flag has only two values, so the event goes through once per bit of a flag's position: every flag is true
+        // in some pass, and no two flags of an event agree in all of them.
+        for (var pass = 0; pass < Samples.FlagPasses; pass++)
+        {
+            var samples = new Samples(pass);
+            var sent = (IDomainEvent)samples.Of(type, depth: 0)!;
+            Assert.True(samples.Flags < 1 << Samples.FlagPasses,
+                $"{type.Name} has more flags than {Samples.FlagPasses} passes tell apart: raise {nameof(Samples.FlagPasses)}");
 
-        var message = new OutboxMessage(sent, Guid.NewGuid());
-        // As OutboxProcessor reads it back.
-        Assert.True(Registry.TryGet(message.Type, out var stored), $"the registry resolves {type.Name}");
-        var received = JsonSerializer.Deserialize(message.Content, stored!)!;
+            var message = new OutboxMessage(sent, Guid.NewGuid());
+            // As OutboxProcessor reads it back.
+            Assert.True(Registry.TryGet(message.Type, out var stored), $"the registry resolves {type.Name}");
+            var received = JsonSerializer.Deserialize(message.Content, stored!)!;
 
-        var lost = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract")
-            .Where(p => JsonSerializer.Serialize(p.GetValue(sent), p.PropertyType)
-                        != JsonSerializer.Serialize(p.GetValue(received), p.PropertyType))
-            .Select(p => p.Name)
-            .ToList();
-        Assert.True(lost.Count == 0, $"{type.Name} loses {string.Join(", ", lost)} through the outbox");
+            var lost = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(p => p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract")
+                .Where(p => JsonSerializer.Serialize(p.GetValue(sent), p.PropertyType)
+                            != JsonSerializer.Serialize(p.GetValue(received), p.PropertyType))
+                .Select(p => p.Name)
+                .ToList();
+            Assert.True(lost.Count == 0, $"{type.Name} loses {string.Join(", ", lost)} through the outbox");
+        }
     }
 
     [Fact]
@@ -85,11 +93,18 @@ public sealed class DomainEventRoundTripTests
 
     /// <summary>
     /// Values that are not their type's default, so a property that comes back empty shows, and each different from
-    /// the last, so a constructor that puts one parameter into another property of the same type shows too.
+    /// the last, so a constructor that puts one parameter into another property of the same type shows too. A flag
+    /// gets both over the passes.
     /// </summary>
-    private sealed class Samples
+    private sealed class Samples(int pass)
     {
+        /// <summary>How many times an event is sent, which tells apart up to 2^passes - 1 flags of one event.</summary>
+        public const int FlagPasses = 3;
+
         private int _next;
+
+        /// <summary>How many flags were given a value.</summary>
+        public int Flags { get; private set; }
 
         public object? Of(Type type, int depth)
         {
@@ -97,7 +112,9 @@ public sealed class DomainEventRoundTripTests
                 return Of(underlying, depth);
             if (type == typeof(string)) return $"sample-{++_next}";
             if (type == typeof(Guid)) return new Guid(++_next, 0x4b5a, 0x4968, 0x87, 0x76, 0x65, 0x54, 0x43, 0x32, 0x21, 0x10);
-            if (type == typeof(bool)) return true;
+            // The bit for this pass of the flag's position (from 1), so the passes together give each flag its own
+            // pattern, never all false.
+            if (type == typeof(bool)) return ((++Flags >> pass) & 1) == 1;
             if (type == typeof(DateTime)) return new DateTime(2026, 11, 27, 5, 30, 15, DateTimeKind.Utc).AddMinutes(++_next);
             if (type == typeof(DateTimeOffset)) return new DateTimeOffset(2026, 11, 27, 5, 30, 15, TimeSpan.FromHours(-6)).AddMinutes(++_next);
             if (type == typeof(DateOnly)) return new DateOnly(2026, 11, 27).AddDays(++_next);
