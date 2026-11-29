@@ -1,9 +1,11 @@
 # Importing an agency's legacy records
 
-Nothing in this file is built. The only data-movement tool in the repository is
-`tools/Authority.Records.DataMigration`, which copies this application's own data from
-SQL Server to SQLite. This file is the approach for the different and harder job of
-loading another vendor's data.
+Nothing in this file is built yet. The design that implements it is
+`Documents/specs/3.2-legacy-import.md` (roadmap 3.2): read its Progress checklist for what
+exists, and where the two differ the specification wins. The only data-movement tool in the
+repository is `tools/Authority.Records.DataMigration`, which copied this application's own
+data from SQL Server to SQLite. This file is the approach for the different and harder job
+of loading another vendor's data.
 
 ## Contents
 
@@ -98,18 +100,22 @@ original", never to a guess and never to blank.
 appearance on a report.
 
 - Normalise names, dates of birth and identifiers before comparing.
-- Auto-merge only on strong agreement: a matching state ID or driver licence number with
-  compatible name and date of birth, or exact name, date of birth and another identifier.
+- Link a legacy person to an existing one automatically only on strong agreement: a
+  matching state ID or driver licence number with compatible name and date of birth, or
+  exact name, date of birth and another identifier. The import links; it never merges two
+  records that already exist (specification, D11 and D12).
 - Queue probable matches for human review; do not merge on name and date of birth alone
   (twins, juniors, common names).
-- Keep every alias, prior address and identifier as history on the surviving record.
+- Keep every alias, prior address and identifier as history on the record the conversion
+  creates. For a person the index already held, they are proposed to that record, not
+  written to it (specification, D13).
 - Preserve the descriptors as they were on each event in the event's snapshot
   (`ArrestNameSnapshot`, `CitationNameSnapshot`), not just on the master record.
 - A wrong merge joins two people's histories and is far worse than a missed merge. When
   unsure, leave them separate and let records staff merge later.
 
-**Locations.** Parse and standardise addresses, geocode where possible, and keep the
-original text. Many legacy "addresses" are intersections, business names, mile markers or
+**Locations.** Parse and standardise addresses and keep the original text. Geocoding is not
+part of the import (specification, "Locations"); it can follow as its own pass. Many legacy "addresses" are intersections, business names, mile markers or
 "behind the school"; these become location records with the text preserved, not
 rejections.
 
@@ -155,14 +161,24 @@ the archive.
   single import event per record (or none) plus a read-model rebuild at the end, and
   record the import batch id on each row for audit.
 - **Tenant fields are set explicitly** (`JurisdictionId`, `AgencyId`) and verified; a
-  background import has no signed-in user for the query filters to rely on.
-- **Batch and commit in chunks.** On SQLite one writer blocks all others, so imports run
-  with the app stopped or against an offline copy that is then swapped in.
-- **Rebuild read models once, at the end,** and compare counts with the aggregate tables.
+  background import cannot rely on a signed-in user's query filters, so it names its
+  agency in every query and acts as the person who started it (specification, "The acting
+  scope").
+- **Batch and commit in chunks.** Each chunk commits its records together with their
+  legacy-key links, so a stopped run resumes without loading a row twice. The database is
+  PostgreSQL since the 1.6D cutover, so a load runs beside normal use.
+- **Compare read models with the aggregate tables at the end.** Since the read models
+  follow the record (#340, #404), each save brings its rows up to date, so a rebuild is a
+  repair, not a step; the count comparison is still part of reconciliation.
 - **Make it re-runnable.** Upsert on (legacy system, legacy key). A second run changes
   nothing; a run after a mapping fix changes only the affected rows.
-- **Keep the import tool out of the solution's deployable image,** as the existing
-  migration tool is kept out of `Authority.Records.sln`.
+- **The import runs inside the application, as a module an agency switches on for its
+  conversion** (specification decision D1). An earlier version of this file said to keep
+  the import tool out of the deployable image. The specification reverses that: the extract
+  is criminal justice information and must stay under production controls, the agency has
+  to see and sign the mapping tables and reports, and only the running application has the
+  matchers, validators, audit and tenant rules a load must use. What stays outside the
+  product is the extraction from the outgoing vendor's database into files.
 
 ## Reconciliation
 
@@ -188,8 +204,10 @@ Run at least two full rehearsals with reconciliation before the real one.
 3. Agency go or no-go against the agreed counts.
 4. Open the new system. Enter the gap's paper reports.
 5. Keep the old system available read-only for an agreed period, with named people who
-   may use it, and keep the final extract and staging database under retention as the
-   evidence of what was converted.
+   may use it. The agency keeps the final extract under its own retention; the product
+   keeps each file's hash, the counts and the outcomes as the evidence of what was
+   converted, and purges the staged copy after the retention the agency sets
+   (specification, D4 and D26).
 6. Record the conversion: date, extract hash, counts, exceptions, sign-off.
 
 Have a rollback decision point: if reconciliation fails on cutover day, the agency goes
@@ -207,5 +225,5 @@ back to the old system and the date moves.
 - Expunged records that were only hidden, not destroyed, in the old system. Importing
   them violates the order.
 - Images referenced by path on a server that no longer exists.
-- Converting everything as one giant transaction on SQLite.
+- Converting everything as one giant transaction.
 - Promising a date before the first full profile of the data.

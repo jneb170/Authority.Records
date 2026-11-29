@@ -26,7 +26,7 @@ function sameValues(a: unknown, b: unknown): boolean {
  *
  * `paused` while the screen's own save is in flight: a save puts its answer in the cache before it has finished, and a
  * refresh then would end the form's submitting state (`reset` always does), letting Save be pressed again with the
- * version the save began from, refused as someone else's change. The save resets the form itself when it is done. A
+ * version the save began from, refused as a change made meanwhile. The save resets the form itself when it is done. A
  * read that arrived while paused is applied once `paused` is lifted; if none did, nothing runs, and a refused save keeps
  * its submitted state (the resolver goes on re-validating as the user fixes what the server refused). A refresh keeps
  * the submitted state and count either way.
