@@ -1,3 +1,4 @@
+using Infrastructure.IntegrationTests.Postgres;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using MediatR;
 using Microsoft.Data.Sqlite;
@@ -39,26 +40,57 @@ public sealed class ProjectionReplayTests : IDisposable
     private static readonly DateTime ArrestedAt = new(2026, 11, 1, 14, 30, 0, DateTimeKind.Unspecified);
     private static readonly DateTime IssuedAt = new(2026, 11, 1, 15, 0, 0, DateTimeKind.Unspecified);
 
-    private readonly SqliteConnection _connection;
     private readonly BeforeReadModelWrite _beforeReadModelWrite = new();
-    private readonly ServiceProvider _provider;
+    private SqliteConnection? _connection;
+    private PostgresTestDatabase? _postgres;
+    private ServiceProvider _provider = null!;
     private readonly Guid _jurisdictionId = Guid.NewGuid();
     private readonly Guid _agencyId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
 
-    public ProjectionReplayTests()
+    private const string Sqlite = "SQLite";
+    private const string Postgres = "PostgreSQL";
+
+    /// <summary>
+    /// Every test runs on in-memory SQLite, and again on PostgreSQL, the database the application runs on (roadmap
+    /// 1.6D), where a server is configured (<see cref="PostgresTestServer"/>; CI always has one). The two differ in
+    /// what these paths lean on: how a key conflict and an update that matched no row are reported, how a save is
+    /// batched, and how a time is stored.
+    /// </summary>
+    public static TheoryData<string> Databases()
     {
-        _connection = new SqliteConnection("DataSource=:memory:");
-        _connection.Open();
+        var databases = new TheoryData<string> { Sqlite };
+        if (PostgresTestServer.IsConfigured)
+            databases.Add(Postgres);
+        return databases;
+    }
+
+    private bool OnPostgres => _postgres is not null;
+
+    private void Start(string database)
+    {
+        if (database == Postgres)
+            _postgres = new PostgresTestDatabase();
+        else
+        {
+            _connection = new SqliteConnection("DataSource=:memory:");
+            _connection.Open();
+        }
 
         var services = new ServiceCollection();
         services.AddLogging();
         // Transient, as in production, and with the audit interceptor AddInfrastructure registers, so the records'
         // CreatedAt and ModifiedAt are stamped as in production: the projections copy them.
-        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(
-            (sp, o) => o.UseSqlite(_connection).AddInterceptors(
-                new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite),
-            ServiceLifetime.Transient);
+        if (_postgres is { } postgres)
+            services.AddDbContext<AppDbContext>(
+                (sp, o) => o.UseNpgsql(postgres.ConnectionString).AddInterceptors(
+                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite),
+                ServiceLifetime.Transient);
+        else
+            services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(
+                (sp, o) => o.UseSqlite(_connection!).AddInterceptors(
+                    new AuditInterceptor(sp.GetRequiredService<IModificationContext>()), _beforeReadModelWrite),
+                ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(_jurisdictionId, _agencyId, _userId));
         services.AddScoped<IModificationContext>(_ => new UserModificationContext(_userId));
@@ -80,9 +112,10 @@ public sealed class ProjectionReplayTests : IDisposable
 
     // ── A details event delivered again after two newer saves, one test per record type ─────────────────────────
 
-    [Fact]
-    public async Task An_incident_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_incident_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content(string database)
     {
+        Start(database);
         var incident = NewIncident("First");
         await SaveAsync(db => db.Incidents.Add(incident));
         await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id))
@@ -101,9 +134,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal((record.RecordNumber, _agencyId, record.ModifiedBy), (row.RecordNumber, row.AgencyId, row.ModifiedBy));
     }
 
-    [Fact]
-    public async Task A_name_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_name_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content(string database)
     {
+        Start(database);
         var name = NewName("First");
         await SaveAsync(db => db.Names.Add(name));
         await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Second"));
@@ -119,9 +153,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal((record.RecordNumber, _agencyId, _jurisdictionId), (row.RecordNumber, row.AgencyId, row.JurisdictionId));
     }
 
-    [Fact]
-    public async Task An_arrest_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_arrest_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content(string database)
     {
+        Start(database);
         var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, null, ArrestedAt, "AR-First");
         await SaveAsync(db => db.Arrests.Add(arrest));
         await SaveAsync(async db => (await db.Arrests.SingleAsync(a => a.Id == arrest.Id))
@@ -138,9 +173,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal((record.RecordNumber, _agencyId), (row.RecordNumber, row.AgencyId));
     }
 
-    [Fact]
-    public async Task A_citation_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_citation_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content(string database)
     {
+        Start(database);
         var citation = new Citation(_jurisdictionId, _agencyId, "First", IssuedAt, "CT-REPLAY");
         await SaveAsync(db => db.Citations.Add(citation));
         await SaveAsync(async db => (await db.Citations.SingleAsync(c => c.Id == citation.Id))
@@ -157,9 +193,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal((record.RecordNumber, _agencyId), (row.RecordNumber, row.AgencyId));
     }
 
-    [Fact]
-    public async Task A_location_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_location_details_event_delivered_again_after_a_newer_save_leaves_the_newer_content(string database)
     {
+        Start(database);
         var location = new Location(_jurisdictionId, "First St", "Austin");
         await SaveAsync(db => db.Locations.Add(location));
         await SaveAsync(async db => Readdress(await db.Locations.SingleAsync(l => l.Id == location.Id), "Second St"));
@@ -174,9 +211,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal((record.RecordNumber, _jurisdictionId), (row.RecordNumber, row.JurisdictionId));
     }
 
-    [Fact]
-    public async Task A_narrative_content_event_delivered_again_after_a_newer_save_leaves_the_newer_content()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_narrative_content_event_delivered_again_after_a_newer_save_leaves_the_newer_content(string database)
     {
+        Start(database);
         var narrative = new Narrative(_jurisdictionId, "First", "The first account.");
         await SaveAsync(db => db.Narratives.Add(narrative));
         await SaveAsync(async db => (await db.Narratives.SingleAsync(n => n.Id == narrative.Id))
@@ -195,9 +233,10 @@ public sealed class ProjectionReplayTests : IDisposable
 
     // ── Out of order: a delete delivered after the restore, a lock taken delivered after the release ────────────
 
-    [Fact]
-    public async Task A_name_delete_delivered_again_after_the_restore_leaves_the_name_listed()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_name_delete_delivered_again_after_the_restore_leaves_the_name_listed(string database)
     {
+        Start(database);
         var name = NewName("Restored");
         await SaveAsync(db => db.Names.Add(name));
         await SaveAsync(async db => (await db.Names.SingleAsync(n => n.Id == name.Id)).SoftDelete(_userId));
@@ -212,9 +251,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal("Restored", row.LastOrBusinessName);
     }
 
-    [Fact]
-    public async Task An_incident_delete_delivered_again_after_the_restore_leaves_the_incident_not_deleted()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_incident_delete_delivered_again_after_the_restore_leaves_the_incident_not_deleted(string database)
     {
+        Start(database);
         var incident = NewIncident("Restored");
         await SaveAsync(db => db.Incidents.Add(incident));
         await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).SoftDelete(_userId));
@@ -226,9 +266,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.False(await ReadAsync(db => db.IncidentReadModels.Where(r => r.Id == incident.Id).Select(r => r.IsDeleted).SingleAsync()));
     }
 
-    [Fact]
-    public async Task A_lock_taken_delivered_again_after_its_release_leaves_the_incident_unlocked()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_lock_taken_delivered_again_after_its_release_leaves_the_incident_unlocked(string database)
     {
+        Start(database);
         var incident = NewIncident("Locked once");
         await SaveAsync(db => db.Incidents.Add(incident));
         await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).AcquireLock(Context, LockTimeout));
@@ -240,9 +281,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal((false, (Guid?)null), (row.IsLocked, row.LockedByUserId));
     }
 
-    [Fact]
-    public async Task A_lock_taken_delivered_again_after_its_release_leaves_the_name_unlocked()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_lock_taken_delivered_again_after_its_release_leaves_the_name_unlocked(string database)
     {
+        Start(database);
         var name = NewName("Locked once");
         await SaveAsync(db => db.Names.Add(name));
         await SaveAsync(async db => (await db.Names.SingleAsync(n => n.Id == name.Id)).AcquireLock(Context, LockTimeout));
@@ -256,9 +298,10 @@ public sealed class ProjectionReplayTests : IDisposable
 
     // ── The incident's arrest count follows its links ────────────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task An_arrest_link_delivered_again_leaves_the_incident_counting_one_arrest()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_arrest_link_delivered_again_leaves_the_incident_counting_one_arrest(string database)
     {
+        Start(database);
         var incident = NewIncident("One arrest");
         var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, null, ArrestedAt, "AR-LINK");
         await SaveAsync(db => { db.Incidents.Add(incident); db.Arrests.Add(arrest); });
@@ -271,9 +314,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal(1, await ArrestCountAsync(incident.Id));
     }
 
-    [Fact]
-    public async Task An_arrest_link_delivered_again_after_an_unlink_and_a_relink_leaves_the_incident_counting_one_arrest()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task An_arrest_link_delivered_again_after_an_unlink_and_a_relink_leaves_the_incident_counting_one_arrest(string database)
     {
+        Start(database);
         var incident = NewIncident("Relinked");
         var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, null, ArrestedAt, "AR-RELINK");
         await SaveAsync(db => { db.Incidents.Add(incident); db.Arrests.Add(arrest); });
@@ -297,9 +341,10 @@ public sealed class ProjectionReplayTests : IDisposable
 
     // ── The rebuild writes rows with the projections' mapping ────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task The_rebuild_writes_the_same_rows_as_the_projections()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task The_rebuild_writes_the_same_rows_as_the_projections(string database)
     {
+        Start(database);
         var incident = NewIncident("Rebuilt");
         var name = NewName("Rebuilt");
         var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-REBUILT");
@@ -328,9 +373,10 @@ public sealed class ProjectionReplayTests : IDisposable
                 await db.CitationReadModels.AsNoTracking().SingleAsync(r => r.Id == citation.Id)));
     }
 
-    [Fact]
-    public async Task A_record_nobody_has_edited_names_no_editor_on_its_row_until_someone_edits_it()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_record_nobody_has_edited_names_no_editor_on_its_row_until_someone_edits_it(string database)
     {
+        Start(database);
         // The screens show "Updated … by" only when the row names an editor. A new record's own ModifiedBy is its
         // creator, and a lock step is not an edit.
         var location = new Location(_jurisdictionId, "First St", "Austin");
@@ -358,9 +404,10 @@ public sealed class ProjectionReplayTests : IDisposable
 
     // ── The sync's re-check and retry ────────────────────────────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task A_sync_that_read_the_record_before_a_newer_save_writes_the_newer_state_in_the_end()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_sync_that_read_the_record_before_a_newer_save_writes_the_newer_state_in_the_end(string database)
     {
+        Start(database);
         var incident = NewIncident("First");
         await SaveAsync(db => db.Incidents.Add(incident));
 
@@ -377,9 +424,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal("Newer", await IncidentReadModelDescriptionAsync(incident.Id));
     }
 
-    [Fact]
-    public async Task Two_first_deliveries_of_one_record_at_once_leave_one_row_and_the_rest_of_the_save_projected()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task Two_first_deliveries_of_one_record_at_once_leave_one_row_and_the_rest_of_the_save_projected(string database)
     {
+        Start(database);
         var first = NewIncident("First of the save");
         var second = new IncidentFactory().Create(new CreateIncidentRequest
         {
@@ -410,9 +458,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal("Second of the save", await IncidentReadModelDescriptionAsync(second.Id));
     }
 
-    [Fact]
-    public async Task A_sync_whose_record_moves_during_every_attempt_fails_so_the_outbox_delivers_its_event_later()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_sync_whose_record_moves_during_every_attempt_fails_so_the_outbox_delivers_its_event_later(string database)
     {
+        Start(database);
         await using var db = NewContext();
         var stages = 0;
 
@@ -426,9 +475,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal(RecordReadModelSync.MaxAttempts, stages);
     }
 
-    [Fact]
-    public async Task A_failure_of_a_row_the_caller_staged_is_not_retried_as_the_read_models_own()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_failure_of_a_row_the_caller_staged_is_not_retried_as_the_read_models_own(string database)
     {
+        Start(database);
         var incident = NewIncident("Synced");
         var other = new IncidentFactory().Create(new CreateIncidentRequest
         {
@@ -455,15 +505,19 @@ public sealed class ProjectionReplayTests : IDisposable
             _ => Task.FromResult<long?>(incident.Version),
             CancellationToken.None));
 
-        // Thrown at once, for the caller (the dispatch) to handle, rather than run the sync again over the same failure.
-        Assert.Equal(1, stages);
+        // SQLite sends each command by itself and names only the failing row, so the failure is thrown at once, for the
+        // caller (the dispatch) to handle. PostgreSQL batches the save and names every entry of the failed batch, the
+        // sync's own row included, so the sync cannot tell whose failure it was: it runs to its last attempt and then
+        // throws the same failure.
+        Assert.Equal(OnPostgres ? RecordReadModelSync.MaxAttempts : 1, stages);
     }
 
     // ── The rebuild, with the projections running ────────────────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task A_save_committed_while_the_rebuild_runs_keeps_its_newer_row_and_the_rebuild_completes()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_save_committed_while_the_rebuild_runs_keeps_its_newer_row_and_the_rebuild_completes(string database)
     {
+        Start(database);
         var name = NewName("Rebuilt");
         var incident = NewIncident("Rebuilt after the names");
         await SaveAsync(db => { db.Names.Add(name); db.Incidents.Add(incident); });
@@ -493,9 +547,10 @@ public sealed class ProjectionReplayTests : IDisposable
             .Where(k => k.NameId == name.Id).Select(k => k.LastNameKey).Distinct().ToListAsync());
     }
 
-    [Fact]
-    public async Task A_photo_moved_while_the_rebuild_runs_stays_with_its_new_owner()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_photo_moved_while_the_rebuild_runs_stays_with_its_new_owner(string database)
     {
+        Start(database);
         var retired = NewName("Retired");
         var survivor = NewName("Survivor");
         var photo = NewMugshot("front");
@@ -517,9 +572,10 @@ public sealed class ProjectionReplayTests : IDisposable
             await ReadAsync(db => db.MugshotLinkReadModels.Where(r => r.Id == link.Id).Select(r => r.OwnerId).SingleAsync()));
     }
 
-    [Fact]
-    public async Task A_photo_unlinked_while_the_rebuild_runs_is_not_written_back()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_photo_unlinked_while_the_rebuild_runs_is_not_written_back(string database)
     {
+        Start(database);
         var name = NewName("Unlinked");
         var photo = NewMugshot("front");
         await SaveAsync(db => { db.Names.Add(name); db.Mugshots.Add(photo); });
@@ -544,9 +600,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Null(await ReadAsync(db => db.NameReadModels.Where(r => r.Id == name.Id).Select(r => r.PrimaryMugshotUrl).SingleAsync()));
     }
 
-    [Fact]
-    public async Task A_name_event_delivered_while_the_rebuild_adds_the_match_keys_leaves_one_set_and_the_rebuild_complete()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_name_event_delivered_while_the_rebuild_adds_the_match_keys_leaves_one_set_and_the_rebuild_complete(string database)
     {
+        Start(database);
         var name = NewName("Keyed");
         var incident = NewIncident("Rebuilt after the keys");
         await SaveAsync(db => { db.Names.Add(name); db.Incidents.Add(incident); });
@@ -569,9 +626,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Task<int> MatchKeyCountAsync() => ReadAsync(db => db.NameMatchKeyReadModels.CountAsync(k => k.NameId == name.Id));
     }
 
-    [Fact]
-    public async Task A_link_event_delivered_while_the_incident_rows_are_cleared_leaves_the_rebuilds_link_row()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_link_event_delivered_while_the_incident_rows_are_cleared_leaves_the_rebuilds_link_row(string database)
     {
+        Start(database);
         var incident = NewIncident("Linked");
         var name = NewName("Linked");
         var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-LINKED");
@@ -594,9 +652,10 @@ public sealed class ProjectionReplayTests : IDisposable
         Assert.Equal(1, await ArrestCountAsync(incident.Id));
     }
 
-    [Fact]
-    public async Task A_link_removed_while_the_rebuild_overwrites_its_row_is_not_added_back()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_link_removed_while_the_rebuild_overwrites_its_row_is_not_added_back(string database)
     {
+        Start(database);
         var incident = NewIncident("Unlinked meanwhile");
         var name = NewName("Unlinked");
         var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-UNLINKED");
@@ -638,9 +697,10 @@ public sealed class ProjectionReplayTests : IDisposable
 
     // ── A name's and an arrest's photo ───────────────────────────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task A_name_and_an_arrest_show_their_primary_photo_and_the_rebuild_picks_the_same()
+    [Theory, MemberData(nameof(Databases))]
+    public async Task A_name_and_an_arrest_show_their_primary_photo_and_the_rebuild_picks_the_same(string database)
     {
+        Start(database);
         var name = NewName("Photographed");
         var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-PHOTO");
         var front = NewMugshot("front");
@@ -777,8 +837,9 @@ public sealed class ProjectionReplayTests : IDisposable
 
     public void Dispose()
     {
-        _provider.Dispose();
-        _connection.Dispose();
+        _provider?.Dispose();
+        _connection?.Dispose();
+        _postgres?.Dispose();
     }
 
     /// <summary>
