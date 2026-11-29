@@ -28,11 +28,12 @@ public sealed record IncidentArresteeDto(
 }
 
 /// <summary>An arrest or citation in an apprehension, as a link the reader can follow.</summary>
+/// <param name="RecordNumber">The record's number in its own index, which its page is addressed by.</param>
 /// <param name="IsPrimary">
 /// This record supplies DE 41 to 52; null when the reader may not open every record of the
 /// apprehension, since "not the primary" would say a record they cannot open supplies them.
 /// </param>
-public sealed record NibrsArrestRecordDto(NibrsArrestSourceKind Kind, Guid Id, string Number, bool IsReportable, bool? IsPrimary);
+public sealed record NibrsArrestRecordDto(NibrsArrestSourceKind Kind, Guid Id, string Number, bool IsReportable, bool? IsPrimary, long RecordNumber);
 
 /// <summary>
 /// A linked incident as an arrest's or citation's NIBRS view shows it. The incident's id and
@@ -99,7 +100,7 @@ public static class NibrsArresteeViews
             .OrderBy(r => canOpen && r == apprehension.Primary ? 0 : 1)
             .ThenBy(r => r.ArrestedAtUtc)
             .Where(r => reader.HasPermission(r.Kind == NibrsArrestSourceKind.Arrest ? Permissions.ArrestRead : Permissions.CitationRead))
-            .Select(r => new NibrsArrestRecordDto(r.Kind, r.Id, r.Number, r.IsReportable, canOpen ? r == apprehension.Primary : null))
+            .Select(r => new NibrsArrestRecordDto(r.Kind, r.Id, r.Number, r.IsReportable, canOpen ? r == apprehension.Primary : null, r.RecordNumber))
             .ToList();
     }
 
