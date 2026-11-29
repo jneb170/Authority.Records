@@ -89,7 +89,8 @@ fixes don't trigger repeated CI builds (especially the ~20-minute `Accessibility
      review** (one line per round with its finding count; the full log is the review log comment
      below), and **Notes** (assumptions made, follow-ups, migrations and their effect on
      the seeded demo data).
-4. Right after opening the PR, post the **review log** as one PR comment, body starting with
+4. Right after opening the PR (or after pushing new review rounds to an already-open PR),
+   post the **review log** as one PR comment, body starting with
    `"Independent review log (agent)"`. It lists every round that ran, in order, and under
    each round every finding, one line each, with:
    - severity (`important` or `nit`);
