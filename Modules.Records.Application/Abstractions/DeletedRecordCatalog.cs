@@ -87,6 +87,8 @@ public static class DeletedRecordCatalog
             "A public information request (1.19) is kept, never deleted; were one deleted, no one would see it. A delete added later joins the record types."),
         new("ReleaseCopy", Kind.RemovedForEveryone, null, null, null,
             "A release copy (1.19) is kept with its request, never deleted; were one deleted, no one would see it."),
+        new("CourtOrder", Kind.RemovedForEveryone, null, null, null,
+            "A court order is withdrawn or closed, never deleted (roadmap 1.20 and 3.3): no request sets the flag, and a row that carried it would be seen by nobody."),
         new("VictimPseudonym", Kind.RemovedForEveryone, null, null, null,
             "A victim's pseudonym (1.19) is kept so every release names them the same way, never deleted; were one deleted, no one would see it."),
         new("NibrsReportState", Kind.RemovedForEveryone, null, null, null,

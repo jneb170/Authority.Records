@@ -62,19 +62,20 @@ public sealed record CourtOrderMatterDto(
     string? StateTrackingNumber);
 
 /// <param name="Readable">
-/// False when the caller could not have put this record on the order (no read permission for its type, or the record
-/// out of their reach): the line is counted and its record, person and note are not shown (D8).
+/// False when the caller could not have put this record on the order (no read permission for its type, the record out
+/// of their reach, or a person named and no read of name records): the line is counted and nothing of it is shown
+/// (D8), so every other value but <paramref name="Id"/> and who added it is null or empty.
 /// </param>
-/// <param name="RecordId">Null on a line the caller cannot read.</param>
+/// <param name="RecordType">Null on a line the caller cannot read, like the record, the disposition, the person and the note.</param>
 /// <param name="RecordNumber">The record's number when it was put on the order; null for a case, which has none.</param>
 /// <param name="AllowedDispositions">What this order may do to this record, for the screen's choice.</param>
 public sealed record CourtOrderScopeLineDto(
     Guid Id,
     bool Readable,
-    string RecordType,
+    string? RecordType,
     Guid? RecordId,
     long? RecordNumber,
-    string Disposition,
+    string? Disposition,
     Guid? PersonNameId,
     string? Note,
     bool? RetainClosed,
@@ -89,7 +90,8 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// <param name="ScopeVersion">Sent back when confirming, so the confirmation names the scope that was read (D32).</param>
 /// <param name="CanBeConfirmedByCaller">
 /// False when the agency requires another user and the caller declared the scope complete, or when the scope holds a
-/// record the caller cannot open; the server refuses either way.
+/// record the caller cannot open; the server refuses either way. It does not say whether the caller holds
+/// <c>court-order.confirm</c>: a screen reads that from the session, as for every other action.
 /// </param>
 /// <param name="ProposedOutcome">A close without an effect that waits for a second person's confirmation (D6).</param>
 public sealed record CourtOrderDto(
@@ -264,7 +266,8 @@ public sealed class GetCourtOrderHandler(
             Step(order.ScopedAtUtc, order.ScopedByUserId), Step(order.ConfirmedAtUtc, order.ConfirmedByUserId),
             Step(order.ClosedAtUtc, order.ClosedByUserId), order.ClosedNote,
             order.ProposedOutcome, order.ProposedNote, Step(order.ProposedAtUtc, order.ProposedByUserId),
-            order.ProposedOutcome is not null && !(settings.RequiresAnotherUser && order.ProposedByUserId == callerId),
+            order.ProposedOutcome is not null && !(settings.RequiresAnotherUser && order.ProposedByUserId == callerId)
+                && readable.Count == order.ScopeLines.Count,
             order.Matters.OrderBy(m => m.ArrestOrConductOn).ThenBy(m => m.Description).Select(m => new CourtOrderMatterDto(
                 m.Id, m.Description, m.ArrestOrConductOn, m.OffenseOn, m.CaseNumber, m.ArrestingAgency, m.StateTrackingNumber)).ToList(),
             order.ScopeLines.OrderBy(l => l.AddedAtUtc).Select(l => readable.Contains(l.Id)
@@ -273,7 +276,7 @@ public sealed class GetCourtOrderHandler(
                     CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId))
                 : new CourtOrderScopeLineDto(
-                    l.Id, false, l.RecordType, null, null, l.Disposition, null, null, l.RetainClosed, [], l.AddedAtUtc,
+                    l.Id, false, null, null, null, null, null, null, null, [], l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId))).ToList(),
             order.ScopeVersion.ToString(),
             order.Status == CourtOrders.Scoped && !order.IsOnHold && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)

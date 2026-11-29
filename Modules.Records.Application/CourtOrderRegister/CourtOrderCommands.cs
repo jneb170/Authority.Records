@@ -293,25 +293,32 @@ internal static class CourtOrderRules
     {
         if (order.ScopeLines.FirstOrDefault(l => l.Id == lineId) is not { } line)
             return;
+        // The same test as the order page's (ReadableLinesAsync): a line that names a person is not one for a caller
+        // who cannot read name records, so what the page hides the caller cannot change or take out either.
+        if (line.PersonNameId is not null && !access.CanReadNames)
+            throw new InvalidOperationException("Record not found.");
         if (orGone && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken))
             return;
         await RecordNumberAsync(db, access, line.RecordType, line.RecordId, cancellationToken);
     }
 
     /// <summary>
-    /// True while the record a line names still has a row, deleted or not, in the caller's agency (a name record: in
-    /// the shared index). Asked only about a record already on an order the caller can read.
+    /// True while the record a line names still has a row in the caller's agency (a name record: in the shared index),
+    /// whether it is deleted and whether the caller may see it: the deleted-record and Visibility filters are both off
+    /// and the tenant and agency filters stay on. A record restricted from the caller (1.3) exists, so its line is not
+    /// theirs to take out. Only the fact is read, about a record already on an order the caller can read.
     /// </summary>
     private static Task<bool> RecordExistsAsync(
         IApplicationDbContext db, string recordType, Guid recordId, CancellationToken cancellationToken)
     {
         string[] softDelete = [QueryFilterNames.SoftDelete];
+        string[] hidden = [QueryFilterNames.SoftDelete, QueryFilterNames.Visibility];
         return recordType switch
         {
-            CourtOrders.ArrestRecord => db.Arrests.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
-            CourtOrders.CitationRecord => db.Citations.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
-            CourtOrders.IncidentRecord => db.Incidents.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
-            CourtOrders.CaseRecord => db.Cases.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.ArrestRecord => db.Arrests.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.CitationRecord => db.Citations.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.IncidentRecord => db.Incidents.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.CaseRecord => db.Cases.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
             CourtOrders.NameRecord => db.Names.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
             _ => Task.FromResult(false),
         };
@@ -822,6 +829,12 @@ public sealed class ConfirmCourtOrderCloseHandler(IApplicationDbContext db, ITen
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
+        // A withdrawal can end an order with records in its scope, with nothing done to them: as for the scope, the
+        // second person must be able to open what they let go.
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, db.Access, order, cancellationToken);
+        if (readable.Count != order.ScopeLines.Count)
+            throw new DomainException("court-order.scope.unreadable",
+                "This order's scope holds a record you cannot open, so you cannot confirm its close.");
         order.ConfirmClose(request.Outcome, tenant.GetUserId(), settings.RequiresAnotherUser, DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
     }

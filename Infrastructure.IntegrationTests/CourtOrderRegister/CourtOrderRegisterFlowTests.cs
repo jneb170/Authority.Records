@@ -350,19 +350,27 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Retain, null, "Paragraph 6 names the co-defendant.", true));
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Obliterate, nameId, "Shared report."));
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        var asClerk = await GetAsync(logged.Id);
+        var arrestLineId = asClerk.ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord).Id;
+        var incidentLineId = asClerk.ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord).Id;
 
-        // A second person who cannot read arrests sees that a line is there, and nothing of it.
+        // A second person who cannot read arrests sees that a line is there, and nothing of it: not even its type or
+        // what is to happen to the record (D8: counted, never shown).
         ActAs(Supervisor, AgencyA);
         ActWith(new HashSet<string>(Clerk.Except([Permissions.ArrestRead])));
         var order = await GetAsync(logged.Id);
         Assert.Equal(2, order.ScopeLines.Count);
-        var hidden = order.ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord);
-        Assert.False(hidden.Readable);
+        var hidden = Assert.Single(order.ScopeLines, l => !l.Readable);
+        Assert.Equal(arrestLineId, hidden.Id);
+        Assert.Null(hidden.RecordType);
         Assert.Null(hidden.RecordId);
         Assert.Null(hidden.RecordNumber);
+        Assert.Null(hidden.Disposition);
+        Assert.Null(hidden.RetainClosed);
         Assert.Null(hidden.Note);
         Assert.Empty(hidden.AllowedDispositions);
-        Assert.True(order.ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord).Readable);
+        Assert.True(order.ScopeLines.Single(l => l.Id == incidentLineId).Readable);
+        IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(hidden), [arrestId.ToString(), "Paragraph 6", CourtOrders.ArrestRecord]);
         IdentifierLeakAssert.NotInJson(System.Text.Json.JsonSerializer.Serialize(order.ScopeLines), [arrestId.ToString(), "Paragraph 6"]);
 
         // An approval names what it approves: they cannot confirm a scope they cannot read.
@@ -370,13 +378,38 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(order.ScopeVersion))));
         Assert.Equal("court-order.scope.unreadable", refused.Code);
 
-        // Without the name index's read, the person a line names is not shown either.
+        // Without the name index's read, a line that names a person is hidden whole, and what the page hides the
+        // caller can neither change nor take out, though they can read the incident itself.
         ActWith(new HashSet<string>(Clerk.Except([Permissions.NameRead])));
         var noNames = await GetAsync(logged.Id);
-        var incidentLine = noNames.ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord);
-        Assert.False(incidentLine.Readable);
+        var incidentLine = Assert.Single(noNames.ScopeLines, l => !l.Readable);
+        Assert.Equal(incidentLineId, incidentLine.Id);
         Assert.Null(incidentLine.PersonNameId);
         Assert.False(noNames.CanBeConfirmedByCaller);
+        var untouchable = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, incidentLineId, CourtOrders.Remove, null, "Adviser's instruction.", null)));
+        Assert.Equal("Record not found.", untouchable.Message);
+        untouchable = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RemoveCourtOrderScopeLineCommand(logged.Id, null, incidentLineId)));
+        Assert.Equal("Record not found.", untouchable.Message);
+        Assert.Equal(CourtOrders.Scoped, (await GetAsync(logged.Id)).Status);
+
+        // Nor may someone who cannot open a record in the scope confirm the order's withdrawal, which would end it
+        // with nothing done to that record.
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        await Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.Withdrawn, "Reversed on appeal."));
+        ActAs(Supervisor, AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.ArrestRead])));
+        var proposed = await GetAsync(logged.Id);
+        Assert.False(proposed.CloseCanBeConfirmedByCaller);
+        var unreadableClose = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.Withdrawn, Guid.Parse(proposed.Version))));
+        Assert.Equal("court-order.scope.unreadable", unreadableClose.Code);
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        await Send(new CancelCourtOrderCloseCommand(logged.Id, null));
+        ActAs(Supervisor, AgencyA);
 
         ActWith(Clerk);
         var full = await GetAsync(logged.Id);
@@ -407,8 +440,23 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             Send(new AddCourtOrderScopeLineCommand(other.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Seal)));
         Assert.Equal("Record not found.", refused.Message);
         var order = await GetAsync(logged.Id);
-        Assert.False(Assert.Single(order.ScopeLines).Readable);
+        var line = Assert.Single(order.ScopeLines);
+        Assert.False(line.Readable);
+        Assert.Null(line.RecordType);
         Assert.False(order.CanBeConfirmedByCaller);
+
+        // A record they may not see is not a record that is gone: its line is not theirs to take out or change, so a
+        // juvenile's report cannot drop out of a sealing order at the hands of the one clerk who cannot see it.
+        foreach (var act in new Func<Task>[]
+        {
+            () => Send(new RemoveCourtOrderScopeLineCommand(logged.Id, null, line.Id)),
+            () => Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, line.Id, CourtOrders.Exempt, null, "Not covered.", null)),
+        })
+        {
+            var kept = await Assert.ThrowsAsync<InvalidOperationException>(act);
+            Assert.Equal("Record not found.", kept.Message);
+        }
+        Assert.Single((await GetAsync(logged.Id)).ScopeLines);
 
         ActWith(Clerk);
         Assert.True(Assert.Single((await GetAsync(logged.Id)).ScopeLines).Readable);
