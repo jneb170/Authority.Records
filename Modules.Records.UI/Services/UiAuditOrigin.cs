@@ -131,11 +131,11 @@ public sealed class CircuitClientAddress
 /// Closes the circuit's scope in order when Blazor closes the circuit. Blazor awaits the circuit handlers' closing hooks
 /// before it disposes the circuit's scope, so this one:
 /// <list type="number">
-/// <item>marks the circuit closed (roadmap 1.4, CJIS AU-5): a page request still running then (a Home page whose tab was
-/// closed while it loaded) reads <see cref="IAuditOrigin.CallerLeft"/> as true if it fails, and <c>AuditBehavior</c>
-/// records it as cancelled rather than failed;</item>
 /// <item>refuses the circuit's new requests and waits for its running ones (<see cref="CircuitRequests"/>, roadmap 1.6D),
-/// so that Blazor does not dispose the records contexts they are reading through.</item>
+/// so that Blazor does not dispose the records contexts they are reading through;</item>
+/// <item>then marks the circuit closed (roadmap 1.4, CJIS AU-5): a page request still running after the wait reads
+/// <see cref="IAuditOrigin.CallerLeft"/> as true when the disposal makes it fail, and <c>AuditBehavior</c> records it as
+/// cancelled rather than failed. One that fails during the wait is recorded as it failed.</item>
 /// </list>
 /// </summary>
 public sealed class CircuitCloseHandler(
@@ -145,8 +145,11 @@ public sealed class CircuitCloseHandler(
 {
     public override async Task OnCircuitClosedAsync(Circuit closed, CancellationToken cancellationToken)
     {
+        // The wait first: nothing is disposed under a request while it lasts, so one that fails then has failed, and
+        // its row says so. Only a request still running after it has its caller leave under it.
+        var drained = await requests.CloseAsync(CircuitRequests.DrainTimeout);
         circuit.MarkClosed();
-        if (!await requests.CloseAsync(CircuitRequests.DrainTimeout))
+        if (!drained)
         {
             logger.LogWarning(
                 "A closed circuit still had {Count} request(s) running after {Timeout}; its scope is disposed under them.",

@@ -31,7 +31,7 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
     [Fact]
     public async Task A_request_running_when_its_circuit_closes_finishes_before_the_scope_is_disposed()
     {
-        var circuit = await OpenCircuitAsync();
+        var (circuit, _) = await OpenCircuitAsync();
         var held = new Gate();
         var request = circuit.ServiceProvider.GetRequiredService<ISender>().Send(new HoldRequest(held));
         await EnteredAsync(held, request);
@@ -48,7 +48,7 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
     [Fact]
     public async Task A_closed_circuit_refuses_its_new_requests_as_cancelled()
     {
-        var circuit = await OpenCircuitAsync();
+        var (circuit, _) = await OpenCircuitAsync();
         var sender = circuit.ServiceProvider.GetRequiredService<ISender>();
         await CloseLikeBlazorAsync(circuit).WaitAsync(Wait);
 
@@ -60,12 +60,13 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
     [Fact]
     public async Task A_request_sent_from_inside_a_running_one_still_runs_after_the_close()
     {
-        var circuit = await OpenCircuitAsync();
+        var (circuit, _) = await OpenCircuitAsync();
         var held = new Gate();
         var request = circuit.ServiceProvider.GetRequiredService<ISender>().Send(new HoldRequest(held, SendsPing: true));
         await EnteredAsync(held, request);
 
         var closing = CloseLikeBlazorAsync(circuit);
+        await ClosedAsync(circuit); // the ping is sent after the close, or the test proves nothing
         held.Release.SetResult();
 
         Assert.Equal(2, await request.WaitAsync(Wait));
@@ -73,10 +74,31 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
     }
 
     [Fact]
+    public async Task A_request_that_fails_while_its_closing_circuit_waits_is_audited_as_failed()
+    {
+        // Nothing is disposed under it during the wait, so its failure is its own, not its caller leaving.
+        var (circuit, userId) = await OpenCircuitAsync();
+        var held = new Gate();
+        var request = circuit.ServiceProvider.GetRequiredService<ISender>().Send(new HoldRequest(held, Throws: true));
+        await EnteredAsync(held, request);
+
+        var closing = CloseLikeBlazorAsync(circuit);
+        await ClosedAsync(circuit);
+        held.Release.SetResult();
+
+        await Assert.ThrowsAsync<TimeoutException>(() => request);
+        await closing.WaitAsync(Wait);
+        var row = Assert.Single(await host.AuditRowsForAsync(userId), r => r.RequestName == nameof(HoldRequest));
+        Assert.Equal(AuditOutcomes.Failed, row.Outcome);
+        Assert.DoesNotContain("CallerLeft", row.Payload);
+    }
+
+    [Fact]
     public async Task Requests_in_a_scope_that_never_closes_are_only_counted()
     {
         // A scope no circuit marked (a prerender, an API request, a background service's own), signed in all the same.
-        await using var scope = await OpenCircuitAsync(marked: false);
+        var (opened, _) = await OpenCircuitAsync(marked: false);
+        await using var scope = opened;
         var requests = scope.ServiceProvider.GetRequiredService<CircuitRequests>();
         var held = new Gate();
         var request = scope.ServiceProvider.GetRequiredService<ISender>().Send(new HoldRequest(held));
@@ -142,11 +164,20 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
             await request;
     }
 
+    /// <summary>Waits until the circuit's close has begun refusing new requests.</summary>
+    private static async Task ClosedAsync(AsyncServiceScope circuit)
+    {
+        var requests = circuit.ServiceProvider.GetRequiredService<CircuitRequests>();
+        using var timeout = new CancellationTokenSource(Wait);
+        while (!requests.Closed)
+            await Task.Delay(10, timeout.Token);
+    }
+
     /// <summary>
     /// A scope serving a Blazor circuit, as <c>Routes</c> marks one (unless <paramref name="marked"/> is false), with an
     /// officer signed in to it.
     /// </summary>
-    private async Task<AsyncServiceScope> OpenCircuitAsync(bool marked = true)
+    private async Task<(AsyncServiceScope Circuit, Guid UserId)> OpenCircuitAsync(bool marked = true)
     {
         var account = await host.CreateUserAsync(RoleNames.Officer);
         var circuit = host.Services.CreateAsyncScope();
@@ -157,7 +188,7 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
             .CreateAsync((await users.FindByIdAsync(account.UserId.ToString()))!);
         var authentication = (IHostEnvironmentAuthenticationStateProvider)circuit.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
         authentication.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
-        return circuit;
+        return (circuit, account.UserId);
     }
 
     /// <summary>
@@ -179,7 +210,7 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
 
     /// <summary>Holds until released, then reads through its records context (and, if asked, sends a ping).</summary>
     [Audited(AuditKind.View)]
-    public sealed record HoldRequest(Gate Gate, bool SendsPing = false) : IRequest<int>;
+    public sealed record HoldRequest(Gate Gate, bool SendsPing = false, bool Throws = false) : IRequest<int>;
 
     [Audited(AuditKind.View)]
     public sealed record PingRequest : IRequest<int>;
@@ -190,6 +221,8 @@ public sealed class CircuitRequestsTests(CircuitRequestsTests.Host host) : IClas
         {
             request.Gate.Entered.SetResult();
             await request.Gate.Release.Task;
+            if (request.Throws)
+                throw new TimeoutException("The database did not answer in time.");
             var read = await db.Database.SqlQueryRaw<int>("SELECT 1 AS \"Value\"").SingleAsync(cancellationToken);
             return request.SendsPing ? read + await sender.Send(new PingRequest(), cancellationToken) : read;
         }
