@@ -123,9 +123,38 @@ public sealed class DomainEventHandlerScopeTests
         Assert.All(IndependentOfTheScope.Values.Concat(AsksForDelivery.Values), reason => Assert.False(string.IsNullOrWhiteSpace(reason)));
     }
 
+    [Fact]
+    public void A_handler_of_a_wider_notification_type_counts_as_a_handler_of_domain_events()
+    {
+        // MediatR hands a domain event to a handler of a type the event can be cast to as well: such a handler must
+        // be listed like any other.
+        Assert.True(HandlesADomainEvent(typeof(HandlesEveryNotification)));
+        Assert.True(HandlesADomainEvent(typeof(HandlesEveryDomainEvent)));
+        Assert.False(HandlesADomainEvent(typeof(HandlesAnotherNotification)));
+    }
+
     private static bool HandlesADomainEvent(Type type) =>
         type.GetInterfaces().Any(i =>
             i.IsGenericType
             && i.GetGenericTypeDefinition() == typeof(INotificationHandler<>)
-            && typeof(IDomainEvent).IsAssignableFrom(i.GetGenericArguments()[0]));
+            && (typeof(IDomainEvent).IsAssignableFrom(i.GetGenericArguments()[0])
+                // A wider type (INotification itself): every domain event is one of those too.
+                || i.GetGenericArguments()[0].IsAssignableFrom(typeof(IDomainEvent))));
+
+    private sealed record AnotherNotification : INotification;
+
+    private sealed class HandlesEveryNotification : INotificationHandler<INotification>
+    {
+        public Task Handle(INotification notification, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class HandlesEveryDomainEvent : INotificationHandler<IDomainEvent>
+    {
+        public Task Handle(IDomainEvent notification, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class HandlesAnotherNotification : INotificationHandler<AnotherNotification>
+    {
+        public Task Handle(AnotherNotification notification, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 }

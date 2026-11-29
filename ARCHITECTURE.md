@@ -439,7 +439,7 @@ Central EF Core `DbContext` for all domain entities and read models. Key design 
   5. Calls `base.SaveChangesAsync` — commits entity changes, outbox messages and audit rows atomically
   6. Clears domain events from entities
   7. Calls `_domainEventDispatcher.DispatchAsync` — synchronous in-process dispatch for immediate projection consistency, one event at a time, with a token of its own, cancelled after `ApplicationMaintenanceOptions.ImmediateDispatchTimeout` (30 s per event), and never the caller's: the transaction has committed, so a caller that gives up now (a browser aborting its fetch, a proxy timeout) must not leave the read models behind the write. The dispatch still awaits its handlers: a handler ends early only where it observes that token (between database commands; on SQLite a command waiting on a locked database ends at the provider's command timeout), and a handler's own save starts a dispatch with a timeout of its own. When an event fails (a handler error, or its timeout), the failure is logged and that event and the ones after it are left to the outbox rather than dispatched out of order, since a later event's handler may read what the failed one should have written (see "Outbox + Synchronous Dual Dispatch")
-  8. Marks the outbox rows of the events it delivered as processed (`MarkDeliveredAsync`): one statement, on rows the outbox processor has not claimed, and never a failure of the save. The event the dispatch failed on and those after it, and an event one of whose handlers called `DomainEventDelivery.LeaveToOutbox()`, keep their rows unprocessed for the processor, and so does an event delivered in another jurisdiction's scope than its row names (see "Outbox + Synchronous Dual Dispatch")
+  8. Marks the outbox rows of the events it delivered as processed (`MarkDeliveredAsync`): one statement, on rows the outbox processor has not claimed, and never a failure of the save. The event the dispatch failed on and those after it, and an event one of whose handlers called `DomainEventDelivery.LeaveToOutbox()`, keep their rows unprocessed for the processor, and so does an event delivered in another jurisdiction's scope than its row names, and every event of a save made inside a transaction its caller opened (not committed yet, so its handlers could not see it) (see "Outbox + Synchronous Dual Dispatch")
 
 - **Every `DateTime` property has a kind, decided by its name** (`DateTimeKindConvention`, called from `OnModelCreating` of both contexts on every provider). A name ending in `Utc`, or one of `CreatedAt`, `ModifiedAt`, `OccurredOn` and `IncidentOccurredOn`, is a UTC instant and is read back as `DateTimeKind.Utc`. A name in the convention's `LocalNames` (agency wall-clock times such as `ArrestedAt`, and calendar dates such as `DateOfBirth`) is read back as `Unspecified`. Any other name stops the model from building, so a new timestamp has to be put in one group. PostgreSQL stores the two in different column types and refuses the wrong kind.
 - **Provider differences live in two methods.** The entity configurations are written for SQL Server. `ApplySqliteOverrides` restates what SQLite needs (application-assigned record numbers, no filtered `IncidentNum` index, `RowVersion` as a plain concurrency token), and `ApplyPostgresOverrides` what PostgreSQL needs (identity start values copied from the SQL Server seeds, index filters in PostgreSQL syntax from `PostgresIndexFilters`, the same `RowVersion` treatment as SQLite). PostgreSQL (`DefaultDatabaseProvider=Postgres`) is what the image runs since the cutover (1.6D PR 6) and is tested in CI on a real server: `PostgresDatabaseStartup`, called from `Program.cs`, waits for the server, then migrates both databases with the PostgreSQL migration sets (the only sets). SQLite, for the tests, builds its schema from the model (`EnsureCreated`); see `Documents/specs/1.6D-postgresql.md`.
@@ -776,11 +776,14 @@ User clicks "Add Arrest"
                   └─ _dbContext.SaveChangesAsync()
                       ├─ Writes OutboxMessage(ArrestCreatedDomainEvent / link events) to DB
                       ├─ base.SaveChangesAsync() — commits changes atomically per save call
-                      └─ _domainEventDispatcher.DispatchAsync(...)
-                          └─ Projection handlers update arrest and incident read models
+                      ├─ _domainEventDispatcher.DispatchAsync(...)
+                      │   └─ Projection handlers update arrest and incident read models
+                      └─ MarkDeliveredAsync(...) — marks the outbox rows of the delivered events processed
   └─ Nav.NavigateTo("/incidents/{record number}") — shows updated incident with new arrest
-  [5 seconds later] OutboxProcessor picks up OutboxMessage
-      └─ ArrestProjectionHandler.Handle(ArrestCreatedDomainEvent) — rewrites the row from the arrest as it stands (no change)
+  [within 5 seconds] OutboxProcessor's next pass finds nothing of this save to deliver
+      └─ Only an event the save did not finish (its dispatch failed, a handler left it to the outbox, or the process
+         stopped before the mark) is still unprocessed; ArrestProjectionHandler then rewrites the row from the arrest
+         as it stands
 ```
 
 ---

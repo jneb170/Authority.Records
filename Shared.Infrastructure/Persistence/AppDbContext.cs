@@ -499,9 +499,16 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// Without the mark the processor delivered every event a second time, minutes late under write load.
     /// <para>
     /// One statement, on rows nobody has claimed: a row the processor took in the meantime (it is delivering the
-    /// event, or has delivered or failed it) is left to the processor, and a claim the processor makes with the row
-    /// as it read it before the mark is refused by the new <c>RowVersion</c>. The mark never fails the save, whose
-    /// write has committed: if it cannot be written, the processor delivers the events again, which is harmless.
+    /// event, or has delivered it or failed it for good) is left to the processor, and a claim the processor makes
+    /// with the row as it read it before the mark is refused by the new <c>RowVersion</c>. A row the processor tried
+    /// and gave back for a retry is unclaimed, and is marked: this delivery finished what that attempt did not.
+    /// The mark never fails the save, whose write has committed: if it cannot be written, the processor delivers the
+    /// events again, which is harmless.
+    /// </para>
+    /// <para>
+    /// Nothing is marked for a save inside a transaction its caller opened. That save has not committed: its
+    /// handlers, each on a connection of its own, could not see what it wrote and left their rows alone without
+    /// failing, and the mark would commit with it. The processor delivers those events once the caller has committed.
     /// </para>
     /// </summary>
     private async Task MarkDeliveredAsync(IReadOnlyList<OutboxMessage> delivered)
@@ -512,6 +519,11 @@ public class AppDbContext : DbContext, IApplicationDbContext
         var ids = delivered.Select(message => message.Id).ToList();
         try
         {
+            // The caller's own transaction is still open: see above. (Asked in here, since a context disposed during
+            // the dispatch answers with an exception, and the mark never fails the save.)
+            if (Database.CurrentTransaction is not null)
+                return;
+
             var processedOnUtc = DateTime.UtcNow;
             var rowVersion = Guid.NewGuid().ToByteArray();
             // Not the caller's token: the events are delivered, and this only records that. A token of its own, as

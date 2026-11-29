@@ -268,6 +268,36 @@ public sealed class PostCommitCancellationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_save_inside_a_transaction_its_caller_opened_marks_nothing_and_the_outbox_delivers_its_events()
+    {
+        var incident = NewIncident("Saved inside the caller's transaction");
+
+        // The save has not committed when its events are dispatched, so handlers on connections of their own cannot
+        // see the incident and leave its row alone without failing. This dispatcher does the same: nothing, and no
+        // failure. (The real handlers cannot be used here: the test's contexts share one connection.)
+        var options = new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).Options;
+        await using (var db = new SqliteTestAppDbContext(
+                         options, new FixedTenant(_jurisdictionId, _agencyId, _userId), new Common.TestDomainEventDispatcher()))
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            db.Incidents.Add(incident);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
+        // Neither the created event nor the notice is marked delivered: nothing was delivered that could be seen.
+        Assert.False(await ReadModelExistsAsync(incident.Id));
+        var messages = await OutboxOfAsync(incident.Id);
+        Assert.Equal(2, messages.Count);
+        Assert.All(messages, m => Assert.Null(m.ProcessedOnUtc));
+
+        await RunOutboxPassAsync();
+
+        Assert.True(await ReadModelExistsAsync(incident.Id), "the outbox's pass delivers the events once the caller has committed");
+        Assert.All(await OutboxOfAsync(incident.Id), m => Assert.NotNull(m.ProcessedOnUtc));
+    }
+
+    [Fact]
     public async Task A_handler_that_hangs_is_given_up_on_at_the_dispatch_timeout_and_the_outbox_delivers_its_event()
     {
         var hanging = NewIncident("Its handler hangs once");

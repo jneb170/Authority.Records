@@ -470,7 +470,8 @@ between (1.25 PR 5).
 - **A row follows every version move.** With each save that gives a name, incident,
   arrest, citation, location or narrative a new version, `AppDbContext` writes a
   `RecordContentChangedDomainEvent<T>` to the outbox, and the record's projection writes
-  the row again on it (at commit, and on the outbox's delivery). Without it, a save that
+  the row again on it (at commit, or on the outbox's delivery when the commit's own did
+  not finish). Without it, a save that
   changes only what the record keeps in other tables (an incident's charges) would leave
   the row with the older version, and the next save from a fresh read would be refused.
   It is a notice from the persistence layer, not an aggregate's event: no audit row, not

@@ -226,7 +226,10 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         - Left unprocessed, for the processor: the event the dispatch failed on and every event after it in the save
           (they were not dispatched), every event of a save whose process stopped before the mark, and an event
           delivered in another jurisdiction's scope than its outbox row names (only events delivered in their row's
-          jurisdiction are marked; where the scope's tenant cannot be told, none is).
+          jurisdiction are marked; where the scope's tenant cannot be told, none is). Nothing is marked for a save
+          inside a transaction its caller opened (code review, 2026-11-29): no save with events is made in one today,
+          but such a save has not committed when its handlers run, on connections of their own, and the mark would
+          commit with it.
         - **A handler can leave its event to the outbox** (`DomainEventDelivery.LeaveToOutbox()`, a flag the dispatch
           hands down for each event). It is not a failure: the event's other handlers and the events after it run
           and are marked as usual. The NIBRS tracker calls it when an event names a record it cannot place in the
@@ -237,13 +240,20 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
           have marked the other agency's report, because the reads after them are agency-filtered too.) The
           tracker's first reads now come before its "nothing accepted" check, which in a request sees one agency's
           report rows only: one or two reads by id more for an agency with no accepted report.
+        - Known and older, not closed here (code review, 2026-11-29): a domain event's outbox row is stamped with
+          the saving scope's tenant, not its aggregate's own jurisdiction (a notice's row takes the record's own).
+          A save that raised events for a record of another jurisdiction than its scope's would be delivered in the
+          scope's jurisdiction by the save and by the processor alike, and projected by neither; the mark changes
+          nothing there. No production path saves events across tenants. Which jurisdiction an event's outbox row
+          and audit row carry is an audit-trail question, for its own change.
         - Tests. A delivered event is marked and not delivered again; the events before a failed one are marked and
           only the rest is delivered by the processor; an event a handler left is delivered again and the events
           after it are not (`PostCommitCancellationTests`). On both databases (`ProjectionReplayTests`): a delivered
           event is not delivered again (a row left behind on purpose stays behind after the processor's pass); a
           row the processor claimed during the save's delivery is left to it; a claim made with the row as it was
           before the mark is refused; a notice delivered in another jurisdiction's scope stays for the processor,
-          which brings the row up to date. The tracker (`NibrsReportStatusFlowTests`): both cross-agency cases, each
+          which brings the row up to date. A save inside its caller's transaction marks nothing, and the processor
+          delivers its events after the commit (`PostCommitCancellationTests`). The tracker (`NibrsReportStatusFlowTests`): both cross-agency cases, each
           proving the other agency's accepted report is marked changed once the processor delivers and that every
           report row is its own agency's; and an event of the request's own agency is tracked in the request and
           not delivered again.
