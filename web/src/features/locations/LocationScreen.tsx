@@ -121,10 +121,11 @@ function LocationEditor({
   // edits, the dirty state and the errors (toUpdateLocationRequest does the same for the save itself).
   useRefreshFromRead(form, defaults, { paused: saving });
   // The version the edits on screen began from (#278), sent with the save as expectedVersion: once the user has typed,
-  // a newer read no longer moves it, so a change someone else saved meanwhile is refused, not overwritten.
+  // a newer read no longer moves it, so a save over a change made meanwhile is refused, not written over it.
   const baseVersion = useEditBaseVersion(location.version, formState.isDirty);
-  // Someone else saved the record after this edit began (409 concurrency): what was typed stays on screen, read only,
-  // until the user asks for the newest version. Until then Modify is not offered: it would start from stale values.
+  // Someone saved the record after this edit began (409 concurrency; possibly this user in another tab, or a read taken
+  // a moment before its copy caught up): what was typed stays on screen, read only, until the user asks for the newest
+  // version. Until then Modify is not offered: it would start from stale values.
   const [outdated, setOutdated] = useState(false);
 
   // Renew the lock on input, as the Blazor page does on activity.
@@ -399,8 +400,8 @@ function LocationEditor({
             </Button>
           }
         >
-          Someone else saved this location after you started editing, so your changes were not saved. They stay below,
-          read only, for you to copy; the newest version replaces them.
+          Someone saved this location after you started editing, so your changes were not saved. They stay below, read
+          only, for you to copy; the newest version replaces them.
         </StatusMessage>
       )}
 
