@@ -61,12 +61,18 @@ public sealed record CourtOrderMatterDto(
     Guid Id, string Description, DateOnly? ArrestOrConductOn, DateOnly? OffenseOn, string? CaseNumber, string? ArrestingAgency,
     string? StateTrackingNumber);
 
+/// <param name="Readable">
+/// False when the caller could not have put this record on the order (no read permission for its type, or the record
+/// out of their reach): the line is counted and its record, person and note are not shown (D8).
+/// </param>
+/// <param name="RecordId">Null on a line the caller cannot read.</param>
 /// <param name="RecordNumber">The record's number when it was put on the order; null for a case, which has none.</param>
 /// <param name="AllowedDispositions">What this order may do to this record, for the screen's choice.</param>
 public sealed record CourtOrderScopeLineDto(
     Guid Id,
+    bool Readable,
     string RecordType,
-    Guid RecordId,
+    Guid? RecordId,
     long? RecordNumber,
     string Disposition,
     Guid? PersonNameId,
@@ -82,7 +88,8 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// <param name="Authority">The law the order rests on: the kind's, or the one the clerk typed for a generic kind.</param>
 /// <param name="ScopeVersion">Sent back when confirming, so the confirmation names the scope that was read (D32).</param>
 /// <param name="CanBeConfirmedByCaller">
-/// False when the agency requires another user and the caller declared the scope complete; the server refuses either way.
+/// False when the agency requires another user and the caller declared the scope complete, or when the scope holds a
+/// record the caller cannot open; the server refuses either way.
 /// </param>
 /// <param name="ProposedOutcome">A close without an effect that waits for a second person's confirmation (D6).</param>
 public sealed record CourtOrderDto(
@@ -245,6 +252,7 @@ public sealed class GetCourtOrderHandler(
             at is { } when && by is { } who ? new CourtOrderStepDto(when, who, names.GetValueOrDefault(who)) : null;
 
         var callerId = tenant.GetUserId();
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, db.Access, order, cancellationToken);
         return new CourtOrderDto(
             order.Id, order.DisplayNumber, order.KindCode, kind?.Label ?? order.KindCode, order.Effect,
             kind?.Authority ?? order.Authority, order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn,
@@ -259,12 +267,17 @@ public sealed class GetCourtOrderHandler(
             order.ProposedOutcome is not null && !(settings.RequiresAnotherUser && order.ProposedByUserId == callerId),
             order.Matters.OrderBy(m => m.ArrestOrConductOn).ThenBy(m => m.Description).Select(m => new CourtOrderMatterDto(
                 m.Id, m.Description, m.ArrestOrConductOn, m.OffenseOn, m.CaseNumber, m.ArrestingAgency, m.StateTrackingNumber)).ToList(),
-            order.ScopeLines.OrderBy(l => l.AddedAtUtc).Select(l => new CourtOrderScopeLineDto(
-                l.Id, l.RecordType, l.RecordId, l.RecordNumber, l.Disposition, l.PersonNameId, l.Note, l.RetainClosed,
-                CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,
-                names.GetValueOrDefault(l.AddedByUserId))).ToList(),
+            order.ScopeLines.OrderBy(l => l.AddedAtUtc).Select(l => readable.Contains(l.Id)
+                ? new CourtOrderScopeLineDto(
+                    l.Id, true, l.RecordType, l.RecordId, l.RecordNumber, l.Disposition, l.PersonNameId, l.Note, l.RetainClosed,
+                    CourtOrders.AllowedDispositions(order.Effect, l.RecordType, order.ReturnOnly), l.AddedAtUtc,
+                    names.GetValueOrDefault(l.AddedByUserId))
+                : new CourtOrderScopeLineDto(
+                    l.Id, false, l.RecordType, null, null, l.Disposition, null, null, l.RetainClosed, [], l.AddedAtUtc,
+                    names.GetValueOrDefault(l.AddedByUserId))).ToList(),
             order.ScopeVersion.ToString(),
-            order.Status == CourtOrders.Scoped && !order.IsOnHold && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId),
+            order.Status == CourtOrders.Scoped && !order.IsOnHold && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)
+                && readable.Count == order.ScopeLines.Count,
             order.ContentVersion.ToString());
     }
 }

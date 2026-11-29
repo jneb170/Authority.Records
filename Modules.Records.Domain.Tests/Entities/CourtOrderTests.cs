@@ -434,12 +434,45 @@ public sealed class CourtOrderTests
         order.RemoveMatter(matter);
         Assert.Equal("court-order.scope.stale", Code(() => order.Confirm(read, Supervisor, true, Now)));
 
-        // Once confirmed, a correction (the day the order became final is usually typed later) keeps the confirmation.
+        // The day the order became final is typed later, often after the scope was confirmed, and voids nothing.
         order.Confirm(order.ScopeVersion, Supervisor, true, Now);
         var confirmed = order.ScopeVersion;
-        order.Update(Details(), null, Today);
+        order.Update(Details(court: "County Court at Law No. 5") with { FinalOn = new DateOnly(2026, 11, 20) }, new DateOnly(2026, 12, 1), Today);
         Assert.Equal(CourtOrders.Confirmed, order.Status);
         Assert.Equal(confirmed, order.ScopeVersion);
+        Assert.Equal(Supervisor, order.ConfirmedByUserId);
+    }
+
+    [Fact]
+    public void Changing_who_or_what_a_confirmed_order_is_about_voids_the_confirmation()
+    {
+        foreach (var change in new Action<CourtOrder>[]
+        {
+            o => o.Update(Details() with { SubjectName = "Someone Else" }, null, Today),
+            o => o.Update(Details() with { SubjectDateOfBirth = new DateOnly(1991, 4, 12) }, null, Today),
+            o => o.Update(Details() with { CauseNumber = "CR-2025-99999" }, null, Today),
+            o => o.Update(Details(returnOnly: true), null, Today),
+            o => o.AddMatter(new CourtOrderMatterDetails("Criminal trespass", new DateOnly(2025, 3, 9), null, null, null, null), Today),
+            o => o.RemoveMatter(o.Matters.First().Id),
+        })
+        {
+            var order = Scoped();
+            order.Confirm(order.ScopeVersion, Supervisor, true, Now);
+            var confirmed = order.ScopeVersion;
+            order.ClearDomainEvents();
+
+            change(order);
+
+            Assert.Equal(CourtOrders.Scoped, order.Status); // still declared; it waits for its second person again
+            Assert.Null(order.ConfirmedByUserId);
+            Assert.Null(order.ConfirmedAtUtc);
+            Assert.NotNull(order.ScopedByUserId);
+            Assert.NotEqual(confirmed, order.ScopeVersion);
+            Assert.Contains(order.DomainEvents, e => e is CourtOrderStatusChangedDomainEvent { From: CourtOrders.Confirmed, To: CourtOrders.Scoped });
+            Assert.Equal("court-order.scope.stale", Code(() => order.Confirm(confirmed, Supervisor, true, Now)));
+            order.Confirm(order.ScopeVersion, Supervisor, true, Now);
+            Assert.Equal(CourtOrders.Confirmed, order.Status);
+        }
     }
 
     [Fact]

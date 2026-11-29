@@ -187,11 +187,12 @@ public sealed record CancelCourtOrderCloseCommand(Guid Id, Guid? ExpectedVersion
 
 /// <summary>
 /// A second person confirms the close they were shown (D6, D32). <paramref name="Outcome"/> is the outcome the confirmer
-/// read; a proposal that changed since is refused (<c>court-order.scope.stale</c>).
+/// read and <paramref name="Version"/> the order's version on the page that showed it, which is required: a proposal
+/// made again since (another reason, another proposer, corrected details) is refused, not confirmed unseen.
 /// </summary>
 [RequiresPermission(Permissions.CourtOrderConfirm)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
-public sealed record ConfirmCourtOrderCloseCommand(Guid Id, string Outcome) : IRequest;
+public sealed record ConfirmCourtOrderCloseCommand(Guid Id, string Outcome, Guid Version) : IRequest;
 
 /// <summary>The agency's court order settings, read through the settings catalog.</summary>
 public sealed record CourtOrderSettings(StateProfile State, string Confirmation, int TargetDays)
@@ -279,11 +280,75 @@ internal static class CourtOrderRules
     /// permission). Otherwise not found, as when adding it. A line that is not on the order is left to the order's own
     /// refusal.
     /// </summary>
+    /// <param name="orGone">
+    /// Taking a line out is also open when its record no longer exists at all (another order removed it, for one):
+    /// otherwise nobody could, and the order could only be withdrawn.
+    /// </param>
     public static async Task RequireLineRecordReadableAsync(
-        IApplicationDbContext db, RecordAccess access, CourtOrder order, Guid lineId, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, Guid lineId, CancellationToken cancellationToken,
+        bool orGone = false)
     {
-        if (order.ScopeLines.FirstOrDefault(l => l.Id == lineId) is { } line)
-            await RecordNumberAsync(db, access, line.RecordType, line.RecordId, cancellationToken);
+        if (order.ScopeLines.FirstOrDefault(l => l.Id == lineId) is not { } line)
+            return;
+        if (orGone && !await RecordExistsAsync(db, line.RecordType, line.RecordId, cancellationToken))
+            return;
+        await RecordNumberAsync(db, access, line.RecordType, line.RecordId, cancellationToken);
+    }
+
+    /// <summary>
+    /// True while the record a line names still has a row, deleted or not, in the caller's agency (a name record: in
+    /// the shared index). Asked only about a record already on an order the caller can read.
+    /// </summary>
+    private static Task<bool> RecordExistsAsync(
+        IApplicationDbContext db, string recordType, Guid recordId, CancellationToken cancellationToken)
+    {
+        string[] softDelete = [QueryFilterNames.SoftDelete];
+        return recordType switch
+        {
+            CourtOrders.ArrestRecord => db.Arrests.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.CitationRecord => db.Citations.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.IncidentRecord => db.Incidents.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.CaseRecord => db.Cases.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.NameRecord => db.Names.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
+            _ => Task.FromResult(false),
+        };
+    }
+
+    /// <summary>
+    /// The lines of <paramref name="order"/> whose record the caller could have put on it: the record type's read
+    /// permission and the record in reach, as <see cref="RecordNumberAsync"/> asks. The register's read permission
+    /// does not open the records an order names (D8: counted, never shown), so the order page hides the others and a
+    /// scope that holds one cannot be confirmed by that caller.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> ReadableLinesAsync(
+        IApplicationDbContext db, RecordAccess access, CourtOrder order, CancellationToken cancellationToken)
+    {
+        string[] softDelete = [QueryFilterNames.SoftDelete];
+        var readable = new HashSet<Guid>();
+        foreach (var group in order.ScopeLines.GroupBy(l => l.RecordType))
+        {
+            var ids = group.Select(l => l.RecordId).Distinct().ToList();
+            List<Guid> found = group.Key switch
+            {
+                CourtOrders.ArrestRecord => await db.Arrests.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                    .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                CourtOrders.CitationRecord => await db.Citations.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                    .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                CourtOrders.IncidentRecord => await db.Incidents.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                    .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                CourtOrders.CaseRecord when access.CanReadCases && access.AgencyId != Guid.Empty =>
+                    await db.Cases.AsNoTracking().IgnoreQueryFilters(softDelete)
+                        .Where(x => ids.Contains(x.Id) && x.AgencyId == access.AgencyId).Select(x => x.Id).ToListAsync(cancellationToken),
+                CourtOrders.NameRecord when access.CanReadNames =>
+                    await db.Names.AsNoTracking().IgnoreQueryFilters(softDelete)
+                        .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                _ => [],
+            };
+            var set = found.ToHashSet();
+            // A line that names a person is readable only by someone who can read name records.
+            readable.UnionWith(group.Where(l => set.Contains(l.RecordId) && (l.PersonNameId is null || access.CanReadNames)).Select(l => l.Id));
+        }
+        return readable;
     }
 
     /// <summary>The person a scope line names must be a name record the caller can read; otherwise not found.</summary>
@@ -475,6 +540,7 @@ public sealed class ConfirmCourtOrderCloseValidator : AbstractValidator<ConfirmC
         RuleFor(x => x.Id).NotEmpty();
         RuleFor(x => x.Outcome).Must(o => CourtOrders.ClosingOutcomes.Contains(o))
             .WithMessage($"Use one of: {string.Join(", ", CourtOrders.ClosingOutcomes)}.");
+        RuleFor(x => x.Version).NotEmpty();
     }
 }
 
@@ -642,7 +708,7 @@ public sealed class RemoveCourtOrderScopeLineHandler(IApplicationDbContext db, I
         CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
-        await CourtOrderRules.RequireLineRecordReadableAsync(db, db.Access, order, request.LineId, cancellationToken);
+        await CourtOrderRules.RequireLineRecordReadableAsync(db, db.Access, order, request.LineId, cancellationToken, orGone: true);
         order.RemoveScopeLine(request.LineId);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -682,6 +748,11 @@ public sealed class ConfirmCourtOrderScopeHandler(IApplicationDbContext db, ITen
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
+        // An approval names what it approves: a scope with a record the confirmer cannot open is not theirs to confirm.
+        var readable = await CourtOrderRules.ReadableLinesAsync(db, db.Access, order, cancellationToken);
+        if (readable.Count != order.ScopeLines.Count)
+            throw new DomainException("court-order.scope.unreadable",
+                "This order's scope holds a record you cannot open, so you cannot confirm it.");
         order.Confirm(request.ScopeVersion, tenant.GetUserId(), settings.RequiresAnotherUser, DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -746,6 +817,7 @@ public sealed class ConfirmCourtOrderCloseHandler(IApplicationDbContext db, ITen
     {
         var agencyId = CourtOrderRules.RequireAgency(tenant);
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
+        order.EnsureVersion(request.Version);
         var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
         order.ConfirmClose(request.Outcome, tenant.GetUserId(), settings.RequiresAnotherUser, DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);

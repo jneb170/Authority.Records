@@ -112,7 +112,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => LogAsync());
         ActWith(new HashSet<string>(Clerk.Except([Permissions.CourtOrderConfirm])));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.NewGuid())));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.NoRecords)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.NoRecords, Guid.NewGuid())));
 
         // By default only the Records role holds them: not the administrator, command staff or a patrol supervisor.
         string[] courtOrder = [Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut];
@@ -299,15 +299,27 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         Assert.Equal(CourtOrders.Received, proposed.Status);
         Assert.Equal(CourtOrders.NoRecords, proposed.ProposedOutcome);
         Assert.False(proposed.CloseCanBeConfirmedByCaller);
-        var own = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.NoRecords)));
+        var read = Guid.Parse(proposed.Version);
+        var own = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.NoRecords, read)));
         Assert.Equal("court-order.second-person", own.Code);
         Assert.Single((await Send(new GetCourtOrdersQuery())).Items); // still in the queue
 
         ActAs(Supervisor, AgencyA);
         // The confirmer names the outcome they were shown.
-        var other = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.Withdrawn)));
+        var other = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.Withdrawn, read)));
         Assert.Equal("court-order.scope.stale", other.Code);
-        await Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.NoRecords));
+
+        // And the page that showed it: a proposal taken back and made again, with another reason, is not the one they read.
+        ActAs(UserA, AgencyA);
+        await Send(new CancelCourtOrderCloseCommand(logged.Id, null));
+        await Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.NoRecords, "Did not look."));
+        ActAs(Supervisor, AgencyA);
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.NoRecords, read)));
+        Assert.Equal(CourtOrders.Received, (await GetAsync(logged.Id)).Status);
+        var validation = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.NoRecords, Guid.Empty)));
+        Assert.Contains(validation.Errors, e => e.PropertyName == nameof(ConfirmCourtOrderCloseCommand.Version));
+        await Send(new ConfirmCourtOrderCloseCommand(logged.Id, CourtOrders.NoRecords, Guid.Parse((await GetAsync(logged.Id)).Version)));
 
         var closed = await GetAsync(logged.Id);
         Assert.Equal(CourtOrders.NoRecords, closed.Status);

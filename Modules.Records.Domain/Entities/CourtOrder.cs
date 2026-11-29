@@ -189,8 +189,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     public bool IsOnHold => HoldReason is not null;
 
     /// <summary>
-    /// Changes with every change to the scope, and with a correction to the order's details or matters while the scope
-    /// waits for its second person; a confirmation names the version it confirms (D32).
+    /// Changes with every change to the scope, and with a correction to what the order says (who, which court and
+    /// cause, its matters) once the scope is declared; a confirmation names the version it confirms (D32).
     /// </summary>
     public Guid ScopeVersion { get; private set; }
 
@@ -283,12 +283,14 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         if (details.ReturnOnly && _scopeLines.Any(l => l.Disposition == CourtOrders.Obliterate))
             throw new DomainException("court-order.disposition",
                 "A record on this order is to be obliterated, which a return-only order does not allow. Change that line first.");
+        var before = WhatTheOrderSays();
         ApplyDetails(kind, details, ReceivedFrom, today);
         HearingOn = hearingOn;
         ClearProposedClose();
-        WhatTheOrderSaysChanged();
         MarkContentChanged();
         AddDomainEvent(Changed("details corrected"));
+        if (before != WhatTheOrderSays())
+            WhatTheOrderSaysChanged();
     }
 
     /// <summary>
@@ -354,9 +356,9 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         EnsureBeforeCarryOut();
         var matter = AddMatterCore(details, today);
         ClearProposedClose();
-        WhatTheOrderSaysChanged();
         MarkContentChanged();
         AddDomainEvent(Changed("matter added"));
+        WhatTheOrderSaysChanged();
         return matter.Id;
     }
 
@@ -367,9 +369,9 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             ?? throw new DomainException("court-order.matter", "That matter is not on this order.");
         _matters.Remove(matter);
         ClearProposedClose();
-        WhatTheOrderSaysChanged();
         MarkContentChanged();
         AddDomainEvent(Changed("matter removed"));
+        WhatTheOrderSaysChanged();
     }
 
     /// <summary>
@@ -738,15 +740,30 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     }
 
     /// <summary>
-    /// A scope waiting for its second person is judged against what the order says (who, which court, which matters),
-    /// so a correction to that makes the version they read stale and they read the order again (D32). The status
-    /// stays: the scope itself did not change. A confirmed scope keeps its confirmation, because the day an order
-    /// became final is usually typed after it; that correction is in the audit trail.
+    /// What a scope is judged against: who the order is about, which court and cause, the law it cites and whether it
+    /// is return-only. The day it became final and a hearing date are not part of it: they are typed later and change
+    /// nothing about which records the order reaches.
+    /// </summary>
+    private (string?, string?, string?, DateOnly?, string, DateOnly?, string?, bool) WhatTheOrderSays() =>
+        (Court, CauseNumber, County, SignedOn, SubjectName, SubjectDateOfBirth, Authority, ReturnOnly);
+
+    /// <summary>
+    /// The second person confirms a scope against what the order says, so a correction to that, or to its matters,
+    /// makes the version they read stale (D32). A scope still waiting stays declared and is read again; a scope
+    /// already confirmed loses its confirmation and waits for it again, so nothing is carried out on a confirmation
+    /// given for another person or another case.
     /// </summary>
     private void WhatTheOrderSaysChanged()
     {
-        if (Status == CourtOrders.Scoped)
-            ScopeVersion = Guid.NewGuid();
+        if (Status is not (CourtOrders.Scoped or CourtOrders.Confirmed))
+            return;
+        ScopeVersion = Guid.NewGuid();
+        if (Status != CourtOrders.Confirmed)
+            return;
+        ConfirmedAtUtc = null;
+        ConfirmedByUserId = null;
+        Status = CourtOrders.Scoped;
+        AddDomainEvent(new CourtOrderStatusChangedDomainEvent(Id, Year, Number, CourtOrders.Confirmed, Status));
     }
 
     private void ClearScopeSteps()
