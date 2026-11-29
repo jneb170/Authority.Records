@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using System.Text.RegularExpressions;
 
 namespace Modules.Records.UI.Tests.Account;
@@ -26,17 +27,62 @@ public sealed partial class UserRoleWriteCoverageTests
     [Fact]
     public void Only_user_administration_and_seeding_add_roles_to_users()
     {
-        var root = FindSolutionRoot();
-        var offenders = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !IsBuildOutput(path) && !IsTooling(root, path) && !IsTestProject(root, path))
-            .Select(path => (Path: Relative(root, path), Text: File.ReadAllText(path)))
-            .Where(file => RoleWrite().IsMatch(file.Text) && !Allowed.ContainsKey(file.Path))
-            .Select(file => file.Path)
-            .ToList();
+        var offenders = RoleWritingFiles(FindSolutionRoot()).Where(path => !Allowed.ContainsKey(path)).ToList();
 
         Assert.True(offenders.Count == 0,
             "These files add Identity roles to users outside user administration, so they skip D27 and D37 "
             + "(UserRoleAssignmentRule): " + string.Join(", ", offenders));
+    }
+
+    [Fact]
+    public void The_scan_finds_every_allowed_role_write_in_the_product()
+    {
+        // The scan's exclusions must never hide product code: each allowed file adds roles, so the scan must find it.
+        var found = RoleWritingFiles(FindSolutionRoot());
+        Assert.All(Allowed.Keys, path => Assert.Contains(path, found));
+    }
+
+    [Fact]
+    public void The_scan_skips_agent_worktrees_build_output_and_tests_and_nothing_else()
+    {
+        // Under a folder named bin: only bin folders below the root are build output.
+        var parent = Path.Combine(Path.GetTempPath(), "role-write-scan-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(parent, "bin", "Authority.Records");
+        string[] scanned =
+        [
+            "Modules.Records.UI/Services/NewEntryPoint.cs",
+            "Shared.Infrastructure/Identity/NewImport.cs",
+            ".claude/skills/some-skill/Example.cs",
+            ".claude/worktrees-notes/Note.cs",
+            ".github/scripts/Tool.cs",
+            "Modules.Records.UI/.claude/worktrees/Nested.cs",
+        ];
+        string[] skipped =
+        [
+            ".claude/worktrees/agent-1/Modules.Records.UI/Services/UserManagementService.cs",
+            ".claude/worktrees/agent-1/Modules.Records.UI/Services/NewEntryPoint.cs",
+            "Modules.Records.UI/bin/Release/Generated.cs",
+            "Modules.Records.UI/obj/Release/Generated.cs",
+            "web/node_modules/package/Tool.cs",
+            "Modules.Records.UI.Tests/Account/Fixture.cs",
+            "Infrastructure.IntegrationTests/Identity/Fixture.cs",
+        ];
+        try
+        {
+            foreach (var path in scanned.Concat(skipped))
+            {
+                var full = Path.Combine(root, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                File.WriteAllText(full, "await users.AddToRoleAsync(user, \"Administrator\");");
+            }
+            File.WriteAllText(Path.Combine(root, "Modules.Records.UI/Services/NoRoleWrite.cs"), "await users.UpdateAsync(user);");
+
+            Assert.Equal(scanned.Order(StringComparer.Ordinal), RoleWritingFiles(root).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(parent, recursive: true);
+        }
     }
 
     [Fact]
@@ -55,17 +101,42 @@ public sealed partial class UserRoleWriteCoverageTests
     [GeneratedRegex(@"\bAddToRoles?Async\s*\(")]
     private static partial Regex RoleWrite();
 
-    private static bool IsBuildOutput(string path) =>
-        path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-        || path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-        || path.Contains($"{Path.DirectorySeparatorChar}node_modules{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
+    /// <summary>The files under <paramref name="root"/>, relative to it, that add Identity roles to users.</summary>
+    private static List<string> RoleWritingFiles(string root)
+    {
+        // The same walk as Directory.EnumerateFiles(root, "*.cs", AllDirectories), except that it never enters an agent's
+        // worktree, so a worktree removed while the scan runs cannot break it.
+        var files = new FileSystemEnumerable<string>(root, (ref FileSystemEntry entry) => entry.ToFullPath(), EnumerationOptions)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && entry.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) =>
+                !IsAgentWorktree(Relative(root, entry.ToFullPath()) + "/"),
+        };
+        return files
+            .Select(path => Relative(root, path))
+            .Where(path => !IsBuildOutput(path) && !IsAgentWorktree(path) && !IsTestProject(path))
+            .Where(path => RoleWrite().IsMatch(File.ReadAllText(Path.Combine(root, path))))
+            .ToList();
+    }
 
-    // A hidden folder at the root (.claude, .git, .github) holds tooling, not the product: an agent's worktree under
-    // .claude/worktrees is a second copy of the code, and would read as role writes outside user administration (QA).
-    private static bool IsTooling(string root, string path) => Relative(root, path).StartsWith('.');
+    private static readonly EnumerationOptions EnumerationOptions = new()
+    {
+        RecurseSubdirectories = true,
+        AttributesToSkip = 0, // hidden folders such as .claude and .github are scanned
+    };
 
-    private static bool IsTestProject(string root, string path) =>
-        Relative(root, path).Split('/')[0] is var project
+    // Judged on the path below the root, so a checkout that itself sits under a folder named bin or obj is still scanned.
+    private static bool IsBuildOutput(string relative) =>
+        relative.Split('/')[..^1].Any(folder => folder is "bin" or "obj" or "node_modules");
+
+    // An agent's worktree (Claude Code's independent review) is a second copy of the repository: scanning it would report
+    // that copy's allowed files as role writes outside user administration. The rest of .claude, and every other hidden
+    // folder, is still scanned.
+    private static bool IsAgentWorktree(string relative) => relative.StartsWith(".claude/worktrees/", StringComparison.Ordinal);
+
+    private static bool IsTestProject(string relative) =>
+        relative.Split('/')[0] is var project
         && (project.EndsWith(".Tests", StringComparison.Ordinal) || project.EndsWith("IntegrationTests", StringComparison.Ordinal));
 
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');

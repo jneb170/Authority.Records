@@ -20,6 +20,8 @@ and this PR implements the plan except as noted:
   conventions every session needs, and the "Sprint paused" section goes when the sprint closes.
 - **Not in this PR:** D1 and D3, rated Opus `xhigh` (step 3 and step 10), for a session at that effort.
   B7–B9 are conductor practice and need no code.
+- **Done later:** D1, in its own PR: the role-write guard skips only `.claude/worktrees/` (it had skipped
+  every hidden folder at the root), and tests prove it still finds the product's role writes.
 
 **What changed in the brief.** The live demo no longer has to be up and current at all times:
 nobody is relying on it right now. So `master` still has to build and pass its tests, but a
