@@ -433,8 +433,10 @@ public sealed class RebuildReadModelsHandler
             catch (NameMatchKeysUnsettledException ex)
             {
                 // Only the sync's own "the name keeps moving" lets the rebuild go on to the next name. Any other
-                // failure (the database out of reach) is not about this name, and ends the rebuild here as it would
-                // anywhere else.
+                // failure is not about this name and ends the rebuild, as it would anywhere else: a read that fails
+                // (the database out of reach) at once, a save that fails after the rounds SettleMatchKeysAsync gives
+                // it, since a save lost to another writer of the keys fails the same way.
+                // The sync that gave up may have written keys, so the scan is asked for; once too often at worst.
                 keysWrittenAgain = true;
                 (unsettled ??= []).Add(ex);
             }
@@ -491,13 +493,15 @@ public sealed class RebuildReadModelsHandler
             }
             catch (NameMatchKeysUnsettledException) when (round < MaxAddAttempts)
             {
-                // The name moved during every attempt of this round, each of which wrote its keys. Again, from the
-                // name as it stands now.
+                // The name moved during every attempt of this round, and an attempt that found other keys than the
+                // name's wrote them. Again, from the name as it stands now.
                 wrote = true;
             }
             catch (DbUpdateException) when (round < MaxAddAttempts)
             {
-                // Its last attempt lost to another writer of the set, and wrote nothing. Again.
+                // Its last attempt lost to another writer of the set and wrote nothing, but an earlier attempt of
+                // the round may have written. Again.
+                wrote = true;
             }
         }
     }

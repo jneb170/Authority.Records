@@ -1183,19 +1183,21 @@ public sealed class ProjectionReplayTests : IDisposable
     public async Task A_failure_that_is_not_a_name_being_saved_ends_the_rebuilds_last_step_at_once(string database)
     {
         Start(database);
-        var name = NewName("Rebuilt");
-        await SaveAsync(db => db.Names.Add(name));
+        // Two names, in the order the rebuild settles them (by id). Both are renamed while the rebuild adds the
+        // keys, so the rebuild looks at the keys of both again at the end.
+        var two = new[] { NewName("Rebuilt"), NewName("Rebuilt") }.OrderBy(n => n.Id.ToString(), StringComparer.Ordinal).ToArray();
+        await SaveAsync(db => db.Names.AddRange(two));
 
-        // The name is renamed while the rebuild adds the keys, so the rebuild looks at its keys again at the end.
-        // That read fails as it does when the database is out of reach. This is not a name that keeps moving: the
-        // rebuild does not run the sync again, nor go on to other names, and reports the failure as it is.
+        // The read of the first name's keys fails as it does when the database is out of reach. This is not a name
+        // that keeps moving: the rebuild does not run the sync again, nor go on to the second name, and reports the
+        // failure as it is.
         var readsAfterTheFailure = 0;
         _beforeReadModelWrite.Arm(
-            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>()
-                .Any(e => e.State == EntityState.Added && e.Entity.NameId == name.Id),
+            context => context.ChangeTracker.Entries<NameMatchKeyReadModel>().Any(e => e.State == EntityState.Added),
             async () =>
             {
-                await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Okafor"));
+                foreach (var name in two)
+                    await SaveAsync(async db => Rename(await db.Names.SingleAsync(n => n.Id == name.Id), "Okafor"));
                 _beforeReadModelRead.Arm(IsReadOfANamesKeys, () =>
                 {
                     _beforeReadModelRead.Arm(IsReadOfANamesKeys, () => { readsAfterTheFailure++; return Task.CompletedTask; });
