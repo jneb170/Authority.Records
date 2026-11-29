@@ -156,6 +156,9 @@ public sealed class ArresteeFlowTests : MasterIndexHarness
         var link = Assert.Single(report.Incidents);
         Assert.False(link.ReportAsArrestee);
         Assert.True(link.ReportsGroupA);
+        // The incident's page is addressed by its record number (/incidents/{n}).
+        await using (var numbers = CreateDb())
+            Assert.Equal(await numbers.Incidents.Where(i => i.Id == incidentId).Select(i => (long?)i.RecordNumber).SingleAsync(), link.IncidentRecordNumber);
 
         await using var db = CreateDb();
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "NibrsLinkReportingChanged");

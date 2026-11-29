@@ -44,6 +44,7 @@ public sealed record NibrsArrestRecordDto(NibrsArrestSourceKind Kind, Guid Id, s
 /// <param name="ReportsGroupA">The incident reports a Group A offense, so it can take the arrestee.</param>
 /// <param name="SequenceLabel">DE 40 on that incident, when this record is its arrestee.</param>
 /// <param name="MultipleArresteeIndicator">DE 44 on that incident, when this record is its arrestee.</param>
+/// <param name="IncidentRecordNumber">The number the incident's page is addressed by; shown with its id and number.</param>
 public sealed record NibrsLinkedIncidentDto(
     bool CanOpen,
     Guid? IncidentId,
@@ -51,7 +52,8 @@ public sealed record NibrsLinkedIncidentDto(
     bool ReportAsArrestee,
     bool ReportsGroupA,
     string? SequenceLabel,
-    string? MultipleArresteeIndicator);
+    string? MultipleArresteeIndicator,
+    long? IncidentRecordNumber = null);
 
 /// <summary>An arrest's or citation's NIBRS report (roadmap 1.2): its fields, suggestions, apprehension, how it is reported, and the findings.</summary>
 /// <param name="Suggestions">What the record suggests for blank fields (DE 43 from the arrest type, DE 45 candidates, descriptors).</param>
@@ -190,7 +192,7 @@ public static class NibrsArresteeViews
 
                 var canOpen = incident is not null;
                 return new NibrsLinkedIncidentDto(canOpen, canOpen ? l.IncidentId : null, canOpen ? incident!.IncidentNum : null,
-                    l.ReportAsArrestee, incident?.ReportsGroupA ?? false, sequence, indicator);
+                    l.ReportAsArrestee, incident?.ReportsGroupA ?? false, sequence, indicator, canOpen ? incident!.RecordNumber : null);
             })
             .ToList();
     }
