@@ -171,7 +171,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     (the narrative editor compares the text) or from the save's refusal, and "a newer read has landed" from the
     query's own count of reads (`dataUpdateCount`, as `NameScreen` does), never from a version that differs.
   - **A refusal over unchanged content keeps what was typed.** When the read after a 409 still holds the content the
-    edit began from (compared as the server stores it: a narrative's title trimmed), there is nothing newer to show:
+    edit began from (compared as the server stores it: a narrative's title trimmed), or content this screen's own
+    earlier save replaced (a copy not caught up with that save), there is nothing newer to show:
     keep the typed text, take the read's version, and say "not saved yet, save again" (the narrative editor), never
     "Show the newest version", which would throw the typed text away. The record's own read is a copy too, so it can
     lag as well; this only stops a list read earlier from being older still.
