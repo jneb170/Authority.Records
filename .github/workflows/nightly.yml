@@ -43,6 +43,9 @@ jobs:
     steps:
       - name: Compare master with the live demo
         id: compare
+        # DEMO_URL as a repository variable (this job has no environment, so a production-environment
+        # value is not visible here); without it, the public address. If /health cannot be read, the
+        # run treats master as moved and runs in full, which costs minutes but never skips a check.
         env:
           DEMO_BASE_URL: ${{ vars.DEMO_URL || 'https://authorityrecords.dev' }}
           MASTER_SHA: ${{ github.sha }}

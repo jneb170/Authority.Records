@@ -9,7 +9,8 @@
 #   scripts/test-postgres.sh --print                           # only start it and print the connection string
 #
 # Arguments go to `dotnet test` unchanged. Build first (CLAUDE.md, "Build and test commands").
-# For a local or cloud development machine only: never point it at a shared server.
+# For a local or cloud development machine only: never point it at a shared server. It leaves the
+# current user as a superuser of the local PostgreSQL, as CI's runner does.
 set -euo pipefail
 
 as_root() { if [[ "$(id -u)" == 0 ]]; then "$@"; else sudo "$@"; fi; }
@@ -17,7 +18,8 @@ as_postgres() { if [[ "$(id -u)" == 0 ]]; then runuser -u postgres -- "$@"; else
 
 if ! command -v pg_lsclusters >/dev/null 2>&1; then
   echo "Installing PostgreSQL (apt)…" >&2
-  as_root apt-get update -qq && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql >/dev/null
+  as_root apt-get update -qq && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql >/dev/null \
+    || { echo "Installing PostgreSQL failed." >&2; exit 1; }
 fi
 
 read -r PG_VER PG_NAME PG_PORT PG_STATUS _ < <(pg_lsclusters -h | head -n 1) \

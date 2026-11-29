@@ -5,18 +5,25 @@ Usage (in a workflow step, after a checkout with fetch-depth: 2):
 
     python3 scripts/ci/master-skip.py            # prints the reason; writes skip=true|false to $GITHUB_OUTPUT
 
-A merge whose tree equals the pull request head's tree (`HEAD^{tree}` = `HEAD^2^{tree}`) builds
-exactly what that head's PR run tested. Its tests are skipped only when every one of these holds
-(development efficiency plan, A5):
+A merge whose tree equals the pull request head's tree (`HEAD^{tree}` = `HEAD^2^{tree}`) contains
+what that head's PR run tested (the PR run tests GitHub's merge ref; with the trees equal, the two
+agree unless master's history was rewritten in between). Its tests are skipped only when every one
+of these holds (development efficiency plan, A5):
 
 1. HEAD is a two-parent merge and its tree equals HEAD^2's tree.
-2. On HEAD^2, the latest attempt of every check the master classification of HEAD^1..HEAD needs
-   concluded `success`. `skipped` does not count for a needed check: a draft run leaves Skipped
-   results on the same commit until the ready run registers, so a Skipped needed check may never
-   have run. A check the change does not need (path gating) may have any result.
-3. HEAD^1 is green: every one of the gated checks on it completed as `success` or `skipped`
-   (skipped there means its own run was a docs-only run or a skip by this rule, which is green by
-   the same reasoning). This keeps issue #120's guard: a red master is never built on silently.
+2. On HEAD^2, the latest attempt of every check that the files changed since HEAD^1 make
+   needed concluded `success`. `skipped` does not count for a needed check: a draft run leaves
+   Skipped results on the same commit until the ready run registers, so a Skipped needed check may
+   never have run. A check the change does not need may have any result: the files it covers are
+   the same as on HEAD^1, which (3) requires to be green. This is narrower than master's own rule
+   (every deployable push runs both stacks, issue #120) on purpose: that rule exists so a red stack
+   is never built on silently, and (3) gives the same guarantee for a merge that leaves the stack's
+   files untouched. The only cross-stack input is web/openapi/, which makes Build & Test needed.
+3. HEAD^1 is green: each gated check has registered on it, every check run on it has completed,
+   and each gated check concluded `success` or `skipped` (skipped there means its own run was a
+   docs-only run or a skip by this rule, green by the same reasoning). A gated check that has not
+   registered yet (its run is still going: gate jobs register only when their shards finish) counts
+   as not green, so a merge that lands while the previous one is still being tested runs in full.
 
 Anything else (a direct push, a squash merge, a stale head, a check still running, an API error)
 prints the reason and answers skip=false, so the full suite runs as before. The nightly run tests
@@ -33,8 +40,8 @@ import re
 import subprocess
 import sys
 
-# The gated checks and what makes each one needed, mirroring the PR classification in
-# .github/workflows/deploy.yml and .github/workflows/a11y.yml.
+# The gated checks and what makes each one needed, by the same path rules the PR runs in
+# .github/workflows/deploy.yml and .github/workflows/a11y.yml use.
 DOCS_RE = re.compile(
     r"^(\.claude/|\.agents/|\.github/copilot-instructions\.md$|"
     r"Documents/(specs/|frontend-prototypes/|TexasCitation/|[^/]+\.(csv|pdf)$))|\.md$"
@@ -106,10 +113,11 @@ def decide(repo: str) -> tuple[bool, str]:
             return False, f"'{name}' on the PR head {head[:8]} is {status}/{conclusion or '-'}, not success"
 
     on_parent = latest_checks(repo, first)
+    running = sorted(n for n, (status, _) in on_parent.items() if status != "completed")
+    if running:
+        return False, f"master's previous commit {first[:8]} is still being checked ({', '.join(running)})"
     for name in GATED:
-        if name not in on_parent:
-            continue
-        status, conclusion = on_parent[name]
+        status, conclusion = on_parent.get(name, ("missing", ""))
         if status != "completed" or conclusion not in ("success", "skipped"):
             return False, f"'{name}' on master's previous commit {first[:8]} is {status}/{conclusion or '-'}"
 

@@ -148,7 +148,7 @@ LinkedIn profile, with no warning and nobody watching. So the demo must work and
 presentable at every moment, even while the product is incomplete. This is a second rule
 for every item:
 
-- **`master` is always demo-ready.** The demo deploys from every merge to `master`.
+- **`master` is always demo-ready.** The demo deploys `master` nightly when it moved (or on demand).
   Unfinished features merge switched off for the demo agency (the "module switched off"
   setting from 1.3; until then, an `AgencyConfiguration` setting) and are switched on when
   presentable.
@@ -197,7 +197,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | ID | Feature | Tier | Effort | Value | Status |
 |---|---|---|---|---|---|
 | 0.x | Open defects: #134, #211 | 0 | S each | 4 | Two open: one step left on #134, #211 parked |
-| 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, hourly check and nightly reset done |
+| 0.1 | Always-on public demo: automatic rollback, uptime alerts, nightly reset, feature switches, landing page | 0 | M | 4 | In progress: health endpoint, automatic rollback, the visitor check after each deploy and reset, and the nightly reset done |
 | 1.1 | Supervisor report review and approval | 1 | M | 5 | In progress: incident review in the domain, application and API; screens next (`Documents/specs/1.1-report-approval.md`) |
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Partly in #181 and 1.2's first slices (clearance, arrestees and Group B back ends) |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | Permission catalogue; default roles editable per agency |
@@ -302,7 +302,7 @@ issue's latest status comment has the detail.
 
 ### 0.1 Always-on public demo
 
-Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback with a pre-deploy database snapshot, the post-deploy visitor check from GitHub, an hourly check that emails on failure, and a nightly reset to the seeded data (`.github/workflows/demo-reset.yml`). Still to do: the external uptime monitor (an owner setup step, in `Documents/aws-deployment-guide.md`), feature switches, landing page · Depends on: nothing to build; later stage with 1.6D (the reset moves to PostgreSQL)
+Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback with a pre-deploy database snapshot, the post-deploy visitor check from GitHub, and a nightly run (`.github/workflows/nightly.yml`) that deploys `master` when it moved and resets the demo to the seeded data (`.github/workflows/demo-reset.yml`), with a visitor check that emails on failure; the hourly check is now run on demand only (development efficiency plan, A7). Still to do: the external uptime monitor (an owner setup step, in `Documents/aws-deployment-guide.md`), feature switches, landing page · Depends on: nothing to build; later stage with 1.6D (the reset moves to PostgreSQL)
 
 Not an open defect, but placed in tier 0 because the demo is public now. See
 [Always demo-ready](#always-demo-ready).

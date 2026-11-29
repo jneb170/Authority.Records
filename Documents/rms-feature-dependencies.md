@@ -446,7 +446,7 @@ an item mostly touches:
 - **Merge the in-flight PRs first.** #180, #181 and #183 are the base of the Indices and
   NIBRS tracks. The gap #181 noted, that a name merge did not move NIBRS victims and
   offenders to the surviving name, is closed: merge and unmerge now move them.
-- **Master is always demo-ready.** The public demo deploys from every merge to `master`,
+- **Master is always demo-ready.** The public demo deploys `master` nightly when it moved (or on demand),
   and anyone may open it at any time. Unfinished features merge switched off for the demo
   agency and are switched on when presentable; migrations must keep the seeded demo data
   working. See "Always demo-ready" in the roadmap.

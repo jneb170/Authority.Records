@@ -16,7 +16,8 @@ name: Demo reset
 # master if master moved, so a reset and a deploy never collide. To stop the nightly reset
 # without editing a file, set the repository variable DEMO_RESET to "off", in any case (a
 # repository variable, not a production-environment one: the job condition is checked before
-# the environment's are loaded). A run started by hand from the Actions tab ignores it.
+# the environment's are loaded). A run started by hand from the Actions tab ignores it, and so
+# does a Nightly run started by hand (a called workflow sees the caller's event).
 #
 # Uses the same secrets as the deploy job (production environment). It has its own
 # concurrency group on purpose: GitHub keeps one pending run per group, so sharing the

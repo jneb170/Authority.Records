@@ -49,6 +49,7 @@ jobs:
       dotnet: ${{ steps.diff.outputs.dotnet }}
       web: ${{ steps.diff.outputs.web }}
       deploy: ${{ steps.diff.outputs.deploy }}
+      image: ${{ steps.diff.outputs.image }}
     steps:
       - uses: actions/checkout@v7
         if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'push'
@@ -159,6 +160,12 @@ jobs:
           fi
 
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+
+          # A merge no longer builds the image (the nightly run does), so a PR that changes how the
+          # image is built builds it here, without pushing, to catch a broken Dockerfile before merging.
+          if grep -qE '^(Dockerfile$|\.dockerignore$|deploy/|global\.json$|Directory\.(Build|Packages)\.props$|nuget\.config$|NuGet\.config$)' "$non_docs_file"; then
+            echo "image=true" >> "$GITHUB_OUTPUT"
+          fi
 
           # On pull requests, .NET tests read web/openapi/v1.json (OpenApiSnapshotTests), so only
           # non-openapi web/ files and unrelated workflow files skip Build & Test.
@@ -462,6 +469,24 @@ jobs:
   # Job 2 – Build the UI container image and push it to GHCR
   # (ghcr.io/<owner>/<repo>, tagged with the commit SHA and 'latest').
   # ─────────────────────────────────────────────
+  image-build:
+    name: Image build (no push)
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.image == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          build-args: |
+            SOURCE_REVISION=${{ github.sha }}
+          cache-from: type=gha
+
   publish-image:
     name: Publish Image
     runs-on: ubuntu-latest

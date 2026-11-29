@@ -142,7 +142,7 @@ jobs:
   publish:
     name: Publish demo app
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.run != 'false' || needs.changes.outputs.server == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.run != 'false' || needs.changes.outputs.server != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -196,7 +196,8 @@ jobs:
   smoke:
     name: PostgreSQL smoke
     needs: [changes, publish]
-    if: ${{ !cancelled() && needs.changes.outputs.server == 'true' && needs.publish.result == 'success' }}
+    # `!= 'false'`, not `== 'true'`: a failed Changes job leaves the output empty, and the smoke then runs.
+    if: ${{ !cancelled() && needs.changes.outputs.server != 'false' && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
