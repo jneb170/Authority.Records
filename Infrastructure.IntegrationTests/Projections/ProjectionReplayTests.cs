@@ -1510,6 +1510,71 @@ public sealed class ProjectionReplayTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Databases))]
+    public async Task A_link_or_photo_this_context_cannot_see_keeps_its_row(string database)
+    {
+        Start(database);
+        var incident = NewIncident("Another jurisdiction's");
+        var name = NewName("Another jurisdiction's");
+        var arrest = new ArrestFactory().Create(_jurisdictionId, _agencyId, name.Id, ArrestedAt, "AR-OTHER");
+        var citation = new Citation(_jurisdictionId, _agencyId, "Another jurisdiction's", IssuedAt, "CT-OTHER");
+        var narrative = new Narrative(_jurisdictionId, "Statement", "What the witness said.");
+        var photo = NewMugshot("front");
+        await SaveAsync(db =>
+        {
+            db.Incidents.Add(incident); db.Names.Add(name); db.Arrests.Add(arrest); db.Citations.Add(citation);
+            db.Narratives.Add(narrative); db.Mugshots.Add(photo);
+        });
+        var arrestLink = new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId);
+        var citationLink = new IncidentCitationLink(_jurisdictionId, incident.Id, citation.Id, _userId);
+        var narrativeLink = new NarrativeLink(_jurisdictionId, narrative.Id, NarrativeOwnerTypes.Incident, incident.Id, _userId, displayOrder: 0);
+        var photoLink = new MugshotLink(_jurisdictionId, photo.Id, MugshotOwnerTypes.Name, name.Id, _userId, isPrimary: true, displayOrder: 0);
+        await SaveAsync(db =>
+        {
+            db.IncidentArrestLinks.Add(arrestLink); db.IncidentCitationLinks.Add(citationLink);
+            db.NarrativeLinks.Add(narrativeLink); db.MugshotLinks.Add(photoLink);
+        });
+        Assert.Equal((true, true, true, true, true), await RowsAsync());
+
+        // The links, the photo and their rows belong to another jurisdiction from here on. This test's contexts stay in
+        // the first one, so they see none of the links or the photo, and all of the rows (read models are not filtered).
+        var other = Guid.NewGuid();
+        await SaveAsync(async db =>
+        {
+            await db.IncidentArrestLinks.Where(l => l.Id == arrestLink.Id).ExecuteUpdateAsync(set => set.SetProperty(l => l.JurisdictionId, other));
+            await db.IncidentCitationLinks.Where(l => l.Id == citationLink.Id).ExecuteUpdateAsync(set => set.SetProperty(l => l.JurisdictionId, other));
+            await db.NarrativeLinks.Where(l => l.Id == narrativeLink.Id).ExecuteUpdateAsync(set => set.SetProperty(l => l.JurisdictionId, other));
+            await db.MugshotLinks.Where(l => l.Id == photoLink.Id).ExecuteUpdateAsync(set => set.SetProperty(l => l.JurisdictionId, other));
+            await db.Mugshots.Where(m => m.Id == photo.Id).ExecuteUpdateAsync(set => set.SetProperty(m => m.JurisdictionId, other));
+            await db.IncidentArrestLinkReadModels.Where(r => r.Id == arrestLink.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.JurisdictionId, other));
+            await db.IncidentCitationLinkReadModels.Where(r => r.Id == citationLink.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.JurisdictionId, other));
+            await db.NarrativeLinkReadModels.Where(r => r.Id == narrativeLink.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.JurisdictionId, other));
+            await db.MugshotLinkReadModels.Where(r => r.Id == photoLink.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.JurisdictionId, other));
+            await db.MugshotReadModels.Where(r => r.Id == photo.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.JurisdictionId, other));
+        });
+        Assert.False(await ReadAsync(db => db.IncidentArrestLinks.AnyAsync(l => l.Id == arrestLink.Id)), "the link is out of this context's sight");
+
+        // An event of each, delivered to a context that cannot see what it names: not seeing a link is no evidence
+        // that it was removed, and its row is left alone.
+        await RedeliverAsync<ArrestLinkedToIncidentDomainEvent>(arrestLink.Id, nth: 0);
+        await RedeliverAsync<CitationLinkedToIncidentDomainEvent>(citationLink.Id, nth: 0);
+        await RedeliverAsync<NarrativeLinkedToOwnerDomainEvent>(narrativeLink.Id, nth: 0);
+        await RedeliverAsync<MugshotLinkedToOwnerDomainEvent>(photoLink.Id, nth: 0);
+        await RedeliverAsync<MugshotCreatedDomainEvent>(photo.Id, nth: 0);
+        Assert.Equal((true, true, true, true, true), await RowsAsync());
+
+        // Nor does this jurisdiction's rebuild touch them: it clears, and removes the rows of links gone, in its own.
+        await RebuildAsync();
+        Assert.Equal((true, true, true, true, true), await RowsAsync());
+
+        Task<(bool, bool, bool, bool, bool)> RowsAsync() => ReadAsync(async db => (
+            await db.IncidentArrestLinkReadModels.AnyAsync(r => r.Id == arrestLink.Id),
+            await db.IncidentCitationLinkReadModels.AnyAsync(r => r.Id == citationLink.Id),
+            await db.NarrativeLinkReadModels.AnyAsync(r => r.Id == narrativeLink.Id),
+            await db.MugshotLinkReadModels.AnyAsync(r => r.Id == photoLink.Id),
+            await db.MugshotReadModels.AnyAsync(r => r.Id == photo.Id)));
+    }
+
+    [Theory, MemberData(nameof(Databases))]
     public async Task The_rebuild_writes_the_same_link_and_photo_rows_as_the_projections(string database)
     {
         Start(database);

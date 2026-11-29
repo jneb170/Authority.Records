@@ -127,6 +127,13 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         (`MugshotPreviews.PrimaryLink`). These were the two cases "The fix" below says the re-check did not cover.
         The link rows' copy of the incident's number is filled from the incident itself; no list reads it (they take
         the number from the incident's own row).
+        Accepted cost: the second look of a name's or an arrest's sync reads its photo again (two queries, one of
+        them the owner's photo links) and an incident's counts its links again (two counts), on every event of those
+        records, lock steps included. A record whose links keep moving can use up the sync's three attempts; its event
+        is then left to the outbox, as for a record that keeps being saved.
+        Independent review (one round, nothing to change in the code): a test now pins that a link or photo this
+        context cannot see keeps its row, in the sync and in the rebuild (it fails when an unseen link counts as gone,
+        and when the rebuild's removal of rows is not limited to its jurisdiction).
   - Give the state-based ones without it the `Version` re-check: cases, property items, involvements and name match
     keys.
   - Bring (c) back, with a test that a delivered event is not delivered again and a failed one is.
