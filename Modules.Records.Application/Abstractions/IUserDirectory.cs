@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Abstractions;
 public interface IUserDirectory
 {
     /// <summary>
-    /// The agency's users, active and inactive, ordered by name. Temporary public-demo visitor accounts are left out.
+    /// The agency's users, active and inactive, ordered by name. Temporary public-demo visitor accounts and the shared demo sign-in account are left out.
     /// </summary>
     Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default);
 
