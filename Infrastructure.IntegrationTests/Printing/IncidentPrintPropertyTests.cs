@@ -183,4 +183,28 @@ public sealed class IncidentPrintPropertyTests : MasterIndexHarness
         Assert.DoesNotContain(Vin, printed);
         Assert.DoesNotContain("Accord", printed);
     }
+
+    [Fact]
+    public async Task An_agency_that_left_sections_out_prints_every_other_section_by_default_the_property_section_included()
+    {
+        // The agency's setting lists the sections it left out (#424, option 3), so the property section, which no stored
+        // value names, prints by default; a print that asks for sections still gets exactly those.
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync(number: "26-PRINTPROP5");
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, await ItemAsync(Laptop()), await Role("7"), null,
+            new ReportPropertyFactsInput { Quantity = 1, Value = 900 }));
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.IncidentPrintSectionsOff, "narratives,case"));
+            await db.SaveChangesAsync();
+        }
+
+        var byDefault = await Send(new PrintIncidentReportCommand(incident));
+        var asked = await Send(new PrintIncidentReportCommand(incident, Sections: [PrintSections.Narratives]));
+
+        Assert.Equal([PrintSections.Front, PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Links],
+            byDefault.Sections.Select(s => s.Code));
+        Assert.Single(PropertyTable(byDefault).Rows);
+        Assert.Equal([PrintSections.Front, PrintSections.Narratives], asked.Sections.Select(s => s.Code));
+    }
 }

@@ -567,16 +567,19 @@ public static class ConfigurationKeys
     public const string PrintInternalCopyLine = "Internal copy. Not a public release.";
 
     /// <summary>
-    /// The incident report sections ticked by default when printing: a comma-separated list of
-    /// <see cref="PrintSections.Incident"/> codes, or "none". Unset or invalid means all of them.
+    /// The incident report sections left unticked by default when printing: a comma-separated list of
+    /// <see cref="PrintSections.Incident"/> codes, or "none". Every other section is ticked, so a section added later is
+    /// ticked for every agency until it turns it off. Unset or invalid leaves none out. It replaced IncidentPrintSections,
+    /// which listed the sections kept, so a section added later never reached an agency that had saved its own list; the
+    /// PrintSectionsAsExclusions migration converted the stored lists.
     /// </summary>
-    public const string IncidentPrintSections = "IncidentPrintSections";
+    public const string IncidentPrintSectionsOff = "IncidentPrintSectionsOff";
 
-    /// <summary>As <see cref="IncidentPrintSections"/>, for the arrest report (<see cref="PrintSections.Arrest"/>).</summary>
-    public const string ArrestPrintSections = "ArrestPrintSections";
+    /// <summary>As <see cref="IncidentPrintSectionsOff"/>, for the arrest report (<see cref="PrintSections.Arrest"/>). It replaced ArrestPrintSections.</summary>
+    public const string ArrestPrintSectionsOff = "ArrestPrintSectionsOff";
 
-    /// <summary>As <see cref="IncidentPrintSections"/>, for the case report (<see cref="PrintSections.CaseReport"/>).</summary>
-    public const string CasePrintSections = "CasePrintSections";
+    /// <summary>As <see cref="IncidentPrintSectionsOff"/>, for the case report (<see cref="PrintSections.CaseReport"/>). It replaced CasePrintSections.</summary>
+    public const string CasePrintSectionsOff = "CasePrintSectionsOff";
 
     /// <summary>
     /// The most rows one CSV export may hold. A filter that matches more is refused, and the refusal logged; the

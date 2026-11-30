@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Transfer;
@@ -107,7 +108,8 @@ internal static partial class ConfigurationImportPlan
                 ?? PlanRoles(document.Roles ?? [], configuration, currentUser, plannedRoles));
         var rolesAfter = plannedRoles.Count == 0 ? roles : new ProjectedRoles(roles, plannedRoles);
 
-        var incoming = (document.Settings ?? []).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
+        var fileSettings = Upgraded(document.Settings);
+        var incoming = (fileSettings ?? []).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
         string? Incoming(string key) => incoming.TryGetValue(key, out var v) ? v : null;
 
         // The legal floors follow the state, so every value is checked against the state the agency will be in.
@@ -118,9 +120,9 @@ internal static partial class ConfigurationImportPlan
             state = StateProfile.FromConfigValue(SettingsCatalog.Get(ConfigurationKeys.AgencyState).Canonical(incomingState));
         var context = new SettingContext(state, agencyId, rolesAfter);
 
-        if (document.Settings is not null && chosen.Contains(ConfigurationSections.Settings))
+        if (fileSettings is not null && chosen.Contains(ConfigurationSections.Settings))
         {
-            foreach (var setting in document.Settings)
+            foreach (var setting in fileSettings)
                 rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser));
 
             // Stored but absent from the file: the file means the default.
@@ -137,7 +139,7 @@ internal static partial class ConfigurationImportPlan
         // against the new roles above, but a value the file leaves out (the default, after a reset) or the agency keeps
         // (settings not imported) is checked here.
         var takeover = SettingsCatalog.Get(ConfigurationKeys.LockTakeoverRoles);
-        var settingsChosen = document.Settings is not null && chosen.Contains(ConfigurationSections.Settings);
+        var settingsChosen = fileSettings is not null && chosen.Contains(ConfigurationSections.Settings);
         if (plannedRoles.Count > 0 && !(settingsChosen && incoming.ContainsKey(takeover.Key)))
         {
             var after = settingsChosen ? takeover.Default(state) : target.Effective(takeover.Key);
@@ -187,6 +189,24 @@ internal static partial class ConfigurationImportPlan
             plannedRoles.Select(r => new RoleChange(r.Key, r.Value)).ToList(),
             picklistChanges.Items,
             picklistChanges.Required);
+    }
+
+    /// <summary>
+    /// The file's settings, with each print-section list a file exported before they were stored as the sections left
+    /// out (<see cref="LegacyPrintSectionSettings"/>) converted to its new key, as the migration converted the stored
+    /// lists, unless the file also holds the new key (then the old key is refused as not a setting). A kept list the old
+    /// rules refused goes to the new key as it is, and the same rules refuse it there.
+    /// </summary>
+    private static IReadOnlyList<ExportedSetting>? Upgraded(IReadOnlyList<ExportedSetting>? settings)
+    {
+        if (settings is null)
+            return null;
+        var keys = settings.Select(s => s.Key).ToHashSet(StringComparer.Ordinal);
+        return settings
+            .Select(s => LegacyPrintSectionSettings.Find(s.Key) is { } legacy && !keys.Contains(legacy.NewKey)
+                ? new ExportedSetting(legacy.NewKey, LegacyPrintSectionSettings.LeftOut(legacy, s.Value) ?? s.Value)
+                : s)
+            .ToList();
     }
 
     /// <summary>One Skipped row for a section the caller may not change, or null when they may.</summary>

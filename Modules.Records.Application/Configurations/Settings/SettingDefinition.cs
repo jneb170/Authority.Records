@@ -76,6 +76,13 @@ public sealed record SettingDefinition
     /// <summary>For <see cref="SettingKind.Choice"/> and <see cref="SettingKind.ChoiceList"/>; for <see cref="SettingKind.Structured"/>, the codes it takes.</summary>
     public IReadOnlyList<SettingChoice> AllowedValues { get; init; } = [];
 
+    /// <summary>
+    /// For <see cref="SettingKind.ChoiceList"/>: the value lists the codes left out rather than those chosen, so a code
+    /// added in a later version is chosen for every agency until it leaves it out (the print sections). The settings
+    /// page still ticks the chosen codes: every allowed code the value does not list.
+    /// </summary>
+    public bool ListsLeftOut { get; init; }
+
     /// <summary>What an unset value means when it is not a value of its own, such as "The agency's name"; shown instead of "Not used".</summary>
     public string? UnsetMeans { get; init; }
 

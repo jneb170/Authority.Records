@@ -921,9 +921,9 @@ public static class SettingsCatalog
                 ? ConfigurationKeys.DefaultPrintMarking
                 : stored.Trim(),
         },
-        PrintSectionsSetting(ConfigurationKeys.IncidentPrintSections, "Incident report sections", PrintSections.Incident),
-        PrintSectionsSetting(ConfigurationKeys.ArrestPrintSections, "Arrest report sections", PrintSections.Arrest),
-        PrintSectionsSetting(ConfigurationKeys.CasePrintSections, "Case report sections", PrintSections.CaseReport),
+        PrintSectionsSetting(ConfigurationKeys.IncidentPrintSectionsOff, "Incident report sections", PrintSections.Incident),
+        PrintSectionsSetting(ConfigurationKeys.ArrestPrintSectionsOff, "Arrest report sections", PrintSections.Arrest),
+        PrintSectionsSetting(ConfigurationKeys.CasePrintSectionsOff, "Case report sections", PrintSections.CaseReport),
         new()
         {
             Key = ConfigurationKeys.ExportMaxRows,
@@ -1177,19 +1177,26 @@ public static class SettingsCatalog
         },
     ];
 
+    /// <summary>
+    /// A report's default sections, stored as the sections left out (<see cref="SettingDefinition.ListsLeftOut"/>), so a
+    /// section added later is ticked for every agency until it unticks it. The settings page ticks the sections that print.
+    /// </summary>
     private static SettingDefinition PrintSectionsSetting(string key, string title, IReadOnlyList<string> allowed) => new()
     {
         Key = key,
         Area = SettingAreas.PrintsAndExports,
         Title = title,
-        Description = "The sections ticked when someone opens the print. They can still tick or untick any section before printing.",
+        Description = "The sections ticked when someone opens the print. They can still tick or untick any section before printing. " +
+                      "Stored as the sections left out, so a section added in a later version is ticked until it is unticked here.",
         Kind = SettingKind.ChoiceList,
+        ListsLeftOut = true,
         AllowedValues = allowed.Select(c => new SettingChoice(c, PrintSections.Label(c))).ToList(),
-        DefaultFor = _ => string.Join(",", allowed),
+        DefaultFor = _ => PrintSections.None,
         ToCanonical = v => PrintSections.TryParse(v, allowed, out var codes, out _) ? JoinOrNone(codes, PrintSections.None) : v,
         Check = v => PrintSections.TryParse(v, allowed, out _, out var error) ? null : $"{key}: {error}",
-        // PrintSections.FromSetting: the parsed list, or every section when unset or invalid.
-        ResolveWith = (stored, _state) => JoinOrNone(PrintSections.FromSetting(stored, allowed), PrintSections.None),
+        // PrintSections.PrintedByDefault prints every section this value does not list: none left out when unset or invalid.
+        ResolveWith = (stored, _state) =>
+            JoinOrNone(allowed.Except(PrintSections.PrintedByDefault(stored, allowed), StringComparer.Ordinal), PrintSections.None),
     };
 
     private static SettingDefinition NumberFormat(string key, string title, string defaultFormat) => new()

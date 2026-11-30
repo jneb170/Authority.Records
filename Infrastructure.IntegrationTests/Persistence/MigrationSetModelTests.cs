@@ -62,6 +62,8 @@ public sealed class MigrationSetModelTests
     {
         // The audit row for each edited role that gains restricted.juvenile (roadmap 1.3, RestrictedJuvenileGrant).
         ["AddRecordRestrictions"] = "FROM \"AgencyRoles\"",
+        // The audit row for each stored print-section list moved to its key of sections left out (#424, PrintSectionsAsExclusionsStep).
+        ["PrintSectionsAsExclusions"] = "FROM \"AgencyConfigurations\"",
     };
 
     private static bool CopiesStoredRowsOnly(string migrationId, string sql) =>

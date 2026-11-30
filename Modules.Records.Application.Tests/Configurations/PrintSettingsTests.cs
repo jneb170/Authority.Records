@@ -33,16 +33,39 @@ public sealed class PrintSettingsTests
     }
 
     [Theory]
-    [InlineData(ConfigurationKeys.IncidentPrintSections, "persons,narratives", true)]
-    [InlineData(ConfigurationKeys.IncidentPrintSections, "none", true)]
-    [InlineData(ConfigurationKeys.IncidentPrintSections, "photo", false)]
-    [InlineData(ConfigurationKeys.ArrestPrintSections, "photo,charges", true)]
-    [InlineData(ConfigurationKeys.ArrestPrintSections, "case", false)]
-    [InlineData(ConfigurationKeys.CasePrintSections, "filings", true)]
-    [InlineData(ConfigurationKeys.CasePrintSections, "", false)]
+    [InlineData(ConfigurationKeys.IncidentPrintSectionsOff, "persons,narratives", true)]
+    [InlineData(ConfigurationKeys.IncidentPrintSectionsOff, "none", true)]
+    [InlineData(ConfigurationKeys.IncidentPrintSectionsOff, "property", true)]
+    [InlineData(ConfigurationKeys.IncidentPrintSectionsOff, "photo", false)]
+    [InlineData(ConfigurationKeys.ArrestPrintSectionsOff, "photo,charges", true)]
+    [InlineData(ConfigurationKeys.ArrestPrintSectionsOff, "case", false)]
+    [InlineData(ConfigurationKeys.CasePrintSectionsOff, "filings", true)]
+    [InlineData(ConfigurationKeys.CasePrintSectionsOff, "", false)]
     public void Section_settings_take_only_their_report_codes(string key, string value, bool valid)
     {
         Assert.Equal(valid, Valid(key, value));
+    }
+
+    [Theory]
+    [InlineData(ConfigurationKeys.IncidentPrintSectionsOff)]
+    [InlineData(ConfigurationKeys.ArrestPrintSectionsOff)]
+    [InlineData(ConfigurationKeys.CasePrintSectionsOff)]
+    public void Section_settings_store_the_sections_left_out_and_default_to_none(string key)
+    {
+        var definition = Modules.Records.Application.Configurations.Settings.SettingsCatalog.Get(key);
+        Assert.True(definition.ListsLeftOut);
+        Assert.Equal(PrintSections.None, definition.Default(StateProfile.Texas));
+        Assert.Equal(PrintSections.None, definition.Resolve(null, StateProfile.Texas));
+    }
+
+    [Fact]
+    public void The_old_keys_that_listed_the_sections_kept_are_no_longer_settings()
+    {
+        Assert.All(LegacyPrintSectionSettings.All, legacy =>
+        {
+            Assert.Null(Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(legacy.OldKey));
+            Assert.NotNull(Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(legacy.NewKey));
+        });
     }
 
     [Theory]
