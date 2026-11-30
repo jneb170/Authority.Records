@@ -167,7 +167,9 @@ public class LoginModel : PageModel
     internal static string DemoLandingUrl(string? returnUrl, IUrlHelper url)
     {
         var siteRoot = url.Content("~/");
-        var asked = !string.IsNullOrEmpty(returnUrl) && returnUrl != "/" && returnUrl != "~/" && returnUrl != siteRoot;
+        // The root with only a query or fragment (a shared link such as /?utm_source=x) names no page either.
+        var path = returnUrl?.Split('?', '#')[0];
+        var asked = !string.IsNullOrEmpty(path) && path != "/" && path != "~/" && path != siteRoot;
         return asked && url.IsLocalUrl(returnUrl) ? returnUrl! : url.Content("~" + WebAppEndpoints.BasePath + "/");
     }
 

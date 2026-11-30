@@ -65,6 +65,19 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
     }
 
     [Theory]
+    [InlineData("/?utm_source=newsletter")] // the site root with only a query names no page either
+    [InlineData("/#top")]
+    public async Task A_demo_sign_in_from_the_bare_address_with_a_query_lands_on_the_React_app(string returnUrl)
+    {
+        using var client = host.NewClient();
+
+        var response = await ClickDemoAsync(client, $"/account/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+    }
+
+    [Theory]
     [InlineData("https://evil.example/incidents")]
     [InlineData("//evil.example/incidents")]
     [InlineData("/\\evil.example/incidents")]
