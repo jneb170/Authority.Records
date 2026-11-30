@@ -78,14 +78,21 @@ export interface IncidentPropertySectionProps {
   settings: AgencySettings;
   /** The section's heading id, for the incident page's card (aria-labelledby). */
   headingId: string;
+  /** Whether the Add form holds input: Submit for review waits for it, so the report never freezes without it. */
+  onDraft?: ((hasInput: boolean) => void) | undefined;
 }
 
-export function IncidentPropertySection({ incident, settings, headingId }: IncidentPropertySectionProps) {
+export function IncidentPropertySection({ incident, settings, headingId, onDraft }: IncidentPropertySectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data: entries, error } = useQuery(incidentPropertyQuery(incident.id));
   const rules = incidentPropertyRules(incident, user);
   const [adding, setAdding] = useState(false);
+  const [addHasInput, setAddHasInput] = useState(false);
+  useEffect(() => {
+    onDraft?.(addHasInput);
+    return () => onDraft?.(false);
+  }, [addHasInput, onDraft]);
   const [done, setDone] = useState<{ kind: 'success' | 'info'; text: string }>();
   const addButton = useRef<HTMLButtonElement>(null);
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
@@ -141,6 +148,7 @@ export function IncidentPropertySection({ incident, settings, headingId }: Incid
       {rules.canLink &&
         (adding ? (
           <LinkForm
+            onHasInput={setAddHasInput}
             incidentId={incident.id}
             settings={settings}
             recoveredOnly={rules.recoveredOnly}
@@ -812,6 +820,7 @@ interface LinkContext {
 
 /** Put an item on the report: the item, its role and date, and the report's facts. */
 function LinkForm({
+  onHasInput,
   incidentId,
   settings,
   recoveredOnly,
@@ -820,6 +829,7 @@ function LinkForm({
   onCancel,
   onLinked,
 }: {
+  onHasInput: (hasInput: boolean) => void;
   incidentId: string;
   settings: AgencySettings;
   recoveredOnly: boolean;
@@ -845,6 +855,11 @@ function LinkForm({
     defaultValues: { ...emptyFacts(), roleId: '', involvedOn: '' },
   });
   const { control, handleSubmit, formState } = form;
+  const hasInput = Boolean(item) || formState.isDirty;
+  useEffect(() => {
+    onHasInput(hasInput);
+    return () => onHasInput(false);
+  }, [hasInput, onHasInput]);
   const [problem, setProblem] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);

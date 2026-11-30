@@ -158,6 +158,9 @@ function IncidentEditor({
   const [lifecycleDone, setLifecycleDone] = useState<string>();
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
+  // An Add person or Add property form holding input: it is saved by itself, so Submit waits for it.
+  const [personDraft, setPersonDraft] = useState(false);
+  const [propertyDraft, setPropertyDraft] = useState(false);
   // The linked charges need charge.read (GetChargesByIncidentQuery); a role without it is told, not shown an error.
   const canReadCharges = hasPermission(user, Permissions.chargeRead);
   const charges = useQuery({ ...incidentChargesQuery(incident.id), enabled: canReadCharges });
@@ -501,9 +504,11 @@ function IncidentEditor({
             ? 'lapsed'
             : lock.mode !== 'view' || unsaved
               ? 'editing'
-              : heldByOther
-                ? 'heldByOther'
-                : undefined
+              : personDraft || propertyDraft
+                ? 'adding'
+                : heldByOther
+                  ? 'heldByOther'
+                  : undefined
         }
         zone={zone}
         clock={clock}
@@ -743,7 +748,12 @@ function IncidentEditor({
               <h2 id="sec-property" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
                 Property
               </h2>
-              <IncidentPropertySection incident={incident} settings={settings} headingId="sec-property" />
+              <IncidentPropertySection
+                incident={incident}
+                settings={settings}
+                headingId="sec-property"
+                onDraft={setPropertyDraft}
+              />
             </section>
           )}
 
@@ -766,6 +776,7 @@ function IncidentEditor({
                   canModify: canEdit,
                 })}
                 onActivity={() => lock.noteActivity()}
+                onDraft={setPersonDraft}
               />
             </section>
           )}

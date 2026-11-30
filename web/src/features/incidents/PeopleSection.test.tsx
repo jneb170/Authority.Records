@@ -137,7 +137,11 @@ const person = (over: Partial<ReportPerson> = {}) =>
     ...over,
   }) as ReportPerson;
 
-function show(rules: PeopleRules, permissions = ['records.read', 'records.write', 'name.read', 'picklist.read']) {
+function show(
+  rules: PeopleRules,
+  permissions = ['records.read', 'records.write', 'name.read', 'picklist.read'],
+  onDraft?: (hasInput: boolean) => void,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onActivity = vi.fn();
   const ui = (r: PeopleRules) => (
@@ -152,6 +156,7 @@ function show(rules: PeopleRules, permissions = ['records.read', 'records.write'
         headingId="sec-people"
         rules={r}
         onActivity={onActivity}
+        onDraft={onDraft}
       />
     </QueryClientProvider>
   );
@@ -167,6 +172,51 @@ beforeEach(() => {
       { id: 'role-witness', label: 'Witness', value: 'W' },
     ]);
   for (const f of [linkPerson, updatePerson, refreshPerson, removePerson]) f.mockReset();
+});
+
+describe('a half-filled Add form when the rules stop offering Add (Save released the lock)', () => {
+  it('keeps what was entered, says why, and offers no Add until the rules allow it again', async () => {
+    const { withRules } = show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    withRules(none);
+    expect(screen.getByText(/People cannot be added from here now/)).toBeInTheDocument();
+    expect(screen.getByText('Doe, John')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to the report' })).toBeDisabled();
+    withRules(all);
+    expect(screen.queryByText(/People cannot be added from here now/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to the report' })).toBeEnabled();
+  });
+
+  it('sends nothing from the Save hotkey while Add is not offered, and reports whether the form holds input', async () => {
+    const onDraft = vi.fn();
+    const { withRules } = show(all, undefined, onDraft);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    expect(onDraft).toHaveBeenLastCalledWith(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    expect(onDraft).toHaveBeenLastCalledWith(true);
+    await userEvent.click(screen.getByRole('button', { name: /Role/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    withRules(none);
+    await userEvent.keyboard('{Control>}s{/Control}');
+    expect(linkPerson).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onDraft).toHaveBeenLastCalledWith(false);
+  });
+
+  it('closes an empty form when Add is no longer offered, and Cancel discards a kept one', async () => {
+    const { withRules } = show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    withRules(none);
+    expect(screen.queryByRole('form', { name: 'Add a person' })).not.toBeInTheDocument();
+
+    withRules(all);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    withRules(none);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'Add a person' })).not.toBeInTheDocument();
+  });
 });
 
 describe('the people on the report', () => {
