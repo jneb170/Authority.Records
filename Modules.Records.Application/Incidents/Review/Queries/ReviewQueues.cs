@@ -137,25 +137,44 @@ public sealed class GetReportsReturnedToMeHandler(
 {
     public async Task<PagedResult<ReviewQueueItemDto>> Handle(GetReportsReturnedToMeQuery request, CancellationToken cancellationToken)
     {
-        var me = modificationContext.UserId;
-        var agencyId = tenantProvider.GetAgencyId();
+        var returned = await ReturnedReports.ToUserAsync(
+            db, db.Access, tenantProvider.GetJurisdictionId(), tenantProvider.GetAgencyId(), modificationContext.UserId, cancellationToken);
 
-        var returned = await db.Incidents.AsNoTracking()
-            .WhereVisibleTo(db.Access)
-            .Where(i => i.JurisdictionId == tenantProvider.GetJurisdictionId() && i.AgencyId == agencyId)
-            // Only reports that can still be resubmitted: one closed after approval was turned off cannot be.
-            .Where(i => i.ReviewStatus == ReviewStatuses.Returned && (i.Status == RecordStatus.Draft || i.Status == RecordStatus.Open))
-            .ToListAsync(cancellationToken);
-
-        // The latest submission of a returned report is the returned one.
         var rows = returned
-            .Select(i => (Incident: i, Review: i.Reviews.Where(r => r.Outcome == ReviewOutcomes.Returned).MaxBy(r => r.SubmittedAtUtc)))
-            .Where(x => x.Review is not null && (x.Incident.CreatedBy == me || x.Review.SubmittedByUserId == me))
-            .Select(x => ReviewQueueRow.From(x.Incident, x.Review!, x.Review!.Comments))
+            .Select(x => ReviewQueueRow.From(x.Incident, x.Review, x.Review.Comments))
             .OrderByDescending(x => x.DecidedAt).ThenBy(x => x.RecordNumber)
             .ToList();
 
         return await ReviewQueueReader.ReadAsync(rows, request.PageNumber, request.PageSize, users, tenantProvider.GetJurisdictionId(), cancellationToken);
+    }
+}
+
+/// <summary>
+/// The incident reports returned to a user, as the "returned to me" queue and the home page's recent work
+/// (<c>GetMyRecentWorkQuery</c>) both list them: in the agency, visible to the user, returned and still able to be
+/// resubmitted, where the user created the report or made the submission that was returned.
+/// </summary>
+internal static class ReturnedReports
+{
+    /// <summary>Each report with its returned submission, in no particular order.</summary>
+    public static async Task<List<(Domain.Entities.Incident Incident, Domain.Entities.IncidentReview Review)>> ToUserAsync(
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+    {
+        var returned = await db.Incidents.AsNoTracking()
+            .WhereVisibleTo(access)
+            .Where(i => i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId)
+            // Only reports that can still be resubmitted: one closed after approval was turned off cannot be.
+            .Where(i => i.ReviewStatus == ReviewStatuses.Returned && (i.Status == RecordStatus.Draft || i.Status == RecordStatus.Open))
+            // Narrows what is read to the user's reports; the check below decides.
+            .Where(i => i.CreatedBy == userId || i.Reviews.Any(r => r.SubmittedByUserId == userId))
+            .ToListAsync(cancellationToken);
+
+        // The latest submission of a returned report is the returned one.
+        return returned
+            .Select(i => (Incident: i, Review: i.Reviews.Where(r => r.Outcome == ReviewOutcomes.Returned).MaxBy(r => r.SubmittedAtUtc)))
+            .Where(x => x.Review is not null && (x.Incident.CreatedBy == userId || x.Review.SubmittedByUserId == userId))
+            .Select(x => (x.Incident, x.Review!))
+            .ToList();
     }
 }
 

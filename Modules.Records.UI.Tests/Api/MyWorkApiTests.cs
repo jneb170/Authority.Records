@@ -1,0 +1,269 @@
+using System.Net;
+using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// The home page's own work (<c>GET /api/v1/me/recent-work</c>, roadmap 2.2) over the real host: the signed-in user's
+/// drafts, the reports returned to them and the other records they created or last changed. Never a colleague's, and
+/// never the agency's latest records in their place; each record type only for holders of its read permission, its module
+/// switched on; restricted records as on the lists; and an audit row that names exactly the records returned. Each test
+/// uses an agency of its own.
+/// </summary>
+public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    private const string Route = "/api/v1/me/recent-work";
+
+    [Fact]
+    public async Task Lists_my_drafts_and_my_other_records_and_nothing_of_a_colleagues()
+    {
+        var agency = await NewAgencyAsync();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+
+        var incidentDraft = await CreateIncidentAsync(officer, "Bicycle taken from a porch");
+        var arrestee = await CreatePersonAsync(officer, $"Arrestee{Guid.NewGuid():N}");
+        var arrestDraft = await CreateArrestAsync(officer, nameId: arrestee);
+        var citationDraft = await CreateCitationAsync(officer, "Ran a red light");
+        var opened = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{opened}/open"));
+
+        Guid[] theirs =
+        [
+            await CreateIncidentAsync(colleague), await CreateCompleteIncidentAsync(colleague), await CreateArrestAsync(colleague),
+            await CreateCitationAsync(colleague), await CreatePersonAsync(colleague),
+        ];
+        await JsonAsync(await colleague.PostAsync($"/api/v1/incidents/{theirs[1]}/open"));
+
+        var work = await JsonAsync(await officer.GetAsync(Route));
+
+        Assert.Equal(new[] { incidentDraft, arrestDraft, citationDraft }.Order(), Ids(work, "drafts").Order());
+        Assert.Equal(3, work.GetProperty("draftCount").GetInt32());
+        // A record is in one section only: the drafts are not repeated as recent records.
+        Assert.Equal(new[] { opened, arrestee }.Order(), Ids(work, "recent").Order());
+        Assert.Empty(theirs.Intersect(Ids(work, "drafts").Concat(Ids(work, "recent"))));
+
+        var incident = Row(work, "drafts", incidentDraft);
+        Assert.Equal("Incident", incident.GetProperty("recordType").GetString());
+        Assert.Equal("Bicycle taken from a porch", incident.GetProperty("description").GetString());
+        Assert.Equal("Draft", incident.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, incident.GetProperty("review").ValueKind);
+        Assert.Equal("Created", incident.GetProperty("activity").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(incident.GetProperty("identifier").GetString()));
+        Assert.Equal("Arrest", Row(work, "drafts", arrestDraft).GetProperty("recordType").GetString());
+        var citation = Row(work, "drafts", citationDraft);
+        Assert.Equal("Citation", citation.GetProperty("recordType").GetString());
+        Assert.Equal("Draft", citation.GetProperty("status").GetString());
+        Assert.Equal("Open", Row(work, "recent", opened).GetProperty("status").GetString());
+        var name = Row(work, "recent", arrestee);
+        Assert.Equal("Name", name.GetProperty("recordType").GetString());
+        Assert.StartsWith("Arrestee", name.GetProperty("identifier").GetString());
+        Assert.Equal(JsonValueKind.Null, name.GetProperty("status").ValueKind);
+
+        // Nothing in the answer names who else touched anything.
+        Assert.DoesNotContain("actedBy", work.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("userId", work.GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_user_with_no_work_of_their_own_gets_empty_sections_never_the_agencys_latest_records()
+    {
+        var agency = await NewAgencyAsync();
+        using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        await CreateIncidentAsync(colleague);
+        await CreateArrestAsync(colleague);
+        await CreateCitationAsync(colleague);
+        var opened = await CreateCompleteIncidentAsync(colleague);
+        await JsonAsync(await colleague.PostAsync($"/api/v1/incidents/{opened}/open"));
+
+        var newcomer = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var client = await host.SignedInAsync(newcomer);
+        var work = await JsonAsync(await client.GetAsync(Route));
+
+        Assert.Empty(work.GetProperty("drafts").EnumerateArray());
+        Assert.Empty(work.GetProperty("recent").EnumerateArray());
+        Assert.Equal(0, work.GetProperty("draftCount").GetInt32());
+
+        // Its audit row lists no records: the user was shown none.
+        var row = Assert.Single(await host.AuditRowsForAsync(newcomer.UserId), r => r.RequestName == "GetMyRecentWorkQuery");
+        Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.Empty(await host.AuditSubjectsAsync(row.Id));
+        Assert.Equal(Guid.Empty, row.AggregateId);
+    }
+
+    [Fact]
+    public async Task Reports_returned_to_me_come_first_and_a_report_waiting_for_review_says_so()
+    {
+        // The product default: every incident report is reviewed.
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+
+        var returned = await CreateCompleteIncidentAsync(officer, "Returned report");
+        var reviewId = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{returned}/review/submit", new { })))
+            .GetProperty("pendingReviewId").GetGuid();
+        var pending = await CreateCompleteIncidentAsync(officer, "Waiting report");
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{pending}/review/submit", new { }));
+        var draft = await CreateIncidentAsync(officer, "Untouched draft");
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{returned}/review/return",
+            new { reviewId, comments = "Add the victim's statement." }));
+
+        var work = await JsonAsync(await officer.GetAsync(Route));
+        var drafts = work.GetProperty("drafts").EnumerateArray().ToList();
+
+        Assert.Equal(3, work.GetProperty("draftCount").GetInt32());
+        Assert.Equal(returned, drafts[0].GetProperty("recordId").GetGuid());
+        Assert.Equal("Returned", drafts[0].GetProperty("review").GetString());
+        // The officer created the report, then submitted it: the later of the two.
+        Assert.Equal("Submitted", drafts[0].GetProperty("activity").GetString());
+        Assert.Equal("Pending", Row(work, "drafts", pending).GetProperty("review").GetString());
+        Assert.Equal(JsonValueKind.Null, Row(work, "drafts", draft).GetProperty("review").ValueKind);
+        Assert.DoesNotContain(returned, Ids(work, "recent"));
+        // The return's comments stay on the returned-to-me queue.
+        Assert.DoesNotContain("victim's statement", work.GetRawText());
+    }
+
+    [Fact]
+    public async Task A_record_type_appears_only_to_holders_of_its_read_permission()
+    {
+        // The agency's officers may write arrests and citations but not read them (roadmap 1.3R lets an agency do so).
+        var agency = await NewAgencyAsync();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            [.. RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.ArrestRead and not Permissions.CitationRead)]);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incident = await CreateIncidentAsync(officer);
+        var arrestee = await CreatePersonAsync(officer);
+        // A role that cannot read what it created is answered with the record number only.
+        var arrest = await host.ArrestIdAsync((await JsonAsync(await officer.PostAsync("/api/v1/arrests",
+            new { nameId = arrestee, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.Created)).GetProperty("recordNumber").GetInt64());
+        var citation = await host.CitationIdAsync((await JsonAsync(await officer.PostAsync("/api/v1/citations",
+            new { description = "Speeding", issueDate = "2026-11-20T14:30:00" }), HttpStatusCode.Created)).GetProperty("recordNumber").GetInt64());
+
+        var work = await JsonAsync(await officer.GetAsync(Route));
+
+        Assert.Equal([incident], Ids(work, "drafts"));
+        Assert.Equal(1, work.GetProperty("draftCount").GetInt32());
+        Assert.DoesNotContain(arrest, Ids(work, "drafts").Concat(Ids(work, "recent")));
+        Assert.DoesNotContain(citation, Ids(work, "drafts").Concat(Ids(work, "recent")));
+        // The name index is still theirs to read.
+        Assert.Equal([arrestee], Ids(work, "recent"));
+    }
+
+    [Fact]
+    public async Task A_switched_off_module_takes_its_records_out()
+    {
+        var agency = await NewAgencyAsync();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incident = await CreateIncidentAsync(officer);
+        var arrest = await CreateArrestAsync(officer);
+
+        var off = await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}", new { enabled = false, expectedVersion = 0 });
+        Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+
+        var work = await JsonAsync(await officer.GetAsync(Route));
+        Assert.Equal([incident], Ids(work, "drafts"));
+        Assert.DoesNotContain(arrest, Ids(work, "drafts"));
+        Assert.Equal(1, work.GetProperty("draftCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_role_without_records_read_is_refused()
+    {
+        var agency = await NewAgencyAsync();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            [.. RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.RecordsRead)]);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(officer);
+
+        var refused = await Problem.ReadAsync(await client.GetAsync(Route), HttpStatusCode.Forbidden);
+
+        Assert.Equal("forbidden", Problem.Code(refused));
+        var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.RequestName == "GetMyRecentWorkQuery");
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+    }
+
+    [Fact]
+    public async Task A_restricted_record_is_left_out_unless_the_user_may_see_it()
+    {
+        var agency = await NewAgencyAsync();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var hiddenDraft = await CreateIncidentAsync(officer, "Restricted, no part in it");
+        var keptDraft = await CreateIncidentAsync(officer, "Restricted, author");
+        var hiddenOpen = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{hiddenOpen}/open"));
+
+        // An officer does not hold restricted.sensitive. The author's grant keeps a restricted record theirs (D20); one with no
+        // grant, as a record the user never took part in, is not there for them, as on the lists.
+        await host.RestrictRecordAsync(hiddenDraft, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: true);
+        await host.RestrictRecordAsync(keptDraft, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: false);
+        await host.RestrictRecordAsync(hiddenOpen, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: true);
+
+        var work = await JsonAsync(await officer.GetAsync(Route));
+
+        Assert.Equal([keptDraft], Ids(work, "drafts"));
+        Assert.Equal(1, work.GetProperty("draftCount").GetInt32());
+        Assert.DoesNotContain(hiddenOpen, Ids(work, "recent"));
+        Assert.DoesNotContain("no part in it", work.GetRawText());
+    }
+
+    [Fact]
+    public async Task Each_section_holds_at_most_ten_rows_and_the_audit_row_names_exactly_those_returned()
+    {
+        var agency = await NewAgencyAsync();
+        var account = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(account);
+        for (var i = 0; i < 12; i++)
+            await CreateIncidentAsync(officer, $"Draft {i}");
+        var opened = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{opened}/open"));
+
+        var work = await JsonAsync(await officer.GetAsync(Route));
+        var drafts = Ids(work, "drafts");
+        var recent = Ids(work, "recent");
+
+        Assert.Equal(10, drafts.Count);
+        Assert.Equal(12, work.GetProperty("draftCount").GetInt32());
+        Assert.Equal([opened], recent);
+
+        var row = Assert.Single(await host.AuditRowsForAsync(account.UserId), r => r.RequestName == "GetMyRecentWorkQuery");
+        Assert.Equal("List", row.Category);
+        Assert.Equal(AuditSources.Api, row.Source);
+        Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
+        Assert.Equal(11, row.SubjectCount);
+        var subjects = await host.AuditSubjectsAsync(row.Id);
+        Assert.Equal(drafts.Concat(recent), subjects.Select(s => s.RecordId!.Value));
+        Assert.All(subjects, s => Assert.Equal(AuditSubjects.Incident, s.RecordType));
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_DescribesTheRoute()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
+
+        Assert.True(paths.TryGetProperty(Route, out var operations), $"{Route} is not in the document.");
+        var get = operations.GetProperty("get");
+        Assert.False(string.IsNullOrWhiteSpace(get.GetProperty("summary").GetString()));
+        // It takes nothing: whose work it is comes from the session.
+        Assert.False(get.TryGetProperty("parameters", out var parameters) && parameters.GetArrayLength() > 0);
+    }
+
+    private static List<Guid> Ids(JsonElement work, string section) =>
+        work.GetProperty(section).EnumerateArray().Select(r => r.GetProperty("recordId").GetGuid()).ToList();
+
+    private static JsonElement Row(JsonElement work, string section, Guid id) =>
+        Assert.Single(work.GetProperty(section).EnumerateArray(), r => r.GetProperty("recordId").GetGuid() == id);
+
+    private async Task<Guid> NewAgencyAsync()
+    {
+        // Reports open without review, so a test can open one directly.
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        return agency;
+    }
+}
