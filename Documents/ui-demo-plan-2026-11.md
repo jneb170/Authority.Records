@@ -449,3 +449,25 @@ first after the showing, in this order:
      - counting definitions, per the `police-analytics` skill;
      - print and export through 1.7's pipeline.
    - It touches access control and audit, so: Opus 5.5, `xhigh`, for the plan and the first slice.
+
+## Brief T: generic DPS charges show "no statute", not "X CLASS C" (Sonnet 5.5, `medium`)
+
+**Goal.** After #430 (Brief Q), the charge picker marks generic DPS Class C charges "no statute". But
+once one is chosen, a record's charge list (incident, arrest, citation; React and classic) and its
+prints still show the raw "X CLASS C" where the statute would be.
+
+**Do.**
+- Wherever a charge's statute is displayed, show "no statute" (as the picker does) for a generic code.
+- Decide it once, on the server: `Modules.Records.Application/Charges/ChargeStatutes.cs` already says
+  whether a statute is real, and `DpsGenericStatuteCode` is "X". Expose that to the DTOs the screens
+  read, rather than checking for "X" in the browser.
+- Don't change stored data, the DPS import, the citation's printed statute rules
+  (`CitationChargeStatutes`), or NIBRS codes. A print that must show the DPS code as-is for a state
+  form stays as it is: list any such place in the PR instead of changing it.
+- If the API contract changes, regenerate the OpenAPI snapshot and the web types.
+- **Tests:** a generic charge on each record type shows "no statute"; a statute charge is unchanged.
+
+**Owns:** the charge display in `web/src/` (charge rows and the picker's shared code), the classic
+pages' charge rows, the charge DTO fields that carry the statute, and their tests. Brief S is changing
+the citation correction: if you touch `web/src/features/citations/`, take master before marking
+ready.
