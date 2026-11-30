@@ -94,6 +94,35 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.Equal("/app/", response.Headers.Location?.OriginalString);
     }
 
+    [Theory]
+    [InlineData("/incidents/\u00e9")]
+    [InlineData("/names?q=Jos\u00e9")]
+    public async Task A_demo_sign_in_from_a_link_the_server_cannot_redirect_to_lands_on_the_React_app(string returnUrl)
+    {
+        using var client = host.NewClient();
+
+        // Not percent-encoded, as no link the app or the sign-in challenge makes is: a Location header cannot carry it.
+        var response = await ClickDemoAsync(client, $"/account/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
+    public async Task After_a_wrong_password_the_demo_button_still_opens_the_page_asked_for()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = host.NewClient();
+
+        var refused = await SignInPageAuditTests.PostFormAsync(client, "/account/login?returnUrl=%2Fincidents",
+            ("Input.Email", officer.Email), ("Input.Password", "not-the-password"));
+        Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
+        var response = await SubmitDemoFormAsync(client, await refused.Content.ReadAsStringAsync(), "the refused sign-in page");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/incidents", response.Headers.Location?.OriginalString);
+    }
+
     [Fact]
     public async Task A_demo_sign_in_posted_without_the_page_never_leaves_the_site_either()
     {
@@ -126,10 +155,29 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.Equal(landing, code.Headers.Location?.OriginalString);
     }
 
+    [Theory]
+    [InlineData(null, "/")]
+    [InlineData("/incidents", "/incidents")]
+    public async Task A_password_sign_in_without_a_second_factor_lands_where_it_always_has(string? returnUrl, string landing)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer, enrolMfa: false);
+        using var client = host.NewClient();
+        var page = returnUrl is null ? "/account/login" : $"/account/login?returnUrl={Uri.EscapeDataString(returnUrl)}";
+
+        var response = await SignInPageAuditTests.PostFormAsync(client, page,
+            ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(landing, response.Headers.Location?.OriginalString);
+    }
+
     /// <summary>Opens the sign-in page at <paramref name="page"/> and submits its "Explore the live demo" form as rendered.</summary>
     private static async Task<HttpResponseMessage> ClickDemoAsync(ApiClient client, string page)
+        => await SubmitDemoFormAsync(client, await client.Http.GetStringAsync(page), page);
+
+    /// <summary>Submits the "Explore the live demo" form in <paramref name="html"/>, with its action and token as rendered.</summary>
+    private static async Task<HttpResponseMessage> SubmitDemoFormAsync(ApiClient client, string html, string page)
     {
-        var html = await client.Http.GetStringAsync(page);
         var form = DemoForm().Match(html);
         Assert.True(form.Success, $"{page} rendered no demo form.");
         Assert.Contains("Explore the live demo", form.Groups["body"].Value);
@@ -182,5 +230,20 @@ public sealed class DemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal("Demo", query["handler"]);
         Assert.Equal(returnUrl, query["returnUrl"]);
         Assert.Equal(returnUrl is null ? 1 : 2, query.Count);
+    }
+
+    [Fact]
+    public async Task A_refused_demo_sign_in_keeps_the_page_asked_for_on_the_demo_form()
+    {
+        using var client = host.NewClient();
+
+        // The demo is off on this host, so the page comes back with its message and the demo form again.
+        var refused = await SignInPageAuditTests.PostFormAsync(client, "/Account/Login?handler=Demo&returnUrl=%2Fincidents");
+        Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
+
+        var form = DemoLandingTests.DemoForm().Match(await refused.Content.ReadAsStringAsync());
+        Assert.True(form.Success, "The refused page rendered no demo form.");
+        var action = new Uri(new Uri("https://localhost"), WebUtility.HtmlDecode(form.Groups["action"].Value));
+        Assert.Equal("/incidents", System.Web.HttpUtility.ParseQueryString(action.Query)["returnUrl"]);
     }
 }

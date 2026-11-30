@@ -58,7 +58,8 @@ Use two `start()` calls for two independent visitors (separate browsers and cook
 
 `scripts/run-local-demo.sh` also builds the React app in `web/` (when its sources changed, with `npm ci` the first
 time) into `Modules.Records.UI/wwwroot/app/`, so the instance serves it at `http://127.0.0.1:8080/app/` beside the
-Blazor pages. `--no-web` skips that; without `npm` it warns and skips (in CI it fails).
+Blazor pages. `--no-web` skips that; without `npm` it warns and skips (in CI it fails). Without the build, `/app/` is
+a 404, and "Explore the live demo" lands there: open a classic page by its address, or sign in from a link to one.
 
 * **Sign in** at `/app/sign-in`: "Explore the live demo" (a new visitor each time), or email and password. The local
   admin on a `--fresh` database has no second factor yet, so the app sends it to set one up on the Razor page
