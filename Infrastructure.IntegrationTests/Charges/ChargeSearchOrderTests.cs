@@ -17,8 +17,10 @@ namespace Infrastructure.IntegrationTests.Charges;
 /// The charge search lists the rows that cite a statute before the generic ones (write-flow audit item 6: "burglary"
 /// offered the generic "Burglary, Felony, degree per statute" first, which puts a charge with no statute on the report).
 /// A row cites none when it records none (a generic seed row, or an agency row typed without one) or is a DPS generic
-/// Class C code (statute "X CLASS C"). Such rows are still found and say so (<see cref="ChargeDto.CitesStatute"/>). The names are chosen so the old order,
-/// by name alone, would put a generic row first on SQLite's binary collation too.
+/// Class C code (statute "X CLASS C"). Such rows are still found and say so (<see cref="ChargeDto.CitesStatute"/>). The
+/// names are chosen so the old order, by name alone, answers differently on SQLite's binary collation too (upper case
+/// before lower: "BURGLARY OF HABITATION", "Burglary", "Burglary of a Building"); the generic row first, as the audit
+/// saw it, is PostgreSQL's collation (PostgresBehaviorTests.TheChargeSearch_ListsTheRowsThatCiteAStatute_First).
 /// </summary>
 public sealed class ChargeSearchOrderTests : IDisposable
 {
