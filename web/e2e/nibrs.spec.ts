@@ -30,9 +30,11 @@ test('the NIBRS work queue sorts reports to resubmit from those to delete and op
   await page.getByRole('tab', { name: 'To resubmit' }).click();
   await expect(page).toHaveURL(/queue=resubmit/);
   const resubmit = page.getByRole('grid', { name: 'NIBRS work queue: To resubmit' });
-  await expect(resubmit.getByText('Deletion needed')).toHaveCount(0);
+  // The tab's own rows first: while they load the grid holds none, and a count of 0 would prove nothing.
   const link = resubmit.getByRole('link', { name: /^Incident #\d+$/ }).first();
   await expect(link).toHaveAttribute('href', /^\/incidents\/\d+#nibrs-section$/);
+  await expect(resubmit.getByText('Changed since acceptance').first()).toBeVisible();
+  await expect(resubmit.getByText('Deletion needed')).toHaveCount(0);
 
   // The classic page's NIBRS section shows the report's status and records the state's acceptance.
   await link.click();

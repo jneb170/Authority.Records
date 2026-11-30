@@ -9,6 +9,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { ExternalLink } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
@@ -21,6 +23,7 @@ import {
   acceptedNumberLabels,
   classicHref,
   emptyText,
+  emptyTextOfReadable,
   isQueueStatus,
   reportTypeLabels,
   sourceLabels,
@@ -35,6 +38,11 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
   const navigate = useNavigate({ from: '/nibrs/queue' });
   const { data: settings, error: settingsError } = useAgencySettings();
   const { data: page, error, isFetching } = useQuery(nibrsQueueQuery(toQueueParams(view)));
+  // The server lists only reports whose record type this reader may read, so an empty queue speaks for those only.
+  const user = useCurrentUser();
+  const readsEveryType = [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].every((p) =>
+    hasPermission(user, p),
+  );
 
   useEffect(() => {
     document.title = 'NIBRS work queue — Authority Records';
@@ -132,7 +140,11 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
               isLoading={isFetching}
               // The server reads a page past the end as the last one, so this is only a page that emptied between the
               // server's count and its read: never say the queue is empty while the count says otherwise.
-              empty={page && page.totalCount > 0 ? 'No reports on this page.' : emptyText[view.tab]}
+              empty={
+                page && page.totalCount > 0
+                  ? 'No reports on this page.'
+                  : (readsEveryType ? emptyText : emptyTextOfReadable)[view.tab]
+              }
             />
             {page && (
               <Pager

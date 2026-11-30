@@ -79,7 +79,6 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.protectionOrderRead],
         to: '/protection-orders',
       },
-      // React only, no Blazor page (roadmap 1.2 PR 9).
       { label: 'NIBRS work queue', icon: icon(ClipboardCheck), anyOf: [Permissions.nibrsReport], to: '/nibrs/queue' },
     ],
   },

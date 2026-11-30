@@ -25,6 +25,12 @@ vi.mock('../../api/agency', () => ({
       : { data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' }, error: null },
 }));
 
+let permissions: string[] = [];
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => ({ userId: 'me', permissions }),
+  hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
+}));
+
 let rows: NibrsQueueItem[] = [];
 let total: number | undefined;
 let failure: unknown;
@@ -79,6 +85,7 @@ beforeEach(() => {
   asked.length = 0;
   rows = [];
   total = undefined;
+  permissions = ['nibrs.report', 'incident.read', 'arrest.read', 'citation.read'];
   failure = undefined;
   settingsError = null;
 });
@@ -213,6 +220,16 @@ describe('the NIBRS work queue', () => {
     mount({ page: 4 });
     expect(await screen.findByText('No reports on this page.')).toBeInTheDocument();
     expect(screen.getByText('3 reports to send')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['all', 'Nothing to send among the records you may open.'],
+    ['resubmit', 'No report of a record you may open has changed since the state accepted it.'],
+    ['delete', 'No report of a record you may open needs deleting at the state.'],
+  ] as const)('says the %s tab is empty only of what a reader without arrest.read may open', async (tab, text) => {
+    permissions = ['nibrs.report', 'incident.read', 'citation.read'];
+    mount({ tab });
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it('shows a refusal as the server words it, and no table', async () => {
