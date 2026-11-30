@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogOut, Monitor, Moon, Sun } from 'lucide-react';
+import { ExternalLink, LogOut, Monitor, Moon, Sun } from 'lucide-react';
 import { useAgencySettings } from '../api/agency';
 import { signInOptionsQuery, signOut, useSession, type CurrentUser } from '../auth/session';
 import { Button } from '../components/Button';
@@ -43,7 +43,10 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
           ) : (
             <a href={entry.href} className={frameStyles.navLink}>
               {entry.icon}
-              <span>{entry.label}</span>
+              <span>
+                {entry.label} <span className="sr-only">(classic view)</span>
+              </span>
+              <ExternalLink aria-hidden="true" />
             </a>
           )}
         </li>

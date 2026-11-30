@@ -1,7 +1,8 @@
 // One name: read, and edited under its lock (Documents/specs/web-names.md, PR 2 and PR 3). The cards show what the
 // Blazor name page shows that /api/v1 returns; Modify turns them into fields in place, as the incident editor does.
-// The profile items, mugshots, merge history, links, relationships and print are in the classic view, linked from
-// here. The SSN is shown exactly as the API returns it (masked); nothing here can show more.
+// The profile items, merge history, links, relationships and print are in the classic view, linked from here. The
+// photos are shown (NameMugshots) but added, made primary and removed in the classic view. The SSN is shown exactly
+// as the API returns it (masked); nothing here can show more.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -53,6 +54,7 @@ import {
 } from './nameForm';
 import { lastNameSearch, typedNameList } from './listSearch';
 import { typedSearchState } from '../../components/typedSearch';
+import { NameMugshots } from './NameMugshots';
 import { usePicklistLabels } from './picklists';
 import { nameProfileSections } from './profileSections';
 import styles from './names.module.css';
@@ -603,13 +605,21 @@ function NameProfile({
         )}
 
         <aside className={styles.side} aria-label="About this record">
+          {hasPermission(user, Permissions.recordsRead) && (
+            <NameMugshots
+              nameId={name.id}
+              title={title}
+              classic={classic}
+              timeZoneId={settings.timeZoneId}
+              canChange={
+                hasPermission(user, Permissions.recordsWrite) && hasPermission(user, Permissions.nameWrite) && !merged
+              }
+            />
+          )}
           <section className={styles.card} aria-labelledby="name-record">
             <h2 id="name-record" className={styles.cardTitle}>
               Record
             </h2>
-            {name.primaryMugshotUrl && (
-              <img className={styles.photo} src={name.primaryMugshotUrl} alt={`Mugshot of ${title}`} />
-            )}
             <dl className={styles.facts}>
               <Fact label="Record number" mono>
                 {String(name.recordNumber)}
@@ -806,7 +816,7 @@ function ClassicLinks({
       </h2>
       <p className={styles.muted}>
         Not in the new interface yet: aliases, other dates of birth, identifiers, scars and tattoos, address history,
-        emails, employers, description history, photos and proposed updates.
+        emails, employers, description history, adding or changing photos and proposed updates.
       </p>
       <ul className={styles.linkList}>
         <li>

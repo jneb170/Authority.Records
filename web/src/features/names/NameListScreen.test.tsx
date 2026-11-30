@@ -26,8 +26,9 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => undefined,
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => settingsState }));
+let permissions = ['name.read'];
 vi.mock('../../auth/session', () => ({
-  useCurrentUser: () => ({ userId: 'me', permissions: ['name.read'] }),
+  useCurrentUser: () => ({ userId: 'me', permissions }),
   hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
 }));
 vi.mock('./api', async (original) => ({
@@ -86,6 +87,29 @@ beforeEach(() => {
 });
 
 describe('NameListScreen', () => {
+  beforeEach(() => {
+    permissions = ['name.read'];
+  });
+
+  it('offers no export for an identifier typed as a name, which the list does not search', () => {
+    permissions = ['name.read', 'records.export'];
+    show({ q: '123-45-6789' } as All);
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();
+  });
+
+  it('offers the CSV export only with records.export and name.read', () => {
+    const { unmount } = show({});
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();
+    unmount();
+    permissions = ['records.export'];
+    const second = show({});
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();
+    second.unmount();
+    permissions = ['name.read', 'records.export'];
+    show({});
+    expect(screen.getByRole('button', { name: 'Export to CSV' })).toBeInTheDocument();
+  });
+
   it('leads with the search and shows the newest names before one is made', async () => {
     const { container } = show({});
     expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toBeInTheDocument();
