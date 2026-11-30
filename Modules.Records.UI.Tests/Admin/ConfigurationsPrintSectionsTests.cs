@@ -135,8 +135,11 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
                     ImportRowKind.Add, null, PrintSections.None, null),
                 new ImportRow(ConfigurationSections.Settings, ConfigurationKeys.VehicleStatusNotice, "Vehicle statuses",
                     ImportRowKind.Change, "Stolen", "None", null),
+                // An older file's kept list the rules refuse: its value is the file's, not a list of sections left out.
+                new ImportRow(ConfigurationSections.Settings, ConfigurationKeys.ArrestPrintSectionsOff, "Arrest report sections",
+                    ImportRowKind.Refused, "photo", "weather", "Not a section. The file holds ArrestPrintSections \"weather\", the sections kept."),
             ],
-            true);
+            false);
         var panel = _context.Render<Modules.Records.UI.Components.ConfigurationTransferPanel>();
 
         panel.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
@@ -144,12 +147,13 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
                 """{"format":"authority-records.agency-configuration","version":1,"exportedAtUtc":"2026-11-01T00:00:00Z","source":{"agencyName":"Source PD","state":"TX"},"sections":["settings"],"settings":[]}""",
                 "configuration.json"));
 
-        panel.WaitForAssertion(() => Assert.Equal(3, panel.FindAll("tbody tr").Count));
+        panel.WaitForAssertion(() => Assert.Equal(4, panel.FindAll("tbody tr").Count));
         string[] Cells(string key) => panel.FindAll("tbody tr").Single(r => r.TextContent.Contains(key, StringComparison.Ordinal))
             .QuerySelectorAll("td").Select(c => c.TextContent.Trim()).ToArray();
         Assert.Equal(["Left out: links", "Left out: narratives,links,case"], Cells(ConfigurationKeys.IncidentPrintSectionsOff)[3..5]);
         Assert.Equal(["Default", "Left out: none"], Cells(ConfigurationKeys.CasePrintSectionsOff)[3..5]);
         Assert.Equal(["Stolen", "None"], Cells(ConfigurationKeys.VehicleStatusNotice)[3..5]);
+        Assert.Equal(["Left out: photo", "weather"], Cells(ConfigurationKeys.ArrestPrintSectionsOff)[3..5]);
     }
 
     private sealed class SettingsService : IAgencyConfigurationService

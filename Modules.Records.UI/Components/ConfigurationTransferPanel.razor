@@ -87,8 +87,8 @@
                                     <td class="text-break">@(r.Title ?? r.Key)<br /><small class="text-muted"><code>@r.Key</code></small></td>
                                     @* The result in words, and for a refusal in bold red as well (not colour alone, nor a row colour that dims the key). *@
                                     <td class="@(r.Kind == ImportRowKind.Refused ? "text-danger fw-semibold" : null)">@KindText(r.Kind)</td>
-                                    <td class="text-break">@ShownFor(r, r.CurrentValue, "Default")</td>
-                                    <td class="text-break">@ShownFor(r, r.IncomingValue, r.Kind == ImportRowKind.ResetToDefault ? "Default" : "")</td>
+                                    <td class="text-break">@ShownFor(r, r.CurrentValue, "Default", fromFile: false)</td>
+                                    <td class="text-break">@ShownFor(r, r.IncomingValue, r.Kind == ImportRowKind.ResetToDefault ? "Default" : "", fromFile: true)</td>
                                     <td class="text-break">@r.Reason</td>
                                 </tr>
                             }
@@ -181,9 +181,12 @@
     /// <summary>
     /// A row's value as <see cref="Shown"/> gives it, except that a list storing the codes left out, such as a report's
     /// print sections (<see cref="SettingDefinition.ListsLeftOut"/>), says so, so it does not read as the sections printed.
+    /// Not the file's value on a refused row: the setting did not take it, and it may be an older file's list of sections
+    /// kept (the row's reason says which).
     /// </summary>
-    private static string ShownFor(ImportRow r, string? value, string unset) =>
-        !string.IsNullOrEmpty(value) && r.Section == ConfigurationSections.Settings && SettingsCatalog.Find(r.Key)?.ListsLeftOut == true
+    private static string ShownFor(ImportRow r, string? value, string unset, bool fromFile) =>
+        !string.IsNullOrEmpty(value) && !(fromFile && r.Kind == ImportRowKind.Refused) && r.Section == ConfigurationSections.Settings
+        && SettingsCatalog.Find(r.Key)?.ListsLeftOut == true
             ? $"Left out: {value}"
             : Shown(value, unset);
 
