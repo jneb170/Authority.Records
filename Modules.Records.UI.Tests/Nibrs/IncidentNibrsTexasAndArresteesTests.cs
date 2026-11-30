@@ -53,7 +53,61 @@ public sealed class IncidentNibrsTexasAndArresteesTests : IDisposable
         Assert.Contains("Arrest A-123", row.TextContent);
         Assert.Contains("13A", row.TextContent);
         Assert.Contains("arrested 2026-11-02", row.TextContent);
-        Assert.Contains("earlier than the incident date", Assert.Single(panel.FindAll("[data-testid=nibrs-arrestee-finding]")).TextContent);
+        var finding = Assert.Single(panel.FindAll("[data-testid=nibrs-arrestee-finding]"));
+        Assert.Contains("earlier than the incident date", finding.TextContent);
+        // It names no record, so it links none: the row's own link is above it.
+        Assert.Empty(finding.QuerySelectorAll("a"));
+        Assert.Contains("correct each in the NIBRS reporting section of its arrest or citation",
+            panel.Find("[data-testid=nibrs-arrestees-where]").TextContent);
+    }
+
+    [Fact]
+    public void A_finding_that_names_the_record_to_correct_links_it_to_that_records_NIBRS_section()
+    {
+        // FBI error 601 as the check words it for the robbery's arrest (audit item 9).
+        var missing = new NibrsFinding("601", NibrsFindingSeverity.Error, "Arrestee", ArrestId, "Arrestee 01: Arrest A-123",
+            "Enter the arrest offense (DE 45) on Arrest A-123.");
+
+        var panel = _context.Render<IncidentArresteesPanel>(p => p
+            .Add(c => c.Arrestees, [Openable()])
+            .Add(c => c.Findings, [missing]));
+
+        var finding = panel.Find("[data-testid=nibrs-arrestee-finding]");
+        var link = Assert.Single(finding.QuerySelectorAll("a"));
+        Assert.Equal("arrests/10003#nibrs-section", link.GetAttribute("href"));
+        Assert.Equal("Arrest A-123", link.TextContent);
+        Assert.Equal("Error: Enter the arrest offense (DE 45) on Arrest A-123. (FBI error 601)",
+            System.Text.RegularExpressions.Regex.Replace(finding.TextContent, @"\s+", " ").Trim());
+    }
+
+    [Fact]
+    public void Each_record_a_finding_names_links_to_its_own_page_and_only_a_whole_name_counts()
+    {
+        var citationId = Guid.NewGuid();
+        var arrestee = Openable() with
+        {
+            Records =
+            [
+                new NibrsArrestRecordDto(NibrsArrestSourceKind.Arrest, ArrestId, "A-12", true, true, 10003),
+                new NibrsArrestRecordDto(NibrsArrestSourceKind.Citation, citationId, "C-7", true, false, 20005),
+            ],
+        };
+        var together = new NibrsFinding("RMS-006", NibrsFindingSeverity.Warning, "Arrestee", ArrestId, "Arrestee 01",
+            "Arrest A-12 (with Citation C-7) are reported as one apprehension.");
+        // "Arrest A-12" begins "Arrest A-123", another record's name, which is not this row's.
+        var other = new NibrsFinding("601", NibrsFindingSeverity.Error, "Arrestee", ArrestId, "Arrestee 01", "Enter the age on Arrest A-123.");
+
+        var panel = _context.Render<IncidentArresteesPanel>(p => p
+            .Add(c => c.Arrestees, [arrestee])
+            .Add(c => c.Findings, [together, other]));
+
+        var findings = panel.FindAll("[data-testid=nibrs-arrestee-finding]");
+        Assert.Equal(
+            [("arrests/10003#nibrs-section", "Arrest A-12"), ("citations/20005#nibrs-section", "Citation C-7")],
+            findings[0].QuerySelectorAll("a").Select(a => (a.GetAttribute("href"), a.TextContent)).ToList());
+        Assert.Contains("Arrest A-12 (with Citation C-7) are reported as one apprehension.", findings[0].TextContent);
+        Assert.Empty(findings[1].QuerySelectorAll("a"));
+        Assert.Contains("Enter the age on Arrest A-123.", findings[1].TextContent);
     }
 
     [Fact]
@@ -66,6 +120,7 @@ public sealed class IncidentNibrsTexasAndArresteesTests : IDisposable
 
         var row = panel.Find("[data-testid=nibrs-arrestee]");
         Assert.Contains("a record you cannot open", row.TextContent);
+        Assert.DoesNotContain("Withheld", row.TextContent);
         Assert.Empty(row.QuerySelectorAll("a"));
         Assert.Empty(panel.FindAll("[data-testid=nibrs-arrestee-finding]"));
     }

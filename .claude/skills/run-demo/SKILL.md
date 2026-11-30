@@ -127,7 +127,11 @@ assignee list and caseload except as "You".
 **NIBRS:** the incident page's "NIBRS reporting" section shows the offense, victim and offender
 segments and the NIBRS check. Seeded (`Demo/DemoNibrs.cs`, idempotent, skipped once an incident has an
 offense): burglary `10000`, assault `10005`, park narcotics `10009` and shoplift `10006` pass the check;
-the robbery `10004` is left with two findings (no weapon, no injury) to fix in modify mode. The draft
+the robbery `10004` is left with two findings (no weapon, no injury) to fix in modify mode, and its arrestee with
+FBI error 601 (no arrest offense, DE 45: the arrest's robbery and evading charges map to different offenses, so none
+is suggested), whose message links to the arrest's NIBRS section. The demo agency's ORI (DE 1) is the fictional
+`TXDEMO000` (`DemoDataset.DemoOri`); a database still holding the old placeholder `TX0000000` moves to it on its next
+start. The draft
 vehicle theft `10007` has none, so "Add from charges" offers 240. Report states (`Demo/DemoNibrsReports.cs`,
 idempotent, skipped once an incident has one): the state accepted the park narcotics `10009` as it stands, the
 burglary `10000` and the assault `10005` before a correction (changed since acceptance), and the trespass `10002`

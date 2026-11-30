@@ -5,18 +5,20 @@
 @using Modules.Records.UI.Helpers
 @using Modules.Records.UI.Services
 @inject IArrestNibrsService NibrsService
+@inject NavigationManager Nav
 
 @*
     An arrest's or citation's NIBRS arrestee data (roadmap 1.2 PR 8), shared by both pages: how the apprehension is
     reported (an Arrestee Segment on its linked incidents, its own Group B Arrest Report, not yet, or not at all), DE 41 to
     DE 52, the other records of the apprehension, the linked incidents with the "report as arrestee" switch, the findings,
     and the Group B report status. Blank fields take the record's suggestions when saved. The commands check everything;
-    this only asks.
+    this only asks. A link to the section (#nibrs-section, from the incident's arrestee findings or the NIBRS work queue)
+    lands on it once it has loaded.
 *@
-<div class="card mb-3" id="nibrs-section" data-testid="arrest-nibrs-section">
+<div class="card mb-3" id="@SectionId" data-testid="arrest-nibrs-section">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-            <h5 class="card-title mb-0"><i class="bi bi-clipboard-data me-1" aria-hidden="true"></i>NIBRS reporting</h5>
+            <h5 class="card-title mb-0" tabindex="-1" @ref="_heading"><i class="bi bi-clipboard-data me-1" aria-hidden="true"></i>NIBRS reporting</h5>
             @if (_data is { } d && d.ErrorCount > 0)
             {
                 <span class="badge text-bg-danger">@d.ErrorCount to fix</span>
@@ -196,6 +198,11 @@
     private int _switchRenderKey;
     private (Guid, int)? _loadedFor;
 
+    /// <summary>The section's id, which links to it name (the incident's arrestee findings, the NIBRS work queue).</summary>
+    public const string SectionId = "nibrs-section";
+
+    private ElementReference _heading;
+    private bool _wentToFragment;
     private ElementReference _editButton;
     private ElementReference _firstField;
     private bool? _focusForm;
@@ -212,7 +219,11 @@
         if (_loadedFor == (RecordId, Revision))
             return;
         if (_loadedFor?.Item1 != RecordId)
+        {
             _data = null;
+            _wentToFragment = false; // another record: a link may name its section too
+        }
+
         _form = null;
         _error = null;
         _loadedFor = (RecordId, Revision);
@@ -221,6 +232,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        await GoToFragmentAsync();
         if (_focusForm is not { } toForm)
             return;
         _focusForm = null;
@@ -228,6 +240,28 @@
         {
             // A citation's form starts at DE 45, as its DE 43 is always S.
             await (toForm ? (Kind == NibrsArrestSourceKind.Arrest ? _firstField : _offenseSelect) : _editButton).FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            // The element is gone, or there is no browser to focus in (prerendering).
+        }
+    }
+
+    /// <summary>
+    /// A link such as <c>arrests/10001#nibrs-section</c> names this section, which the page renders only once the record has
+    /// loaded and which is filled in only after this report has, after the browser looked for it. So the section goes
+    /// there itself, by moving focus to its heading, once: after the report (or its error) is shown.
+    /// </summary>
+    private async Task GoToFragmentAsync()
+    {
+        if (_wentToFragment || (_data is null && _error is null))
+            return;
+        _wentToFragment = true;
+        if (!string.Equals(new Uri(Nav.Uri).Fragment, "#" + SectionId, StringComparison.Ordinal))
+            return;
+        try
+        {
+            await _heading.FocusAsync(preventScroll: false);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException)
         {

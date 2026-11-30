@@ -1,5 +1,6 @@
 using System.Reflection;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Nibrs.Arrestees;
@@ -205,6 +206,37 @@ public sealed class ArrestNibrsSectionTests : IDisposable
         Assert.Empty(section.FindAll("[data-testid=arrest-nibrs-form]"));
         Assert.Equal(loads, _nibrs.Loads);
     }
+
+    [Fact]
+    public void A_link_to_the_section_lands_on_it_once_the_report_has_loaded_and_only_once()
+    {
+        // As the incident's arrestee findings and the NIBRS work queue link to it.
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("arrests/10000#nibrs-section");
+
+        var section = Render(Report(), canModify: false);
+
+        var heading = section.Find("h5");
+        Assert.Equal("-1", heading.GetAttribute("tabindex"));
+        Assert.Equal("nibrs-section", section.Find("[data-testid=arrest-nibrs-section]").Id);
+        _context.JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(heading);
+
+        // Later renders leave the reader where they are.
+        section.Render(p => p.Add(c => c.Revision, 1));
+        Assert.Single(_context.JSInterop.Invocations, i => i.Identifier == FocusIdentifier);
+    }
+
+    [Fact]
+    public void Without_a_link_to_the_section_nothing_moves()
+    {
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("arrests/10000#arrest-charges");
+
+        Render(Report(), canModify: false);
+
+        Assert.DoesNotContain(_context.JSInterop.Invocations, i => i.Identifier == FocusIdentifier);
+    }
+
+    /// <summary>What <c>ElementReference.FocusAsync</c> calls.</summary>
+    private const string FocusIdentifier = "Blazor._internal.domWrapper.focus";
 
     public void Dispose() => _context.Dispose();
 
