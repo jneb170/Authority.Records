@@ -1179,15 +1179,16 @@ public static class SettingsCatalog
 
     /// <summary>
     /// A report's default sections, stored as the sections left out (<see cref="SettingDefinition.ListsLeftOut"/>), so a
-    /// section added later is ticked for every agency until it unticks it. The settings page ticks the sections that print.
+    /// section added later prints for every agency until it unticks it. The settings page ticks the sections that print.
     /// </summary>
     private static SettingDefinition PrintSectionsSetting(string key, string title, IReadOnlyList<string> allowed) => new()
     {
         Key = key,
         Area = SettingAreas.PrintsAndExports,
         Title = title,
-        Description = "The sections ticked when someone opens the print. They can still tick or untick any section before printing. " +
-                      "Stored as the sections left out, so a section added in a later version is ticked until it is unticked here.",
+        Description = "The sections a report prints with when someone prints it with your agency's default sections; they can still " +
+                      "choose other sections for one print. Stored as the sections left out, so a section added in a later version " +
+                      "prints until it is unticked here.",
         Kind = SettingKind.ChoiceList,
         ListsLeftOut = true,
         AllowedValues = allowed.Select(c => new SettingChoice(c, PrintSections.Label(c))).ToList(),

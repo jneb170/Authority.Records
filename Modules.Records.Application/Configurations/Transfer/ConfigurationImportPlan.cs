@@ -108,7 +108,7 @@ internal static partial class ConfigurationImportPlan
                 ?? PlanRoles(document.Roles ?? [], configuration, currentUser, plannedRoles));
         var rolesAfter = plannedRoles.Count == 0 ? roles : new ProjectedRoles(roles, plannedRoles);
 
-        var fileSettings = Upgraded(document.Settings);
+        var fileSettings = Upgraded(document.Settings, out var convertedFrom);
         var incoming = (fileSettings ?? []).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
         string? Incoming(string key) => incoming.TryGetValue(key, out var v) ? v : null;
 
@@ -123,7 +123,7 @@ internal static partial class ConfigurationImportPlan
         if (fileSettings is not null && chosen.Contains(ConfigurationSections.Settings))
         {
             foreach (var setting in fileSettings)
-                rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser));
+                rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser, convertedFrom.GetValueOrDefault(setting.Key)));
 
             // Stored but absent from the file: the file means the default.
             foreach (var stored in target.Stored.OrderBy(s => s.Key, StringComparer.Ordinal))
@@ -195,18 +195,31 @@ internal static partial class ConfigurationImportPlan
     /// The file's settings, with each print-section list a file exported before they were stored as the sections left
     /// out (<see cref="LegacyPrintSectionSettings"/>) converted to its new key, as the migration converted the stored
     /// lists, unless the file also holds the new key (then the old key is refused as not a setting). A kept list the old
-    /// rules refused goes to the new key as it is, and the same rules refuse it there.
+    /// rules refused goes to the new key as it is, and the same rules refuse it there. <paramref name="convertedFrom"/>
+    /// gives, by new key, the file's own setting each converted one came from, for the preview to name.
     /// </summary>
-    private static IReadOnlyList<ExportedSetting>? Upgraded(IReadOnlyList<ExportedSetting>? settings)
+    private static IReadOnlyList<ExportedSetting>? Upgraded(
+        IReadOnlyList<ExportedSetting>? settings, out IReadOnlyDictionary<string, ExportedSetting> convertedFrom)
     {
+        var converted = new Dictionary<string, ExportedSetting>(StringComparer.Ordinal);
+        convertedFrom = converted;
         if (settings is null)
             return null;
         var keys = settings.Select(s => s.Key).ToHashSet(StringComparer.Ordinal);
-        return settings
-            .Select(s => LegacyPrintSectionSettings.Find(s.Key) is { } legacy && !keys.Contains(legacy.NewKey)
-                ? new ExportedSetting(legacy.NewKey, LegacyPrintSectionSettings.LeftOut(legacy, s.Value) ?? s.Value)
-                : s)
-            .ToList();
+        var upgraded = new List<ExportedSetting>(settings.Count);
+        foreach (var setting in settings)
+        {
+            if (LegacyPrintSectionSettings.Find(setting.Key) is { } legacy && !keys.Contains(legacy.NewKey))
+            {
+                converted[legacy.NewKey] = setting;
+                upgraded.Add(new ExportedSetting(legacy.NewKey, LegacyPrintSectionSettings.LeftOut(legacy, setting.Value) ?? setting.Value));
+            }
+            else
+            {
+                upgraded.Add(setting);
+            }
+        }
+        return upgraded;
     }
 
     /// <summary>One Skipped row for a section the caller may not change, or null when they may.</summary>
@@ -216,13 +229,20 @@ internal static partial class ConfigurationImportPlan
                 $"Importing the {section} needs the {permission} permission, so they are left as they are.")]
             : null;
 
+    /// <param name="convertedFrom">The file's own setting this one was converted from (<see cref="Upgraded"/>), or null.</param>
     private static ImportRow PlanIncoming(
-        ExportedSetting setting, AgencySettings target, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser)
+        ExportedSetting setting, AgencySettings target, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser,
+        ExportedSetting? convertedFrom = null)
     {
         var definition = SettingsCatalog.Find(setting.Key);
         var current = target.Stored.FirstOrDefault(s => s.Key == setting.Key)?.Value;
+        // A converted row says what the file holds, as its value is not the file's.
+        var from = convertedFrom is null
+            ? null
+            : $"The file holds {convertedFrom.Key} \"{convertedFrom.Value}\", the sections kept, from before they were stored as the sections left out.";
         ImportRow Row(ImportRowKind kind, string? incoming, string? reason = null) =>
-            new(ConfigurationSections.Settings, setting.Key, definition?.Title, kind, current, incoming, reason);
+            new(ConfigurationSections.Settings, setting.Key, definition?.Title, kind, current, incoming,
+                from is null ? reason : reason is null ? from : $"{reason} {from}");
 
         if (definition is null)
             return Row(ImportRowKind.Refused, setting.Value, $"{setting.Key} is not a setting.");

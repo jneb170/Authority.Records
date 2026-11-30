@@ -2,10 +2,10 @@ namespace Modules.Records.Domain.Common;
 
 /// <summary>
 /// The optional sections of each printed report (1.7). The front page always prints and is not listed. An agency
-/// chooses which sections are ticked by default, stored as the sections it leaves out
+/// chooses which sections print by default, stored as the sections it leaves out
 /// (<see cref="ConfigurationKeys.IncidentPrintSectionsOff"/> and the arrest and case equivalents), so a section added
-/// later is ticked for every agency until it turns it off; the user can change the ticks for one print. A section the
-/// viewer may not see is left out whatever is ticked.
+/// later prints for every agency until it turns it off; the user can choose other sections for one print. A section the
+/// viewer may not see is left out whatever is chosen.
 /// </summary>
 public static class PrintSections
 {

@@ -17,8 +17,10 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// </summary>
 /// <remarks>
 /// Every row changed gets an audit row first (<see cref="Audit"/>), shaped as a change on the Agency Settings page is
-/// (<c>AgencyConfigurationSet</c>), attributed to the system, so the log alone shows how each agency came to store what
-/// it stores. Run the audit statement before <see cref="Convert"/>: both select the same rows, and after the conversion
+/// (<c>AgencyConfigurationSet</c>, at the row's next version, which <see cref="Convert"/> stores), attributed to the
+/// system, so the log alone shows how each agency came to store what it stores. <c>ModifiedAt</c> and
+/// <c>ModifiedBy</c> are left as they are: the page's "Changed" date stays the agency's own last choice, and the audit
+/// row records this change. Run the audit statement before <see cref="Convert"/>: both select the same rows, and after the conversion
 /// none match, so running the pair again changes nothing. A fresh database has no stored settings, so neither statement
 /// writes a row there.
 /// <para>
@@ -30,9 +32,11 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// <para>
 /// The SQL parses a list as <c>PrintSections.TryParse</c> does: comma-separated codes, each trimmed and matched without
 /// regard to case, blank entries skipped, or "none". It trims ASCII white space only, where .NET's <c>Trim</c> also
-/// removes Unicode white space such as a no-break space, and <c>lower</c> folds case by the database's locale rather
-/// than ordinally: a list such a character surrounds or holds is taken as refused, so it prints every section rather
-/// than read as something it is not. Stored lists were saved in their canonical form, so none is expected.
+/// removes Unicode white space such as a no-break space, and folds ASCII letters only (<c>lower</c> under the "C"
+/// collation), as <c>OrdinalIgnoreCase</c> matches these ASCII codes; under the database's own locale a Kelvin sign
+/// would fold to "k". So a list the SQL accepts is one the reader accepted, with the same codes; a list holding any
+/// other character is taken as refused, so it prints every section rather than read as something it is not. Stored
+/// lists were saved in their canonical form, so none is expected.
 /// <c>PrintSectionsAsExclusionsTests</c> compares the SQL with <c>LegacyPrintSectionSettings.LeftOut</c>. The codes are
 /// written out: a migration does not follow a later rename. PostgreSQL only, as the migration set is since the 1.6D
 /// cutover.
@@ -47,7 +51,7 @@ internal static class PrintSectionsAsExclusionsStep
     // now ("allowed"), in report order. No VALUES list: MigrationSetModelTests lets an INSERT through only when it copies
     // from stored rows.
     private const string Converted = $$"""
-        SELECT c."Id", c."JurisdictionId", c."AgencyId", c."Version", c."Key" AS "OldKey", c."Value" AS "OldValue",
+        SELECT c."Id", c."JurisdictionId", c."AgencyId", c."Version" + 1 AS "Version", c."Key" AS "OldKey", c."Value" AS "OldValue",
                m.new_key AS "NewKey",
                CASE WHEN x.left_out IS NULL OR cardinality(x.left_out) = 0 THEN 'none' ELSE array_to_string(x.left_out, ',') END AS "NewValue"
         FROM "AgencyConfigurations" AS c
@@ -65,8 +69,8 @@ internal static class PrintSectionsAsExclusionsStep
                    ARRAY['screening', 'activities', 'tasks', 'filings']
         ) AS m ON c."Key" = m.old_key
         CROSS JOIN LATERAL (
-            SELECT lower(btrim(c."Value", {{Space}})) AS whole,
-                   ARRAY(SELECT lower(btrim(part, {{Space}}))
+            SELECT lower(btrim(c."Value", {{Space}}) COLLATE "C") AS whole,
+                   ARRAY(SELECT lower(btrim(part, {{Space}}) COLLATE "C")
                          FROM unnest(string_to_array(c."Value", ',')) AS part
                          WHERE btrim(part, {{Space}}) <> '') AS kept
         ) AS p
@@ -112,7 +116,7 @@ internal static class PrintSectionsAsExclusionsStep
 
     public const string Convert = $$"""
         UPDATE "AgencyConfigurations" AS c
-        SET "Key" = v."NewKey", "Value" = v."NewValue"
+        SET "Key" = v."NewKey", "Value" = v."NewValue", "Version" = v."Version"
         FROM ({{Converted}}) AS v
         WHERE c."Id" = v."Id";
         """;

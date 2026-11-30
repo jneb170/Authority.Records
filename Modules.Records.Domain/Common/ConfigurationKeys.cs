@@ -567,9 +567,9 @@ public static class ConfigurationKeys
     public const string PrintInternalCopyLine = "Internal copy. Not a public release.";
 
     /// <summary>
-    /// The incident report sections left unticked by default when printing: a comma-separated list of
-    /// <see cref="PrintSections.Incident"/> codes, or "none". Every other section is ticked, so a section added later is
-    /// ticked for every agency until it turns it off. Unset or invalid leaves none out. It replaced IncidentPrintSections,
+    /// The incident report sections left out of a print made with the agency's default sections: a comma-separated list
+    /// of <see cref="PrintSections.Incident"/> codes, or "none". Every other section prints, so a section added later
+    /// prints for every agency until it turns it off. Unset or invalid leaves none out. It replaced IncidentPrintSections,
     /// which listed the sections kept, so a section added later never reached an agency that had saved its own list; the
     /// PrintSectionsAsExclusions migration converted the stored lists.
     /// </summary>

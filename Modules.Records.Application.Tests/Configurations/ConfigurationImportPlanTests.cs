@@ -74,6 +74,9 @@ public sealed class ConfigurationImportPlanTests
 
         var incident = Row(preview, ConfigurationKeys.IncidentPrintSectionsOff);
         Assert.Equal((ImportRowKind.Add, "narratives,links,case", "Incident report sections"), (incident.Kind, incident.IncomingValue, incident.Title));
+        // The row says what the file holds, as its key and value are not the file's.
+        Assert.Equal("The file holds IncidentPrintSections \"persons,offenses\", the sections kept, from before they were stored as the sections left out.",
+            incident.Reason);
         var arrest = Row(preview, ConfigurationKeys.ArrestPrintSectionsOff);
         Assert.Equal((ImportRowKind.Change, "photo", PrintSections.None), (arrest.Kind, arrest.CurrentValue, arrest.IncomingValue));
         Assert.Equal("screening,activities,tasks,filings", Row(preview, ConfigurationKeys.CasePrintSectionsOff).IncomingValue);
@@ -89,6 +92,7 @@ public sealed class ConfigurationImportPlanTests
         var row = Row(preview, ConfigurationKeys.IncidentPrintSectionsOff);
         Assert.Equal((ImportRowKind.Refused, "weather"), (row.Kind, row.IncomingValue));
         Assert.Contains("'weather' is not a section of this report", row.Reason);
+        Assert.EndsWith("The file holds IncidentPrintSections \"weather\", the sections kept, from before they were stored as the sections left out.", row.Reason);
         Assert.False(preview.CanImport);
     }
 
@@ -97,7 +101,8 @@ public sealed class ConfigurationImportPlanTests
     {
         var preview = Plan(Document(("IncidentPrintSections", "persons"), (ConfigurationKeys.IncidentPrintSectionsOff, "links")), Stored());
 
-        Assert.Equal((ImportRowKind.Add, "links"), (Row(preview, ConfigurationKeys.IncidentPrintSectionsOff).Kind, Row(preview, ConfigurationKeys.IncidentPrintSectionsOff).IncomingValue));
+        var kept = Row(preview, ConfigurationKeys.IncidentPrintSectionsOff);
+        Assert.Equal((ImportRowKind.Add, "links", null), (kept.Kind, kept.IncomingValue, kept.Reason));
         Assert.Equal(ImportRowKind.Refused, Row(preview, "IncidentPrintSections").Kind);
     }
 

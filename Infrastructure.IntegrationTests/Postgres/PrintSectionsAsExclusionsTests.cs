@@ -45,6 +45,12 @@ public sealed class PrintSectionsAsExclusionsTests
         ("IncidentPrintSections", "none,persons", "none"),
         ("CasePrintSections", " , ", "none"),
         ("CasePrintSections", "", "none"),
+        // Letters only the database's locale folds to ASCII (a Kelvin sign, a dotted capital I): the reader matched ASCII
+        // case only and refused them, so they print every section rather than read as a kept list.
+        ("IncidentPrintSections", "persons,lin\u212As", "none"),
+        ("ArrestPrintSections", "\u0130NCIDENTS", "none"),
+        // A no-break space the reader trimmed but the SQL does not: refused, so every section prints.
+        ("CasePrintSections", "tasks\u00A0", "none"),
         ("ArrestPrintSections", "photo", "charges,incidents,narratives"),
     ];
 
@@ -81,9 +87,15 @@ public sealed class PrintSectionsAsExclusionsTests
         {
             var legacy = LegacyPrintSectionSettings.Find(m.Key)!;
             Assert.Equal((legacy.NewKey, m.LeftOut), Stored(database, m.Id));
-            // The SQL gives what the application's own conversion gives.
-            Assert.Equal(LegacyPrintSectionSettings.LeftOut(legacy, m.Kept) ?? PrintSections.None, m.LeftOut);
+            // The SQL gives what the application's own conversion gives, except where the reader trimmed a space the SQL
+            // does not, and then the SQL leaves none out: every section prints, never the reverse of what was kept.
+            var converted = LegacyPrintSectionSettings.LeftOut(legacy, m.Kept) ?? PrintSections.None;
+            Assert.True(converted == m.LeftOut || (m.Kept.Contains('\u00A0') && m.LeftOut == PrintSections.None), m.Kept);
         }
+        // A change at the row's next version, as a change on the settings page is.
+        Assert.Equal("3", database.Query($"SELECT \"Version\"::text FROM \"AgencyConfigurations\" WHERE \"Id\" = '{incidentA}'").Single());
+        Assert.Equal("3", database.Query($"SELECT \"AggregateVersion\"::text FROM \"AuditTrailEntries\" WHERE \"AggregateId\" = '{incidentA}'").Single());
+        Assert.Equal("2", database.Query($"SELECT \"Version\"::text FROM \"AgencyConfigurations\" WHERE \"Id\" = '{bothOld}'").Single());
         Assert.Equal((ConfigurationKeys.IncidentPrintSectionsOff, "narratives,links,case"), Stored(database, incidentA));
         Assert.Equal((ConfigurationKeys.ArrestPrintSectionsOff, "charges,incidents"), Stored(database, arrestA));
         Assert.Equal((ConfigurationKeys.CasePrintSectionsOff, "screening,activities,tasks,filings"), Stored(database, caseA));
