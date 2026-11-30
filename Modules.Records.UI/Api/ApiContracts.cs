@@ -737,6 +737,10 @@ public sealed record CreateCitationRequest(
 /// cannot be issued: the date and time of the offense is a legal element.</param>
 /// <param name="RefreshAtTimeOfName">Copy the defendant as they were afresh from the linked name ("Copy current Name").
 /// Needs <c>name.read</c> and a <c>defendantNameId</c>; not with <c>atTimeOfName</c>.</param>
+/// <param name="CorrectionReason">Why an issued citation is being changed (at most 500 characters), kept in its history
+/// (<c>GET /citations/{id}/corrections</c>) and the audit trail. Required while the agency's <c>CitationCorrectionReason</c>
+/// setting says so (<c>citationCorrectionReasonRequired</c> in <c>/agency/settings</c>): a save of an issued citation
+/// without one is a 400 with the error on <c>correctionReason</c>. Ignored for a citation not yet issued.</param>
 public sealed record UpdateCitationRequest(
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
     string? Description = null,
@@ -758,14 +762,15 @@ public sealed record UpdateCitationRequest(
     Modules.Records.Domain.Common.AmbiguousTimeChoice? IssueDateChoice = null,
     Guid? ExpectedVersion = null,
     bool? IssueTimeUnknown = null,
-    bool RefreshAtTimeOfName = false)
+    bool RefreshAtTimeOfName = false,
+    string? CorrectionReason = null)
 {
     /// <param name="socialSecurityNumber">The snapshot's number to store: the one sent, or the stored one its mask stood for.</param>
     public Modules.Records.Application.Citations.Commands.SaveCitationPage.SaveCitationPageCommand ToCommand(Guid citationId, string? socialSecurityNumber) => new(
         citationId, DefendantNameId, Description ?? string.Empty, IssueDate, CourtId, CitationNum ?? string.Empty, LocationId,
         AtTimeOfName?.ToInput(socialSecurityNumber), OfficerProfile, TexasDetails, Vehicle?.ToInput(), OffenseDetails?.ToInput(),
         ViolationFlags, IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
-        EntryTimeZoneId, IssueDateChoice, ExpectedVersion, IssueTimeUnknown, RefreshAtTimeOfName);
+        EntryTimeZoneId, IssueDateChoice, ExpectedVersion, IssueTimeUnknown, RefreshAtTimeOfName, CorrectionReason);
 }
 
 /// <summary>

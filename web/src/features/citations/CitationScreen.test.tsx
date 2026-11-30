@@ -7,7 +7,7 @@ import { render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
-import type { Citation, IssueCheck } from './api';
+import type { Citation, CitationCorrection, IssueCheck } from './api';
 
 const settings = {
   agencyId: 'a',
@@ -20,12 +20,14 @@ const settings = {
   lockTimeoutSeconds: 600,
   narrativeLockTimeoutSeconds: 600,
   hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
+  citationCorrectionReasonRequired: true,
 };
 const id = 'cccc0000-0000-4000-8000-000000000001';
 let user = { userId: 'me', permissions: ['citation.read', 'picklist.read'] };
 let record: Partial<Citation>;
 let check: IssueCheck;
 let readError: unknown;
+let corrections: CitationCorrection[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -85,6 +87,10 @@ vi.mock('./api', async (original) => ({
           linkedAtUtc: '2026-11-20T20:31:00',
         },
       ]),
+  }),
+  citationCorrectionsQuery: (cid: string) => ({
+    queryKey: ['citations', 'detail', cid, 'corrections'],
+    queryFn: () => Promise.resolve(corrections),
   }),
   citationNarrativesQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'narratives'],
@@ -153,6 +159,7 @@ describe('the citation record', () => {
     record = pending;
     check = { problems: [], warnings: [] };
     readError = undefined;
+    corrections = [];
   });
 
   it('shows the citation as written, the snapshot as cited, and the SSN as masked by the server', async () => {
@@ -219,6 +226,43 @@ describe('the citation record', () => {
     await screen.findByText('Checked.');
     expect(screen.queryByText('Ready to issue.')).not.toBeInTheDocument();
     expect(screen.queryByText(/was issued without/)).not.toBeInTheDocument();
+  });
+
+  it('lists the corrections of an issued citation, newest first as the server gives them, with who and why', async () => {
+    record = { ...pending, isIssued: true };
+    check = { problems: [], warnings: [] };
+    corrections = [
+      {
+        correctionId: 'k2',
+        userId: 'me',
+        userName: 'Officer Me',
+        correctedAtUtc: '2026-11-22T15:00:00',
+        reason: 'Court date was wrong on the copy',
+      },
+      { correctionId: 'k1', userId: 'u2', userName: null, correctedAtUtc: '2026-11-21T15:00:00', reason: null },
+    ];
+    const { container } = mount();
+    const section = await screen.findByRole('region', { name: 'Corrections after issue' });
+    const items = await within(section).findAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Court date was wrong on the copy');
+    expect(items[0]).toHaveTextContent('Nov 22, 2026, 09:00 CST by you');
+    expect(items[1]).toHaveTextContent('No reason given');
+    expect(items[1]).toHaveTextContent('by another user');
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says an issued citation was not changed since, and shows no corrections on a pending one', async () => {
+    record = { ...pending, isIssued: true };
+    check = { problems: [], warnings: [] };
+    corrections = [];
+    const { unmount } = mount();
+    expect(await screen.findByText('Not changed since it was issued.')).toBeInTheDocument();
+    unmount();
+
+    record = { ...pending };
+    mount();
+    await screen.findByRole('heading', { name: /Citation TX-0001/ });
+    expect(screen.queryByRole('region', { name: 'Corrections after issue' })).not.toBeInTheDocument();
   });
 
   it('answers a 404 with "Citation not found"', async () => {

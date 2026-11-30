@@ -114,7 +114,8 @@ public sealed class CitationService : ICitationService
         string? entryTimeZoneId = null,
         AmbiguousTimeChoice? issueDateChoice = null,
         // 1.25 slice C: the version the page loaded the record with; a save over a newer one is refused.
-        Guid? expectedVersion = null) =>
+        Guid? expectedVersion = null,
+        string? correctionReason = null) =>
         _sender.Send(new SaveCitationPageCommand(
             id,
             defendantNameId,
@@ -135,7 +136,11 @@ public sealed class CitationService : ICitationService
             chargeIdsToRemove,
             entryTimeZoneId,
             issueDateChoice,
-            expectedVersion));
+            expectedVersion,
+            CorrectionReason: correctionReason));
+
+    public Task<IReadOnlyList<Modules.Records.Application.Citations.Queries.GetCitationCorrections.CitationCorrectionDto>?> GetCorrectionsAsync(Guid id) =>
+        _sender.Send(new Modules.Records.Application.Citations.Queries.GetCitationCorrections.GetCitationCorrectionsQuery(id));
 
     public Task AcquireLockAsync(Guid id) =>
         _sender.Send(new AcquireCitationLockCommand(id));

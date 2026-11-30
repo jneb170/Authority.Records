@@ -862,6 +862,27 @@ public static class SettingsCatalog
             // StateProfile.CitationFineAlternativesNotice: printed only where the state has the notice.
             ResolveWith = (stored, s) => s.CitationFineAlternativesNotice(stored),
         },
+        new()
+        {
+            Key = ConfigurationKeys.CitationCorrectionReason,
+            Area = SettingAreas.Citations,
+            Title = "Reason for correcting an issued citation",
+            Description = "An issued citation is the charging document the defendant holds, and a change to it does not change their " +
+                          "copy. Every change saved to it after issue is kept in its history, with who and when, and in the audit " +
+                          "trail. Required (recommended): a correction is refused without a reason. Optional: the reason is asked " +
+                          "for but may be left blank.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((CitationCorrectionReasonModes.Required, "Required"),
+                                    (CitationCorrectionReasonModes.Optional, "Optional")),
+            DefaultFor = _ => CitationCorrectionReasonModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.CitationCorrectionReason, CitationCorrectionReasonModes.All),
+            // CitationCorrectionReasonModes.FromConfigValue, as the correction's validator reads it. admin.config alone
+            // changes it: unlike the sealed-warrant notice it shows the administrator nothing they may not read, and
+            // unlike the court order confirmation it lifts no two-person rule. Switched off, a correction is still kept
+            // in the history and the audit trail with who and when, and the switch itself is a change row.
+            ResolveWith = (stored, _state) => CitationCorrectionReasonModes.FromConfigValue(stored),
+        },
 
         // ---- Prints and exports (1.7) ----
         new()

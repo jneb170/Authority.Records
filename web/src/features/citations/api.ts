@@ -12,6 +12,7 @@ export type NameSnapshot = components['schemas']['NameSnapshotDto'];
 export type RecordCharge = components['schemas']['RecordChargeDto'];
 export type CitationIncidentLink = components['schemas']['IncidentCitationLinkDto'];
 export type IssueCheck = components['schemas']['CitationIssueCheckResponse'];
+export type CitationCorrection = components['schemas']['CitationCorrectionDto'];
 
 /** Issued, Pending or "Issued, needs correction": the list's Issued filter, as it appears in the URL. */
 export type IssuedFilter = 'issued' | 'pending' | 'correction';
@@ -57,6 +58,7 @@ export const citationKeys = {
   charges: (id: string) => ['citations', 'detail', id, 'charges'] as const,
   incidents: (id: string) => ['citations', 'detail', id, 'incidents'] as const,
   narratives: (id: string) => ['citations', 'detail', id, 'narratives'] as const,
+  corrections: (id: string) => ['citations', 'detail', id, 'corrections'] as const,
 };
 
 /** The Issued filter as the API takes it: Issued, Pending, or issued and lacking an element (needs correction). */
@@ -146,6 +148,14 @@ export const citationIncidentsQuery = (id: string) =>
     queryKey: citationKeys.incidents(id),
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/citations/{id}/incidents', { signal, params: { path: { id } } })),
+  });
+
+/** The changes saved to the citation after it was issued, newest first: who, when and why (citation.read). */
+export const citationCorrectionsQuery = (id: string) =>
+  queryOptions({
+    queryKey: citationKeys.corrections(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/citations/{id}/corrections', { signal, params: { path: { id } } })),
   });
 
 /** The citation's narratives, in display order (records.read). */

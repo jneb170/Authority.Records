@@ -127,9 +127,9 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // though no one holds it now.
         using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         Assert.Equal("record.lock.required", Problem.Code(await Problem.ReadAsync(await colleague.PutAsync($"/api/v1/citations/{id}",
-            Complete(choices, citationNum!, extra: new { description = "Changed without the lock" })), HttpStatusCode.Conflict)));
+            Complete(choices, citationNum!, extra: new { description = "Changed without the lock", correctionReason = "Typo" })), HttpStatusCode.Conflict)));
         Assert.Equal(HttpStatusCode.NoContent, (await colleague.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
-        await JsonAsync(await colleague.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum!, extra: new { description = "Corrected" })));
+        await JsonAsync(await colleague.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum!, extra: new { description = "Corrected", correctionReason = "Typo" })));
         Assert.Equal(HttpStatusCode.NoContent, (await colleague.DeleteAsync($"/api/v1/citations/{id}/lock")).StatusCode);
 
         // The list filters on issued.
@@ -643,6 +643,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         await JsonAsync(await officer.PutAsync($"/api/v1/citations/{late}", complete));
         await JsonAsync(await officer.PostAsync($"/api/v1/citations/{late}/issue"));
         complete["atTimeOfName"] = new { nameType = "Person", lastOrBusinessName = "Okafor", firstName = "Ada" };
+        complete["correctionReason"] = "Address withdrawn";
         await JsonAsync(await officer.PutAsync($"/api/v1/citations/{late}", complete));
 
         // Typed search text travels in the body of a POST, never in a URL.
@@ -799,6 +800,60 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task CorrectingAnIssuedCitation_NeedsAReasonByDefault_AndEachCorrectionIsListedWithWhoAndWhy()
+    {
+        var agency = Guid.NewGuid();
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(officerAccount);
+        var choices = await ChoicesAsync(officer, agency);
+        var id = await CreateCitationAsync(officer);
+        var citationNum = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString()!;
+        Assert.True((await JsonAsync(await officer.GetAsync("/api/v1/agency/settings"))).GetProperty("citationCorrectionReasonRequired").GetBoolean());
+
+        // Not yet issued: edited, not corrected, so no reason is asked for and none is listed.
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)));
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/corrections"))).EnumerateArray());
+        await JsonAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"));
+
+        // Issued: a change without a reason is refused on the field, and nothing is saved.
+        var refused = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            Complete(choices, citationNum, extra: new { description = "Speeding, 50 in a 30", correctionReason = "   " })), HttpStatusCode.BadRequest);
+        Assert.Equal("Say why you are correcting this issued citation.", refused.GetProperty("errors").GetProperty("CorrectionReason")[0].GetString());
+        Assert.Equal("Speeding, 45 in a 30", (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("description").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await officer.PutAsync($"/api/v1/citations/{id}",
+            Complete(choices, citationNum, extra: new { correctionReason = new string('r', 501) }))).StatusCode);
+
+        // With one, it is saved and kept in the history, as typed and trimmed.
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            Complete(choices, citationNum, extra: new { description = "Speeding, 50 in a 30", correctionReason = "  Speed misread  " })));
+        var first = Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/corrections"))).EnumerateArray());
+        Assert.Equal("Speed misread", first.GetProperty("reason").GetString());
+        Assert.Equal(officerAccount.UserId, first.GetProperty("userId").GetGuid());
+        Assert.Equal(officerAccount.DisplayName, first.GetProperty("userName").GetString());
+
+        // A save that changes nothing is no correction, reason or not.
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            Complete(choices, citationNum, extra: new { description = "Speeding, 50 in a 30", correctionReason = "Again" })));
+        Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/corrections"))).EnumerateArray());
+
+        // The agency may let a correction go without a reason: it is still listed, newest first, with who and when.
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.CitationCorrectionReason, CitationCorrectionReasonModes.Optional);
+        Assert.False((await JsonAsync(await officer.GetAsync("/api/v1/agency/settings"))).GetProperty("citationCorrectionReasonRequired").GetBoolean());
+        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            Complete(choices, citationNum, extra: new { description = "Speeding, 55 in a 30" })));
+        var corrections = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/corrections"))).EnumerateArray().ToList();
+        Assert.Equal(2, corrections.Count);
+        Assert.Equal(JsonValueKind.Null, corrections[0].GetProperty("reason").ValueKind);
+        Assert.Equal("Speed misread", corrections[1].GetProperty("reason").GetString());
+
+        // Another agency's citation, and one that does not exist, are not found, history and all.
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/v1/citations/{id}/corrections")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/citations/{Guid.NewGuid()}/corrections")).StatusCode);
+    }
+
+    [Fact]
     public async Task OnceIssued_TheFormerHolderIsToldWhoTookTheLock_AndTheNumberCannotBeBlanked()
     {
         var agency = Guid.NewGuid();
@@ -814,12 +869,13 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // Taken over with a reason: the former holder's next save of the issued citation says who took it and why (#127).
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/citations/{id}/lock/take-over",
             new { reason = "Court date correction" })).StatusCode);
-        var lost = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)), HttpStatusCode.Conflict);
+        var lost = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            Complete(choices, citationNum, extra: new { correctionReason = "Court date" })), HttpStatusCode.Conflict);
         Assert.StartsWith("record.lock", Problem.Code(lost));
         Assert.Equal("Court date correction", lost.GetProperty("takenOver").GetProperty("reason").GetString());
 
         // The number identifies the charging document the defendant holds: a save that leaves it out is refused.
-        var complete = Complete(choices, citationNum);
+        var complete = Complete(choices, citationNum, extra: new { correctionReason = "Court date" });
         complete.Remove("citationNum");
         var blank = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/citations/{id}", complete), HttpStatusCode.BadRequest);
         Assert.Equal("An issued citation keeps its citation number.", blank.GetProperty("errors").GetProperty("CitationNum")[0].GetString());

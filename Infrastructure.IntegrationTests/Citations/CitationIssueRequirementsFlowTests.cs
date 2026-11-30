@@ -218,7 +218,8 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         Assert.Equal(CitationIssueRequirements.AppearanceUnderStateFloor, warning.Code);
         Assert.Contains("record it on the citation", warning.Message);
 
-        var save = CompleteSave(citationId);
+        // Issued, so each save is a correction, which says why (the CitationCorrectionReason setting's default).
+        var save = CompleteSave(citationId) with { CorrectionReason = "Defendant demanded an earlier hearing" };
         await Send(save with
         {
             OffenseDetails = save.OffenseDetails! with

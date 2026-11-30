@@ -1,0 +1,69 @@
+@* Correcting an issued citation asks why: required while the agency's CitationCorrectionReason setting says so (the
+   owner's decision of 30 November 2026). Shown in Modify mode on an issued citation. The save's validator decides, and
+   the page puts its refusal in Error, under the field. *@
+@using Modules.Records.Domain.Common
+
+<div class="alert alert-warning py-2" data-testid="citation-correction">
+    <strong><i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>Correcting an issued citation.</strong>
+    <span> The defendant holds the copy issued to them, and a change here does not change it. Correct it here only as your agency's procedure allows.</span>
+    <div class="mt-2">
+        <FormField Label="Reason for the correction" For="@FieldId" Required="Required">
+            <textarea id="@FieldId" rows="2" maxlength="@CitationCorrectionRules.MaxReasonLength"
+                      class="form-control form-control-sm @(Error is null ? null : "is-invalid")"
+                      aria-required="@(Required ? "true" : "false")"
+                      aria-invalid="@(Error is null ? "false" : "true")"
+                      aria-describedby="@(Error is null ? HelpId : $"{ErrorId} {HelpId}")"
+                      value="@Value" @oninput="OnInputAsync"></textarea>
+            @if (Error is not null)
+            {
+                <div id="@ErrorId" class="invalid-feedback d-block">@Error</div>
+            }
+            <div id="@HelpId" class="form-text">
+                @(Required ? "Why this issued citation is being changed." : "Why this issued citation is being changed, if you can say.")
+                It is kept in the citation's corrections and the audit trail.
+            </div>
+        </FormField>
+    </div>
+</div>
+
+@code {
+    private const string FieldId = "cit-correction-reason";
+    private const string ErrorId = FieldId + "-error";
+    private const string HelpId = FieldId + "-help";
+
+    /// <summary>The reason typed for this save.</summary>
+    [Parameter] public string Value { get; set; } = string.Empty;
+
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>The agency requires a reason (its CitationCorrectionReason setting).</summary>
+    [Parameter] public bool Required { get; set; }
+
+    /// <summary>Why the reason was refused: the page's own check, or the save validator's message.</summary>
+    [Parameter] public string? Error { get; set; }
+
+    private Task OnInputAsync(ChangeEventArgs e) => ValueChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty);
+
+    /// <summary>CitationCorrectionReasonRule.RequiredMessage.</summary>
+    public const string RequiredMessage = "Say why you are correcting this issued citation.";
+
+    /// <summary>
+    /// What the page says before the round trip: the required message for a save of an issued citation with no reason
+    /// while the agency requires one, otherwise null. The save's validator decides either way.
+    /// </summary>
+    public static string? CheckBeforeSave(bool issued, bool required, string? reason) =>
+        issued && required && string.IsNullOrWhiteSpace(reason) ? RequiredMessage : null;
+
+    /// <summary>A refused save's errors: the reason's, for under its field, and the rest, for the page's message.</summary>
+    public static (string? Reason, string? Others) SplitErrors(IEnumerable<FluentValidation.Results.ValidationFailure> errors)
+    {
+        const string reasonField = nameof(Modules.Records.Application.Citations.Commands.SaveCitationPage.SaveCitationPageCommand.CorrectionReason);
+        var list = errors.ToList();
+        static string? Joined(IEnumerable<FluentValidation.Results.ValidationFailure> failures)
+        {
+            var messages = failures.Select(e => e.ErrorMessage).Distinct().ToList();
+            return messages.Count > 0 ? string.Join(" ", messages) : null;
+        }
+        return (Joined(list.Where(e => e.PropertyName == reasonField)), Joined(list.Where(e => e.PropertyName != reasonField)));
+    }
+}

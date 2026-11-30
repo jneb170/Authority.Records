@@ -184,6 +184,11 @@ else if (_citation is not null)
         </RecordActionBar>
     }
 
+    @if (_modifyMode && _citation.IsIssued)
+    {
+        <CitationCorrectionReasonField @bind-Value="_correctionReason" Required="_correctionReasonRequired" Error="@_correctionReasonError" />
+    }
+
     <ConfirmDialog Visible="_showIssueConfirm"
                    Title="Issue Citation"
                    Message="Issue this citation? An issued citation can't be set back to pending. Unsaved changes are saved first."
@@ -328,6 +333,11 @@ else if (_citation is not null)
             </EditForm>
         </div>
     </div>
+
+    @if (_citation.IsIssued)
+    {
+        <CitationCorrectionHistory Corrections="_corrections" CurrentUserId="_currentUserId" />
+    }
 
     <div class="card record-content-card mb-4">
         <div class="card-body">
@@ -1173,6 +1183,13 @@ else if (_citation is not null)
     // Mirrors [RequiresPermission] (the record's delete permission) on the SoftDelete command.
     private bool _canDelete;
 
+    // Correcting an issued citation: the reason typed for this save, the server's refusal of it, the agency's rule
+    // (CitationCorrectionReason) and the corrections saved so far.
+    private string _correctionReason = string.Empty;
+    private string? _correctionReasonError;
+    private bool _correctionReasonRequired = true;
+    private IReadOnlyList<Modules.Records.Application.Citations.Queries.GetCitationCorrections.CitationCorrectionDto>? _corrections;
+
     /// <summary>The agency's state prints the Texas Uniform Traffic Citation (see <see cref="StateProfile"/>).</summary>
     private bool _hasTexasCitationForm;
     private bool _earlierHearingDemandWaivesMinimum;
@@ -1189,6 +1206,8 @@ else if (_citation is not null)
         _currentUserId = TenantProvider.GetUserId();
         await LoadAsync();
         await LoadLockTimeoutAsync();
+        _correctionReasonRequired = CitationCorrectionReasonModes.IsRequired(
+            (await ConfigService.GetAsync(ConfigurationKeys.CitationCorrectionReason))?.Value);
         _canWrite = CurrentUser.HasPermission(Permissions.CitationWrite);
         _canDelete = CurrentUser.HasPermission(Permissions.CitationDelete);
 
@@ -1222,6 +1241,8 @@ else if (_citation is not null)
             EnsureAgencySelectionLock();
             _modifyMode = true;
             _editVersion = _citation.Version;
+            _correctionReason = string.Empty;
+            _correctionReasonError = null;
             _editNameId = _citation.DefendantNameId;
             _editNameDisplay = _citation.DefendantName;
             _editNameRecordNumber = _citation.DefendantNameRecordNumber;
@@ -1296,6 +1317,7 @@ else if (_citation is not null)
                 _charges = await ChargeService.GetByCitationAsync(_citationId);
                 _issueProblems = await CitationService.GetIssueProblemsAsync(_citationId);
                 _issueWarnings = await CitationService.GetIssueWarningsAsync(_citationId);
+                _corrections = _citation.IsIssued ? await CitationService.GetCorrectionsAsync(_citationId) : null;
 
                 if (_modifyMode)
                     _allIncidents = CurrentUser.HasPermission(Permissions.IncidentRead) ? await IncidentService.GetByJurisdictionAsync() : [];
@@ -1381,6 +1403,8 @@ else if (_citation is not null)
             EnsureAgencySelectionLock();
             _modifyMode = true;
             _editVersion = _citation?.Version;
+            _correctionReason = string.Empty;
+            _correctionReasonError = null;
             _editNameId = _citation?.DefendantNameId;
             _editNameDisplay = _citation?.DefendantName;
             _editNameRecordNumber = _citation?.DefendantNameRecordNumber;
@@ -1413,6 +1437,8 @@ else if (_citation is not null)
         _modifyMode = false;
         ReleaseAgencySelectionLock();
         ClearPendingChanges();
+        _correctionReason = string.Empty;
+        _correctionReasonError = null;
         try { await CitationService.ReleaseLockAsync(_citationId); } catch (Exception ex) { await ShowLockLossAsync(ex); }
         await LoadAsync();
     }
@@ -1587,10 +1613,17 @@ else if (_citation is not null)
     {
         _actionError = null;
         _saveSuccessMessage = null;
+        _correctionReasonError = null;
 
         // Field-level client validation before the round-trip; invalid fields
         // show their error inline and the save is aborted.
         if (!_editContext.Validate())
+            return false;
+
+        // A save of an issued citation is a correction: it says why while the agency requires it.
+        var correcting = _citation?.IsIssued == true;
+        _correctionReasonError = CitationCorrectionReasonField.CheckBeforeSave(correcting, _correctionReasonRequired, _correctionReason);
+        if (_correctionReasonError is not null)
             return false;
 
         if (IssueDateEntered is { } typedTime && Clock.ReadEntry(typedTime, _issueDateChoice) is { IsResolved: false } unread)
@@ -1624,13 +1657,22 @@ else if (_citation is not null)
                 AgencyTimeZone.IanaId(Clock.TimeZone),
                 IssueDateEntered is { } enteredTime ? Clock.EntryChoice(enteredTime, _issueDateChoice) : null,
                 // 1.25 slice C: refused if someone saved the citation after this page loaded it.
-                _editVersion);
+                _editVersion,
+                correcting ? _correctionReason : null);
             await LoadAsync();
             _editVersion = _citation?.Version;
             _editSnapshot = ComputeEditSnapshot();
             ClearPendingChanges();
+            // The reason was this correction's: the next one gives its own.
+            _correctionReason = string.Empty;
             _saveSuccessMessage = "Record saved successfully.";
             return true;
+        }
+        catch (FluentValidation.ValidationException ex) when (ex.Errors.Any())
+        {
+            // Nothing was saved and the edits are still in the form. The reason's refusal goes under its field.
+            (_correctionReasonError, _actionError) = CitationCorrectionReasonField.SplitErrors(ex.Errors);
+            return false;
         }
         catch (Exception ex)
         {

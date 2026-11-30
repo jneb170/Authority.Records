@@ -201,7 +201,8 @@ namespace Modules.Records.Domain.Entities
         /// <param name="timeUnknown">Whether only the date is known (1.25, as an arrest's): true keeps a date-only citation
         /// date-only when its date is corrected, false records the time as known. Null: a time entered in this save is
         /// known, and an unchanged one keeps what it says.</param>
-        public void UpdateDetails(
+        /// <returns>Whether anything the citation says changed: its description, issue time, court, number or defendant.</returns>
+        public bool UpdateDetails(
             string description,
             DateTime issueDate,
             Guid? courtId,
@@ -223,6 +224,9 @@ namespace Modules.Records.Domain.Entities
             if (enteredTime is { } entered)
                 issueDate = entered.Local;
 
+            // What the citation says before this save, to tell a correction from a save that changed nothing.
+            var before = (Description, IssueDate, IssuedAtUtc, IssuedAtTimeUnknown, CourtId, CitationNum, DefendantNameId);
+
             var timeEntered = enteredTime is not null || !RecordTimeZone.IsSameWallClock(issueDate, IssueDate, IssuedAtUtc, IssuedAtOffsetMinutes);
             Description = description;
             IssueDate   = issueDate;
@@ -237,6 +241,39 @@ namespace Modules.Records.Domain.Entities
                 Id, Description, IssueDate, CourtId, CitationNum, DefendantNameId, LocationId, context.UserId,
                 IssuedAtUtc, IssuedAtOffsetMinutes, TimeZoneId, CourtAppearanceTimeZoneId, IssuedAtTimeUnknown,
                 CarriesRecordTime: true));
+
+            return before != (Description, IssueDate, IssuedAtUtc, IssuedAtTimeUnknown, CourtId, CitationNum, DefendantNameId);
+        }
+
+        // -------------------------------------------------------
+        // Corrections after issue (the owner's decision of 30 November 2026 on the write-flow audit's item 8)
+        // -------------------------------------------------------
+
+        private readonly List<CitationCorrection> _corrections = [];
+
+        /// <summary>Every change saved to the citation after it was issued, oldest first.</summary>
+        public IReadOnlyList<CitationCorrection> Corrections => _corrections.AsReadOnly();
+
+        /// <summary>
+        /// Records in the citation's history that a change was just saved to it after issue, with the reason given
+        /// (trimmed; null when none). The save's handler calls it once, after the change, and only when the save changed
+        /// something; whether a reason is required is the agency's setting, checked by the save's validator. A citation
+        /// not yet issued is edited, not corrected, and is refused here.
+        /// </summary>
+        public CitationCorrection RecordCorrection(IModificationContext context, string? reason)
+        {
+            if (!IsIssued)
+                throw new DomainException("citation.correction.not-issued", $"Citation {CitationNum} has not been issued, so a change to it is not a correction.");
+
+            var text = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+            if (text is { Length: > CitationCorrectionRules.MaxReasonLength })
+                throw new DomainException("citation.correction.reason-too-long",
+                    $"The reason can't be longer than {CitationCorrectionRules.MaxReasonLength} characters.");
+
+            var correction = new CitationCorrection(Id, context.UserId, Clock.UtcNow, text);
+            _corrections.Add(correction);
+            AddDomainEvent(new CitationCorrectedDomainEvent(Id, correction.Id, context.UserId, text));
+            return correction;
         }
 
         /// <summary>

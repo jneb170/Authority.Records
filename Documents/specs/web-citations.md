@@ -258,7 +258,11 @@ The sections, in the paper citation's order:
   as your agency's procedure allows." (Continue / Cancel.) The server allows the edit under the lock, so the screen
   offers it; the domain skill says corrections after issue go through the court or a formal amendment, so it is an
   explicit step, and the owner decides the rule (see [Decisions taken](#decisions-taken) and
-  [API gaps](#api-gaps): a correction reason and the roles that may correct).
+  [API gaps](#api-gaps): a correction reason and the roles that may correct). The owner decided on 30 November 2026
+  that a correction needs a reason by default: the correction asks for it ("Reason for the correction", required
+  while `citationCorrectionReasonRequired` in `/agency/settings` is true, the agency's `CitationCorrectionReason`
+  setting), the server's 400 on `correctionReason` goes on the field, and the record lists every correction after
+  issue, newest first, with who and why (`GET /citations/{id}/corrections`, "Corrections after issue").
 - **Renew before any other write**, as arrests: while editing, Issue, Delete and a narrative change first renew
   the lock and are not sent if the renew fails.
 - **The save body** (`toUpdateCitationRequest`, typed `satisfies Required<UpdateCitationRequest>`) is built from
@@ -396,7 +400,7 @@ switched off for this agency" when the agency has switched the module off.
 | Question | Decision | Why |
 |---|---|---|
 | Description search in the URL | Kept out; in history state, sent by POST | The API keeps typed text out of addresses (API PR 15); Back still restores it |
-| Editing an issued citation | A separate "Correct issued citation…" action with a warning, never the plain Modify; **on the owner's list** | The server allows it under the lock and the screen must not hide what the server allows, but the domain skill says an issued citation is corrected through the court or a formal amendment; the owner decides, and a correction reason and the roles that may correct are asked of the API |
+| Editing an issued citation | A separate "Correct issued citation…" action with a warning, never the plain Modify, asking for a reason; the reason is required by default (the owner, 30 November 2026: the `CitationCorrectionReason` setting); who may correct is still `citation.write` | The server allows it under the lock and the screen must not hide what the server allows, but the domain skill says an issued citation is corrected through the court or a formal amendment; each correction is kept in the citation's history and the audit trail with its reason |
 | Defendant in the list | The snapshot's name | `defendantName` is the name record as it is now; the citation is about the person as cited |
 | Issue requirements | Shown only from `issue-check` and the 422's `problems` | They are the state's and the agency's; the client must not restate or loosen them |
 | Issue with unsaved changes | Saves first, then issues | As the classic page; an issue over unsaved edits would issue what the officer did not mean |
@@ -448,9 +452,11 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
    where the arrest save refuses it (#317, the conductor's ruling of 2026-11-27). The incident picker does not offer
    a voided incident meanwhile.
 9. **Correcting an issued citation:** a required correction reason, kept in the record's history and the audit, and
-   an agency setting for the roles that may correct an issued citation, with a default the owner sets. Until the
-   owner rules, the screen's explicit step is the only guard, and the server's `citation.write` and lock rules
-   still decide.
+   an agency setting for the roles that may correct an issued citation, with a default the owner sets. The reason is
+   built (the owner's decision of 30 November 2026): `correctionReason` on the save, required while the agency's
+   `CitationCorrectionReason` setting says so (default `Required`), each correction in `GET /citations/{id}/corrections`
+   and on its audit row. The roles that may correct are still open: the server's `citation.write` and lock rules
+   decide.
 10. **`refreshAtTimeOfName` on the citation save**, as the arrest save has, for "Copy current name".
 11. **`needsCorrection` on `CitationDto`**, so the list and record can mark an issued citation that lacks an
     element without the filter.

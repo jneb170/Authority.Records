@@ -335,6 +335,16 @@ internal static partial class AuditLogEntryFactory
                 Truncate(DescribeCourtAppearanceChange(appearance), AuditMessageMaxLength));
         }
 
+        // A change saved to an issued citation: the reason is the one text a correction carries, as an amendment's is.
+        // What changed is on the save's other rows (details updated, court appearance changed, charges and links).
+        if (domainEvent is CitationCorrectedDomainEvent corrected)
+        {
+            return new AuditLogMetadata("Information", "Citation", "Corrected",
+                Truncate(corrected.Reason is { } reason
+                    ? $"Issued citation corrected. Reason: {Scrubbed(reason)}"
+                    : "Issued citation corrected. No reason given (the agency does not require one).", AuditMessageMaxLength));
+        }
+
         // Settings changes name the key and both values, e.g. TimeZoneId (#125).
         // Roadmap 1.26: setup lists what it applied, so the new agency's trail starts with it.
         if (domainEvent is AgencySetUpDomainEvent setUp)

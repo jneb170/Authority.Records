@@ -56,6 +56,10 @@ public sealed class UpdateCitationDetailsHandler : IRequestHandler<UpdateCitatio
                 ?? throw new InvalidOperationException("Linked name not found.");
         }
 
+        // An issued citation changed by this save is corrected: the change is kept in its history (Citation.RecordCorrection).
+        var wasIssued = citation.IsIssued;
+        var changed = citation.LocationId != request.LocationId;
+
         citation.SetLocation(request.LocationId, _modificationContext);
         var defendantNameId = name?.Id;
         var nameChanged = citation.DefendantNameId != defendantNameId;
@@ -63,16 +67,19 @@ public sealed class UpdateCitationDetailsHandler : IRequestHandler<UpdateCitatio
         var entered = !RecordTimeZone.IsSameWallClock(request.IssueDate, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes) || request.IssueDateChoice is not null
             ? EnteredRecordTime.Read(request.IssueDate, entryZone, request.IssueDateChoice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
             : null;
-        citation.UpdateDetails(request.Description, request.IssueDate, request.CourtId, request.CitationNum, defendantNameId, _modificationContext,
+        changed |= citation.UpdateDetails(request.Description, request.IssueDate, request.CourtId, request.CitationNum, defendantNameId, _modificationContext,
             entryZone, enteredTime: entered);
 
         var snapshot = await _dbContext.CitationNameSnapshots
             .FirstOrDefaultAsync(s => s.CitationId == citation.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
+        var snapshotBefore = snapshot is null ? null : Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot));
+        var snapshotAdded = false;
 
         if (request.AtTimeOfName is not null)
         {
             if (snapshot is null)
             {
+                snapshotAdded = true;
                 _dbContext.CitationNameSnapshots.Add(
                     CitationNameSnapshotBuilder.CreateFromInput(
                         citation,
@@ -91,6 +98,7 @@ public sealed class UpdateCitationDetailsHandler : IRequestHandler<UpdateCitatio
             var snapshotLocations = await CitationNameSnapshotBuilder.LoadSnapshotLocationsAsync(_dbContext, name, cancellationToken);
             if (snapshot is null)
             {
+                snapshotAdded = true;
                 _dbContext.CitationNameSnapshots.Add(
                     CitationNameSnapshotBuilder.CreateFromName(
                         citation,
@@ -110,25 +118,36 @@ public sealed class UpdateCitationDetailsHandler : IRequestHandler<UpdateCitatio
             }
         }
 
-        await CitationSupplementalDataWriter.ApplyOfficerProfileAsync(
+        changed |= snapshotAdded
+                   || (snapshot is not null && snapshotBefore is not null && Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot)) != snapshotBefore);
+
+        changed |= await CitationSupplementalDataWriter.ApplyOfficerProfileAsync(
             _dbContext,
             citation,
             request.OfficerProfile,
             cancellationToken);
 
-        await CitationSupplementalDataWriter.ApplyTexasDetailsAsync(
+        changed |= await CitationSupplementalDataWriter.ApplyTexasDetailsAsync(
             _dbContext,
             citation,
             request.TexasDetails,
             cancellationToken);
 
-        await CitationSupplementalDataWriter.ApplyVehicleAsync(
+        changed |= await CitationSupplementalDataWriter.ApplyVehicleAsync(
             _dbContext,
             citation,
             request.Vehicle,
             cancellationToken);
 
+        // The reason is the validator's to require (CitationCorrectionReasonRule); a save that changed nothing is no correction.
+        if (wasIssued && changed)
+            citation.RecordCorrection(_modificationContext, request.CorrectionReason);
+
         await nibrsRefill.ApplyAsync(_dbContext, citation, _modificationContext, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
+
+    /// <summary>The snapshot as the defendant was, without when and by whom it was last copied (a save always restamps that).</summary>
+    private static DTOs.NameSnapshotDto Unstamped(DTOs.NameSnapshotDto snapshot) =>
+        snapshot with { LastCopiedAtUtc = default, LastCopiedByUserId = default };
 }

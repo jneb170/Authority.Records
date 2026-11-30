@@ -25,6 +25,9 @@ internal static partial class DemoDataset
     private const string CourtPlaceKey = "court";
     private const string StateStatuteCode = "state_statute";
 
+    /// <summary>The correction reason the completion step gives an issued seeded citation it fills in.</summary>
+    private const string CompletionReason = "Demo data: completed the court, officer and appearance the seeded citation lacked.";
+
     /// <summary>Officers who wrote the seeded citations; the same names the incident narratives use.</summary>
     private static readonly Dictionary<string, CitationOfficerProfileInput> Officers = new()
     {
@@ -154,7 +157,9 @@ internal static partial class DemoDataset
                     Vehicle: citation.Vehicle is { } v
                         ? new CitationVehicleInput(v.PlateNumber, v.PlateStateId, v.PlateYear, v.ModelYear, v.Make, v.Style, v.Color, v.IsCommercial, v.CarriesHazardousMaterial)
                         : null,
-                    OffenseDetails: CompleteOffenseDetails(citation.OffenseDetails, seed, citation.IssueDate, stateStatuteId, courtLocationId)));
+                    OffenseDetails: CompleteOffenseDetails(citation.OffenseDetails, seed, citation.IssueDate, stateStatuteId, courtLocationId),
+                    // An issued seeded citation is corrected, which needs a reason by default.
+                    CorrectionReason: CompletionReason));
                 completed++;
             }
             finally

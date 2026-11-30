@@ -41,4 +41,9 @@ public sealed record SaveCitationPageCommand(
     // midnight in the zone), false records the time as known. Null: as before the field existed.
     bool? IssueTimeUnknown = null,
     // "Copy current Name": the defendant as they were, copied afresh from the linked name (needs name.read).
-    bool RefreshAtTimeOfName = false) : IRequest;
+    bool RefreshAtTimeOfName = false,
+    // Why an issued citation is being changed, kept in its history (CitationCorrection) and on the change's audit row.
+    // Required by the validator while the agency's CitationCorrectionReason setting says so; ignored for a citation not
+    // yet issued, which is edited, not corrected. Typed by the user: a refused request's audit entry keeps it with SSN-
+    // and phone-shaped runs tokenized, as an amendment's reason.
+    [property: AuditRedact(AuditMask.FreeText)] string? CorrectionReason = null) : IRequest;

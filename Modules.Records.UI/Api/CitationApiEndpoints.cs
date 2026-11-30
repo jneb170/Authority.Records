@@ -12,6 +12,7 @@ using Modules.Records.Application.Citations.Commands.TakeOverCitationLock;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
 using Modules.Records.Application.Citations.Queries.GetCitationChargeStatute;
+using Modules.Records.Application.Citations.Queries.GetCitationCorrections;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueProblems;
 using Modules.Records.Application.Citations.Queries.GetCitationIssueWarnings;
 using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
@@ -81,7 +82,9 @@ public static class CitationApiEndpoints
             .WithDescription("Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags "
                 + "left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes "
                 + "(or the citation has none yet) and otherwise kept; a snapshot is never removed. A court is required when the agency's "
-                + "Court picklist setting says so. Texas details are ignored outside Texas.");
+                + "Court picklist setting says so. Texas details are ignored outside Texas. Saving an issued citation is a correction: "
+                + "it needs correctionReason while the agency's CitationCorrectionReason setting says so (400 on correctionReason "
+                + "otherwise), and each one that changes something is kept in its history (GET corrections).");
         citations.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the citation (it can be restored)");
         citations.MapPost("/{id:guid}/restore", RestoreAsync).Produces<CitationDto>().Produces(StatusCodes.Status204NoContent)
@@ -122,6 +125,10 @@ public static class CitationApiEndpoints
 
         citations.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
             .WithSummary("The charges on the citation");
+        citations.MapGet("/{id:guid}/corrections", ListCorrectionsAsync).Produces<IReadOnlyList<CitationCorrectionDto>>()
+            .WithSummary("The changes saved to the citation after it was issued, newest first: who, when and why")
+            .WithDescription("Empty for a citation never corrected or not yet issued. userName is null when the user's name "
+                + "cannot be shown; reason is null when the agency let the correction go without one.");
         citations.MapGet("/{id:guid}/incidents", ListIncidentsAsync).Produces<IReadOnlyList<IncidentCitationLinkDto>>()
             .WithSummary("The incidents the citation is linked to")
             .WithDescription("Refused (403) when your roles cannot read incidents, or the agency switched incidents off: "
@@ -280,6 +287,11 @@ public static class CitationApiEndpoints
         await sender.Send(new GetCitationByIdQuery(id), ct) is null
             ? ApiProblems.NotFound("citation")
             : TypedResults.Ok(await sender.Send(new GetChargesByCitationQuery(id), ct));
+
+    private static async Task<IResult> ListCorrectionsAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetCitationCorrectionsQuery(id), ct) is { } corrections
+            ? TypedResults.Ok(corrections)
+            : ApiProblems.NotFound("citation");
 
     private static async Task<IResult> ListIncidentsAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetCitationByIdQuery(id), ct) is null
