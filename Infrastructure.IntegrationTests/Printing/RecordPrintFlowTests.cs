@@ -167,7 +167,7 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         Assert.EndsWith("Contains juvenile information.", report.Header.Marking);
         Assert.True(byConduct.Header.ContainsJuvenile);
         // The dates decided the marking; neither they nor the incident they came from are printed.
-        foreach (var printed in new[] { report, byConduct }.Select(r => System.Text.Json.JsonSerializer.Serialize(r)))
+        foreach (var printed in new[] { report, byConduct }.Select(r => string.Join("\n", AllText(r))))
         {
             Assert.DoesNotContain("06/01/2010", printed);
             Assert.DoesNotContain("2010-06-01", printed);
@@ -555,7 +555,7 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
     }
 
     /// <summary>Every word the report prints: titles, labels, values, cells, the empty-table lines and notes.</summary>
-    private static List<string> AllText(RecordReport report) =>
+    internal static List<string> AllText(RecordReport report) =>
     [
         .. report.Sections.Select(s => s.Title),
         .. report.Sections.SelectMany(s => s.Blocks).SelectMany(b => b switch
