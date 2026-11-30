@@ -1,0 +1,173 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.UI.Tests.Api;
+
+namespace Modules.Records.UI.Tests.Account;
+
+/// <summary>
+/// Where "Explore the live demo" on the classic sign-in page lands (Documents/ui-demo-plan-2026-11.md, Brief F): the
+/// React app's home, unless the visitor followed a link to a page, classic or React, which it then opens. Only a page
+/// on this site is followed. A sign-in with a password lands where it always has. Driven through the real page, as a
+/// browser would: the rendered demo form's own action and antiforgery token are what is posted.
+/// </summary>
+public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : IClassFixture<DemoLandingTests.DemoHost>
+{
+    [Fact]
+    public async Task The_demo_button_signs_a_new_visitor_in_and_lands_on_the_React_app()
+    {
+        using var client = host.NewClient();
+
+        var response = await ClickDemoAsync(client, "/account/login");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+        var me = await client.Http.GetAsync("/api/v1/auth/me");
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        var user = await me.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.True(user.GetProperty("isDemoUser").GetBoolean());
+        Assert.EndsWith("@" + Modules.Records.UI.Demo.DemoUserDefaults.VisitorEmailDomain, user.GetProperty("email").GetString());
+    }
+
+    [Fact]
+    public async Task A_signed_out_visit_to_the_bare_address_still_lands_on_the_React_app()
+    {
+        using var client = host.NewClient();
+
+        // The site root sends a signed-out visitor to sign in with ReturnUrl=/ (the cookie challenge), which names no page.
+        var root = await client.Http.GetAsync("/");
+        Assert.Equal(HttpStatusCode.Redirect, root.StatusCode);
+        var signIn = root.Headers.Location!;
+        Assert.Equal("/account/login", signIn.AbsolutePath);
+        Assert.Equal("/", System.Web.HttpUtility.ParseQueryString(signIn.Query)["ReturnUrl"]);
+
+        var response = await ClickDemoAsync(client, signIn.PathAndQuery);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+    }
+
+    [Theory]
+    [InlineData("/incidents/3f1c2a0e-5d4b-4c8a-9e7f-1a2b3c4d5e6f")] // a classic page
+    [InlineData("/app/incidents?sort=incident&desc=false")] // a React route, with its search parameters
+    [InlineData("/app/")]
+    public async Task A_demo_sign_in_from_a_link_to_a_page_opens_that_page(string page)
+    {
+        using var client = host.NewClient();
+
+        var response = await ClickDemoAsync(client, $"/account/login?returnUrl={Uri.EscapeDataString(page)}");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(page, response.Headers.Location?.OriginalString);
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/incidents")]
+    [InlineData("//evil.example/incidents")]
+    [InlineData("/\\evil.example/incidents")]
+    [InlineData("https:evil.example")]
+    [InlineData("javascript:alert(1)")]
+    public async Task A_demo_sign_in_never_leaves_the_site(string returnUrl)
+    {
+        using var client = host.NewClient();
+
+        // A crafted link to the sign-in page: the page carries it to the demo form, and the handler refuses to follow it.
+        var response = await ClickDemoAsync(client, $"/account/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
+    public async Task A_demo_sign_in_posted_without_the_page_never_leaves_the_site_either()
+    {
+        using var client = host.NewClient();
+
+        var response = await SignInPageAuditTests.PostFormAsync(client,
+            $"/Account/Login?handler=Demo&returnUrl={Uri.EscapeDataString("https://evil.example/")}");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/app/", response.Headers.Location?.OriginalString);
+    }
+
+    [Theory]
+    [InlineData(null, "/")]
+    [InlineData("/", "/")]
+    [InlineData("/incidents", "/incidents")]
+    public async Task A_password_sign_in_lands_where_it_always_has(string? returnUrl, string landing)
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = host.NewClient();
+        var page = returnUrl is null ? "/account/login" : $"/account/login?returnUrl={Uri.EscapeDataString(returnUrl)}";
+
+        var password = await SignInPageAuditTests.PostFormAsync(client, page,
+            ("Input.Email", officer.Email), ("Input.Password", ApiTestHost.Password));
+        Assert.Equal(HttpStatusCode.Redirect, password.StatusCode);
+        var code = await SignInPageAuditTests.PostFormAsync(client, password.Headers.Location!.OriginalString,
+            ("Input.Code", Totp.Code(officer.AuthenticatorKey!)));
+
+        Assert.Equal(HttpStatusCode.Redirect, code.StatusCode);
+        Assert.Equal(landing, code.Headers.Location?.OriginalString);
+    }
+
+    /// <summary>Opens the sign-in page at <paramref name="page"/> and submits its "Explore the live demo" form as rendered.</summary>
+    private static async Task<HttpResponseMessage> ClickDemoAsync(ApiClient client, string page)
+    {
+        var html = await client.Http.GetStringAsync(page);
+        var form = DemoForm().Match(html);
+        Assert.True(form.Success, $"{page} rendered no demo form.");
+        Assert.Contains("Explore the live demo", form.Groups["body"].Value);
+        var token = Antiforgery().Match(form.Groups["body"].Value);
+        Assert.True(token.Success, "The demo form has no antiforgery token.");
+
+        return await client.Http.PostAsync(WebUtility.HtmlDecode(form.Groups["action"].Value), new FormUrlEncodedContent(
+            [new KeyValuePair<string, string>("__RequestVerificationToken", WebUtility.HtmlDecode(token.Groups[1].Value))]));
+    }
+
+    [GeneratedRegex("<form[^>]*action=\"(?<action>[^\"]*handler=Demo[^\"]*)\"[^>]*>(?<body>.*?)</form>", RegexOptions.Singleline)]
+    internal static partial Regex DemoForm();
+
+    [GeneratedRegex("name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"")]
+    private static partial Regex Antiforgery();
+
+    /// <summary>The demo on, with a visitor account per click and the project panel shown, as on the public site.</summary>
+    public sealed class DemoHost : ApiTestHost
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Demo:Enabled", "true");
+            builder.UseSetting("About:Enabled", "true");
+        }
+    }
+}
+
+/// <summary>
+/// The sign-in card's own demo button, shown when the project panel is hidden, carries the page asked for as the
+/// panel's does, and adds no return address when none was asked for.
+/// </summary>
+public sealed class DemoCardFormTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    [Theory]
+    [InlineData("/account/login", null)]
+    [InlineData("/account/login?returnUrl=%2Fincidents%3Fq%3D1", "/incidents?q=1")]
+    public async Task The_card_s_demo_form_carries_the_page_asked_for(string page, string? returnUrl)
+    {
+        using var client = host.NewClient();
+
+        var html = await client.Http.GetStringAsync(page);
+
+        var form = DemoLandingTests.DemoForm().Match(html);
+        Assert.True(form.Success, $"{page} rendered no demo form.");
+        Assert.Contains("Try the demo", form.Groups["body"].Value);
+        var action = new Uri(new Uri("https://localhost"), WebUtility.HtmlDecode(form.Groups["action"].Value));
+        Assert.Equal("/Account/Login", action.AbsolutePath);
+        var query = System.Web.HttpUtility.ParseQueryString(action.Query);
+        Assert.Equal("Demo", query["handler"]);
+        Assert.Equal(returnUrl, query["returnUrl"]);
+        Assert.Equal(returnUrl is null ? 1 : 2, query.Count);
+    }
+}

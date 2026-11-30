@@ -40,7 +40,7 @@ For custom flows, write a small script using the helper:
 ```js
 const { start } = require('/home/user/Authority.Records/scripts/demo-browser/lib');
 (async () => {
-  const t = await start();                       // signs in via "Explore the live demo"
+  const t = await start();                       // signs in via "Explore the live demo" (lands on /app/)
   await t.go('/incidents/create');
   await t.page.click('button:has-text("Generate")');
   await t.page.click('button[type=submit]');
@@ -90,7 +90,7 @@ holding a lock on records 10000/20000 from another script, or wait the 10 minute
 
 | Who | How | Role |
 |---|---|---|
-| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed) | Supervisor, Demo Police Department |
+| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor, Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
 | `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
 

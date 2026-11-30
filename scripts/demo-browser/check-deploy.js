@@ -6,9 +6,10 @@
 //   DEMO_BASE_URL=https://authorityrecords.dev EXPECTED_REVISION=<sha> node scripts/demo-browser/check-deploy.js
 //
 // Steps: GET /health reports Healthy (and the expected revision, when given), "Explore the
-// live demo" signs a visitor in, the incident list shows seeded records, and the first
-// incident opens. Any page error, HTTP 5xx or Blazor error banner along the way fails it.
-// Each run creates one demo visitor account, which expires like any other.
+// live demo" signs a visitor in and its landing page, the React home, renders, the incident
+// list shows seeded records, and the first incident opens. Any page error, HTTP 5xx or Blazor
+// error banner along the way fails it. Each run creates one demo visitor account, which expires
+// like any other.
 const { start, BASE, SHOTS } = require('./lib');
 
 const expectedRevision = process.env.EXPECTED_REVISION || '';
@@ -55,8 +56,13 @@ async function checkVisitorFlow() {
 
   try {
     await step('demo sign-in', async () => {
-      if (/\/account\/login/i.test(new URL(t.page.url()).pathname))
+      const landing = new URL(t.page.url()).pathname;
+      if (/\/account\/login/i.test(landing))
         throw new Error('still on the sign-in page after "Explore the live demo"');
+      // A version from before visitors landed in the React app (a reset or check run from a newer
+      // master than the one deployed) lands on the classic home instead, which the next steps check.
+      if (landing.startsWith('/app/'))
+        await t.page.getByRole('heading', { level: 1, name: 'Home' }).waitFor({ timeout: 20000 });
     });
 
     let firstIncident = '';

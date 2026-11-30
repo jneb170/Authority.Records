@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.UI.Demo;
+using Modules.Records.UI.Endpoints;
 using Shared.Infrastructure.Identity;
 using System.ComponentModel.DataAnnotations;
 
@@ -41,6 +42,10 @@ public class LoginModel : PageModel
     [BindProperty]
     public InputModel Input { get; set; } = default!;
 
+    /// <summary>
+    /// The <c>returnUrl</c> the page was asked with, if any: the page a signed-out visitor followed a link to. The
+    /// password form posts to the page's own address and so keeps it; the demo forms carry it in their action.
+    /// </summary>
     public string? ReturnUrl { get; set; }
 
     /// <summary>Project panel shown beside the sign-in card (portfolio deployments).</summary>
@@ -54,7 +59,7 @@ public class LoginModel : PageModel
 
     public void OnGet(string? returnUrl = null)
     {
-        ReturnUrl = returnUrl ?? Url.Content("~/");
+        ReturnUrl = returnUrl;
 
         // Set by LoginMfa when second-factor failures lock the account.
         if (TempData["LoginError"] is string error)
@@ -63,6 +68,7 @@ public class LoginModel : PageModel
 
     public async Task<IActionResult> OnPostAsync(string? returnUrl = null)
     {
+        ReturnUrl = returnUrl;
         returnUrl ??= Url.Content("~/");
 
         if (!ModelState.IsValid)
@@ -95,7 +101,7 @@ public class LoginModel : PageModel
 
     public async Task<IActionResult> OnPostDemoAsync(string? returnUrl = null)
     {
-        returnUrl ??= Url.Content("~/");
+        ReturnUrl = returnUrl;
 
         // A server with the demo switched off signs no one in without a password, whoever posts here.
         if (!Demo.DemoSignIn.IsOffered(_configuration))
@@ -148,7 +154,21 @@ public class LoginModel : PageModel
 
         // Named, so the audit records a new demo session even for a browser already signed in to the shared account.
         await _signInManager.SignInAsync(signInAs, properties, AuditingSignInManager.DemoAuthenticationMethod);
-        return LocalRedirect(returnUrl);
+        return LocalRedirect(DemoLandingUrl(returnUrl, Url));
+    }
+
+    /// <summary>
+    /// Where a demo sign-in lands: the page the visitor followed a link to, a classic page or one in the React app,
+    /// or else the React app's home (<c>/app/</c>), with "Open the classic view" in its sidebar. The site's root is
+    /// not a page asked for: a signed-out visit to the bare address is sent here with <c>ReturnUrl=/</c>. Only
+    /// a local URL is followed, so a crafted link cannot send a visitor to another site; anything else lands on the
+    /// app's home. A sign-in with a password keeps its own landing (OnPostAsync).
+    /// </summary>
+    internal static string DemoLandingUrl(string? returnUrl, IUrlHelper url)
+    {
+        var siteRoot = url.Content("~/");
+        var asked = !string.IsNullOrEmpty(returnUrl) && returnUrl != "/" && returnUrl != "~/" && returnUrl != siteRoot;
+        return asked && url.IsLocalUrl(returnUrl) ? returnUrl! : url.Content("~" + WebAppEndpoints.BasePath + "/");
     }
 
     /// <summary>

@@ -13,7 +13,8 @@ namespace Modules.Records.UI.Endpoints;
 /// <c>no-store</c> so a deploy is picked up on the next load and a signed-out browser's Back button cannot restore
 /// a page with records on it from the back/forward cache. Client routes never contain a dot: <c>:nonfile</c> leaves
 /// paths that look like files (a missing chunk) to the 404 handling. Without a front-end build
-/// (<c>wwwroot/app/index.html</c> missing) <see cref="BasePath"/> is a 404 and nothing else changes.
+/// (<c>wwwroot/app/index.html</c> missing) <see cref="BasePath"/> is a 404, which is also where a demo sign-in lands
+/// (<c>LoginModel.DemoLandingUrl</c>); nothing else changes.
 /// </remarks>
 public static class WebAppEndpoints
 {
