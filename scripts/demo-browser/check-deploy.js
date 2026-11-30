@@ -62,7 +62,9 @@ async function checkVisitorFlow() {
       // A version from before visitors landed in the React app (a reset or check run from a newer
       // master than the one deployed) lands on the classic home instead, which the next steps check.
       if (landing.startsWith('/app/'))
-        await t.page.getByRole('heading', { level: 1, name: 'Home' }).waitFor({ timeout: 20000 });
+        await t.page.getByRole('heading', { level: 1, name: 'Home' }).waitFor({ timeout: 20000 }).catch(() => {
+          throw new Error(`landed on ${landing}, but the React home did not render (is the front end built?)`);
+        });
     });
 
     let firstIncident = '';
