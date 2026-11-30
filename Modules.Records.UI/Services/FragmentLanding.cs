@@ -7,8 +7,8 @@ namespace Modules.Records.UI.Services;
 /// Whether a section named in the address (<c>arrests/10001#nibrs-section</c>) has been gone to yet, for this
 /// navigation. A section filled in after the page loads goes there itself, since the browser looked for it before it
 /// existed; but a page that reloads its record (after a lock is freed, say) rebuilds its sections, so the answer must
-/// outlive them. Per circuit; a navigation from another page starts over. (A link to the page already shown, with the hash,
-/// raises no navigation: the browser scrolls to the section, which exists by then.)
+/// outlive them. Per circuit, until the next navigation the router reports (<see cref="NavigationManager.LocationChanged"/>),
+/// such as coming back from another page.
 /// </summary>
 public sealed class FragmentLanding : IDisposable
 {

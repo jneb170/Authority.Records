@@ -57,7 +57,7 @@ public sealed class IncidentNibrsTexasAndArresteesTests : IDisposable
         Assert.Contains("earlier than the incident date", finding.TextContent);
         // It names no record, so it links none: the row's own link is above it.
         Assert.Empty(finding.QuerySelectorAll("a"));
-        Assert.Contains("correct their arrestee fields in each record's NIBRS reporting section, and an arrest date or number on the record itself",
+        Assert.Contains("Their arrestee fields are corrected in each record's NIBRS reporting section; each finding says what to change.",
             panel.Find("[data-testid=nibrs-arrestees-where]").TextContent);
     }
 
