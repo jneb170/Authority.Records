@@ -6,7 +6,8 @@ namespace Modules.Records.Application.Printing;
 
 /// <summary>
 /// What an agency chose for its prints and exports (1.7), each with its code default when unset or invalid. Read
-/// fresh for every print or export, from the agency's own configuration rows.
+/// fresh for every print or export, from the agency's own configuration rows. The sections are those printed by default:
+/// every section the agency did not leave out (<see cref="PrintSections.PrintedByDefault"/>).
 /// </summary>
 /// <param name="HeaderText">The heading on every print: the agency's setting, else its name.</param>
 /// <param name="Marking">The full handling line: the fixed internal-copy line, then the agency's own wording.</param>
@@ -20,8 +21,8 @@ public sealed record PrintSettings(
 {
     private static readonly string[] Keys =
     [
-        ConfigurationKeys.PrintHeaderText, ConfigurationKeys.PrintMarking, ConfigurationKeys.IncidentPrintSections,
-        ConfigurationKeys.ArrestPrintSections, ConfigurationKeys.CasePrintSections, ConfigurationKeys.ExportMaxRows,
+        ConfigurationKeys.PrintHeaderText, ConfigurationKeys.PrintMarking, ConfigurationKeys.IncidentPrintSectionsOff,
+        ConfigurationKeys.ArrestPrintSectionsOff, ConfigurationKeys.CasePrintSectionsOff, ConfigurationKeys.ExportMaxRows,
     ];
 
     public static async Task<PrintSettings> ReadAsync(
@@ -40,9 +41,9 @@ public sealed record PrintSettings(
         return new PrintSettings(
             header,
             MarkingFrom(Value(ConfigurationKeys.PrintMarking)),
-            PrintSections.FromSetting(Value(ConfigurationKeys.IncidentPrintSections), PrintSections.Incident),
-            PrintSections.FromSetting(Value(ConfigurationKeys.ArrestPrintSections), PrintSections.Arrest),
-            PrintSections.FromSetting(Value(ConfigurationKeys.CasePrintSections), PrintSections.CaseReport),
+            PrintSections.PrintedByDefault(Value(ConfigurationKeys.IncidentPrintSectionsOff), PrintSections.Incident),
+            PrintSections.PrintedByDefault(Value(ConfigurationKeys.ArrestPrintSectionsOff), PrintSections.Arrest),
+            PrintSections.PrintedByDefault(Value(ConfigurationKeys.CasePrintSectionsOff), PrintSections.CaseReport),
             ExportRows(Value(ConfigurationKeys.ExportMaxRows)));
     }
 

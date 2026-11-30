@@ -693,6 +693,41 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         Assert.Equal(1, await command.ExecuteNonQueryAsync());
     }
 
+    /// <summary>
+    /// Test arrangement only: gives a record of <paramref name="agencyId"/> the restrictions in <paramref name="restrictions"/>,
+    /// as the persistence layer stores them (roadmap 1.3), and with <paramref name="removeGrants"/> takes away every access
+    /// grant on it, as for a record nobody took part in.
+    /// </summary>
+    public async Task RestrictRecordAsync(Guid recordId, string recordType, Guid agencyId,
+        Modules.Records.Domain.Common.RecordRestrictions restrictions, bool removeGrants)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>().UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        db.Set<Modules.Records.Domain.Entities.RestrictedRecord>().Add(new Modules.Records.Domain.Entities.RestrictedRecord(
+            recordId, JurisdictionId, agencyId, recordType, restrictions, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+        if (removeGrants)
+            await db.Set<Modules.Records.Domain.Entities.RecordAccessGrant>().IgnoreQueryFilters()
+                .Where(g => g.RecordId == recordId).ExecuteDeleteAsync();
+    }
+
+    /// <summary>Test check only: the records an audit row lists (roadmap 1.4, <c>AuditEntrySubjects</c>), in its order.</summary>
+    public async Task<List<Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel>> AuditSubjectsAsync(Guid auditEntryId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>().UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, AgencyA),
+            new NoDispatch());
+        return await db.Set<Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel>()
+            .Where(s => s.AuditEntryId == auditEntryId).OrderBy(s => s.Ordinal).ToListAsync();
+    }
+
     private sealed class FixedTenant(Guid jurisdictionId, Guid agencyId) : Modules.Records.Domain.Abstractions.ITenantProvider
     {
         public Guid GetJurisdictionId() => jurisdictionId;

@@ -8653,6 +8653,87 @@
         ],
         "type": "object"
       },
+      "MyRecentWorkDto": {
+        "properties": {
+          "draftCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "drafts": {
+            "items": {
+              "$ref": "#/components/schemas/MyWorkItemDto"
+            },
+            "type": "array"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/MyWorkItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "drafts",
+          "draftCount",
+          "recent"
+        ],
+        "type": "object"
+      },
+      "MyWorkItemDto": {
+        "properties": {
+          "activity": {
+            "type": "string"
+          },
+          "activityAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identifier": {
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "review": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "identifier",
+          "description",
+          "status",
+          "review",
+          "activity",
+          "activityAtUtc"
+        ],
+        "type": "object"
+      },
       "NameAdditionalDateOfBirthDto": {
         "properties": {
           "dateOfBirth": {
@@ -27106,6 +27187,27 @@
         ]
       }
     },
+    "/api/v1/me/recent-work": {
+      "get": {
+        "description": "Needs records.read. drafts: reports returned to you (newest return first), then the incidents, arrests and citations you started that are still drafts (an unissued citation is one), at most 10; draftCount says how many there are in all. recent: the other records you created or made the last change to (incidents, arrests, citations, names), at most 10. Only your own work: never a colleague's records, and no row names a colleague. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. activityAtUtc is when you last did what activity says.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyRecentWorkDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your drafts, the reports returned to you, and the records you last created or changed",
+        "tags": [
+          "My work"
+        ]
+      }
+    },
     "/api/v1/modules": {
       "get": {
         "description": "isSwitchedOn is the agency's own choice; isEnabled also counts the modules it depends on (cases needs incidents) and is what decides access. Send version back as expectedVersion when you change one.",
@@ -32049,6 +32151,9 @@
     },
     {
       "name": "Agencies"
+    },
+    {
+      "name": "My work"
     }
   ]
 }

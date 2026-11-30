@@ -1,4 +1,4 @@
-// What the home page reads, only over routes /api/v1 already has (Documents/specs/web-home.md). Each read is made only
+// What the home page reads (Documents/specs/web-home.md): the review queues and the user's own recent work. Each read is made only
 // for a user whose role the route admits, so no one is sent a refusal; the server still decides who sees which record.
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
@@ -35,4 +35,19 @@ export const returnedToMeQuery = queryOptions({
     unwrap(() =>
       api.GET('/api/v1/incidents/reviews/returned', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
     ),
+});
+
+export type MyRecentWork = components['schemas']['MyRecentWorkDto'];
+export type MyWorkItem = components['schemas']['MyWorkItemDto'];
+
+/**
+ * The signed-in user's own work (records.read): their drafts and the reports returned to them, and the other records
+ * they created or last changed, at most ten rows a section. The server reads only their own work, each record type only
+ * for its read permission, and audits the read as a list naming exactly the rows it returns: the rows shown here.
+ * Read again whenever home is shown, as the queues are, so Back from a draft just finished does not list it still.
+ */
+export const myRecentWorkQuery = queryOptions({
+  queryKey: ['me', 'recent-work', 'home'] as const,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/me/recent-work', { signal })),
 });
