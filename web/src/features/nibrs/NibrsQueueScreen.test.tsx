@@ -132,7 +132,7 @@ describe('the NIBRS work queue', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it("opens each record on its own type's classic page, at its NIBRS section", async () => {
+  it("makes each row one link to its own type's classic page, at its NIBRS section", async () => {
     rows = [
       item(),
       item({
@@ -151,15 +151,21 @@ describe('the NIBRS work queue', () => {
       }),
     ];
     mount();
-    expect(await screen.findByRole('link', { name: 'Incident #10007' })).toHaveAttribute(
-      'href',
+    const open = (name: string) => screen.findByRole('row', { name });
+    expect(await open('Incident #10007, classic view, opens its NIBRS section')).toHaveAttribute(
+      'data-href',
       '/incidents/10007#nibrs-section',
     );
-    expect(screen.getByRole('link', { name: 'Arrest #20003' })).toHaveAttribute('href', '/arrests/20003#nibrs-section');
-    expect(screen.getByRole('link', { name: 'Citation #30005' })).toHaveAttribute(
-      'href',
+    expect(await open('Arrest #20003, classic view, opens its NIBRS section')).toHaveAttribute(
+      'data-href',
+      '/arrests/20003#nibrs-section',
+    );
+    expect(await open('Citation #30005, classic view, opens its NIBRS section')).toHaveAttribute(
+      'data-href',
       '/citations/30005#nibrs-section',
     );
+    // One link per row, not a second one inside it: one tab stop.
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
     expect(screen.getAllByText('Group B arrest')).toHaveLength(2);
     expect(screen.getAllByText('Arrest transaction number (DE 41):', { exact: false })).toHaveLength(2);
   });

@@ -273,7 +273,23 @@ else if (_view is not null)
         // spaces, or one the rules now refuse, would match no option or tick no box, and saving would change it unseen.
         _editValue = (s.Kind is SettingKind.Choice or SettingKind.ChoiceList ? s.EffectiveValue ?? s.StoredValue : s.StoredValue ?? s.EffectiveValue)
                      ?? string.Empty;
-        _editCodes = SplitCodes(_editValue);
+        _editCodes = Ticked(s, _editValue);
+    }
+
+    /// <summary>
+    /// A list that stores the codes left out, such as a report's print sections, still ticks the codes chosen: every
+    /// allowed code the value does not list (<see cref="SettingDefinition.ListsLeftOut"/>).
+    /// </summary>
+    private static bool ListsLeftOut(AgencySettingDto s) =>
+        s.Kind == SettingKind.ChoiceList && SettingsCatalog.Find(s.Key)?.ListsLeftOut == true;
+
+    /// <summary>The codes a list's value ticks: those it lists, or for a list of codes left out, those it does not.</summary>
+    private static HashSet<string> Ticked(AgencySettingDto s, string? value)
+    {
+        var listed = SplitCodes(value);
+        return ListsLeftOut(s)
+            ? s.AllowedValues.Select(c => c.Code).Where(c => !listed.Contains(c)).ToHashSet(StringComparer.Ordinal)
+            : listed;
     }
 
     private void CancelEdit()
@@ -294,9 +310,14 @@ else if (_view is not null)
 
     private async Task SaveEditAsync(AgencySettingDto s)
     {
-        var value = s.Kind == SettingKind.ChoiceList
-            ? (_editCodes.Count == 0 ? "None" : string.Join(",", s.AllowedValues.Select(c => c.Code).Where(_editCodes.Contains)))
-            : _editValue;
+        var value = _editValue;
+        if (s.Kind == SettingKind.ChoiceList)
+        {
+            // A list of codes left out stores the codes not ticked.
+            var leftOut = ListsLeftOut(s);
+            var codes = s.AllowedValues.Select(c => c.Code).Where(c => _editCodes.Contains(c) != leftOut).ToList();
+            value = codes.Count == 0 ? "None" : string.Join(",", codes);
+        }
         _fieldError = null;
         if (await RunActionAsync(() => ConfigService.SetAsync(s.Key, value), $"{s.Title} saved."))
         {
@@ -350,7 +371,7 @@ else if (_view is not null)
             return s.AllowedValues.FirstOrDefault(c => c.Code == value)?.Label ?? value;
         if (s.Kind == SettingKind.ChoiceList)
         {
-            var codes = SplitCodes(value);
+            var codes = Ticked(s, value);
             return codes.Count == 0 ? "None" : string.Join(", ", s.AllowedValues.Where(c => codes.Contains(c.Code)).Select(c => c.Label));
         }
         return value;

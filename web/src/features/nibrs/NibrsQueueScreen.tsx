@@ -68,10 +68,11 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
       isRowHeader: true,
       phone: 'title',
       cell: (i) => (
-        <a className={styles.recordLink} href={classicHref(i)}>
+        <span className={styles.recordLink}>
           {sourceLabels[i.sourceKind]} #{i.sourceRecordNumber}
+          <span className="sr-only">, classic view, opens its NIBRS section</span>
           <ExternalLink aria-hidden="true" className={styles.linkIcon} />
-        </a>
+        </span>
       ),
     },
     {
@@ -137,6 +138,8 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
               columns={columns}
               rows={page?.items ?? []}
               rowKey={(i) => i.reportId}
+              // The whole row is the link: one tab stop, named for where it goes.
+              rowHref={classicHref}
               isLoading={isFetching}
               // The server reads a page past the end as the last one, so this is only a page that emptied between the
               // server's count and its read: never say the queue is empty while the count says otherwise.

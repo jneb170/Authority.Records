@@ -11,6 +11,7 @@ import { ApiProblem } from './api/problems';
 import { sessionQuery } from './auth/session';
 import { sessionEvents } from './auth/sessionEvents';
 import { createAppRouter } from './router';
+import { navigateBridge } from './routerBridge';
 import { applyPreferences } from './theme/preferences';
 applyPreferences();
 
@@ -70,10 +71,7 @@ if (!container) throw new Error('No #root element');
 createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <AriaRouterProvider
-        navigate={(to) => void router.navigate({ href: to.replace(/^\/app/, '') })}
-        useHref={(href) => href}
-      >
+      <AriaRouterProvider navigate={navigateBridge(router)} useHref={(href) => href}>
         <RouterProvider router={router} />
       </AriaRouterProvider>
     </QueryClientProvider>

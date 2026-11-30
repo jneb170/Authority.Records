@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -6,9 +7,16 @@ using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Identity;
 
-/// <summary>The agency's users over Identity (roadmap 1.3), each call on an accounts context of its own (see <see cref="AccountsContextLease"/>).</summary>
-public sealed class UserDirectory(IServiceScopeFactory scopes) : IUserDirectory
+/// <summary>
+/// The agency's users over Identity (roadmap 1.3), each call on an accounts context of its own (see <see cref="AccountsContextLease"/>).
+/// The per-visitor demo accounts and the shared demo sign-in account (<see cref="DemoUserMatching.LoginEmailConfigKey"/>)
+/// are left out of the listing, as they are from the case assignees.
+/// </summary>
+public sealed class UserDirectory(IServiceScopeFactory scopes, IConfiguration configuration) : IUserDirectory
 {
+    private readonly string _demoEmail =
+        DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
+
     public async Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default)
     {
         if (agencyId == Guid.Empty)
@@ -25,6 +33,9 @@ public sealed class UserDirectory(IServiceScopeFactory scopes) : IUserDirectory
             .Where(u => (u.AgencyId == agencyId || memberIds.Contains(u.Id)) && !visitorIds.Contains(u.Id))
             .Select(u => new { u.Id, u.FirstName, u.LastName, u.Email, u.UserName, u.IsActive })
             .ToListAsync(cancellationToken);
+        users = users
+            .Where(u => !DemoUserMatching.IsDemoEmail(u.Email, _demoEmail) && !DemoUserMatching.IsDemoEmail(u.UserName, _demoEmail))
+            .ToList();
 
         var ids = users.Select(u => u.Id).ToList();
         var roles = await (
