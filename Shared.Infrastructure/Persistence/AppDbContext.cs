@@ -370,8 +370,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
-        // Roadmap 2.2: note the records this save changes as the saving user's, for their "My recent work", in this save.
-        await UserRecordChangeRecorder.ApplyAsync(this, TryGetCurrentUserId(), TryGetActorAgencyId(), cancellationToken);
+        // Roadmap 2.2: note the records this save changes as the saving user's, for their "My recent work"; a new row is
+        // written in this save, and the rest once it has succeeded (below).
+        var notedChanges = await UserRecordChangeRecorder.NoteAsync(this, TryGetCurrentUserId(), TryGetActorAgencyId(), cancellationToken);
         Guid? tenantId = null;
         // The outbox rows of this save's events and notices, in the order they are dispatched below.
         var outboxMessages = new List<OutboxMessage>();
@@ -472,6 +473,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
                 await ownTransaction.DisposeAsync();
         }
 
+        if (notedChanges is not null)
+            await CompleteNotedChangesAsync(notedChanges);
+
         // A successful command that recorded its change needs no second, access row (D5).
         if (changeRowsAdded)
             AuditScope.Current?.MarkChangeRowsWritten();
@@ -510,6 +514,31 @@ public class AppDbContext : DbContext, IApplicationDbContext
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Moves the saving user's rows forward and prunes them (roadmap 2.2, <see cref="UserRecordChangeRecorder.CompleteAsync"/>)
+    /// once the save has succeeded, so a save that failed changes none of them. The caller's token no longer stops it, as
+    /// for the dispatch below. Outside a transaction of the caller's (no command opens one), a failure is logged and the
+    /// committed change still returns: the rows are a convenience, and the user's next change puts them right.
+    /// </summary>
+    private async Task CompleteNotedChangesAsync(UserRecordChangeRecorder.Noted noted)
+    {
+        if (Database.CurrentTransaction is not null)
+        {
+            // Part of the caller's transaction, as the save is.
+            await UserRecordChangeRecorder.CompleteAsync(this, noted, CancellationToken.None);
+            return;
+        }
+
+        try
+        {
+            await UserRecordChangeRecorder.CompleteAsync(this, noted, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not bring the saving user's recent changes up to date after a save; their home page may list an older time.");
+        }
     }
 
     /// <summary>How long one committed event's in-process handlers may run (<see cref="ApplicationMaintenanceOptions.ImmediateDispatchTimeout"/>).</summary>

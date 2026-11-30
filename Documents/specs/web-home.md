@@ -69,9 +69,10 @@ user, agency and jurisdiction come from the session.
   changes the record: an edit that makes the user its "modified by" (status changes included), but not its creation (the
   record keeps its creator), a lock taken or released, a read, a step of a report's review (a submission shows as
   Submitted from the review itself, and a reviewer has not changed what the report says), or a record of another agency
-  (a name merge relinks every agency's records). One row per user, agency and record, moved forward in place, and a
-  user's rows in an agency are pruned to the newest 100 whenever a new one is added (a single save that changes more
-  than 100 records keeps them all until the user's next such save). The list reads the store and the
+  (a name merge relinks every agency's records). One row per user, agency and record: a new one is written in the
+  save that changes the record, and once that save has succeeded the user's existing rows move forward in place and,
+  whenever a new one was added, their rows in the agency are pruned to the newest 100 (a single save that changes more
+  than 100 records keeps them all until the user's next such save). A save that fails changes none of them. The list reads the store and the
   creator stamp only, never "modified by", so a reviewer who approved or returned a report is not shown it as changed.
   The audit trail was the other candidate: it holds the same changes, but reading it for a home page would make every
   home page an audit read, and the trail is the largest table there is, while the store is a few rows per user.

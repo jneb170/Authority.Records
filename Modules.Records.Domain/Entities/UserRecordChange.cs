@@ -7,7 +7,8 @@ namespace Modules.Records.Domain.Entities;
 /// stamps name only its creator and its last modifier, so they forget a user's change once a colleague changes the record
 /// after them; this keeps it. One row per user, agency and record, written at save time by the persistence layer when
 /// the user's save is an edit of the record (the saves that make them its "modified by", but for the steps of a report's
-/// review), updated in place, and pruned to the user's newest <see cref="KeptPerUser"/> in the agency. It says that the
+/// review), moved forward in place by a set-based update once a later save succeeds, and pruned to the user's newest
+/// <see cref="KeptPerUser"/> in the agency. It says that the
 /// user changed the record and when, and nothing about anyone else's change.
 /// </summary>
 public sealed class UserRecordChange : IMultiTenant, IAgencyOwned
@@ -49,12 +50,6 @@ public sealed class UserRecordChange : IMultiTenant, IAgencyOwned
         RecordType       = recordType;
         RecordId         = recordId;
         LastChangedAtUtc = nowUtc;
-    }
-
-    public void Touch(DateTime nowUtc)
-    {
-        if (nowUtc > LastChangedAtUtc)
-            LastChangedAtUtc = nowUtc;
     }
 }
 
