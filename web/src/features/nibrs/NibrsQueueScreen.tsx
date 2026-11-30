@@ -112,7 +112,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
       <PageHeader
         eyebrow="NIBRS"
         title="NIBRS work queue"
-        meta={total !== undefined ? countText(total, view.tab) : 'Reports to send to the state'}
+        meta={total !== undefined ? countText(total, view.tab) : 'Reports to resubmit or delete at the state'}
       />
       <p className={styles.note}>
         Reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest
@@ -163,9 +163,12 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
   );
 }
 
-/** "3 reports to send", "1 report to resubmit", "No reports to delete". */
+/**
+ * "3 reports to resubmit or delete", "1 report to resubmit", "No reports to delete": what to do with the reports the
+ * state accepted, never a claim about reports it has not been sent.
+ */
 function countText(total: number, tab: QueueTab): string {
-  const what = tab === 'resubmit' ? 'to resubmit' : tab === 'delete' ? 'to delete' : 'to send';
+  const what = tab === 'resubmit' ? 'to resubmit' : tab === 'delete' ? 'to delete' : 'to resubmit or delete';
   if (total === 0) return `No reports ${what}`;
   return `${total.toLocaleString()} report${total === 1 ? '' : 's'} ${what}`;
 }

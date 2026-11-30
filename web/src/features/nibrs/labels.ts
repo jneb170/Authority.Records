@@ -55,7 +55,7 @@ export const tabLabels: Record<QueueTab, string> = {
 
 /** The empty queue of each tab, for a reader who may open every incident, arrest and citation. */
 export const emptyText: Record<QueueTab, string> = {
-  all: 'Nothing to send: every report the state accepted still matches its record.',
+  all: 'Nothing to resubmit or delete: every report the state accepted still matches its record.',
   resubmit: 'No accepted report has changed since the state accepted it.',
   delete: 'No accepted report needs deleting at the state.',
 };
@@ -65,7 +65,7 @@ export const emptyText: Record<QueueTab, string> = {
  * the types they may read, so an empty queue says nothing of the others.
  */
 export const emptyTextOfReadable: Record<QueueTab, string> = {
-  all: 'Nothing to send among the records you may open.',
+  all: 'Nothing to resubmit or delete among the records you may open.',
   resubmit: 'No report of a record you may open has changed since the state accepted it.',
   delete: 'No report of a record you may open needs deleting at the state.',
 };

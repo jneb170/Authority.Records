@@ -127,7 +127,7 @@ describe('the NIBRS work queue', () => {
     expect(within(second).getByText('The incident reports no Group A offense now.')).toBeInTheDocument();
     expect(within(second).getByText(/Nov 27, 2026.*14:30.*CST/)).toBeInTheDocument();
 
-    expect(screen.getByText('2 reports to send')).toBeInTheDocument();
+    expect(screen.getByText('2 reports to resubmit or delete')).toBeInTheDocument();
     expect(asked.at(-1)).toEqual({ status: undefined, page: 1, size: 50 });
     expect((await axe(container)).violations).toEqual([]);
   });
@@ -204,7 +204,11 @@ describe('the NIBRS work queue', () => {
   });
 
   it.each([
-    ['all', 'Nothing to send: every report the state accepted still matches its record.', 'No reports to send'],
+    [
+      'all',
+      'Nothing to resubmit or delete: every report the state accepted still matches its record.',
+      'No reports to resubmit or delete',
+    ],
     ['resubmit', 'No accepted report has changed since the state accepted it.', 'No reports to resubmit'],
     ['delete', 'No accepted report needs deleting at the state.', 'No reports to delete'],
   ] as const)('says the %s tab is empty', async (tab, text, meta) => {
@@ -219,17 +223,38 @@ describe('the NIBRS work queue', () => {
     total = 3;
     mount({ page: 4 });
     expect(await screen.findByText('No reports on this page.')).toBeInTheDocument();
-    expect(screen.getByText('3 reports to send')).toBeInTheDocument();
+    expect(screen.getByText('3 reports to resubmit or delete')).toBeInTheDocument();
   });
 
   it.each([
-    ['all', 'Nothing to send among the records you may open.'],
+    ['all', 'Nothing to resubmit or delete among the records you may open.'],
     ['resubmit', 'No report of a record you may open has changed since the state accepted it.'],
     ['delete', 'No report of a record you may open needs deleting at the state.'],
   ] as const)('says the %s tab is empty only of what a reader without arrest.read may open', async (tab, text) => {
     permissions = ['nibrs.report', 'incident.read', 'citation.read'];
     mount({ tab });
     expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('pages within its tab, and starts again from the first page at a new page size', async () => {
+    rows = [item()];
+    total = 120;
+    mount({ tab: 'delete', page: 1 });
+    await screen.findByText('Incident #10007');
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(navigate.mock.calls.at(-1)?.[0].search({ queue: 'delete', page: 1, size: 50 })).toEqual({
+      queue: 'delete',
+      page: 2,
+      size: 50,
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: /Rows per page/ }));
+    await userEvent.click(await screen.findByRole('option', { name: '100' }));
+    expect(navigate.mock.calls.at(-1)?.[0].search({ queue: 'delete', page: 2, size: 50 })).toEqual({
+      queue: 'delete',
+      page: undefined,
+      size: 100,
+    });
   });
 
   it('shows a refusal as the server words it, and no table', async () => {

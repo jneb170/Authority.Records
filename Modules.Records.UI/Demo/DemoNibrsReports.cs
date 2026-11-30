@@ -20,9 +20,10 @@ namespace Modules.Records.UI.Demo;
 /// changed: resubmit);</item>
 /// <item>the Fillmore Pub assault, accepted before the victim's laceration was recorded (the Victim segment changed:
 /// resubmit);</item>
-/// <item>the Harrington Library trespass, accepted as a burglary by remaining in the building after closing and since
-/// reclassified as criminal trespass, a Group B offense, so the incident reports no Group A offense and the state must
-/// be asked to delete its report (deletion needed).</item>
+/// <item>the Harrington Library trespass, first classified as a burglary (staff took the man who stayed in the building
+/// after closing for someone hiding to steal) and accepted so, then reclassified as criminal trespass, a Group B offense,
+/// once the officer found he meant no theft: the incident reports no Group A offense, and the state must be asked to
+/// delete its report (deletion needed).</item>
 /// </list>
 /// Each accepted report is the incident's report as the projection builds it now, with the one difference its story
 /// names, and its status comes from the domain (<see cref="NibrsReportState.ApplyCurrent"/>), as the tracker sets it.
@@ -140,10 +141,10 @@ internal static class DemoNibrsReports
         }
 
         /// <summary>
-        /// The trespass's report while it was still classified as a burglary (220) of the library by remaining inside after
-        /// closing: completed, no force (DE 11 N), a government or public building (DE 9 11), the government as the victim and
-        /// Raymond Hollis, whom the officer identified, as the offender. Only while the incident reports no Group A offense
-        /// now (a visitor may have added one).
+        /// The trespass's report while it was still classified as a burglary (220): an entry of the library to steal, by
+        /// staying inside after closing, as staff first reported it. Completed, no force (DE 11 N), a government or public
+        /// building (DE 9 11), the government as the victim and Raymond Hollis, whom the officer identified, as the
+        /// offender. Only while the incident reports no Group A offense now (a visitor may have added one).
         /// </summary>
         public async Task<NibrsIncidentReport?> BeforeReclassifiedAsync(Incident incident, NibrsCheckContext context, NibrsReportAssessment current)
         {
