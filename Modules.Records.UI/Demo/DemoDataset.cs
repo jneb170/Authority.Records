@@ -280,8 +280,8 @@ internal static partial class DemoDataset
     /// <summary>
     /// The demo agency's ORI (NIBRS DE 1). It has a Texas ORI's shape, TX and seven letters and digits as in DPS's
     /// TXDPS0000, so it passes the NIBRS check (nine letters and digits; error 059, the state's code first), and is
-    /// fictional on its face: it is no real agency's, and not county-numbered (TX, a county number, the agency's), which
-    /// a real agency could hold. It replaced TX0000000, which read as a placeholder.
+    /// fictional on its face: "DEMO" names it, and it is not county-numbered (TX, a county number, the agency's) as a real
+    /// agency's ORI could be. It replaced TX0000000, which read as a placeholder.
     /// </summary>
     internal const string DemoOri = "TXDEMO000";
 
