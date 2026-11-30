@@ -119,12 +119,19 @@ describe('a new citation', () => {
     expect(posted).toHaveLength(0);
   });
 
-  it('asks for a defendant, before anything is sent, from a role that can search names', async () => {
-    user = { ...user, permissions: [...user.permissions, 'name.read'] };
+  it('asks for a defendant, before anything is sent, from a role that can search and create names', async () => {
+    user = { ...user, permissions: [...user.permissions, 'name.read', 'name.write'] };
     mount();
     await create();
     expect((await screen.findAllByText('Choose the defendant.')).length).toBeGreaterThan(0);
     expect(posted).toHaveLength(0);
+  });
+
+  it('does not ask a role that can search names but not create them, which the server allows', async () => {
+    user = { ...user, permissions: [...user.permissions, 'name.read'] };
+    mount();
+    await create();
+    await waitFor(() => expect(posted).toHaveLength(1));
   });
 
   it('does not ask a role that cannot search names for a defendant, which the server allows', async () => {

@@ -76,6 +76,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
     // A role that may create but not read citations is not opened the citation afterwards (201 with only its number).
     read: hasPermission(user, Permissions.citationRead),
     names: hasPermission(user, Permissions.nameRead),
+    nameWrite: hasPermission(user, Permissions.nameWrite),
     incidents: hasPermission(user, Permissions.incidentRead),
     locations: hasPermission(user, Permissions.locationRead),
     charges: hasPermission(user, Permissions.chargeRead),
@@ -87,7 +88,13 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
     // Built at each check, so "now" for the future check is the time of the press.
     resolver: (values, context, options) =>
       zodResolver(
-        newCitationSchema({ zone, modes: settings, now: Date.now(), courtRequired, defendantRequired: can.names }),
+        newCitationSchema({
+          zone,
+          modes: settings,
+          now: Date.now(),
+          courtRequired,
+          defendantRequired: can.names && can.nameWrite,
+        }),
       )(values, context, options),
     shouldFocusError: false,
     defaultValues: newCitationDefaults(zone),
@@ -96,6 +103,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const { field: location } = useController({ name: 'locationId', control });
   const { field: timeUnknown } = useController({ name: 'timeUnknown', control });
 
+  // Asked for only where the role can find or make one (the server accepts none): see newCitationSchema.
+  const mustChooseDefendant = can.names && can.nameWrite;
   const [defendant, setDefendant] = useState<{ id: string; label: string }>();
   const [nameTyped, setNameTyped] = useState('');
   const [creatingName, setCreatingName] = useState(false);
@@ -105,7 +114,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const chooseDefendant = (n: { id: string; label: string }) => {
     setDefendant(n);
     setNameTyped('');
-    setValue('defendantNameId', n.id, { shouldDirty: true });
+    setValue('defendantNameId', n.id, { shouldDirty: true, shouldValidate: formState.isSubmitted });
     say(`${n.label} is the defendant.`);
   };
 
@@ -437,7 +446,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 variant="quiet"
                 onPress={() => {
                   setDefendant(undefined);
-                  setValue('defendantNameId', '', { shouldDirty: true });
+                  setValue('defendantNameId', '', { shouldDirty: true, shouldValidate: formState.isSubmitted });
                   say(`${defendant.label} is no longer the defendant.`);
                   requestAnimationFrame(() => document.getElementById(fieldId(formId, 'defendantNameId'))?.focus());
                 }}
@@ -453,7 +462,9 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
           {can.names ? (
             <NameSearch
               id={fieldId(formId, 'defendantNameId')}
-              label={defendant ? 'Choose another defendant' : 'Defendant'}
+              label={
+                defendant ? 'Choose another defendant' : mustChooseDefendant ? 'Defendant (required)' : 'Defendant'
+              }
               fieldError={formState.errors.defendantNameId?.message}
               onTyped={setNameTyped}
               onChoose={chooseDefendant}

@@ -251,7 +251,7 @@ The sections, in the paper citation's order:
 **Editing** follows the arrest record and the shared pieces:
 
 - Modify, Save and Release with `useRecordLock` and `LockBanner` (`holder` with `userId`, take-over from the
-  banner); renewal on input; Save keeps editing; Release with unsaved changes asks; `useBlocker` guards leaving.
+  banner); renewal on input; Save saves and releases the lock; Release with unsaved changes asks; `useBlocker` guards leaving.
 - **Modify** is offered for `citation.write` on a pending citation. On an issued one the action is "Correct issued
   citation…", a separate button, never the plain Modify or its hotkey, and it asks first: "This citation has been
   issued. The defendant holds the copy issued to them, and a change here does not change it. Correct it here only
@@ -293,7 +293,7 @@ date.
 
 One screen, saved in one press, in the paper order: issue date and time (defaults to now), citation number (blank:
 assigned by the agency's format), description, defendant (name search, or "New name…" with the
-search-before-create dialog and `DuplicateReview`; asked for before Create when the role can search names, though the
+search-before-create dialog and `DuplicateReview`; asked for before Create when the role can search and create names, though the
 server accepts none), location, court, incidents (`?incident=<id>` preselects one;
 citations have no primary incident), charges (citation-eligible, searched as in effect on the issue date).
 

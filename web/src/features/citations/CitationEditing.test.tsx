@@ -208,6 +208,26 @@ describe('editing a citation', () => {
     expect(screen.getByText('Correcting an issued citation')).toBeInTheDocument();
   });
 
+  it('releases the lock when a correction of an issued citation is saved, offering the correction again', async () => {
+    record = { ...base, isIssued: true };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Correct issued citation…/ }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Correct this issued citation?' })).getByRole('button', {
+        name: 'Continue',
+      }),
+    );
+    await screen.findByText(/You are editing/);
+    const description = screen.getByRole('textbox', { name: 'Description' });
+    await userEvent.clear(description);
+    await userEvent.type(description, 'Corrected');
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Correct issued citation…/ })).toBeInTheDocument();
+    expect(record.isLocked).toBe(false);
+  });
+
   it('refuses to clear an issued citation’s number before sending anything', async () => {
     record = { ...base, isIssued: true, isLocked: true, lockedByUserId: 'me' };
     mount();

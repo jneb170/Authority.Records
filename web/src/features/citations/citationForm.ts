@@ -322,7 +322,7 @@ export const newCitationSchema = (ctx: TimeCheck & { courtRequired: boolean; def
       // agency requires it (SaveCitationPageCommandValidator), so the form asks for it now (spec, "New citation").
       if (ctx.courtRequired && !v.courtId) add('courtId', 'Court is required.');
       // The create accepts none ("or leave it out"), but a citation with no defendant is blank on every list, so the form
-      // asks for one where the role can search names; a role that cannot is left to the classic page (the server allows it).
+      // asks for one where the role can search and create names (so one can always be had); other roles are left as the server allows.
       if (ctx.defendantRequired && !v.defendantNameId) add('defendantNameId', 'Choose the defendant.');
       checkIssueDate(v.issueDate, v.issueDateChoice, v.timeUnknown, ctx, add);
     });
