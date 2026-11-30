@@ -31,6 +31,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - property
 - persons on an incident
 - protection orders
+- warrants
 - picklists
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
@@ -516,6 +517,11 @@ between (1.25 PR 5).
   `ViolationFlagSource`, whose numbers are not stable (the key is stored by name). A domain enum is made a string
   for HTTP only, by a converter in the HTTP JSON options, so the audit trail and the outbox keep numbers: the
   protection orders' enumerations (`ProtectionOrderApiEndpoints.AddJsonConverters`, 1.18) are.
+- **A choice that changes what is recorded is required.** A non-nullable enumeration left out of a body binds as its first
+  value, so where that would record something else (a closing's kind, a service's method, an outcome, a warrant's level
+  and extradition) the request record marks it `[property: JsonRequired]`: left out, the body is a 400 `bad-request`
+  and nothing is recorded (`WarrantApiEndpoints`, 1.16 PR 4). A field the validator already refuses when empty (a GUID,
+  a date) needs no mark.
 - **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's
