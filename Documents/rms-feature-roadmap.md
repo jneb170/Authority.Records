@@ -222,7 +222,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order, parties, history and HTTP API built; React list, order page, name section, entry and correction, confidential details and history actions built (5b and 5c in draft) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register is built; no order changes a record yet |
-| 1.21 | Standard reports and statistics | 1 | M | 4 | Specified with 1.28 (`Documents/specs/1.21-reports.md`); built: only the classic home page's counts and activity map |
+| 1.21 | Standard reports and statistics | 1 | L | 4 | Specified with 1.28 (`Documents/specs/1.21-reports.md`); built: only the classic home page's counts and activity map |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
@@ -819,7 +819,7 @@ carried out without keeping the expunged identifiers.
 
 ### 1.21 Standard reports and statistics
 
-Effort M · Value 4 · Status: specified in `Documents/specs/1.21-reports.md`, with 1.28. Built so far: only the classic home page's counts, recent activity and activity map. The specification moves the counts and the map to a React analytics page · Depends on: builds on 1.2, 1.12 (beats and districts; ZIP code and city until then); before go-live, #134, 1.3
+Effort L (was M; re-sized with the specification) · Value 4 · Status: specified in `Documents/specs/1.21-reports.md`, with 1.28. Built so far: only the classic home page's counts, recent activity and activity map. The specification moves the counts and the map to a React analytics page · Depends on: builds on 1.2, 1.12 (beats and districts; ZIP code and city until then); before go-live, #134, 1.3
 
 Daily activity and media blotter, offenses by period and area, arrests by charge,
 citations by officer, case workload and aging, clearance rates. Every number can be drilled
@@ -945,7 +945,7 @@ record linked to it.
 Effort L · Value 5 · Status: specified with 1.21 (`Documents/specs/1.21-reports.md`, D22 to D26); not built · Depends on: builds on 1.21 (its fact projections, measures and report pipeline) and 1.7; before go-live, 1.3
 
 **Why.** Agencies want to answer their own questions without asking a vendor, and RMS RFPs
-commonly ask for ad hoc reporting. The owner put reports first after the 4 December showing. A
+commonly ask for ad hoc reporting. The owner made reports the first priority once the 4 December showing is over. A
 builder that counts wrongly, or shows a user what they may not see, is worse than none.
 
 **Scope.**
