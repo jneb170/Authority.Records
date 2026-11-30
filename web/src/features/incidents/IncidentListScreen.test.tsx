@@ -20,6 +20,7 @@ vi.mock('../../api/agency', () => ({
     error: null,
   }),
 }));
+const rows = vi.hoisted(() => ({ items: [] as unknown[] }));
 const mockUser = vi.hoisted(() => ({ userId: 'me', permissions: ['incident.read'] }));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => mockUser,
@@ -30,7 +31,10 @@ vi.mock('./api', async (original) => ({
   incidentListQuery: (params: IncidentListParams) => ({
     queryKey: ['incidents', 'list', params],
     queryFn: () =>
-      Promise.resolve({ hiddenArchivedCount: 0, page: { items: [], pageNumber: 1, pageSize: 50, totalCount: 0 } }),
+      Promise.resolve({
+        hiddenArchivedCount: 0,
+        page: { items: rows.items, pageNumber: 1, pageSize: 50, totalCount: rows.items.length },
+      }),
   }),
 }));
 
@@ -52,6 +56,7 @@ function show(params: IncidentListParams) {
 beforeEach(() => {
   navigate.mockReset();
   mockUser.permissions = ['incident.read'];
+  rows.items = [];
 });
 
 describe('IncidentListScreen filters', () => {
@@ -84,5 +89,24 @@ describe('IncidentListScreen columns', () => {
     mockUser.permissions = ['incident.read', 'arrest.read'];
     show(base);
     expect(await screen.findByRole('columnheader', { name: /Arrests/ })).toBeInTheDocument();
+  });
+});
+
+describe('IncidentListScreen description column', () => {
+  const row = (recordNumber: number, description: string | null) => ({
+    id: `i${recordNumber}`,
+    recordNumber,
+    status: 'Draft',
+    reviewStatus: 'None',
+    isLocked: false,
+    createdAtUtc: '2026-11-29T12:00:00Z',
+    details: { incidentNum: `26-${recordNumber}`, description },
+  });
+
+  it('says "No description yet" for an empty draft, and shows a written description as it is', async () => {
+    rows.items = [row(10001, null), row(10002, '  '), row(10003, 'Stolen laptop')];
+    show(base);
+    expect(await screen.findAllByText('No description yet')).toHaveLength(2);
+    expect(screen.getByText('Stolen laptop')).toBeInTheDocument();
   });
 });

@@ -301,7 +301,7 @@ export function toUpdateCitationRequest(
 /* A new citation (PR 6): one POST, which since #382 takes the defendant, place, court and charges too.               */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-export const newCitationSchema = (ctx: TimeCheck & { courtRequired: boolean }) =>
+export const newCitationSchema = (ctx: TimeCheck & { courtRequired: boolean; defendantRequired?: boolean }) =>
   z
     .object({
       timeUnknown: z.boolean(),
@@ -316,11 +316,14 @@ export const newCitationSchema = (ctx: TimeCheck & { courtRequired: boolean }) =
       locationId: z.string(),
     })
     .superRefine((v, issues) => {
-      const add = (path: 'issueDate' | 'issueDateChoice' | 'courtId', message: string) =>
+      const add = (path: 'issueDate' | 'issueDateChoice' | 'courtId' | 'defendantNameId', message: string) =>
         issues.addIssue({ code: 'custom', path: [path], message });
       // The create does not check the court; the first save after it would refuse a citation without one where the
       // agency requires it (SaveCitationPageCommandValidator), so the form asks for it now (spec, "New citation").
       if (ctx.courtRequired && !v.courtId) add('courtId', 'Court is required.');
+      // The create accepts none ("or leave it out"), but a citation with no defendant is blank on every list, so the form
+      // asks for one where the role can search and create names (so one can always be had); other roles are left as the server allows.
+      if (ctx.defendantRequired && !v.defendantNameId) add('defendantNameId', 'Choose the defendant.');
       checkIssueDate(v.issueDate, v.issueDateChoice, v.timeUnknown, ctx, add);
     });
 

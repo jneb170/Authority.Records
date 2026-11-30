@@ -307,6 +307,14 @@ describe('a new citation', () => {
     expect(r.error?.issues.map((i) => i.message)).toEqual(['Court is required.']);
   });
 
+  it('asks for a defendant only where the role can choose one', () => {
+    const ready = { ...defaults, courtId: 'court1' };
+    const asks = newCitationSchema({ zone, modes, now, courtRequired: true, defendantRequired: true });
+    expect(asks.safeParse(ready).error?.issues.map((i) => i.message)).toEqual(['Choose the defendant.']);
+    expect(asks.safeParse({ ...ready, defendantNameId: 'name1' }).success).toBe(true);
+    expect(schema.safeParse(ready).success).toBe(true);
+  });
+
   it('compares a date-only issue date with today, and sends it as a date with the time unknown', () => {
     const tomorrow = { ...defaults, courtId: 'court1', timeUnknown: true, issueDate: '2026-11-30' };
     expect(schema.safeParse(tomorrow).error?.issues.map((i) => i.message)).toEqual([

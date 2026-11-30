@@ -85,7 +85,15 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       id: 'description',
       header: 'Description',
       sortKey: IncidentSort.description,
-      cell: (i) => <span className={styles.description}>{i.details.description || '—'}</span>,
+      cell: (i) =>
+        i.details.description?.trim() ? (
+          <span className={styles.description}>{i.details.description}</span>
+        ) : (
+          // A draft made by pressing Create on an empty form: kept, but not a blank cell.
+          <span className={styles.description}>
+            <em>No description yet</em>
+          </span>
+        ),
     },
     {
       id: 'status',

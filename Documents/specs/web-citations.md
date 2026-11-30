@@ -85,7 +85,7 @@ Inventory taken on 2026-11-27 from `CitationList.razor` (CL), `CitationCreate.ra
 |---|---|
 | CL (`/citations`) | Filters in a collapsed panel, applied as you type: description contains (at most 200), issue date from and to (to includes the whole day), Issued: All, Issued, Pending, "Issued, needs correction". `?issued=correction` presets the last (the dashboard links to it). Columns: record #, citation # (falls back to "#n"), description (truncated), issue date, Issued or Pending, lock with the holder's name. Sorts on num (default, descending), citationnum, description, issuedate, issued. Paged; a page past the end shows the last. Count, "n filters applied", empty states "No citations match your filters." and "No citations recorded." CSV export of the filtered list. "New Citation" and the New hotkey for `citation.write` |
 | CC (`/citations/create`, `/incidents/{n}/citations/create`) | Description (at most 500, optional), issue date and time (required, defaults to now, "time unknown" makes it a date, not in the future), citation number (at most 50, "Generate", else assigned by the agency's format), incidents (multi-select, for `incident.read`), charges (citation-eligible, in effect on the issue date). No defendant, location or court here |
-| CD (`/citations/{n}`, `/incidents/{n}/citations/{n}`) | Header: citation number, Issued or Pending, lock badge, Print (when the state has a printed form). The issue checklist (problems, red once issued: "issued without everything a citation must carry… prints marked 'Draft – not valid'") and the warnings. Sections: details (number, defendant, description, issue date, court, issued, location); "At Time Of Name" (the snapshot); officer or complainant; vehicle; the citation form fields (offense, speed, court appearance, signatures, bond, the state's docket and page); violation flags; charges; linked incidents (for `incident.read`); narratives. Modify under the lock with a countdown and take-over; Save keeps the lock; Release with unsaved changes asks. In Modify only: Issue ("Issue this citation? An issued citation can't be set back to pending. Unsaved changes are saved first.") while not issued, and Delete for `citation.delete` |
+| CD (`/citations/{n}`, `/incidents/{n}/citations/{n}`) | Header: citation number, Issued or Pending, lock badge, Print (when the state has a printed form). The issue checklist (problems, red once issued: "issued without everything a citation must carry… prints marked 'Draft – not valid'") and the warnings. Sections: details (number, defendant, description, issue date, court, issued, location); "At Time Of Name" (the snapshot); officer or complainant; vehicle; the citation form fields (offense, speed, court appearance, signatures, bond, the state's docket and page); violation flags; charges; linked incidents (for `incident.read`); narratives. Modify under the lock with a countdown and take-over; Save saves and releases the lock (as on the incident, 30 November); Release with unsaved changes asks. In Modify only: Issue ("Issue this citation? An issued citation can't be set back to pending. Unsaved changes are saved first.") while not issued, and Delete for `citation.delete` |
 | CR | The related-records panel |
 | Print and PDF | `/citations/{n}/texas-print` and `/citations/{n}/texas-pdf?size=letter|4&download=1`: the Texas uniform citation, `citation.read`, 404 unless the agency's state has the Texas form; every print is logged before the file is served; `no-store` |
 
@@ -251,7 +251,7 @@ The sections, in the paper citation's order:
 **Editing** follows the arrest record and the shared pieces:
 
 - Modify, Save and Release with `useRecordLock` and `LockBanner` (`holder` with `userId`, take-over from the
-  banner); renewal on input; Save keeps editing; Release with unsaved changes asks; `useBlocker` guards leaving.
+  banner); renewal on input; Save saves and releases the lock; Release with unsaved changes asks; `useBlocker` guards leaving.
 - **Modify** is offered for `citation.write` on a pending citation. On an issued one the action is "Correct issued
   citation…", a separate button, never the plain Modify or its hotkey, and it asks first: "This citation has been
   issued. The defendant holds the copy issued to them, and a change here does not change it. Correct it here only
@@ -293,7 +293,8 @@ date.
 
 One screen, saved in one press, in the paper order: issue date and time (defaults to now), citation number (blank:
 assigned by the agency's format), description, defendant (name search, or "New name…" with the
-search-before-create dialog and `DuplicateReview`), location, court, incidents (`?incident=<id>` preselects one;
+search-before-create dialog and `DuplicateReview`; asked for before Create when the role can search and create names, though the
+server accepts none), location, court, incidents (`?incident=<id>` preselects one;
 citations have no primary incident), charges (citation-eligible, searched as in effect on the issue date).
 
 - **"Time unknown"** is a checkbox under the time, not prominent, and says: "The date and time of the offence is
