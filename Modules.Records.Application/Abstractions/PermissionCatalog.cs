@@ -74,6 +74,11 @@ public static class PermissionCatalog
         new(Permissions.CourtOrderCarryOut, "Court orders", "Carry out a confirmed court order; removed records cannot be brought back"),
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
 
+        new(Permissions.ReportsRun, "Reports", "Run the standard reports and reports shared with you, and see the analytics page; counts include only the records you may open"),
+        new(Permissions.ReportsBuild, "Reports", "Build, save and share custom reports and code groups"),
+        new(Permissions.ReportsOfficer, "Reports", "See report figures for each officer or investigator, such as citations by officer"),
+        new(Permissions.ReportsPublic, "Reports", "Prepare and issue the media blotter and public statistics; what is issued cannot be recalled"),
+
         new(Permissions.RestrictedJuvenile, "Restricted records", "See juvenile records you did not take part in; each open is logged"),
         new(Permissions.RestrictedSensitive, "Restricted records", "See records marked Sensitive that you did not take part in; each open is logged"),
 
@@ -103,13 +108,13 @@ public static class PermissionCatalog
     private static readonly IReadOnlyDictionary<string, string> RoleDescriptions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [RoleNames.Admin] = "Agency administrator: users, roles, settings and reference data, and full record access.",
-        [RoleNames.Command] = "Command staff: view agency-wide and read the audit log.",
+        [RoleNames.Command] = "Command staff: view agency-wide, run reports and read the audit log.",
         [RoleNames.Supervisor] = "Patrol supervisor: everything an officer does, plus supervisory acts on records and cases.",
         [RoleNames.Officer] = "Patrol officer: create and edit reports, arrests and citations, and work assigned cases.",
         [RoleNames.Investigator] = "Investigator: works the cases assigned to them, with an officer's record access.",
         [RoleNames.Dispatcher] = "Dispatcher: view only.",
         [RoleNames.Records] = "Records clerk: maintain records and the name index, including merges.",
-        [RoleNames.Analyst] = "Crime analyst: view agency-wide, no changes.",
+        [RoleNames.Analyst] = "Crime analyst: view agency-wide and build reports, with no changes to records.",
     };
 
     /// <summary>What a default role is for; empty for a role without one.</summary>

@@ -98,6 +98,14 @@ have not merged, warrants for now) are off whatever it says. A new permission ar
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
 
+**Reports (1.21 and 1.28, PR 2 of the spec).** The switchable module `reports` holds four permissions (spec D27):
+`reports.run` (every default role but Dispatcher), `reports.build` (Admin, Command, Supervisor, Records, Analyst),
+`reports.officer` (figures per officer or investigator; Command and Supervisor) and `reports.public` (the media blotter
+and public statistics; Command). The last two are restricted access. None of them widens what a user can open: a run
+counts only the records its reader may open, through the lists' `WhereVisibleTo` (D10), and roles an agency edited get
+none of them, since they guard nothing those roles could already do (D28). No request uses them yet: the reports
+themselves come with the spec's later PRs.
+
 **Agency structure (1.3).** Units form a tree per agency (`OrgUnit`, kinds `Division` and `Unit`, a materialised
 `Path`), with shifts (`Shift`) and dated assignments (`Personnel` with owned `UnitAssignment`: member or supervisor,
 primary or temporary, start and inclusive end dates in the agency's calendar, at most one primary on any day, ended

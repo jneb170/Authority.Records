@@ -152,6 +152,25 @@ public static class Permissions
     /// delete (1.15 will add sending files). Every record it touches also needs that record's read permission.
     /// </summary>
     public const string NibrsReport = "nibrs.report";
+    // Reports and statistics (roadmap 1.21 and 1.28, Documents/specs/1.21-reports.md, D27). Each run also needs the read
+    // permission of every record type it counts, and counts only the records the reader may open (D10): none of these
+    // widens what a user can see.
+    /// <summary>Run the standard reports and reports shared with you, and use the analytics page.</summary>
+    public const string ReportsRun = "reports.run";
+    /// <summary>Build, save and share custom reports and agency code groups (1.28). Checked with <see cref="ReportsRun"/>.</summary>
+    public const string ReportsBuild = "reports.build";
+    /// <summary>
+    /// Measures per officer or investigator (D16, D17, D24). Restricted access: officer-level figures are personnel
+    /// information. Checked with <see cref="ReportsRun"/>.
+    /// </summary>
+    public const string ReportsOfficer = "reports.officer";
+    /// <summary>
+    /// Prepare and issue the media blotter and public statistics, the only outputs that leave the agency (D37 to D43).
+    /// Restricted access: what is issued cannot be recalled. Its handlers also require <see cref="RestrictedJuvenile"/>,
+    /// <see cref="RestrictedSensitive"/> and the read permission of each record type the output reads.
+    /// </summary>
+    public const string ReportsPublic = "reports.public";
+
     // Restricted records (roadmap 1.3, D11, D16): who sees a record carrying a restriction without taking part in it.
     // Who qualifies through their part in a record (author, contributor, investigator, task assignee) is fixed in code.
     /// <summary>See juvenile records (Texas: Family Code 58.008): a subject was under the juvenile age at the conduct.</summary>
@@ -230,6 +249,7 @@ public static class Permissions
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
         NibrsReport,
+        ReportsRun, ReportsBuild, ReportsOfficer, ReportsPublic,
         RestrictedJuvenile, RestrictedSensitive,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
