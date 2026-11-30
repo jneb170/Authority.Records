@@ -22,6 +22,9 @@ public sealed record RecordChargeDto(
 
     public string? StatuteLabel => ChargeLabels.Statute(StatuteCode, StatuteCitation);
 
+    /// <summary>False for a row that cites no statute (see <see cref="ChargeDto.CitesStatute"/>).</summary>
+    public bool CitesStatute => Charges.ChargeStatutes.Cites(StatuteCode, StatuteCitation);
+
     public string? NibrsLabel => ChargeLabels.Nibrs(UcrCode, NibrsMappingKind, NibrsCandidateCodes);
 
     public static RecordChargeDto FromCharge(ChargeDto charge, DateTime linkedAtUtc) =>
