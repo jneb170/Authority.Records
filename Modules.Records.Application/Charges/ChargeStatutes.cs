@@ -4,12 +4,13 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Charges;
 
 /// <summary>
-/// Whether a catalog row cites the statute it charges under. A generic row does not: an agency-defined row with no
-/// statute ("Burglary", Felony, degree per statute: the demo seed's rows by UCR category), or one of the DPS list's
-/// generic Class C codes ("23999999 THEFT CLASS C"), whose statute column is <see cref="DpsGenericStatuteCode"/>
-/// and citation "CLASS C" because it stands for every Class C offense of its subject
-/// (<c>Documents/dps/README.md</c>). Generic rows stay valid choices; pickers list them after the rows that cite a
-/// statute and say "no statute" (<c>SearchChargesHandler</c>, <c>ChargeDto.CitesStatute</c>).
+/// Whether a catalog row cites the statute it charges under. A row cites none when it records no statute (the demo
+/// seed's generic rows by UCR category, such as "Burglary", Felony, degree per statute, and any agency row typed without
+/// one, such as an ordinance or a Class C offense the agency did not cite), or when it is one of the DPS list's generic
+/// Class C codes ("23999999 THEFT CLASS C"), whose statute column is <see cref="DpsGenericStatuteCode"/> and citation
+/// "CLASS C" because it stands for every Class C offense of its subject (<c>Documents/dps/README.md</c>). Such rows stay
+/// valid choices; pickers list them after the rows that cite a statute and say "no statute" (<c>SearchChargesHandler</c>,
+/// <c>ChargeDto.CitesStatute</c>).
 /// </summary>
 internal static class ChargeStatutes
 {
@@ -32,4 +33,8 @@ internal static class ChargeStatutes
     public static readonly Expression<Func<Charge, bool>> Cited =
         c => (c.StatuteCode != null || c.StatuteCitation != null)
              && !(c.DpsOffenseCode != null && c.StatuteCode == DpsGenericStatuteCode);
+
+    /// <summary>The rows <see cref="Cited"/> leaves out (EF Core keeps C# null semantics, so the two split every row).</summary>
+    public static readonly Expression<Func<Charge, bool>> NotCited =
+        Expression.Lambda<Func<Charge, bool>>(Expression.Not(Cited.Body), Cited.Parameters);
 }

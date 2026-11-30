@@ -7,9 +7,10 @@ namespace Modules.Records.Application.Charges.Queries.SearchCharges;
 
 /// <summary>
 /// Searches the agency's charge catalog. For a picker the answer lists the rows that cite a statute first, then the
-/// generic rows that cite none (<c>ChargeDto.CitesStatute</c>), each part by offense name; with
+/// rows that cite none (<c>ChargeDto.CitesStatute</c>), each part by offense name; with
 /// <paramref name="StatuteFirst"/> off (admin browsing) it is by offense name alone. At most
-/// <see cref="SearchChargesHandler.MaxResults"/> rows.
+/// <see cref="SearchChargesHandler.MaxResults"/> rows; for a picker, up to
+/// <see cref="SearchChargesHandler.NoStatuteReserve"/> of them are kept for matching rows that cite no statute.
 /// </summary>
 /// <param name="Term">
 /// Words matched against the literal, statute citation, DPS offense code, NIBRS code and level; every
@@ -25,8 +26,8 @@ namespace Modules.Records.Application.Charges.Queries.SearchCharges;
 /// state). Pickers leave it off, because such rows cannot be linked to new records.
 /// </param>
 /// <param name="StatuteFirst">
-/// List the rows that cite a statute before the generic ones (pickers, the default). The admin catalog turns it off,
-/// so its list stays alphabetical and the generic rows it may need to fix are not pushed past the result cap.
+/// List the rows that cite a statute before the ones that cite none (pickers, the default). The admin catalog turns it
+/// off, so its list stays alphabetical.
 /// </param>
 [RequiresPermission(Permissions.ChargeRead)]
 [Audited(AuditKind.Reference)]

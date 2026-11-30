@@ -1,9 +1,9 @@
 // Search the agency's charge catalogue as you type and choose a charge with Enter (ChargeSearchModal on the Blazor
 // pages). Shared by every record that carries charges: incidents, arrests, citations. What an option shows comes from
 // the server's catalogue: a state's code (the DPS code in Texas) appears only on a charge that carries one, so the
-// picker holds no state's code list of its own. The server lists the charges that cite a statute first; a generic one
-// that cites none (citesStatute false) says "no statute" where the statute would be. Search needs charge.read; the
-// caller offers the picker only then.
+// picker holds no state's code list of its own. The server lists the charges that cite a statute first; one that cites
+// none (citesStatute false: a generic charge, or one recorded without its statute) says "no statute" where the statute
+// would be. Search needs charge.read; the caller offers the picker only then.
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { chargeSearchQuery, type Charge } from '../api/lookups';
@@ -29,8 +29,8 @@ export function chargeSummary(c: {
 }
 
 /**
- * An option's line: the statute in full ("PC 30.02(c)(2)"), or "no statute" for a generic charge, whose statute, if it
- * has one, is the DPS list's "X CLASS C" marker for its generic Class C codes.
+ * An option's line: the statute in full ("PC 30.02(c)(2)"), or "no statute" for a charge that cites none, whose
+ * statute, if it has one, is the DPS list's "X CLASS C" marker for its generic Class C codes.
  */
 function chargeOptionSummary(c: Charge) {
   const statute = c.citesStatute === false ? 'no statute' : c.statuteLabel || c.statuteCitation;
