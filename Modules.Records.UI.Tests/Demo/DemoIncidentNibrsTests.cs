@@ -3,7 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.UI.Components;
 using Modules.Records.UI.Demo;
 using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -11,12 +14,14 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Demo;
 
 /// <summary>
-/// The demo agency's ORI (NIBRS DE 1, <see cref="DemoDataset.DemoOri"/>) through the real host: a fresh database gets the
-/// fictional ORI and the NIBRS check accepts it (no error 101 or 059); a database still holding the placeholder the demo
-/// seeded before (a manual deploy does not reset the demo) moves to it on its next start, without marking an accepted
-/// report changed; and an ORI an administrator entered is kept. Its own seeded host, as the test rewrites the setting.
+/// The classic incident page's NIBRS section on the demo data, as the write-flow audit saw it (item 9), through the real
+/// host. The demo agency's ORI (DE 1, <see cref="DemoDataset.DemoOri"/>): a fresh database gets the fictional ORI and the
+/// NIBRS check accepts it (no error 101 or 059); a database still holding the placeholder the demo seeded before (a manual
+/// deploy does not reset the demo) moves to it on its next start, without marking an accepted report changed; and an ORI an
+/// administrator entered is kept. The robbery's FBI error 601 names its arrest as the arrestees panel links it. Its own
+/// seeded host, as a test rewrites the setting.
 /// </summary>
-public sealed class DemoAgencyOriTests(DemoDatasetSeedTests.SeededHost host) : IClassFixture<DemoDatasetSeedTests.SeededHost>
+public sealed class DemoIncidentNibrsTests(DemoDatasetSeedTests.SeededHost host) : IClassFixture<DemoDatasetSeedTests.SeededHost>
 {
     /// <summary>The 7-Eleven robbery, with an arrestee, and the park narcotics report the state accepted as it stands.</summary>
     private const string Robbery = "26-004588";
@@ -73,6 +78,34 @@ public sealed class DemoAgencyOriTests(DemoDatasetSeedTests.SeededHost host) : I
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("agency configuration", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task The_robberys_error_601_names_its_arrest_as_the_arrestees_panel_links_it()
+    {
+        var (jurisdictionId, agencyId) = await DemoAgencyAsync();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agencyId, jurisdictionId: jurisdictionId));
+
+        var nibrs = await NibrsAsync(clerk, Robbery);
+        var arrestee = Assert.Single(nibrs.GetProperty("arrestees").EnumerateArray());
+        Assert.True(arrestee.GetProperty("canOpen").GetBoolean());
+        var records = arrestee.GetProperty("records").EnumerateArray()
+            .Select(r => new NibrsArrestRecordDto(
+                Enum.Parse<NibrsArrestSourceKind>(r.GetProperty("kind").GetString()!), r.GetProperty("id").GetGuid(),
+                r.GetProperty("number").GetString()!, r.GetProperty("isReportable").GetBoolean(), r.GetProperty("isPrimary").GetBoolean(),
+                r.GetProperty("recordNumber").GetInt64()))
+            .ToList();
+        var arrest = Assert.Single(records);
+        Assert.Equal((NibrsArrestSourceKind.Arrest, arrestee.GetProperty("recordId").GetGuid()), (arrest.Kind, arrest.Id));
+
+        // The check's own wording, as the panel shows it under the row: the arrest's name in it is the one linked.
+        var missing = nibrs.GetProperty("findings").EnumerateArray()
+            .Single(f => f.GetProperty("errorNumber").GetString() == "601" && f.GetProperty("itemId").GetGuid() == arrest.Id);
+        var message = missing.GetProperty("message").GetString()!;
+        Assert.Contains("the arrest offense (DE 45)", message);
+        var linked = Assert.Single(IncidentArresteesPanel.MessageParts(message, records), p => p.Record is not null);
+        Assert.Equal(($"Arrest {arrest.Number}", arrest.RecordNumber), (linked.Text, linked.Record!.RecordNumber));
+        Assert.Equal(message, string.Concat(IncidentArresteesPanel.MessageParts(message, records).Select(p => p.Text)));
+    }
+
     private static string? ReportStatus(JsonElement nibrs) =>
         nibrs.GetProperty("reportStatus").GetProperty("status").GetString();
 
@@ -103,7 +136,7 @@ public sealed class DemoAgencyOriTests(DemoDatasetSeedTests.SeededHost host) : I
 
     /// <summary>The next start of the app: the demo seeder's path for a database seeded already, as after a manual deploy.</summary>
     private Task StartAgainAsync() =>
-        DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoAgencyOriTests)));
+        DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoIncidentNibrsTests)));
 
     private async Task<T> InScopeAsync<T>(Func<AppDbContext, Task<T>> work)
     {

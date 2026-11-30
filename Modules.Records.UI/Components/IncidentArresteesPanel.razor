@@ -59,7 +59,16 @@
             </li>
         }
     </ul>
-    <div class="small text-muted mt-1" data-testid="nibrs-arrestees-where">Arrestees come from the linked arrests and citations: correct each in the NIBRS reporting section of its arrest or citation, linked above.</div>
+    <div class="small text-muted mt-1" data-testid="nibrs-arrestees-where">
+        @if (Arrestees.Any(a => a.CanOpen))
+        {
+            <text>Arrestees come from the linked arrests and citations: correct each in the NIBRS reporting section of its arrest or citation, linked above.</text>
+        }
+        else
+        {
+            <text>Arrestees come from the linked arrests and citations, and are corrected in the NIBRS reporting section of each.</text>
+        }
+    </div>
 }
 
 @code {

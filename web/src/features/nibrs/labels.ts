@@ -2,8 +2,8 @@
 // pages have no NIBRS section yet (Documents/specs/web-incidents.md, PR 6), so a row opens its record's classic page,
 // addressed by record number and named as its breadcrumb names it ("Incident #10005"). The link names the section that
 // shows the report's status and records the state's acceptance or deletion (id "nibrs-section" in
-// IncidentNibrsSection.razor and ArrestNibrsSection.razor), as the case page's link does; the classic pages do not
-// scroll to it on load yet, so the page opens at its top.
+// IncidentNibrsSection.razor and ArrestNibrsSection.razor), as the case page's link does. The arrest and citation pages
+// go to it once it has loaded (ArrestNibrsSection, FragmentLanding); the incident page does not yet, so it opens at its top.
 import type { NibrsQueueItem, NibrsQueueStatus, NibrsReportType, NibrsSourceKind } from './api';
 import type { QueueTab } from './listSearch';
 

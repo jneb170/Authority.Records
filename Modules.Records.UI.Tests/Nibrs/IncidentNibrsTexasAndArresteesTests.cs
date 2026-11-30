@@ -123,6 +123,10 @@ public sealed class IncidentNibrsTexasAndArresteesTests : IDisposable
         Assert.DoesNotContain("Withheld", row.TextContent);
         Assert.Empty(row.QuerySelectorAll("a"));
         Assert.Empty(panel.FindAll("[data-testid=nibrs-arrestee-finding]"));
+        // Nothing is linked, so the line under the rows does not point to links.
+        var where = panel.Find("[data-testid=nibrs-arrestees-where]").TextContent;
+        Assert.Contains("corrected in the NIBRS reporting section of each", where);
+        Assert.DoesNotContain("linked above", where);
     }
 
     [Fact]
