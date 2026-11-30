@@ -96,28 +96,40 @@ describe('the item picker on an incident', () => {
     const user = userEvent.setup();
     show();
     await user.type(screen.getByRole('combobox', { name: /Item in the property index/ }), 'laptop');
-    const status = await screen.findByRole('status', { hidden: true });
-    expect(status).toHaveTextContent('Searched by serial number. Search by make or by description instead?');
-    await user.click(screen.getByRole('button', { name: 'description', hidden: true }));
+    // The list's own empty state names the other searches for screen readers.
+    expect(
+      await screen.findByText(/No item with that serial or owner-applied number\. Try make or description\./),
+    ).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.getByText(/^Searched by serial or owner-applied number\./)).toHaveTextContent(
+      'Searched by serial or owner-applied number. Search by make or by description instead?',
+    );
+    await user.click(screen.getByRole('button', { name: 'Search by description' }));
     // Now searched by description with the same words; it finds nothing too, and offers the other fields.
     await waitFor(() =>
       expect(gets().some((url) => new URL(url).searchParams.get('DescriptionContains') === 'laptop')).toBe(true),
     );
-    expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent(
-      'Searched by description. Search by serial number or by make instead?',
+    await user.keyboard('{Escape}');
+    expect(await screen.findByText(/^Searched by description\./)).toHaveTextContent(
+      'Searched by description. Search by serial or owner-applied number or by make instead?',
     );
     expect(screen.getByRole('combobox', { name: /Item in the property index/ })).toHaveValue('laptop');
   });
 
-  it('does not carry number-like text into a list search', async () => {
-    const user = userEvent.setup();
-    show();
-    await user.type(screen.getByRole('combobox', { name: /Item in the property index/ }), serial);
-    await user.click(await screen.findByRole('button', { name: 'make', hidden: true }));
-    expect(screen.getByRole('combobox', { name: /Item in the property index/ })).toHaveValue('');
-    await settle();
-    expect(gets().filter((url) => url.toUpperCase().includes(serial))).toEqual([]);
-  });
+  it.each([serial, '7K2Q9', 'AB12'])(
+    'does not carry %s, which may be part of a number, into a list search',
+    async (typed) => {
+      const user = userEvent.setup();
+      show();
+      await user.type(screen.getByRole('combobox', { name: /Item in the property index/ }), typed);
+      await screen.findByText(/^Searched by serial/);
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Search by make' }));
+      expect(screen.getByRole('combobox', { name: /Item in the property index/ })).toHaveValue('');
+      await settle();
+      expect(gets().filter((url) => url.toUpperCase().includes(typed))).toEqual([]);
+    },
+  );
 
   it('works out the list search’s term from what is safe to send', () => {
     expect(listSearchTerm(true, 'Dell')).toBe('');
