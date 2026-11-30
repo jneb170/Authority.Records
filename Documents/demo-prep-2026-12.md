@@ -1,6 +1,6 @@
-# Before the showing on Tuesday 8 December: plan and session briefs (30 November 2026)
+# Before the showing on Wednesday 9 December: plan and session briefs (30 November 2026)
 
-The showing moved to Friday 4 December, and then to Tuesday 8 December. Everything in `Documents/ui-demo-plan-2026-11.md` has merged and was
+The showing moved to Friday 4 December, then to Tuesday 8 December, and then to Wednesday 9 December. Everything in `Documents/ui-demo-plan-2026-11.md` has merged and was
 deployed on 30 November at 04:17 UTC. This plan uses the extra days.
 
 **Status (30 November, 20:30 UTC).** Every brief has merged: U #439, V #440, W #441 (the owner's
@@ -11,8 +11,8 @@ Nightly run at 09:07 UTC on 1 December.
 - At most two Opus sessions run at once, so the owner can watch token use. Sonnet sessions may run up
   to five at once.
 - The conductor (`session_01NCKqUhRkRHSNfCwNso6U4M`) merges, one PR at a time.
-- **Code freeze is Sunday 6 December, at midnight UTC.** The Nightly run deploys at 09:07 UTC on
-  Monday 7 December, and a dress rehearsal follows on the live site. A PR that misses the freeze
+- **Code freeze is the end of Monday 7 December (midnight UTC).** The Nightly run deploys at
+  09:07 UTC on Tuesday 8 December, and a dress rehearsal follows on the live site. A PR that misses the freeze
   waits on its branch until after the showing.
 
 | Brief | What | Model, effort | Starts |
@@ -202,7 +202,7 @@ to stay: if I changed it recently, it is in my recently changed, whoever changed
   - pruning.
 - **Review.** It is an audited read with stored data: up to three review rounds and
   `security-review`.
-- **Timing.** Code freeze is Sunday 6 December at midnight UTC. If it can't be merged by then, push it as a draft
+- **Timing.** Code freeze is the end of Monday 7 December (midnight UTC). If it can't be merged by then, push it as a draft
   and say so: it waits until after the showing.
 
 **Owns:** the recent-work query and its source, any new table and migration, and their tests.
@@ -272,7 +272,7 @@ Close it out on paper.
 
 ## The big items (from 1 December)
 
-The showing moved to Tuesday 8 December, so the owner started the next large items once DS and SC
+The showing moved to Tuesday 8 December (then to Wednesday 9 December), so the owner started the next large items once DS and SC
 merged. Two tracks run side by side, each one PR at a time, and each takes the lock on one Opus
 session (the limit of two still holds, so the second track starts when Z merges):
 
@@ -284,7 +284,7 @@ session (the limit of two still holds, so the second track starts when Z merges)
 - **Where they touch.** Both tracks change the OpenAPI snapshot (R PR 4 on, WA PR 4) and the
   navigation (R PR 6, WA PR 5). The conductor merges one at a time; the later PR takes current
   `master` and regenerates the snapshot, never hand-merging it.
-- **Before the showing.** What merges by the freeze deploys on Monday. Warrants stays switched off for
+- **Before the showing.** What merges by the freeze deploys on Tuesday 8 December. Warrants stays switched off for
   the demo (`DemoModules.WithoutScreens`) until WA PR 5 merges with its screens; that PR switches it on
   only if it lands before the freeze, and DS's script then gains a warrants step. Reports PRs 2 to 5
   change nothing a visitor sees.
