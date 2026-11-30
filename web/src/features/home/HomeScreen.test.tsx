@@ -2,7 +2,7 @@
 // the user cannot read is not shown at all, nor asked for.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
@@ -11,22 +11,25 @@ const asked: string[] = [];
 let awaiting: unknown[] = [];
 let returned: unknown[] = [];
 let failAwaiting = false;
+let caseCounts: Record<string, number> = {};
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     children,
     to,
+    params,
     search,
     className,
   }: {
     children: ReactNode;
     to: string;
+    params?: Record<string, string>;
     search?: object;
     className?: string;
   }) => (
     <a
       className={className}
-      href={`/app${to}${search && Object.keys(search).length ? `?${new URLSearchParams(search as Record<string, string>)}` : ''}`}
+      href={`/app${to.replace(/\$(\w+)/g, (_, k: string) => params?.[k] ?? '')}${search && Object.keys(search).length ? `?${new URLSearchParams(search as Record<string, string>)}` : ''}`}
     >
       {children}
     </a>
@@ -61,6 +64,28 @@ vi.mock('./api', async (original) => {
   };
 });
 
+vi.mock('../cases/api', async (original) => {
+  const actual = await original<typeof import('../cases/api')>();
+  return {
+    ...actual,
+    caseCountsQuery: {
+      ...actual.caseCountsQuery,
+      queryFn: () => {
+        asked.push('case-counts');
+        return Promise.resolve(counts(caseCounts));
+      },
+    },
+    myTasksQuery: {
+      ...actual.myTasksQuery,
+      queryFn: () => {
+        asked.push('my-tasks');
+        return Promise.resolve([]);
+      },
+    },
+  };
+});
+
+const { counts } = await import('../cases/fixtures');
 const { HomeScreen } = await import('./HomeScreen');
 
 function mount() {
@@ -103,6 +128,7 @@ beforeEach(() => {
   awaiting = [];
   returned = [];
   failAwaiting = false;
+  caseCounts = {};
 });
 
 describe('the home page', () => {
@@ -113,8 +139,7 @@ describe('the home page', () => {
     expect(screen.getByText('Demo Visitor 4041')).toBeInTheDocument();
     for (const area of ['Incidents', 'Arrests', 'Citations', 'Names'])
       expect(screen.getByRole('heading', { level: 3, name: area })).toBeInTheDocument();
-    // A new citation is still the classic page's.
-    expect(screen.getByRole('link', { name: 'New citation' })).toHaveAttribute('href', '/citations/create');
+    expect(screen.getByRole('link', { name: 'New citation' })).toHaveAttribute('href', '/app/citations/new');
     expect(screen.getByRole('link', { name: 'New arrest' })).toHaveAttribute('href', '/app/arrests/new');
     expect(await screen.findByRole('heading', { name: 'Reports needing you' })).toBeInTheDocument();
     // Only the queues are read: no record list, whose read is audited as naming the records on its page.
@@ -128,9 +153,6 @@ describe('the home page', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'Names' })).toBeInTheDocument();
     for (const area of ['Incidents', 'Arrests', 'Citations'])
       expect(screen.queryByRole('heading', { level: 3, name: area })).toBeNull();
-    // No counts or map of types the user cannot read, not even a link to them.
-    expect(screen.queryByRole('heading', { name: 'Current records' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Activity map' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Reports needing you' })).toBeNull();
     // Without write, no New.
     expect(screen.queryByRole('link', { name: 'New name' })).toBeNull();
@@ -198,26 +220,82 @@ describe('the home page', () => {
     expect(await screen.findByText(/Could not load the review queues/)).toBeInTheDocument();
   });
 
-  it('links to the classic home page for what the API has no route for yet, naming only types the user can read', () => {
-    permissions = ['records.read', 'incident.read', 'citation.read'];
+  it('drops the classic home sections: no counts, activity or map placeholder, and no link to the classic home', () => {
     mount();
     for (const title of ['Current records', 'Recent activity', 'Activity map'])
-      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
-    expect(screen.getByText(/The counts of incidents and citations,/)).toBeInTheDocument();
-    expect(screen.getByText(/The map of recent incidents and citations/)).toBeInTheDocument();
-    for (const name of ['current records', 'recent activity', 'activity map'])
-      expect(screen.getByRole('link', { name: new RegExp(`^Open the classic home page for ${name}`) })).toHaveAttribute(
-        'href',
-        '/',
-      );
+      expect(screen.queryByRole('heading', { name: title })).toBeNull();
+    expect(screen.queryByRole('link', { name: /classic home page/ })).toBeNull();
   });
 
-  it('mentions only the 7-day counts when the user can read arrests alone', () => {
-    permissions = ['records.read', 'arrest.read'];
-    mount();
-    expect(
-      screen.getByText(/The counts of arrests, new in the past 7 days, are on the classic home page for now\./),
-    ).toBeInTheDocument();
+  describe('work waiting', () => {
+    const withCases = [...everything, 'case.read', 'case.supervise'];
+
+    it('shows each non-zero count as a link to its list, hides zeros, and lists the next tasks', async () => {
+      permissions = withCases;
+      caseCounts = { mine: 3, myTasks: 2, myOverdueTasks: 1, toScreen: 4, unassigned: 0, awaitingApproval: 0 };
+      mount();
+      const block = (await screen.findByRole('heading', { level: 2, name: 'Work waiting' })).closest('section');
+      if (!block) throw new Error('No work-waiting section');
+      const link = (name: RegExp) => within(block).getByRole('link', { name });
+      expect(link(/My cases/)).toHaveAttribute('href', '/app/cases?queue=mine');
+      expect(link(/My open tasks/)).toHaveAttribute('href', '/app/cases?queue=tasks');
+      expect(link(/My overdue tasks/)).toHaveAttribute('href', '/app/cases?queue=tasks');
+      expect(link(/To screen/)).toHaveAttribute('href', '/app/cases?queue=screening');
+      expect(within(link(/My cases/)).getByText('3')).toBeInTheDocument();
+      for (const zero of [/Unassigned/, /Awaiting approval/, /Overdue cases/, /To file/])
+        expect(within(block).queryByRole('link', { name: zero })).toBeNull();
+      // Never asked for the task rows: that route is audited as a list of up to 500 cases.
+      expect(asked).not.toContain('my-tasks');
+      expect(asked).toContain('case-counts');
+    });
+
+    it('shows a user without case.supervise only their own counts, not the agency queues', async () => {
+      permissions = [...everything, 'case.read'];
+      caseCounts = { mine: 2, toScreen: 4, unassigned: 7, awaitingApproval: 2, overdue: 3, stalled: 5, toFile: 1 };
+      mount();
+      const block = (await screen.findByRole('heading', { name: 'Work waiting' })).closest('section');
+      if (!block) throw new Error('No work-waiting section');
+      expect(within(block).getByRole('link', { name: /My cases/ })).toBeInTheDocument();
+      for (const agency of [
+        /To screen/,
+        /Unassigned/,
+        /Awaiting approval/,
+        /Overdue cases/,
+        /No recent activity/,
+        /To file/,
+      ])
+        expect(within(block).queryByRole('link', { name: agency })).toBeNull();
+    });
+
+    it('shows nothing when every count is zero, and does not ask for tasks when there are none', async () => {
+      permissions = withCases;
+      mount();
+      await waitFor(() => expect(asked).toContain('case-counts'));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByRole('heading', { name: 'Work waiting' })).toBeNull();
+      expect(asked).not.toContain('my-tasks');
+    });
+
+    it('never asks for the task rows, for any role', async () => {
+      for (const extra of [[], ['case.supervise']]) {
+        permissions = [...everything, 'case.read', ...extra];
+        caseCounts = { myTasks: 8, myOverdueTasks: 2 };
+        const { unmount } = mount();
+        await screen.findByRole('heading', { name: 'Work waiting' });
+        unmount();
+      }
+      expect(asked).toContain('case-counts');
+      expect(asked).not.toContain('my-tasks');
+    });
+
+    it('is not shown, and nothing is asked, without case.read', async () => {
+      caseCounts = { mine: 3 };
+      mount();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.queryByRole('heading', { name: 'Work waiting' })).toBeNull();
+      expect(asked).not.toContain('case-counts');
+      expect(asked).not.toContain('my-tasks');
+    });
   });
 
   it('re-reads both review queues when the user returns to Home, even while the cache is still fresh', async () => {
