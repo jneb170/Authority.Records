@@ -57,11 +57,14 @@
                 }
             </div>
         </AuthorizeView>
-        <div class="dashboard-metric-card">
-            <span class="dashboard-metric-label">Mapped events</span>
-            <strong>@(_mapMarkers?.Count ?? 0)</strong>
-            <span class="dashboard-metric-detail">@MapWindowLabel</span>
-        </div>
+        @if (MappedEventsTile.IsShown(_mapsApiKey, _mapMarkers))
+        {
+            <div class="dashboard-metric-card">
+                <span class="dashboard-metric-label">Mapped events</span>
+                <strong>@_mapMarkers!.Count</strong>
+                <span class="dashboard-metric-detail">@MapWindowLabel</span>
+            </div>
+        }
     </div>
 </section>
 

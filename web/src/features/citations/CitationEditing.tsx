@@ -192,6 +192,9 @@ export function useCitationEditing(
         }
         reset(updated ? citationValues(updated, zone) : values, savedVersion);
         setSaved(true);
+        // The edit is over once it is saved, as on the incident: nothing on the server needs the lock kept, and a
+        // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again.
+        await lock.stopEditing().catch(() => undefined);
       } catch (e) {
         if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
           setConflict(true);
