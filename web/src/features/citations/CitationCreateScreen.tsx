@@ -86,11 +86,9 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const form = useForm<NewCitationValues>({
     // Built at each check, so "now" for the future check is the time of the press.
     resolver: (values, context, options) =>
-      zodResolver(newCitationSchema({ zone, modes: settings, now: Date.now(), courtRequired }))(
-        values,
-        context,
-        options,
-      ),
+      zodResolver(
+        newCitationSchema({ zone, modes: settings, now: Date.now(), courtRequired, defendantRequired: can.names }),
+      )(values, context, options),
     shouldFocusError: false,
     defaultValues: newCitationDefaults(zone),
   });

@@ -175,6 +175,10 @@ describe('editing a citation', () => {
       texasDetails: { docketNumber: 'D-1', pageNumber: null },
     });
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    // Save ends the edit and releases the lock, as on the incident: Modify is offered again, not "Resume editing".
+    expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+    expect(record.isLocked).toBe(false);
+    expect(screen.queryByText(/You are editing/)).not.toBeInTheDocument();
   });
 
   it('offers "Correct issued citation…" on an issued one, never Modify, and takes the lock only after the warning', async () => {

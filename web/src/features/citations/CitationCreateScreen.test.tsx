@@ -119,6 +119,20 @@ describe('a new citation', () => {
     expect(posted).toHaveLength(0);
   });
 
+  it('asks for a defendant, before anything is sent, from a role that can search names', async () => {
+    user = { ...user, permissions: [...user.permissions, 'name.read'] };
+    mount();
+    await create();
+    expect((await screen.findAllByText('Choose the defendant.')).length).toBeGreaterThan(0);
+    expect(posted).toHaveLength(0);
+  });
+
+  it('does not ask a role that cannot search names for a defendant, which the server allows', async () => {
+    mount();
+    await create();
+    await waitFor(() => expect(posted).toHaveLength(1));
+  });
+
   it('refuses an issue time in the future on the agency clock', async () => {
     mount();
     const when = screen.getByLabelText(/Issue date and time/);
