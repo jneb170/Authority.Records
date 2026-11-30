@@ -19,7 +19,8 @@ namespace Shared.Infrastructure.Persistence;
 /// <item>One row per user, agency and record, its time moved forward in place, in the save's own transaction.</item>
 /// <item>A save that adds a row prunes the user's rows in the agency to the newest <see cref="UserRecordChange.KeptPerUser"/>.</item>
 /// </list>
-/// Saves with no signed-in user or no agency (backfills, rebuilds, lock cleanup, the demo seeder) note nothing.
+/// Saves with no signed-in user or no agency (backfills, rebuilds, lock cleanup) note nothing. The demo seeder signs in
+/// as the demo admin, so its edits are noted as the admin's, as its stamps name the admin.
 /// </summary>
 internal static class UserRecordChangeRecorder
 {
@@ -40,8 +41,11 @@ internal static class UserRecordChangeRecorder
         var changed = new Dictionary<Guid, (string RecordType, Guid JurisdictionId)>();
         foreach (var entry in db.ChangeTracker.Entries<AggregateRoot>())
         {
+            // An incident, arrest or citation of another agency (a name merge moves every agency's links in the
+            // jurisdiction) is never on this agency's home page, so a row for it would only take room from the user's own.
             if (RecordTypeOf(entry.Entity) is { } recordType
                 && entry.Entity is IMultiTenant record
+                && !(entry.Entity is IAgencyOwned owned && owned.AgencyId != agencyId)
                 && AuditInterceptor.IsEdit(entry)
                 && !(entry.Entity is Incident incident && IncidentReviewFreeze.IsReviewTransition(incident)))
             {

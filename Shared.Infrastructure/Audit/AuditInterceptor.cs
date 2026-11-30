@@ -47,8 +47,8 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     /// True when the save of a modified record is an edit, which makes the saving user its last modifier. Opening an
     /// amendment with the lock (1.1 PR 3) is taking the lock, not an edit: it leaves "modified by" alone. A save that
     /// only moves the concurrency token (IApplicationDbContext.TouchConcurrencyToken) is not an edit either. The per-user
-    /// change store (<c>UserRecordChangeRecorder</c>) asks the same, so a user's recent changes are exactly the saves
-    /// that made them a record's "modified by".
+    /// change store (<c>UserRecordChangeRecorder</c>) asks the same, then leaves out a step of a report's review and a
+    /// record of another agency, so a user's recent changes are those saves less these.
     /// </summary>
     internal static bool IsEdit(EntityEntry<AggregateRoot> entry) =>
         entry.State == EntityState.Modified &&

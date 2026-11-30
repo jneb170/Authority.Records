@@ -14,7 +14,8 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// <summary>
 /// The home page's own work (<see cref="GetMyRecentWorkQuery"/>) on PostgreSQL, which the API tests run on SQLite: the
 /// returned reports' review subquery (over no returned report, so the read of their rows is skipped), the drafts, the
-/// ordering by the user's own last action and the recent list are translated and run, and answer only the user's records.
+/// ordering by the user's own last action and the recent list joined to the per-user store of changes are translated and
+/// run, and answer only the user's records; and a save prunes that store with its set-based delete.
 /// </summary>
 public sealed class PostgresMyRecentWorkTests : IDisposable
 {
@@ -49,8 +50,14 @@ public sealed class PostgresMyRecentWorkTests : IDisposable
         var colleague = Guid.NewGuid();
         var mine = await AddIncidentAsync("26-000001", me);
         var theirs = await AddIncidentAsync("26-000002", colleague);
-        // A colleague's report, opened, whose last change was the user's: a recent record, not a draft.
+        // A colleague's report, opened, that the user changed: a recent record, not a draft.
         var changed = await AddIncidentAsync("26-000003", colleague, changedBy: me);
+        await using (var store = Database.CreateAppContext())
+        {
+            store.Set<UserRecordChange>().Add(new UserRecordChange(
+                Database.TenantId, Database.AgencyId, me, UserRecordChangeTypes.Incident, changed, DateTime.UtcNow.AddMinutes(-5)));
+            await store.SaveChangesAsync();
+        }
 
         await using var read = Database.CreateAppContext();
         var work = await new GetMyRecentWorkHandler(read, new TestTenantProvider(Database.TenantId, Database.AgencyId), new User(me))

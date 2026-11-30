@@ -314,6 +314,8 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         // A step of the review changes nothing the report says: neither the submitter nor the reviewer changed it.
         Assert.Empty(await host.UserRecordChangesAsync(submitterAccount.UserId));
         Assert.Empty(await host.UserRecordChangesAsync(supervisorAccount.UserId));
+        // So the reviewer, though the return made them the report's last modifier, is not shown it as changed.
+        Assert.DoesNotContain(id, Ids(await JsonAsync(await supervisor.GetAsync(Route)), "recent"));
         // Its author has it too, as the returned-to-me queue does.
         Assert.Equal("Returned", Row(await JsonAsync(await author.GetAsync(Route)), "drafts", id).GetProperty("review").GetString());
     }

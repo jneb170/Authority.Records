@@ -16,11 +16,12 @@ namespace Modules.Records.Application.Common.Queries.GetMyRecentWork;
 /// module and a restricted record the user may not see are left out exactly as on the lists.
 /// </summary>
 /// <remarks>
-/// "Created or changed" is the user's own: they created the record, made its last change, or changed it before a
-/// colleague's later change, which the record's stamps forget and the per-user store (<see cref="UserRecordChange"/>)
-/// keeps. A row's time and order are the user's last change, else their creation, so neither says anything about the
-/// colleague. The store keeps the user's changes in the agency they were working in, and only from the release that
-/// added it; a record the user changed before then is theirs only while its stamps say so.
+/// "Created or changed" is the user's own: they created the record (its stamp), or changed it, as the per-user store
+/// (<see cref="UserRecordChange"/>) keeps it, whoever changed it since; the record's "modified by" stamp is not read, since
+/// it forgets the user's change once a colleague changes the record, and names whoever took a step of a report's review.
+/// A row's time and order are the user's last change, else their creation, so neither says anything about a colleague.
+/// The store keeps the user's changes in the agency they were working in, from the release that added it: a record the
+/// user changed before then, and did not create, is not listed.
 /// </remarks>
 public sealed class GetMyRecentWorkHandler(
     IApplicationDbContext db,
@@ -139,14 +140,13 @@ public sealed class GetMyRecentWorkHandler(
         select new Stamped<T> { Row = r, MyChangeAtUtc = c == null ? null : c.LastChangedAtUtc };
 
     /// <summary>
-    /// The user's own rows: they created the record, made its last change, or changed it before someone else's later
-    /// change. The one they worked on last comes first, by their last change, else their creation (as
-    /// <see cref="LastActivity"/> says it), never by anyone else's.
+    /// The user's own rows: they created the record or changed it. The one they worked on last comes first, by their last
+    /// change, else their creation (as <see cref="LastActivity"/> says it), never by anyone else's.
     /// </summary>
     private static IQueryable<Stamped<T>> MineLastWorkedFirst<T>(IQueryable<Stamped<T>> rows, Guid me)
         where T : class, IStampedReadModel =>
-        rows.Where(x => x.Row.CreatedBy == me || x.Row.ModifiedBy == me || x.MyChangeAtUtc != null)
-            .OrderByDescending(x => x.MyChangeAtUtc ?? (x.Row.ModifiedBy == me ? x.Row.UpdatedAtUtc : x.Row.CreatedAtUtc))
+        rows.Where(x => x.Row.CreatedBy == me || x.MyChangeAtUtc != null)
+            .OrderByDescending(x => x.MyChangeAtUtc ?? x.Row.CreatedAtUtc)
             .ThenByDescending(x => x.Row.RecordNumber);
 
     private static IEnumerable<MyWorkItemDto> Newest(IEnumerable<MyWorkItemDto> items) =>
@@ -154,22 +154,19 @@ public sealed class GetMyRecentWorkHandler(
 
     /// <summary>
     /// What the user last did to a record: their last change as the per-user store keeps it
-    /// (<paramref name="myChangeAtUtc"/>), so the time is the same whoever changed the record since; failing that (a
-    /// change made before the store began), the record's last change when its stamps say it was theirs; else its
-    /// creation. A change within a minute of their own create is still the create, as the create pages save straight
-    /// after creating. Only called for a record the user created or changed.
+    /// (<paramref name="myChangeAtUtc"/>), the same whoever changed the record since, else its creation. A change within a
+    /// minute of their own create is still the create, as the create pages save straight after creating. Only called for a
+    /// record the user created or changed.
     /// </summary>
-    internal static (string Activity, DateTime AtUtc) LastActivity(
-        Guid me, Guid createdBy, Guid? modifiedBy, DateTime createdAtUtc, DateTime updatedAtUtc, DateTime? myChangeAtUtc)
+    internal static (string Activity, DateTime AtUtc) LastActivity(Guid me, Guid createdBy, DateTime createdAtUtc, DateTime? myChangeAtUtc)
     {
-        var changedAtUtc = myChangeAtUtc ?? (modifiedBy == me ? updatedAtUtc : null);
-        if (changedAtUtc is { } atUtc)
+        if (myChangeAtUtc is { } atUtc)
             return (createdBy == me && atUtc <= createdAtUtc.AddMinutes(1) ? "Created" : "Changed", atUtc);
         return ("Created", createdAtUtc);
     }
 
     private static (string Activity, DateTime AtUtc) LastActivity<T>(Stamped<T> x, Guid me) where T : class, IStampedReadModel =>
-        LastActivity(me, x.Row.CreatedBy, x.Row.ModifiedBy, x.Row.CreatedAtUtc, x.Row.UpdatedAtUtc, x.MyChangeAtUtc);
+        LastActivity(me, x.Row.CreatedBy, x.Row.CreatedAtUtc, x.MyChangeAtUtc);
 
     private static MyWorkItemDto Incident(Stamped<IncidentReadModel> x, Guid me)
     {
@@ -192,7 +189,7 @@ public sealed class GetMyRecentWorkHandler(
     private static MyWorkItemDto ReturnedIncident(Stamped<IncidentReadModel> x, IncidentReview review, Guid me)
     {
         var item = Incident(x, me) with { Review = ReviewStatuses.Returned };
-        var touched = x.Row.CreatedBy == me || x.Row.ModifiedBy == me || x.MyChangeAtUtc is not null;
+        var touched = x.Row.CreatedBy == me || x.MyChangeAtUtc is not null;
         if (review.SubmittedByUserId == me && (!touched || review.SubmittedAtUtc > item.ActivityAtUtc))
             return item with { Activity = "Submitted", ActivityAtUtc = review.SubmittedAtUtc };
         return item;

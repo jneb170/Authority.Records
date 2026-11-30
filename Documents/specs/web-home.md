@@ -67,13 +67,16 @@ user, agency and jurisdiction come from the session.
   user's change once a colleague changes the record after them. The persistence layer therefore keeps, per user, agency
   and record, when the user last changed it (`UserRecordChanges`, `UserRecordChangeRecorder`), written in the save that
   changes the record: an edit that makes the user its "modified by" (status changes included), but not its creation (the
-  record keeps its creator), a lock taken or released, a read, or a step of a report's review (a submission shows as
-  Submitted from the review itself, and a reviewer has not changed what the report says). One row per user, agency and
-  record, moved forward in place, and a user's rows in an agency are pruned to the newest 100 whenever a new one is
-  added. The audit trail was the other candidate: it holds the same changes, but reading it for a home page would make
-  every home page an audit read, and the trail is the largest table there is, while the store is a few rows per user.
-- **Changes from before the store.** The store begins empty when it ships and is not backfilled. A record the user
-  changed before then is listed as before: while they created it or are still its last modifier.
+  record keeps its creator), a lock taken or released, a read, a step of a report's review (a submission shows as
+  Submitted from the review itself, and a reviewer has not changed what the report says), or a record of another agency
+  (a name merge relinks every agency's records). One row per user, agency and record, moved forward in place, and a
+  user's rows in an agency are pruned to the newest 100 whenever a new one is added. The list reads the store and the
+  creator stamp only, never "modified by", so a reviewer who approved or returned a report is not shown it as changed.
+  The audit trail was the other candidate: it holds the same changes, but reading it for a home page would make every
+  home page an audit read, and the trail is the largest table there is, while the store is a few rows per user.
+- **Changes from before the store.** The store begins empty when it ships and is not backfilled, so a record the user
+  changed before then is listed only if they created it. On the demo nothing is lost: the nightly reset that follows
+  each deploy rebuilds every record.
 - **Never the agency's records instead.** A user with no work of their own sees "Nothing yet", not the agency's latest
   records as the classic feed shows (`GetRecentActivityQuery`, which stays on the classic page).
 - **Who sees what.** Each record type only for its read permission with its module switched on, and a restricted

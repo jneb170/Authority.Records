@@ -41,6 +41,27 @@ public sealed class UserRecordChangeTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task A_change_to_another_agencys_record_is_not_noted_for_the_agency_the_user_works_in()
+    {
+        // A name merge relinks the person's records in every agency of the jurisdiction: agency B's report is never on
+        // agency A's home page, so it takes none of the officer's room there.
+        ActAs(OfficerB, AgencyB, RoleNames.Officer);
+        var theirs = (await CreateIncidentAsync()).Id;
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var mine = (await CreateIncidentAsync()).Id;
+
+        await using (var db = CreateDb())
+        {
+            foreach (var incident in await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == theirs || i.Id == mine).ToListAsync())
+                db.Entry(incident).Property(i => i.Status).CurrentValue = RecordStatus.Open;
+            await db.SaveChangesAsync();
+        }
+
+        var row = Assert.Single(await RowsAsync(OfficerA));
+        Assert.Equal((mine, AgencyA, UserRecordChangeTypes.Incident), (row.RecordId, row.AgencyId, row.RecordType));
+    }
+
+    [Fact]
     public async Task A_save_with_no_signed_in_user_notes_nothing()
     {
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
