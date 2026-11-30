@@ -1356,6 +1356,8 @@ stays on Opus 5.5 at `high` and leaves this list alone.
 
 ## Paused: how to pick the sprint up
 
+> **History.** Written on 27 November. The sprint is closed: see "Closed (30 November 2026)" at the end of this file.
+
 **Rules while paused:** `CLAUDE.md` and the `ship` skill, unchanged. No PR merges itself.
 `master` is demo-ready and a push to it deploys. Only the owner restarts the sprint; to do
 so, re-gate `Publish Image` and `Deploy to Lightsail` on `workflow_dispatch` (see commit
@@ -1438,3 +1440,44 @@ internal records.
 warrants' default, 1.27, restricted grants under D37, typed reasons in audit, the declined
 review findings, and turning "require conversation resolution" and "require branches to be
 up to date" back on).
+
+## Closed (30 November 2026)
+
+The sprint is closed. The owner has run every session since the pause by hand, each under its own plan
+file:
+
+| Run | When | Plan file |
+|---|---|---|
+| Fable run (cutover to PostgreSQL, permissions, read models, API, audit, release and the rest of wave 1 and 2) | 29 November | `Documents/fable-run-2026-11-29.md` |
+| Development efficiency plan (Actions minutes, tokens, time; PR #412) | 29 November | `Documents/dev-efficiency-plan.md` |
+| UI demo (briefs A to T, all merged) | 29 to 30 November | `Documents/ui-demo-plan-2026-11.md` (audits: `Documents/ui-demo-audit-2026-11.md`, `Documents/ui-demo-audit-writes-2026-11.md`) |
+| Demo prep for the showing on Friday 4 December (briefs U to Z) | 30 November | `Documents/demo-prep-2026-12.md` |
+
+The "Paused" section above describes the state on 27 November; treat it as history. Its table of open
+draft PRs is out of date: most of those PRs have since merged or been replaced.
+
+**Parked: #411** (legacy import, slice 1, roadmap 3.2). It stays a draft. Its "Resume here" note, at the
+top of its body, says what is left: run the tests on the head (never run there), the three review
+rounds, the duplicate-file check per extract rather than per project, and regenerating the migration
+if another model change merges first. Model and effort: Fable 5.2 at `high` for the rest of slice 1,
+Opus 5.5 at `xhigh` for later slices.
+
+**From #368 ("QA: where to resume after the sprint pause", closed).** Its note was the QA round on
+PostgreSQL of 29 November at master `c36a51f2`: the React e2e passed (101 passed, 1 skipped) in every
+run, and the full .NET suite passed with the PostgreSQL tests. What was still open then, and is not
+recorded elsewhere (not re-checked on master):
+
+- **Offense picker** (`incident-create.spec.ts`, earlier `arrests.spec.ts:189`): intermittent, never seen
+  in 9 runs on PostgreSQL. The first red Accessibility run that prints `===== Failure report` names the
+  mechanism; the fix is in `SearchComboBox`.
+- **Screening sort test** (`CaseScreeningFlowTests`, in `Infrastructure.IntegrationTests/Cases`; `Screening_queue_sorts_by_weighted_score_and_flags_cases_under_the_threshold`):
+  not seen again (25 of 25 alone). Keep the full xUnit output if it recurs; the suspect is the case read
+  model's solvability factors not yet projected.
+- **Closed:** the SQLite 30-second hang (gone with the cutover), `incident-review.spec` with seeded
+  draft 10007 (fixed by #345 and #385), the home page read cut short by a closing tab that raised a false
+  AU-5 alert (#407), and the crawl's contrast race on `/admin/nicknames#with-pairs` (the crawl now waits
+  for CSS transitions; efficiency plan D2).
+- **`/admin/users` writes its four Admin audit rows twice per visit** (prerender and interactive render):
+  the Audit track's call.
+- Multi-user run commands are in `.claude/skills/run-demo/SKILL.md`. `UserRoleWriteCoverageTests` already
+  skips agent worktrees on master.
