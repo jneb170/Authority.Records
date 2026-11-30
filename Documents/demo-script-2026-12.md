@@ -15,7 +15,7 @@ fictional agency, "Demo Police Department".
 
 Checklist:
 - [ ] The demo was reset last night. Home should show **Awaiting my review: 2**, and under Work waiting
-  **Awaiting approval 1**, **To screen 3**, **Unassigned 1**, **Overdue cases 1**, **To file 1**.
+  **Awaiting approval 1**, **To screen 3**, **Unassigned 1**, **Overdue cases 1**, **To file 1**, **No recent activity 1**.
 - [ ] Sign in fresh: sign out, then press "Explore the live demo". Each press is a new visitor.
 - [ ] Browser at 100%, a window about 1366 wide, one tab.
 - [ ] A visitor may create 30 records an hour. This script creates one.
@@ -24,12 +24,12 @@ Q&A cheat sheet:
 1. **"Is this real data?"** No. Every person, record and photo is made up. The photos are generated
    silhouettes marked "DEMO - NOT A PHOTO".
 2. **"Does it do NIBRS?"** It shows the offense, victim, offender and arrestee segments, checks them, and
-   keeps a queue of accepted reports that changed or must be deleted. I did not see a file submission to
-   the state in the demo. The ORI, `TXDEMO000`, is fictional.
+   keeps a queue of accepted reports that changed or must be deleted. The submission file to the state (roadmap 1.15) is not built. The ORI, `TXDEMO000`, is fictional.
 3. **"Can we build our own reports?"** Standard reports and a custom report builder are planned
-   (`Documents/specs/1.21-reports.md`); nothing is built yet. Today: the prints and CSV exports below.
+   (`Documents/specs/1.21-reports.md`); the builder is not built, and of the standard reports only the classic home
+   page's counts and map exist. Today: the prints and CSV exports below.
 4. **"Who can see what?"** By permission, checked on the server on every request, and views are audited.
-   Juvenile, sensitive and sealed records are withheld by rule. You are signed in as a Supervisor.
+   Juvenile records are withheld by rule; the other restriction kinds (sensitive, internal) are on the roadmap, not built. You are signed in as a Supervisor.
 5. **"What about warrants and the old screens?"** Warrants are hidden in this build. A few pages are the older
    "classic" layout, marked in the sidebar; they are moving over module by module.
 
@@ -89,9 +89,10 @@ Q&A cheat sheet:
    *Why:* the agency learns which accepted reports are out of step with the state.
 
 ### 7. Cases (2 min)
-1. Cases, or incident `10000` → **Open case file**: case **26-004512**, "Pending: prosecution", investigator
+1. Cases → the **All open** tab → **26-004512** (it is not on the first screen; the React incident page has no
+   link to its case): case **26-004512**, "Pending: prosecution", investigator
    Dana Whitfield, unit Property Crimes.
-2. Show **Solvability** (3 of 10), **Tasks** (two open, one due Dec 1), the **Activity log** (latest first;
+2. Show **Solvability** (3 of 10), **Tasks** (two open, one due the day after the reset), the **Activity log** (latest first;
    a mistaken entry is struck, never removed) and the prosecutor filing.
    *Why:* follow-up is managed on the case, not buried in the report.
 
@@ -101,11 +102,12 @@ Q&A cheat sheet:
   Picklist items, Charges and Test data. Back returns you.
 - **Links labelled "classic view"** inside records: Relationships, Related records, Add citation, and on a name
   the aliases, identifiers and photo upload.
-- **Warrants**: hidden until their screens exist.
+- **Warrants**: hidden until their screens exist. If they land before the code freeze, a later PR adds a step
+  for them to this script.
 - **Recording a NIBRS acceptance or deletion** removes a row from the queue until the nightly reset.
 - **Admin pages** (Users, Roles, Logs) are not in the visitor's sidebar; a typed address shows "You don't
   have access".
-- **Left open by the write audit** (`Documents/ui-demo-audit-writes-2026-11.md`): pressing Save with a
-  half-filled "Add person" form was reported to drop it silently, and a citation correction was reported to
-  stay in editing after Save. I did not re-test the first; for the second, Release after Save.
+- **Shared data on the live site.** Every visitor sees the same seeded reports. Steps 2.3 and 2.4 change `10007`
+  and `10013` until the next reset, so do them only after the morning's reset. If they are already submitted or
+  approved, use `10012` (26-004590, waiting for review) for the approve step and skip the submit.
 - **Reports and analytics**: no builder and no agency-wide counts yet. Say they are planned.
