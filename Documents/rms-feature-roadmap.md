@@ -226,7 +226,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
-| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, citations, cases, names, locations, property (1.10), protection orders (1.18), lock takeover, record versions, lookups, map settings, user names |
+| 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, citations, cases, names, locations, property (1.10), protection orders (1.18), lock takeover, record versions, lookups, map settings, user names, the user's own recent work |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1.27 | Victim pseudonyms on internal records (CCP ch. 58): a statutory duty not yet met | 1 | L | 5 | Pseudonyms recorded and substituted in release copies, prints and exports (1.19); internal screens show both names |
 | 1.28 | Custom report builder: allow-listed fields, filters, grouping, saved and shared reports, print and CSV | 1 | L | 5 | Specified with 1.21 (`Documents/specs/1.21-reports.md`); not built |
@@ -237,7 +237,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1G.5 | Crash reports through TxDOT CRIS | 1G | XL | 3 | Not built |
 | 1G.6 | Electronic filing with the prosecutor | 1G | L per county | 4 | Packet export exists |
 | 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Built on the classic new-name page: a scan prefills a new name (#202). Not on citations or in the React app |
-| 2.2 | "My work" queue | 2 | S | 4 | Dashboard exists |
+| 2.2 | "My work" queue | 2 | S | 4 | In progress: the React home lists the user's drafts, the reports returned to them and the records they last created or changed (`GET /api/v1/me/recent-work`), beside the review queues and the case counts; open locks not yet |
 | 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Unblocked: the 1.4 audit records the records each request touched (`AuditEntrySubjects`); no per-record tab yet |
 | 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
 | 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist; the React app opens an incident by its number (`/app/incidents/by-number/{n}`); no palette |
