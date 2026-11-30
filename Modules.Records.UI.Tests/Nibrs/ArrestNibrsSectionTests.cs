@@ -229,10 +229,40 @@ public sealed class ArrestNibrsSectionTests : IDisposable
         Render(Report(), canModify: false);
         Assert.Equal(1, Focuses());
 
-        // Following a link again is a new navigation, which lands again.
+        // Coming back to it from another page is a new navigation, which lands again.
+        nav.NavigateTo("incidents/10004");
         nav.NavigateTo("arrests/10000#nibrs-section");
         Render(Report(), canModify: false);
         Assert.Equal(2, Focuses());
+    }
+
+    [Fact]
+    public void The_section_lands_only_once_its_report_is_shown_not_while_it_loads()
+    {
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("arrests/10000#nibrs-section");
+        var pending = new TaskCompletionSource<NibrsArrestReportDto>();
+        _nibrs.Pending = pending;
+
+        var section = Render(Report(), canModify: false);
+
+        Assert.Contains("Loading…", section.Markup);
+        Assert.Equal(0, Focuses());
+
+        pending.SetResult(Report());
+        section.WaitForAssertion(() => Assert.Single(section.FindAll("[data-testid=arrest-nibrs-fields]")));
+        Assert.Equal(1, Focuses());
+    }
+
+    [Fact]
+    public void A_section_whose_report_could_not_be_read_still_lands_to_say_so()
+    {
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("arrests/10000#nibrs-section");
+        _nibrs.LoadFailure = new InvalidOperationException("The NIBRS report could not be read.");
+
+        var section = Render(Report(), canModify: false);
+
+        Assert.Contains("could not be read", section.Find("[data-testid=arrest-nibrs-error]").TextContent);
+        _context.JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(section.Find("h5"));
     }
 
     [Fact]
@@ -264,6 +294,12 @@ public sealed class ArrestNibrsSectionTests : IDisposable
         public NibrsArrestReportDto Report { get; set; } = null!;
         public int Loads { get; set; }
         public Exception? Failure { get; set; }
+
+        /// <summary>A report still on its way: <c>GetAsync</c> answers when it is set.</summary>
+        public TaskCompletionSource<NibrsArrestReportDto>? Pending { get; set; }
+
+        /// <summary>Why reading the report fails, when it does.</summary>
+        public Exception? LoadFailure { get; set; }
         public List<(NibrsArrestSourceKind Kind, Guid Id, NibrsArresteeDetails Details)> Updated { get; } = [];
         public List<(Guid IncidentId, bool Report)> Switched { get; } = [];
     }
@@ -279,7 +315,9 @@ public sealed class ArrestNibrsSectionTests : IDisposable
             {
                 case nameof(IArrestNibrsService.GetAsync):
                     owner.Loads++;
-                    return Task.FromResult(owner.Report);
+                    if (owner.LoadFailure is { } loadFailure)
+                        return Task.FromException<NibrsArrestReportDto>(loadFailure);
+                    return owner.Pending?.Task ?? Task.FromResult(owner.Report);
                 case nameof(IArrestNibrsService.UpdateAsync):
                     if (owner.Failure is { } updateFailure)
                         return Task.FromException(updateFailure);

@@ -5,9 +5,10 @@
     The incident's Arrestee Segments (NIBRS DE 40 to 52, roadmap 1.2 PR 7b), read-only: they come from the arrests and
     citations linked to the incident and reported as its arrestees, and are corrected on those records. A row whose
     apprehension holds a record the reader may not open shows only its sequence number and DE 44, as the query gives it
-    (specification, "What each view shows to whom"). Each row links its records to their NIBRS sections, where DE 41 to 52
-    are corrected, and lists its own findings; a finding that names one of the row's records ("Enter the arrest offense
-    (DE 45) on Arrest AR-2026-000002") links that name too.
+    (specification, "What each view shows to whom"). Each row links its records to their NIBRS sections, where DE 43 and
+    45 to 52 are corrected (DE 41 and 42 come from the record's own number and date, DE 44 from the links), and lists its
+    own findings; a finding that names one of the row's records ("Enter the arrest offense (DE 45) on Arrest
+    AR-2026-000002") links that name too.
 *@
 @if (Arrestees.Count > 0)
 {
@@ -62,11 +63,11 @@
     <div class="small text-muted mt-1" data-testid="nibrs-arrestees-where">
         @if (Arrestees.Any(a => a.CanOpen))
         {
-            <text>Arrestees come from the linked arrests and citations: correct each in the NIBRS reporting section of its arrest or citation, linked above.</text>
+            <text>Arrestees come from the linked arrests and citations, linked above: correct their arrestee fields in each record's NIBRS reporting section, and an arrest date or number on the record itself.</text>
         }
         else
         {
-            <text>Arrestees come from the linked arrests and citations, and are corrected in the NIBRS reporting section of each.</text>
+            <text>Arrestees come from the linked arrests and citations, and are corrected on those records.</text>
         }
     </div>
 }
@@ -90,7 +91,7 @@
 
     private static string KindLabel(NibrsArrestSourceKind kind) => kind == NibrsArrestSourceKind.Arrest ? "Arrest" : "Citation";
 
-    /// <summary>How a finding names a record: "Arrest AR-2026-000002", as NibrsApprehensionRecord.Label writes it.</summary>
+    /// <summary>How a finding names a record: "Arrest AR-2026-000002", as NibrsArrestRecord.Label writes it (the seeded robbery's test ties the two).</summary>
     private static string RecordLabel(NibrsArrestRecordDto record) => $"{KindLabel(record.Kind)} {record.Number}";
 
     /// <summary>
