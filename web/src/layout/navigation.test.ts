@@ -19,4 +19,13 @@ describe('visibleNavigation', () => {
     expect(labels(['property.read'])).toEqual(['Property']);
     expect(labels(['property.write', 'property.delete', 'records.write'])).not.toContain('Property');
   });
+
+  it('shows the NIBRS queue only to a reporter who can read incidents, arrests or citations', () => {
+    expect(labels(['nibrs.report'])).not.toContain('NIBRS work queue');
+    expect(labels(['incident.read'])).not.toContain('NIBRS work queue');
+    expect(labels(['nibrs.report', 'incident.read'])).toContain('NIBRS work queue');
+    expect(labels(['nibrs.report', 'arrest.read'])).toContain('NIBRS work queue');
+    expect(labels(['nibrs.report', 'citation.read'])).toContain('NIBRS work queue');
+    expect(labels(['nibrs.report', 'property.read'])).not.toContain('NIBRS work queue');
+  });
 });

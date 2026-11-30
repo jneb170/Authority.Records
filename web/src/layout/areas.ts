@@ -9,7 +9,7 @@ import { notFound } from '@tanstack/react-router';
 import { Permissions } from '../auth/permissions';
 import { hasPermission, type CurrentUser } from '../auth/session';
 import type { components } from '../api/schema.gen';
-import { navigation, type NavEntry } from './navigation';
+import { entryAllowed, navigation, type NavEntry } from './navigation';
 
 /**
  * The first screen of this app the user can read, in the menu's order: where /app lands, and where "Page not found"
@@ -18,7 +18,7 @@ import { navigation, type NavEntry } from './navigation';
 export function landingEntry(user: CurrentUser | null | undefined): (NavEntry & { to: string }) | undefined {
   for (const section of navigation)
     for (const entry of section.entries)
-      if (entry.to && !entry.demoOnly && entry.anyOf.some((p) => hasPermission(user, p)))
+      if (entry.to && !entry.demoOnly && user && entryAllowed(entry, user.permissions))
         return entry as NavEntry & { to: string };
   return undefined;
 }

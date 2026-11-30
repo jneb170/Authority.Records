@@ -1,5 +1,5 @@
 // The NIBRS work queue's route answers "Page not found" to a user without nibrs.report (requireRead, layout/areas.ts),
-// says its module is switched off where the session lists it as switched off, and is in the menu only for nibrs.report.
+// says its module is switched off where the session lists it as switched off, and is in the menu only for nibrs.report with a record read.
 // The server still refuses each request on its own.
 import { createRootRoute, isNotFound } from '@tanstack/react-router';
 import { vi } from 'vitest';
@@ -40,8 +40,12 @@ describe('the NIBRS work queue route', () => {
     expect((thrown as { data?: { switchedOff?: { key: string } } }).data?.switchedOff?.key).toBe('records');
   });
 
-  it('is in the menu for nibrs.report only, as a screen of this app', () => {
-    expect(menu(['nibrs.report'])).toEqual([['NIBRS work queue', '/nibrs/queue']]);
+  it('is in the menu for nibrs.report with a record read, as a screen of this app', () => {
+    expect(menu(['nibrs.report'])).toEqual([]);
+    expect(menu(['nibrs.report', 'arrest.read'])).toEqual([
+      ['Arrests', '/arrests'],
+      ['NIBRS work queue', '/nibrs/queue'],
+    ]);
     expect(menu(['records.read', 'incident.read', 'incident.clear'])).not.toContainEqual([
       'NIBRS work queue',
       '/nibrs/queue',
