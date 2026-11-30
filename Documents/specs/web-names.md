@@ -276,7 +276,7 @@ classic page for each until the endpoint is on `master`.
 3. **Description history** (descriptors) (slice E).
 4. **Proposed updates** and resolving them (slice E).
 5. **Mugshot gallery**: list, upload, set primary, remove (slice E). The primary image is
-   already shown through `primaryMugshotUrl`.
+   already shown through `primaryMugshotUrl`. The name page's photo card (display only; upload, set primary and remove stay on the classic page) is built (#418), and the demo names have synthetic placeholder photos (#432).
 6. **Licence barcode read** and adding its address (slice E).
 7. **Merge, unmerge, merge history, linked records, relink, the duplicates queue**
    (slice E).

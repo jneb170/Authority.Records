@@ -646,7 +646,7 @@ CJIS Systems Agency auditor.
 
 ### 1.7 Report prints and general data export
 
-Effort M · Value 4 · Status: done (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings, the logo store, the CSV exports and the incident, arrest and case report prints (application layer and PDF), with the name print and the citation form logged, are built, every print and export is under `/api/v1` (`OutputApiEndpoints`), and the incident, arrest and case pages have Print report and every list page Export CSV; the incident report also prints the property on the report (write-flow demo audit, item 1) · Depends on: before go-live, 1.3, 1.4
+Effort M · Value 4 · Status: done (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings, the logo store, the CSV exports and the incident, arrest and case report prints (application layer and PDF), with the name print and the citation form logged, are built, every print and export is under `/api/v1` (`OutputApiEndpoints`), and the incident, arrest and case pages have Print report and every list page Export CSV, in the React screens too (arrest report and the arrest, citation, name and location exports, #419); the incident report also prints the property on the report (write-flow demo audit, item 1) · Depends on: before go-live, 1.3, 1.4
 
 **Scope.** A printable, paginated PDF for incidents (front page, persons, offenses,
 property, narratives), arrests and cases; CSV export of any list view; every print and export audited
@@ -774,7 +774,7 @@ persons' name records. See the `texas-arrest-to-court` skill.
 
 ### 1.19 Records release and redaction (Texas Public Information Act)
 
-Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint · Depends on: builds on 1.7, #183; before go-live, 1.3
+Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint; release copies are decided and issued through the 1.7 pipeline (PRs 3a and 3b, #358 and #372); the HTTP API, React screens and pseudonyms in prints to come · Depends on: builds on 1.7, #183; before go-live, 1.3
 
 **Why.** Records requests are rising fast (Albuquerque up 69% this year), and Texas law
 sets deadlines: an agency that wants to withhold must generally ask the Attorney General
@@ -795,7 +795,7 @@ reason for each redaction, and see every request approaching its deadline.
 
 ### 1.20 Sealing, nondisclosure and expunction
 
-Effort L · Value 5 · Status: specified (`Documents/specs/3.3-sealing-and-expunction.md`, with 3.3); the court order register is built (orders logged, scoped and confirmed by a second person; no order changes a record yet, so removal is still soft delete only) · Depends on: before go-live, 1.3
+Effort L · Value 5 · Status: specified (`Documents/specs/3.3-sealing-and-expunction.md`, with 3.3); the court order register is built (orders logged, scoped and confirmed by a second person; no order changes a record yet, so removal is still soft delete only; changing the two-person rule `CourtOrderConfirmation` takes `court-order.confirm` as well as `admin.config`, #413) · Depends on: before go-live, 1.3
 
 **Why.** An expunction order (Code Crim. Proc. ch. 55A) requires the agency to return or
 destroy the records and delete index references. Soft delete does not do that, and the

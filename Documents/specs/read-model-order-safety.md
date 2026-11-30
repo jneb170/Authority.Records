@@ -7,7 +7,7 @@ data and every record read model.
 
 The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carries the migration.
 
-- [ ] **PR A** (no migration):
+- [x] **PR A** (no migration):
   - [x] (a) Rows written from the record, for names, incidents, arrests, citations, locations and narratives. Every
         projection handler of a record type calls its one `XReadModelSync.SyncAsync`, which writes the whole row
         through `XReadModel.From`/`Refresh`, the mapping `RebuildReadModelsHandler` uses too. The incident's counts
@@ -52,7 +52,7 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
         row is told by the entries EF itself names (exact on every provider), and a key conflict by asking whether
         the row the sync was adding is in the database (`IApplicationDbContext.AddedRowIsInDatabaseAsync`). A staged
         row's failure is thrown at once on every database, and the test's change to the row is a real one.
-- [ ] **PR B** (migration: one new column per record read model; existing columns untouched):
+- [x] **PR B** (migration: one new column per record read model; existing columns untouched):
   - [x] `ContentVersion` on each row, copied with its content by the sync and by the rebuild (which writes names,
         incidents, arrests and citations, not locations or narratives), and carried by the row's
         `ToDto()`. Columns saved separately (`IsSavedSeparately`) do not move it. Agreed with the API track
@@ -105,7 +105,7 @@ The conductor's split (2026-11-27 01:50 UTC): PR A changes no model; PR B carrie
   - One PostgreSQL migration (`AddReadModelContentVersion`): six `uuid NOT NULL DEFAULT` zero columns. Existing rows
     keep the zero until their record's next event (or, for the four types it writes, a rebuild), and meanwhile are
     given the record's version as before.
-- [ ] **After PR B** (the conductor, 2026-11-27 03:33 UTC; this session, Opus 5.5 `xhigh`):
+- [x] **After PR B** (the conductor, 2026-11-27 03:33 UTC; this session, Opus 5.5 `xhigh`):
   - [x] The projections that copied their event write from current state (2026-11-29): the incident–arrest,
         incident–citation and narrative link rows, photos and photo links. Each has a sync beside its handler
         (`IncidentArrestLinkReadModelSync`, `IncidentCitationLinkReadModelSync`, `NarrativeLinkReadModelSync`,
