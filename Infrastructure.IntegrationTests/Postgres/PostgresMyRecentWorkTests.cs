@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.Common;
 using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -9,9 +10,9 @@ using Modules.Records.Domain.ValueObjects;
 namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
-/// The home page's own work (<see cref="GetMyRecentWorkQuery"/>) on PostgreSQL, which the API tests run on SQLite: its
-/// reads (the returned reports' review subquery, the "my last action" ordering, the drafts left out of the recent list)
-/// are translated and answer only the user's own records.
+/// The home page's own work (<see cref="GetMyRecentWorkQuery"/>) on PostgreSQL, which the API tests run on SQLite: every
+/// read it makes is translated and run (the returned reports' review subquery, here over no returned report; the
+/// ordering by the user's own last action; the drafts left out of the recent list), and answers only the user's records.
 /// </summary>
 public sealed class PostgresMyRecentWorkTests : IDisposable
 {
@@ -46,6 +47,8 @@ public sealed class PostgresMyRecentWorkTests : IDisposable
         var colleague = Guid.NewGuid();
         var mine = await AddIncidentAsync("26-000001", me);
         var theirs = await AddIncidentAsync("26-000002", colleague);
+        // A colleague's report, opened, whose last change was the user's: a recent record, not a draft.
+        var changed = await AddIncidentAsync("26-000003", colleague, changedBy: me);
 
         await using var read = Database.CreateAppContext();
         var work = await new GetMyRecentWorkHandler(read, new TestTenantProvider(Database.TenantId, Database.AgencyId), new User(me))
@@ -55,11 +58,14 @@ public sealed class PostgresMyRecentWorkTests : IDisposable
         Assert.Equal(mine, draft.RecordId);
         Assert.Equal("Draft", draft.Status);
         Assert.Equal(1, work.DraftCount);
-        Assert.Empty(work.Recent);
+        var recent = Assert.Single(work.Recent);
+        Assert.Equal(changed, recent.RecordId);
+        Assert.Equal("Changed", recent.Activity);
+        Assert.Equal("Open", recent.Status);
         Assert.DoesNotContain(theirs, work.Drafts.Concat(work.Recent).Select(i => i.RecordId));
     }
 
-    private async Task<Guid> AddIncidentAsync(string number, Guid createdBy)
+    private async Task<Guid> AddIncidentAsync(string number, Guid createdBy, Guid? changedBy = null)
     {
         await using var app = Database.CreateAppContext();
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
@@ -71,7 +77,14 @@ public sealed class PostgresMyRecentWorkTests : IDisposable
         app.Incidents.Add(incident);
         // The interceptor that stamps the user is not on a hand-built context; the stamp is what the query reads.
         app.Entry(incident).Property(i => i.CreatedBy).CurrentValue = createdBy;
-        app.Entry(incident).Property(i => i.CreatedAt).CurrentValue = DateTime.UtcNow;
+        var created = DateTime.UtcNow.AddMinutes(-10);
+        app.Entry(incident).Property(i => i.CreatedAt).CurrentValue = created;
+        if (changedBy is { } editor)
+        {
+            app.Entry(incident).Property(i => i.Status).CurrentValue = RecordStatus.Open;
+            app.Entry(incident).Property(i => i.ModifiedBy).CurrentValue = editor;
+            app.Entry(incident).Property(i => i.ModifiedAt).CurrentValue = created.AddMinutes(5);
+        }
         await app.SaveChangesAsync();
         app.IncidentReadModels.Add(IncidentReadModel.From(incident, 0, 0));
         await app.SaveChangesAsync();

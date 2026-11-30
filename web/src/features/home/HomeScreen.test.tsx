@@ -385,6 +385,21 @@ describe('the home page', () => {
       expect((await axe(container)).violations).toEqual([]);
     });
 
+    it('leaves out My drafts for a role that reads only names, which have none', async () => {
+      permissions = ['records.read', 'name.read'];
+      recentWork = {
+        drafts: [],
+        draftCount: 0,
+        recent: [item('Name', 'nam-1', { identifier: 'Reyes, Ana', status: null })],
+      };
+      mount();
+      const block = await section();
+      expect(within(block).queryByRole('grid', { name: 'My drafts' })).toBeNull();
+      expect(within(block).queryByRole('heading', { name: /My drafts/ })).toBeNull();
+      const recent = within(block).getByRole('grid', { name: 'Records I recently created or changed' });
+      expect(within(recent).getByText('Reyes, Ana')).toBeInTheDocument();
+    });
+
     it('says how many drafts there are when it shows only the last ten', async () => {
       recentWork = {
         drafts: Array.from({ length: 10 }, (_, n) => item('Incident', `inc-${n}`)),

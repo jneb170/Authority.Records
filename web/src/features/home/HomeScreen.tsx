@@ -1,4 +1,4 @@
-// The home page, over the routes /api/v1 already has (Documents/specs/web-home.md).
+// The home page (Documents/specs/web-home.md), over routes /api/v1 already had and the one added for it, GET /me/recent-work.
 // The welcome line, a tile for each record area the user can read with its list and its new-record form, the report
 // review queues, "My recent work" (the user's own drafts and recently changed records, MyRecentWork.tsx, from
 // GET /me/recent-work), and for case.read the work waiting for this user (the case queue counts, each a link to its list, a zero
@@ -80,7 +80,13 @@ export function HomeScreen() {
       {can(Permissions.incidentRead) && (
         <ReviewQueues user={user} timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
       )}
-      {readsRecords && <MyRecentWork timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />}
+      {readsRecords && (
+        <MyRecentWork
+          timeZone={settings?.timeZoneId}
+          clock={settings?.timeDisplayFormat}
+          showsDrafts={[Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].some(can)}
+        />
+      )}
       {can(Permissions.caseRead) && <WorkWaiting supervisor={can(Permissions.caseSupervise)} />}
     </>
   );

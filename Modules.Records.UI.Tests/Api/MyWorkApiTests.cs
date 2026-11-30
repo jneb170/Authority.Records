@@ -151,6 +151,90 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
+    public async Task What_a_colleague_did_is_neither_shown_nor_used_to_order_my_rows()
+    {
+        var agency = await NewAgencyAsync();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var older = await CreateIncidentAsync(officer, "My older draft");
+        var newer = await CreateIncidentAsync(officer, "My newer draft");
+        var theirs = await CreateIncidentAsync(colleague, "Their draft");
+        await SaveIncidentAsync(officer, theirs, "Their draft, corrected by me");
+
+        var beforeTheColleague = DateTime.UtcNow;
+        await SaveIncidentAsync(colleague, older, "My older draft, changed by a colleague");
+
+        var work = await JsonAsync(await officer.GetAsync(Route));
+
+        // Ordered by what the officer did: the colleague's later change does not bring the older draft to the top.
+        Assert.Equal([newer, older], Ids(work, "drafts"));
+        var mine = Row(work, "drafts", older);
+        Assert.Equal("Created", mine.GetProperty("activity").GetString());
+        Assert.True(Instant(mine) < beforeTheColleague, "The row shows the colleague's change time.");
+        // A colleague's draft the officer changed is theirs to list as changed, among the other records.
+        Assert.Equal([theirs], Ids(work, "recent"));
+        Assert.Equal("Changed", Row(work, "recent", theirs).GetProperty("activity").GetString());
+
+        // Once the colleague changes it after the officer, the stamps no longer say the officer touched it.
+        await SaveIncidentAsync(colleague, theirs, "Their draft, theirs again");
+        Assert.Empty(Ids(await JsonAsync(await officer.GetAsync(Route)), "recent"));
+    }
+
+    [Fact]
+    public async Task A_report_returned_to_the_officer_who_only_submitted_it_is_theirs_too()
+    {
+        var agency = Guid.NewGuid();
+        using var author = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var submitter = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var id = await CreateCompleteIncidentAsync(author);
+        var reviewId = (await JsonAsync(await submitter.PostAsync($"/api/v1/incidents/{id}/review/submit", new { })))
+            .GetProperty("pendingReviewId").GetGuid();
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/review/return", new { reviewId, comments = "Add the times." }));
+
+        var submitted = Row(await JsonAsync(await submitter.GetAsync(Route)), "drafts", id);
+        Assert.Equal("Returned", submitted.GetProperty("review").GetString());
+        Assert.Equal("Submitted", submitted.GetProperty("activity").GetString());
+        // Its author has it too, as the returned-to-me queue does.
+        Assert.Equal("Returned", Row(await JsonAsync(await author.GetAsync(Route)), "drafts", id).GetProperty("review").GetString());
+    }
+
+    [Fact]
+    public async Task Without_incident_read_or_name_read_neither_is_listed()
+    {
+        var agency = await NewAgencyAsync();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            [.. RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.IncidentRead and not Permissions.NameRead)]);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        Assert.Equal(HttpStatusCode.Created, (await officer.PostAsync("/api/v1/incidents", new { description = "Unread" })).StatusCode);
+        var name = await officer.PostAsync("/api/v1/names", new { nameType = "Person", lastOrBusinessName = $"Unread{Guid.NewGuid():N}" });
+        Assert.True(name.IsSuccessStatusCode, await name.Content.ReadAsStringAsync());
+        var citation = await CreateCitationAsync(officer);
+
+        var work = await JsonAsync(await officer.GetAsync(Route));
+
+        Assert.Equal([citation], Ids(work, "drafts"));
+        Assert.Equal(1, work.GetProperty("draftCount").GetInt32());
+        Assert.Empty(Ids(work, "recent"));
+    }
+
+    [Fact]
+    public async Task A_deleted_draft_is_left_out_even_for_a_user_who_may_see_deleted_incidents()
+    {
+        var agency = await NewAgencyAsync();
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var kept = await CreateIncidentAsync(supervisor, "Kept");
+        var deleted = await CreateIncidentAsync(supervisor, "Deleted");
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{deleted}")).StatusCode);
+
+        var work = await JsonAsync(await supervisor.GetAsync(Route));
+
+        Assert.Equal([kept], Ids(work, "drafts"));
+        Assert.Equal(1, work.GetProperty("draftCount").GetInt32());
+        Assert.DoesNotContain(deleted, Ids(work, "recent"));
+    }
+
+    [Fact]
     public async Task A_record_type_appears_only_to_holders_of_its_read_permission()
     {
         // The agency's officers may write arrests and citations but not read them (roadmap 1.3R lets an agency do so).
@@ -281,6 +365,19 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
     private static JsonElement Row(JsonElement work, string section, Guid id) =>
         Assert.Single(work.GetProperty(section).EnumerateArray(), r => r.GetProperty("recordId").GetGuid() == id);
+
+    /// <summary>A row's activityAtUtc: a UTC instant written without a zone designator.</summary>
+    private static DateTime Instant(JsonElement row) =>
+        DateTime.SpecifyKind(DateTime.Parse(row.GetProperty("activityAtUtc").GetString()!, System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc);
+
+    /// <summary>Saves a draft incident's description as the page does: take its lock, save, release.</summary>
+    private static async Task SaveIncidentAsync(ApiClient client, Guid id, string description)
+    {
+        var incidentNum = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        await JsonAsync(await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum, description }));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+    }
 
     private async Task<Guid> NewAgencyAsync()
     {

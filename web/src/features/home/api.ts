@@ -1,4 +1,4 @@
-// What the home page reads, only over routes /api/v1 already has (Documents/specs/web-home.md). Each read is made only
+// What the home page reads (Documents/specs/web-home.md): the review queues and the user's own recent work. Each read is made only
 // for a user whose role the route admits, so no one is sent a refusal; the server still decides who sees which record.
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';

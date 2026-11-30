@@ -11,7 +11,16 @@ import { myRecentWorkQuery, type MyWorkItem } from './api';
 import { recordHref, recordTypeLabel, reviewLabel } from './recentWork';
 import styles from './home.module.css';
 
-export function MyRecentWork({ timeZone, clock }: { timeZone: string | undefined; clock: string | undefined }) {
+export function MyRecentWork({
+  timeZone,
+  clock,
+  showsDrafts,
+}: {
+  timeZone: string | undefined;
+  clock: string | undefined;
+  /** Whether the user reads a type that has drafts (incidents, arrests, citations); names have none. */
+  showsDrafts: boolean;
+}) {
   const work = useQuery(myRecentWorkQuery);
   if (!work.data && !work.error) return null;
 
@@ -49,24 +58,26 @@ export function MyRecentWork({ timeZone, clock }: { timeZone: string | undefined
       )}
       {work.data && !nothing && (
         <>
-          <div className={styles.queue}>
-            <h3 className={styles.queueTitle}>
-              My drafts <span className={styles.badge}>{draftCount}</span>
-            </h3>
-            {draftCount > drafts.length && (
-              <p className={styles.muted}>
-                The {drafts.length} you worked on last, of {draftCount}.
-              </p>
-            )}
-            <DataTable
-              label="My drafts"
-              columns={columns}
-              rows={drafts}
-              rowKey={(i) => `${i.recordType}:${i.recordId}`}
-              rowHref={recordHref}
-              empty="No drafts: everything you started is finished."
-            />
-          </div>
+          {showsDrafts && (
+            <div className={styles.queue}>
+              <h3 className={styles.queueTitle}>
+                My drafts <span className={styles.badge}>{draftCount}</span>
+              </h3>
+              {draftCount > drafts.length && (
+                <p className={styles.muted}>
+                  The {drafts.length} you worked on last, of {draftCount}.
+                </p>
+              )}
+              <DataTable
+                label="My drafts"
+                columns={columns}
+                rows={drafts}
+                rowKey={(i) => `${i.recordType}:${i.recordId}`}
+                rowHref={recordHref}
+                empty="No drafts: everything you started is finished."
+              />
+            </div>
+          )}
           <div className={styles.queue}>
             <h3 className={styles.queueTitle}>Recently created or changed</h3>
             <DataTable
