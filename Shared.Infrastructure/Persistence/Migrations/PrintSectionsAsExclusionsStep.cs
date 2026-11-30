@@ -29,8 +29,10 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// </para>
 /// <para>
 /// The SQL parses a list as <c>PrintSections.TryParse</c> does: comma-separated codes, each trimmed and matched without
-/// regard to case, blank entries skipped, or "none". It trims ASCII white space only; a list another kind of space
-/// surrounds is taken as refused, so it prints every section rather than read as something it is not.
+/// regard to case, blank entries skipped, or "none". It trims ASCII white space only, where .NET's <c>Trim</c> also
+/// removes Unicode white space such as a no-break space, and <c>lower</c> folds case by the database's locale rather
+/// than ordinally: a list such a character surrounds or holds is taken as refused, so it prints every section rather
+/// than read as something it is not. Stored lists were saved in their canonical form, so none is expected.
 /// <c>PrintSectionsAsExclusionsTests</c> compares the SQL with <c>LegacyPrintSectionSettings.LeftOut</c>. The codes are
 /// written out: a migration does not follow a later rename. PostgreSQL only, as the migration set is since the 1.6D
 /// cutover.
@@ -38,7 +40,7 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// </remarks>
 internal static class PrintSectionsAsExclusionsStep
 {
-    // ASCII white space, as .NET's Trim removes it: space, tab, line feed, vertical tab, form feed, carriage return.
+    // ASCII white space: space, tab, line feed, vertical tab, form feed, carriage return (.NET's Trim removes Unicode white space too).
     private const string Space = @"E' \t\n\x0B\f\r'";
 
     // One row for each stored list to move, with its new key and value. Each report's sections before #424 ("known") and

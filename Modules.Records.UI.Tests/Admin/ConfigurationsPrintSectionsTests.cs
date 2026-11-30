@@ -12,8 +12,8 @@ namespace Modules.Records.UI.Tests.Admin;
 
 /// <summary>
 /// The Agency Settings page's print-section fields (#424, option 3): the setting stores the sections left out, and the
-/// page still shows and ticks the sections that print, and saves the ones unticked. A list that stores the codes chosen
-/// is shown and saved as before.
+/// page still shows and ticks the sections that print, and saves the ones unticked; an import preview says its values
+/// list the sections left out. A list that stores the codes chosen is shown and saved as before.
 /// </summary>
 public sealed class ConfigurationsPrintSectionsTests : IDisposable
 {
@@ -122,9 +122,40 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         Assert.Equal((ConfigurationKeys.VehicleStatusNotice, "Stolen"), Assert.Single(_settings.Saved));
     }
 
+    [Fact]
+    public void The_import_preview_says_a_print_section_value_lists_the_sections_left_out()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        _settings.Preview = new ConfigurationImportPreview("fingerprint", new ConfigurationSource("Source PD", "TX"), [ConfigurationSections.Settings],
+            "TX", "TX", "America/Chicago", "America/Chicago", false, false,
+            [
+                new ImportRow(ConfigurationSections.Settings, ConfigurationKeys.IncidentPrintSectionsOff, "Incident report sections",
+                    ImportRowKind.Change, "links", "narratives,links,case", null),
+                new ImportRow(ConfigurationSections.Settings, ConfigurationKeys.CasePrintSectionsOff, "Case report sections",
+                    ImportRowKind.Add, null, PrintSections.None, null),
+                new ImportRow(ConfigurationSections.Settings, ConfigurationKeys.VehicleStatusNotice, "Vehicle statuses",
+                    ImportRowKind.Change, "Stolen", "None", null),
+            ],
+            true);
+        var panel = _context.Render<Modules.Records.UI.Components.ConfigurationTransferPanel>();
+
+        panel.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
+            InputFileContent.CreateFromText(
+                """{"format":"authority-records.agency-configuration","version":1,"exportedAtUtc":"2026-11-01T00:00:00Z","source":{"agencyName":"Source PD","state":"TX"},"sections":["settings"],"settings":[]}""",
+                "configuration.json"));
+
+        panel.WaitForAssertion(() => Assert.Equal(3, panel.FindAll("tbody tr").Count));
+        string[] Cells(string key) => panel.FindAll("tbody tr").Single(r => r.TextContent.Contains(key, StringComparison.Ordinal))
+            .QuerySelectorAll("td").Select(c => c.TextContent.Trim()).ToArray();
+        Assert.Equal(["Left out: links", "Left out: narratives,links,case"], Cells(ConfigurationKeys.IncidentPrintSectionsOff)[3..5]);
+        Assert.Equal(["Default", "Left out: none"], Cells(ConfigurationKeys.CasePrintSectionsOff)[3..5]);
+        Assert.Equal(["Stolen", "None"], Cells(ConfigurationKeys.VehicleStatusNotice)[3..5]);
+    }
+
     private sealed class SettingsService : IAgencyConfigurationService
     {
         public AgencySettingsView View { get; set; } = new("TX", [], []);
+        public ConfigurationImportPreview? Preview { get; set; }
         public List<(string Key, string Value)> Saved { get; } = [];
 
         public Task<AgencySettingsView> GetSettingsAsync() => Task.FromResult(View);
@@ -140,7 +171,8 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         public Task DeleteAsync(string key) => throw new NotSupportedException();
         public Task ResetAsync(string key) => throw new NotSupportedException();
         public Task<AgencyConfigurationDocument> ExportAsync() => throw new NotSupportedException();
-        public Task<ConfigurationImportPreview> PreviewImportAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone) => throw new NotSupportedException();
+        public Task<ConfigurationImportPreview> PreviewImportAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone) =>
+            Task.FromResult(Preview ?? throw new NotSupportedException());
         public Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) => throw new NotSupportedException();
         public Task<string> GenerateIncidentNumAsync() => throw new NotSupportedException();
         public Task<string> GenerateArrestNumAsync() => throw new NotSupportedException();
