@@ -220,13 +220,16 @@ public sealed class WarrantLockHandlers :
     private readonly ITenantProvider _tenant;
     private readonly IModificationContext _modification;
     private readonly ICurrentUserContext _user;
+    private readonly IUserLookupService _users;
 
-    public WarrantLockHandlers(IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification, ICurrentUserContext user)
+    public WarrantLockHandlers(
+        IApplicationDbContext db, ITenantProvider tenant, IModificationContext modification, ICurrentUserContext user, IUserLookupService users)
     {
         _db = db;
         _tenant = tenant;
         _modification = modification;
         _user = user;
+        _users = users;
     }
 
     public async Task Handle(AcquireWarrantLockCommand request, CancellationToken cancellationToken)
@@ -257,9 +260,11 @@ public sealed class WarrantLockHandlers :
         // Before the lookup, so a role without records.read learns nothing of the warrant (#342).
         LockTakeover.EnsureMayTakeOver(_user);
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
-        var context = await LockTakeover.AuthorizeAsync(_db, _user, _modification, _tenant.GetAgencyId(), cancellationToken);
-        var timeout = await LockTimeoutResolver.ResolveAsync(_db, warrant.AgencyId, cancellationToken);
-        warrant.TakeOverLock(context, request.Reason, timeout);
+        // Every check CanTakeOverRecordLockQuery asks too, so the lock refusal's advice and the takeover agree, and the
+        // holder the caller was shown (1.25 PR 7): a takeover offered for one holder never takes the lock from another.
+        var grant = await LockTakeover.EnsureAllowedAsync(
+            warrant, new LockTakeoverServices(_db, _tenant, _modification, _user, _users), request.ExpectedHolderUserId, cancellationToken);
+        warrant.TakeOverLock(grant.Context, request.Reason, grant.LockTimeout);
         await LockTakeover.SaveAsync(_db, cancellationToken);
     }
 }

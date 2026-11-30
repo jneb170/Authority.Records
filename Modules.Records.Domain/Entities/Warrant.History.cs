@@ -551,7 +551,10 @@ public sealed partial class Warrant
     }
 
     private static T Find<T>(List<T> entries, Guid id) where T : WarrantHistoryEntry =>
-        entries.FirstOrDefault(e => e.Id == id) ?? throw Invalid("That entry is not on this warrant.");
+        entries.FirstOrDefault(e => e.Id == id) ?? throw new DomainException(EntryNotFoundCode, "That entry is not on this warrant.");
+
+    /// <summary>The refusal of a history entry id that is not on the warrant, as that kind (the API answers it as a 404).</summary>
+    public const string EntryNotFoundCode = "warrant.entry.not-found";
 }
 
 /// <summary>An entry of a warrant's history: who recorded it and when, and its withdrawal, if any.</summary>

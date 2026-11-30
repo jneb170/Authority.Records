@@ -3,6 +3,7 @@ using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Entities;
@@ -89,10 +90,17 @@ public sealed record RenewWarrantLockCommand(Guid WarrantId) : IRequest;
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
 public sealed record ReleaseWarrantLockCommand(Guid WarrantId) : IRequest;
 
-/// <summary>Takes over the live lock another user holds, with a reason (#127), as the agency's take-over setting allows.</summary>
+/// <summary>
+/// Takes over the live lock another user holds, with a reason (#127), as the agency's take-over setting allows.
+/// <paramref name="ExpectedHolderUserId"/>: the holder the caller was shown, if any (1.25 PR 7); the takeover is refused as
+/// a conflict when someone else holds the lock by now.
+/// </summary>
 [RequiresPermission(Permissions.WarrantWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]
-public sealed record TakeOverWarrantLockCommand(Guid WarrantId, string Reason) : IRequest
+public sealed record TakeOverWarrantLockCommand(
+    Guid WarrantId,
+    [property: AuditRedact(AuditMask.Omit)] string Reason,
+    Guid? ExpectedHolderUserId = null) : IRequest
 {
     public override string ToString() => $"{nameof(TakeOverWarrantLockCommand)} {{ WarrantId = {WarrantId} }}";
 }
@@ -206,6 +214,7 @@ public sealed class TakeOverWarrantLockCommandValidator : AbstractValidator<Take
 {
     public TakeOverWarrantLockCommandValidator()
     {
-        RuleFor(x => x.Reason).NotEmpty().MaximumLength(LockTakeoverRules.ReasonMaxLength);
+        RuleFor(x => x.WarrantId).NotEmpty();
+        RuleFor(x => x.Reason).LockTakeoverReason();
     }
 }
