@@ -222,13 +222,14 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order, parties, history and HTTP API built; React list, order page, name section, entry and correction, confidential details and history actions built (5b and 5c in draft) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register is built; no order changes a record yet |
-| 1.21 | Standard reports and statistics | 1 | M | 4 | Dashboard counts only |
+| 1.21 | Standard reports and statistics | 1 | M | 4 | Specified with 1.28 (`Documents/specs/1.21-reports.md`); built: only the classic home page's counts and activity map |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
 | 1.25 | Authenticated HTTP API over the MediatR requests | 1 | L | 4 | In progress: sign-in, incidents with their lifecycle and report review, narratives, arrests, citations, cases, names, locations, property (1.10), protection orders (1.18), lock takeover, record versions, lookups, map settings, user names |
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Key and value settings, editable picklists |
 | 1.27 | Victim pseudonyms on internal records (CCP ch. 58): a statutory duty not yet met | 1 | L | 5 | Pseudonyms recorded and substituted in release copies, prints and exports (1.19); internal screens show both names |
+| 1.28 | Custom report builder: allow-listed fields, filters, grouping, saved and shared reports, print and CSV | 1 | L | 5 | Specified with 1.21 (`Documents/specs/1.21-reports.md`); not built |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
 | 1G.3 | Texas NIBRS certification with DPS | 1G | XL | 5 | Not started |
@@ -818,12 +819,16 @@ carried out without keeping the expunged identifiers.
 
 ### 1.21 Standard reports and statistics
 
-Effort M · Value 4 · Status: dashboard counts, recent activity, activity map · Depends on: builds on 1.2, 1.12; before go-live, #134, 1.3
+Effort M · Value 4 · Status: specified in `Documents/specs/1.21-reports.md`, with 1.28. Built so far: only the classic home page's counts, recent activity and activity map. The specification moves the counts and the map to a React analytics page · Depends on: builds on 1.2, 1.12 (beats and districts; ZIP code and city until then); before go-live, #134, 1.3
 
 Daily activity and media blotter, offenses by period and area, arrests by charge,
 citations by officer, case workload and aging, clearance rates. Every number can be drilled
 down to its records and states its counting rule (see the `police-analytics` skill).
-Printable and exportable.
+Printable and exportable. The specification adds:
+
+- an analytics page for the agency-wide counts and the activity map that left the home page;
+- for outside the agency, the media blotter and public statistics, with hundred-block masking
+  and small-number rules.
 
 ### 1.22 Booking record
 
@@ -934,6 +939,31 @@ victim to someone not assisting in the investigation or prosecution is an offens
 **Done when.** No internal screen, list, search, export, print or audit view shows a
 pseudonym victim's true name to a user without the permission, on the incident or on any
 record linked to it.
+
+### 1.28 Custom report builder
+
+Effort L · Value 5 · Status: specified with 1.21 (`Documents/specs/1.21-reports.md`, D22 to D26); not built · Depends on: builds on 1.21 (its fact projections, measures and report pipeline) and 1.7; before go-live, 1.3
+
+**Why.** Agencies want to answer their own questions without asking a vendor, and RMS RFPs
+commonly ask for ad hoc reporting. The owner put reports first after the 4 December showing. A
+builder that counts wrongly, or shows a user what they may not see, is worse than none.
+
+**Scope.**
+- **Sources.** One source per report, at one grain: incidents, offenses, victims, arrests, arrest
+  charges, citations, violations or cases.
+- **Fields.** From an allow-list, each with its permission. No names, identifiers or free text.
+- **Shape.** Filters, up to two groupings and a period, measures from 1.21's catalog, and sorting.
+  The output is a table, a chart or a list of records.
+- **Officer fields.** Only with `reports.officer`, and never ranked.
+- **Saved reports.** A saved report is a definition, never results. It is shared privately, with
+  units or with the agency, and each run is under the runner's own permissions.
+- **Outputs and audit.** Print and CSV go through 1.7, and every run is audited.
+
+**Done when.**
+- An analyst builds, saves and shares a report.
+- A colleague without one of its permissions is refused, or sees the column left out.
+- Every number drills down to the records it counts.
+- The run, the drill-down and the file are in the audit trail.
 
 ## Tier 1G: Standard, but gated by an outside party
 
