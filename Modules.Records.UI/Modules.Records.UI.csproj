@@ -34,6 +34,11 @@
     <EmbeddedResource Include="Fonts\Arimo\Arimo-Bold.ttf" />
   </ItemGroup>
 
+  <!-- Generated placeholder portraits for the demo names (DemoMugshots); never photographs. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Demo\Mugshots\*.png" />
+  </ItemGroup>
+
   <!-- Charge catalog used by the demo seeder and the Test Data page; shipped next to the app
        so it is available in the published output / container (see ChargeSeedFile). -->
   <ItemGroup>
