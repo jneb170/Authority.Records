@@ -22,7 +22,7 @@ vi.mock('../theme/preferences', () => ({
 
 const { AppShell } = await import('./AppShell');
 
-function mountAt(initialPath: string) {
+function mountAt(initialPath: string, permissions: string[] = ['records.read', 'name.read']) {
   const root = createRootRoute({
     component: () => (
       <AppShell>
@@ -42,7 +42,7 @@ function mountAt(initialPath: string) {
     userId: 'u',
     displayName: 'Demo Visitor',
     email: 'demo@example.com',
-    permissions: ['records.read', 'name.read'],
+    permissions,
     roles: ['Supervisor'],
     isDemoUser: false,
     switchedOffModules: [],
@@ -79,5 +79,19 @@ describe('AppShell navigation current-page indicator', () => {
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(within(nav).getByRole('link', { name: 'Names' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current', 'page');
+  });
+});
+
+describe('AppShell classic-view markers', () => {
+  it('marks an entry that opens a classic page, and no entry that stays in this app', async () => {
+    mountAt('/app/', ['records.read', 'name.read', 'name.merge']);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    const classic = within(nav).getByRole('link', { name: 'Possible duplicate names (classic view)' });
+    expect(classic).toHaveAttribute('href', '/names/duplicates');
+    expect(classic.querySelector('svg[aria-hidden="true"]:last-child')).not.toBeNull();
+    // A screen in this app has no marker.
+    expect(within(nav).getByRole('link', { name: 'Names' })).toBeInTheDocument();
+    expect(within(nav).queryByRole('link', { name: 'Names (classic view)' })).toBeNull();
   });
 });
