@@ -380,3 +380,41 @@ Each brief names its audit items; read them there for the steps to reproduce.
 - **FBI error 601** on robbery 10004 ("Enter the arrest offense (DE 45)…"): link the message to the
   arrest that must be corrected.
 - **Owns:** the demo seed for the ORI and the classic incident page's NIBRS error line.
+
+## Owner decisions on the write-flow audit (30 November)
+
+- Brief Q: start now. Brief R: after Brief D merges.
+- Self-approval stays on for the demo agency (audit item 5). No change.
+- A citation correction must give a reason, as a per-agency setting whose default is "required"
+  (audit item 8): Brief S.
+
+## Brief S: a reason for every citation correction, as a setting (Opus 5.5, `xhigh`; after Brief M merges)
+
+**Goal.** Correcting an issued citation asks for no reason today, unlike changing an approved
+incident (an amendment with a reason). The owner wants a reason required by default, with an agency
+able to switch it off.
+
+**Do.**
+- **The setting.** Add it the way `CLAUDE.md`'s "Configurable, with defaults" says: a key in
+  `ConfigurationKeys`, declared once in `SettingsCatalog`, read through `AgencySettings`. For
+  example `CitationCorrectionReasonRequired`, a boolean, default `true`. Decide whether changing it
+  needs more than `admin.config` (compare `SealedWarrantNotice` and `CourtOrderConfirmation`), and
+  say why in the PR.
+- **The rule on the server.** When the setting is on, the correction command (find it under
+  `Modules.Records.Application/Citations`, "Correct issued citation") refuses a correction without
+  a reason, through its FluentValidation validator, not in the handler or the screens.
+  - The reason is stored and shown in the citation's history.
+  - It reaches the audit row the way an incident amendment's reason does: read the 1.4 audit rules
+    in `ARCHITECTURE.md`'s "Access audit"; free text carries the right `AuditRedact` mask.
+  - A migration, if one is needed, adds a column and touches no existing row.
+- **The screens.**
+  - The React correction (`web/src/features/citations/`, after Brief M's change to its save and
+    lock) asks for the reason when the setting is on, and shows the server's 400 on the field.
+  - The classic page's correction does the same.
+  - The OpenAPI snapshot and the web types are regenerated if the contract changes.
+- **Tests:** the setting's default and range; the validator on and off; the reason in the history
+  and the audit; both screens.
+- **Ship:** this touches audit, so it gets up to three review rounds and `security-review`.
+
+**Owns:** the correction command, its validator and DTOs, the setting, the citation history display,
+and the correction parts of both citation screens.
