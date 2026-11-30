@@ -81,6 +81,10 @@ public sealed class IncidentPrintPropertyTests : MasterIndexHarness
         // By item number then role, as the incident page lists them: the laptop stolen and then recovered is two rows.
         var rows = table.Rows.Select(r => r.ToArray()).ToList();
         Assert.Equal(3, rows.Count);
+        Assert.Equal(["1.", "1.", "2."], rows.Select(r => r[0]![..2]));
+        // Within item 1, the roles in the order of their labels, as the query sorts them.
+        Assert.Equal(new[] { roles["5"], roles["7"] }.Order(StringComparer.Ordinal).ToArray(),
+            rows.Take(2).Select(r => r[2]!.Split(',')[0]).ToArray());
         var stolen = rows.Single(r => r[0]!.StartsWith("1.") && r[2] == roles["7"]);
         Assert.Equal($"1. Dell Latitude 5440 ({laptopLabel})", stolen[0]);
         Assert.Equal("Black; Laptop in a grey sleeve", stolen[1]);
