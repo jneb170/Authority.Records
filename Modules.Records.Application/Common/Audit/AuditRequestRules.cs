@@ -78,15 +78,26 @@ public sealed class AuditRequestRule
     /// <summary>True when the request only reads, so a failed audit write refuses it (D9).</summary>
     public bool IsRead => Kind switch
     {
-        AuditKind.View or AuditKind.Search or AuditKind.List or AuditKind.Print or AuditKind.Export or AuditKind.AuditRead => true,
+        AuditKind.View or AuditKind.Search or AuditKind.List or AuditKind.Print or AuditKind.Export or AuditKind.AuditRead
+            or AuditKind.Report => true,
         AuditKind.Admin => IsQuery,
         AuditKind.Reference => true,
         _ => false,
     };
 
-    /// <summary>True when the request's typed criteria are kept on its row.</summary>
-    public bool KeepsCriteria => Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead
+    /// <summary>
+    /// True when the request's typed criteria are kept on its row. A report keeps its parameters, precisely enough to run
+    /// it again (1.21, D30).
+    /// </summary>
+    public bool KeepsCriteria => Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead or AuditKind.Report
         || (Kind == AuditKind.Admin && IsQuery);
+
+    /// <summary>
+    /// What a <see cref="AuditKind.Report"/> response says about its run (D30); null for any other response, or when it
+    /// cannot be read.
+    /// </summary>
+    public static AuditReportSummary? ReportSummary(object? response) =>
+        response is IAuditReportSummary report ? report.GetAuditReportSummary() : null;
 
     /// <summary>The records the request names: its subject key, or what it says it is about.</summary>
     public IReadOnlyList<AuditSubject> RequestSubjects(object request)

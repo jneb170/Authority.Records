@@ -9,8 +9,8 @@ namespace Modules.Records.Application.Abstractions.Audit;
 /// scrubbed of SSN- and phone-shaped runs (<see cref="AuditMask.FreeText"/>): the caller sets the value, over
 /// <c>/api/v1</c> too, and the criteria are kept before validation runs, so an attribute cannot promise what it holds.
 /// A real code never has such a run, so it reads as given. <c>RequestAuditCoverageTests</c> requires one of the two
-/// attributes on every text property of a Search or List request, at any depth, so each choice is made on purpose
-/// (roadmap 1.4, PR 4b).
+/// attributes on every text property of a Search, List or Report request, at any depth, so each choice is made on
+/// purpose (roadmap 1.4, PR 4b; 1.21, D30).
 /// </remarks>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, Inherited = true)]
 public sealed class AuditKeepAttribute : Attribute;
