@@ -1,13 +1,12 @@
-# Demo script for the showing on Friday 4 December 2026
+# Demo script for the showing
 
 About 15 minutes, as a demo visitor, in the React app at desktop width. Brief DS of
 `Documents/demo-prep-2026-12.md`.
 
 **Basis.** Everything here was walked on a fresh local demo (`scripts/run-local-demo.sh --fresh`) built
-from `master` at `428b4c6b`, which holds briefs U to Y. The live site gets them with the Nightly run at
-09:07 UTC on Tuesday 1 December, which then resets the demo data, so the record numbers below are the
-seeded ones. Nothing was run on the live site (cloud sessions cannot reach it): run through the
-checklist on Thursday. Later PRs, such as Brief Z, are not covered.
+from `master` at `428b4c6b`, which holds briefs U to Y. The live site gets what is on `master` with the Nightly run at
+09:07 UTC, which then resets the demo data, so the record numbers below are the seeded ones. Nothing was run on the live site (cloud sessions cannot reach it): run through the
+checklist the day before. Later PRs, such as Brief Z, are not covered.
 
 `#10000` is a record number; `26-004512` is an incident number. The visitor is a Supervisor at a
 fictional agency, "Demo Police Department".
