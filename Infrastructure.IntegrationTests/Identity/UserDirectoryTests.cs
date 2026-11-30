@@ -19,14 +19,17 @@ public sealed class UserDirectoryTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
 
-    public UserDirectoryTests()
+    public UserDirectoryTests() : this(null) { }
+
+    private UserDirectoryTests(string? configuredDemoEmail)
     {
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(
+            configuredDemoEmail is null ? [] : [new(DemoUserMatching.LoginEmailConfigKey, configuredDemoEmail)]).Build());
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
@@ -49,6 +52,19 @@ public sealed class UserDirectoryTests : IDisposable
         var ids = (await directory.GetAgencyUsersAsync(Agency)).Select(u => u.UserId).ToList();
         Assert.Contains(real, ids);
         Assert.DoesNotContain(shared, ids);
+    }
+
+    [Fact]
+    public async Task A_configured_demo_email_is_the_one_left_out()
+    {
+        using var configured = new UserDirectoryTests("shared@demo.example.com");
+        var shared = await configured.CreateUserAsync("Demo", "User", RoleNames.Supervisor, "shared@demo.example.com");
+        var other = await configured.CreateUserAsync("Pat", "Lee", RoleNames.Supervisor, DemoUserMatching.DefaultDemoEmail);
+
+        using var scope = configured._provider.CreateScope();
+        var ids = (await scope.ServiceProvider.GetRequiredService<IUserDirectory>().GetAgencyUsersAsync(Agency)).Select(u => u.UserId).ToList();
+        Assert.DoesNotContain(shared, ids);
+        Assert.Contains(other, ids);
     }
 
     private async Task<Guid> CreateUserAsync(string first, string last, string role, string email)
