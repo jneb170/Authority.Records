@@ -176,8 +176,26 @@ public sealed class ReportContractTests
         };
 
         Assert.Equal(
-            new AuditReportSummary("offenses-by-period-and-area", 2, ReportAudience.Public, asOf, 57, Cells: 6, CellsSuppressed: 2),
+            new AuditReportSummary("offenses-by-period-and-area", null, 2, ReportAudience.Public, asOf, 57, Cells: 6, CellsSuppressed: 2),
             result.GetAuditReportSummary());
+    }
+
+    [Fact]
+    public void A_saved_reports_run_names_the_saved_report_and_its_version()
+    {
+        // D30: "the saved report's id and version", on the row itself, whatever the request that ran it carries.
+        var id = Guid.NewGuid();
+        var result = new ReportResult
+        {
+            Metadata = new ReportMetadata
+            {
+                SavedReportId = id, DefinitionVersion = 4, Title = "Burglaries by beat", AsOfUtc = DateTime.UtcNow,
+                From = new DateOnly(2026, 1, 1), To = new DateOnly(2026, 1, 31),
+            },
+        };
+
+        var summary = result.GetAuditReportSummary();
+        Assert.Equal(((string?)null, (Guid?)id, (int?)4), (summary.DefinitionKey, summary.SavedReportId, summary.DefinitionVersion));
     }
 
     [Fact]

@@ -394,7 +394,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     /// </summary>
     private static string ReportShown(AuditReportSummary? report) =>
         report is null ? string.Empty
-        : $"{report.DefinitionKey}|{report.DefinitionVersion}|{report.Audience}|{report.RecordsCounted}|{report.Cells}|{report.CellsSuppressed}";
+        : $"{report.DefinitionKey}|{report.SavedReportId}|{report.DefinitionVersion}|{report.Audience}|{report.RecordsCounted}|{report.Cells}|{report.CellsSuppressed}";
 
     private IReadOnlyList<AuditSubject> SafeRequestSubjects(AuditRequestRule rule, TRequest request)
     {

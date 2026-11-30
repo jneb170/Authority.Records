@@ -982,7 +982,7 @@ public sealed record ReportThing(int Counted, IReadOnlyList<Item> Items, bool Br
 
     public AuditReportSummary GetAuditReportSummary() => Broken
         ? throw new InvalidOperationException("broken")
-        : new("offenses-by-period-and-area", 3, ReportAudience.Internal, AsOf, Counted, 48, 2);
+        : new("offenses-by-period-and-area", null, 3, ReportAudience.Internal, AsOf, Counted, 48, 2);
 }
 
 /// <summary>Throws as a handler does when its record is gone or in another agency.</summary>

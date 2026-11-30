@@ -37,6 +37,7 @@ public sealed record ReportResult : IAuditReportSummary
         var cells = Rows.Append(Total).OfType<ReportRow>().SelectMany(r => r.Cells).ToList();
         return new(
             Metadata.DefinitionKey,
+            Metadata.SavedReportId,
             Metadata.DefinitionVersion,
             Metadata.Audience,
             Metadata.AsOfUtc,
@@ -128,7 +129,10 @@ public sealed record ReportCell(string Measure, string? Column, decimal? Value)
     /// <summary>The same figure for the same period last year, when compared (D4).</summary>
     public ReportComparisonValue? SamePeriodLastYear { get; init; }
 
-    /// <summary>Suppressed under the small-number rules of a public output (D43); its value is null.</summary>
+    /// <summary>
+    /// Suppressed under the small-number rules of a public output (D43): its value is null, and so are its comparisons,
+    /// since a prior figure and a percent change would give the value back.
+    /// </summary>
     public bool Suppressed { get; init; }
 }
 

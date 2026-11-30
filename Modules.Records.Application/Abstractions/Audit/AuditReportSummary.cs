@@ -28,10 +28,10 @@ public enum ReportAudience
 /// thousands and shows none, and a drill-down that shows some is audited as a list of them.
 /// </summary>
 /// <param name="DefinitionKey">
-/// The key of the built-in definition that ran (a standard report, the analytics summary, a public table); null when the
-/// definition is the request's own (a saved report, named by its id, or a builder definition sent with the request), which
-/// the row's criteria hold.
+/// The key of the built-in definition that ran (a standard report, the analytics summary, a public table); null for a saved
+/// report or a builder definition sent with the request, which the row's criteria hold.
 /// </param>
+/// <param name="SavedReportId">The saved report that ran; null for any other.</param>
 /// <param name="DefinitionVersion">The built-in definition's version, or the saved report's version, at the run.</param>
 /// <param name="Audience">Who the figures are for.</param>
 /// <param name="AsOfUtc">The moment the figures are as of.</param>
@@ -40,6 +40,7 @@ public enum ReportAudience
 /// <param name="CellsSuppressed">How many of those were suppressed under the small-number rules (D43); 0 internally.</param>
 public sealed record AuditReportSummary(
     string? DefinitionKey,
+    Guid? SavedReportId,
     int? DefinitionVersion,
     ReportAudience Audience,
     DateTime AsOfUtc,

@@ -661,7 +661,7 @@ public static class ConfigurationKeys
     /// <summary>The first day of one of the agency's 28-day periods, as yyyy-MM-dd; the others run 28 days apart from it (D3).</summary>
     public const string ReportPeriodAnchorDate = "ReportPeriodAnchorDate";
 
-    /// <summary>A Sunday: the first 28-day period of 2026 to start on one.</summary>
+    /// <summary>4 January 2026, a Sunday (the spec's recommended anchor).</summary>
     public const string DefaultReportPeriodAnchorDate = "2026-01-04";
 
     /// <summary>

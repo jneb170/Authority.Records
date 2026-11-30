@@ -1162,7 +1162,8 @@ public static class SettingsCatalog
             AllowedValues = ReportSettingValues.Months.Select(m => new SettingChoice(m, ReportSettingValues.MonthName(m))).ToList(),
             DefaultFor = s => s.DefaultFiscalYearStartMonth.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ToCanonical = ReportSettingValues.CanonicalMonth,
-            Check = ChoiceCheck(ConfigurationKeys.ReportFiscalYearStartMonth, ReportSettingValues.Months),
+            Check = v => ReportSettingValues.Months.Contains(v.Trim()) ? null
+                : "ReportFiscalYearStartMonth must be a month from 1 (January) to 12 (December).",
         },
         new()
         {

@@ -152,6 +152,7 @@ public static class Permissions
     /// delete (1.15 will add sending files). Every record it touches also needs that record's read permission.
     /// </summary>
     public const string NibrsReport = "nibrs.report";
+
     // Reports and statistics (roadmap 1.21 and 1.28, Documents/specs/1.21-reports.md, D27). Each run also needs the read
     // permission of every record type it counts, and counts only the records the reader may open (D10): none of these
     // widens what a user can see.

@@ -11,6 +11,7 @@ namespace Modules.Records.Application.Reports;
 /// "Configuration and defaults"). What the law or the specification fixes (counts follow visibility, the fixed sensitive
 /// offenses, the limits) is not here: only what agencies differ on.
 /// </summary>
+/// <param name="State">The agency's state, which the fiscal year's default follows (D44).</param>
 /// <param name="WeekStartsOn">The first day of a report week (D3).</param>
 /// <param name="FiscalYearStartMonth">The month, 1 to 12, the agency's fiscal year starts in (D3).</param>
 /// <param name="PeriodAnchorDate">The first day of one of the agency's 28-day periods; the others run 28 days apart (D3).</param>

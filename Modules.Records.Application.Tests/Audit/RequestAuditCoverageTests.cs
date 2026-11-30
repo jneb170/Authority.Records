@@ -368,7 +368,7 @@ public sealed partial class RequestAuditCoverageTests
 
 public sealed record SampleReportResult(int Counted) : IAuditReportSummary
 {
-    public AuditReportSummary GetAuditReportSummary() => new("sample", 1, ReportAudience.Internal, DateTime.UtcNow, Counted, 1, 0);
+    public AuditReportSummary GetAuditReportSummary() => new("sample", null, 1, ReportAudience.Internal, DateTime.UtcNow, Counted, 1, 0);
 }
 
 public sealed record SampleCountedRecord(Guid Id) : IAuditSubject
@@ -378,7 +378,7 @@ public sealed record SampleCountedRecord(Guid Id) : IAuditSubject
 
 public sealed record SampleReportRows(IReadOnlyList<SampleCountedRecord> Items) : IAuditReportSummary
 {
-    public AuditReportSummary GetAuditReportSummary() => new("sample", 1, ReportAudience.Internal, DateTime.UtcNow, Items.Count, 1, 0);
+    public AuditReportSummary GetAuditReportSummary() => new("sample", null, 1, ReportAudience.Internal, DateTime.UtcNow, Items.Count, 1, 0);
 }
 
 [Audited(AuditKind.Report)]
