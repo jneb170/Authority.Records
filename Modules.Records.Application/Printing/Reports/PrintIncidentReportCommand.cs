@@ -199,21 +199,27 @@ public sealed class PrintIncidentReportHandler(
         {
             // The query the incident page's property section reads, so its rules apply here too: the report's own copy
             // of each item, a vehicle's identifiers only to a reader of vehicles (1.9 D24), unlinked entries left out.
-            var property = await sender.Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident.Id), cancellationToken) ?? [];
-            // By item number then role, as the incident page lists them; an item stolen then recovered is two rows.
-            built.Add(new ReportSection(PrintSections.Property, "Property", [
-                new ReportTable(["Item", "Description", "Role", "Serial number", "Quantity", "Value"],
-                    property.Select(x => (IReadOnlyList<string?>)[
-                        $"{x.ItemNumber}. {ItemTitle(x)}",
-                        Joined(x.Color, x.Description),
-                        (string.IsNullOrWhiteSpace(x.RoleLabel) ? "Role not recorded" : x.RoleLabel)
-                            + (x.InvolvedOn is { } on ? $", {ReportPrinter.Date(on)}" : ""),
-                        SerialText(x),
-                        x.Quantity?.ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
-                        ValueText(x)]).ToList(),
-                    "No property on this report."),
-            ]));
-            printed.Add(PrintSections.Property);
+            // Null means the report's property is not visible to the printer: named as left out, never printed as "none".
+            var property = await sender.Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident.Id), cancellationToken);
+            if (property is null)
+                notIncluded.Add($"{PrintSections.Label(PrintSections.Property)} (not available)");
+            else
+            {
+                // By item number then role, as the incident page lists them; an item stolen then recovered is two rows.
+                built.Add(new ReportSection(PrintSections.Property, "Property", [
+                    new ReportTable(["Item", "Description", "Role", "Serial number", "Quantity", "Value"],
+                        property.Select(x => (IReadOnlyList<string?>)[
+                            $"{x.ItemNumber}. {ItemTitle(x)}",
+                            Joined(x.Color, x.Description),
+                            (string.IsNullOrWhiteSpace(x.RoleLabel) ? "Role not recorded" : x.RoleLabel)
+                                + (x.InvolvedOn is { } on ? $", {ReportPrinter.Date(on)}" : ""),
+                            SerialText(x),
+                            x.Quantity?.ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
+                            ValueText(x)]).ToList(),
+                        "No property on this report."),
+                ]));
+                printed.Add(PrintSections.Property);
+            }
         }
 
         if (sections.Contains(PrintSections.Narratives))
