@@ -11,6 +11,7 @@ using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
+using Modules.Records.Application.Involvements.Queries.GetReportProperty;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
@@ -22,7 +23,7 @@ namespace Modules.Records.Application.Printing.Reports;
 
 /// <summary>
 /// Prints an incident report for court, the prosecutor or the file (1.7): front page, persons, offenses and
-/// charges, narratives, linked arrests and citations, and the case. Each section is read through the query the
+/// charges, property, narratives, linked arrests and citations, and the case. Each section is read through the query the
 /// incident page uses, so its permission and visibility apply; a section the viewer may not see is left out and
 /// named on the front page. The print is recorded in the output log before it is returned. Pass the incident's id
 /// (the API) or its record number (the pages).
@@ -67,6 +68,7 @@ public sealed class PrintIncidentReportHandler(
     private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>
     {
         [PrintSections.Persons] = [Permissions.RecordsRead],
+        [PrintSections.Property] = [Permissions.PropertyRead],
         [PrintSections.Narratives] = [Permissions.RecordsRead],
         [PrintSections.Case] = [Permissions.CaseRead],
     };
@@ -193,6 +195,27 @@ public sealed class PrintIncidentReportHandler(
             printed.Add(p.Can(Permissions.ChargeRead) ? PrintSections.Offenses : PrintSections.Offenses + ":nibrs");
         }
 
+        if (sections.Contains(PrintSections.Property))
+        {
+            // The query the incident page's property section reads, so its rules apply here too: the report's own copy
+            // of each item, a vehicle's identifiers only to a reader of vehicles (1.9 D24), unlinked entries left out.
+            var property = await sender.Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident.Id), cancellationToken) ?? [];
+            // By item number then role, as the incident page lists them; an item stolen then recovered is two rows.
+            built.Add(new ReportSection(PrintSections.Property, "Property", [
+                new ReportTable(["Item", "Description", "Role", "Serial number", "Quantity", "Value"],
+                    property.Select(x => (IReadOnlyList<string?>)[
+                        $"{x.ItemNumber}. {ItemTitle(x)}",
+                        Joined(x.Color, x.Description),
+                        (string.IsNullOrWhiteSpace(x.RoleLabel) ? "Role not recorded" : x.RoleLabel)
+                            + (x.InvolvedOn is { } on ? $", {ReportPrinter.Date(on)}" : ""),
+                        SerialText(x),
+                        x.Quantity?.ToString("N0", System.Globalization.CultureInfo.InvariantCulture),
+                        ValueText(x)]).ToList(),
+                    "No property on this report."),
+            ]));
+            printed.Add(PrintSections.Property);
+        }
+
         if (sections.Contains(PrintSections.Narratives))
         {
             var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id), cancellationToken);
@@ -288,6 +311,42 @@ public sealed class PrintIncidentReportHandler(
                     or ReviewStatuses.Reopened or ReviewStatuses.Amended ? "NOT APPROVED"
                 : null,
             built, notIncluded);
+    }
+
+    /// <summary>"Dell Latitude 5440 (Computer hardware/software)", or the description alone, as the property screens name it.</summary>
+    private static string ItemTitle(ReportPropertyDto x)
+    {
+        var what = string.Join(" ", new[] { x.Make, x.Model }.Where(v => !string.IsNullOrWhiteSpace(v)));
+        return what.Length > 0 ? $"{what} ({x.PropertyDescriptionLabel})" : x.PropertyDescriptionLabel;
+    }
+
+    /// <summary>
+    /// The serial as marked, or what its state says. A copy taken from a vehicle the reader may not see says so rather
+    /// than "Unknown", which would read as a fact about the item. The owner-applied number follows when there is one.
+    /// </summary>
+    private static string SerialText(ReportPropertyDto x)
+    {
+        if (x.VehicleWithheld)
+            return "Not shown";
+        var serial = x.SerialNumberState switch
+        {
+            PropertySerialStates.Known => string.IsNullOrWhiteSpace(x.SerialNumberAsMarked) ? ReportPrinter.NoCode : x.SerialNumberAsMarked,
+            PropertySerialStates.None => "None",
+            _ => "Unknown",
+        };
+        return string.IsNullOrWhiteSpace(x.OwnerAppliedNumberAsMarked) ? serial : $"{serial} (owner-applied {x.OwnerAppliedNumberAsMarked})";
+    }
+
+    /// <summary>The value as the report records it, in whole dollars, as the incident page shows it.</summary>
+    private static string ValueText(ReportPropertyDto x) =>
+        x.IsValueUnknown ? "Unknown"
+        : x.Value is { } value ? "$" + value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+        : "Not recorded";
+
+    private static string? Joined(params string?[] parts)
+    {
+        var text = string.Join("; ", parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
+        return text.Length == 0 ? null : text;
     }
 
     private static string OrHash(string? number, long recordNumber) => string.IsNullOrWhiteSpace(number) ? $"#{recordNumber}" : number;

@@ -646,7 +646,7 @@ CJIS Systems Agency auditor.
 
 ### 1.7 Report prints and general data export
 
-Effort M · Value 4 · Status: done (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings, the logo store, the CSV exports and the incident, arrest and case report prints (application layer and PDF), with the name print and the citation form logged, are built, every print and export is under `/api/v1` (`OutputApiEndpoints`), and the incident, arrest and case pages have Print report and every list page Export CSV · Depends on: before go-live, 1.3, 1.4
+Effort M · Value 4 · Status: done (`Documents/specs/1.7-prints-and-export.md`): the output log (`RecordOutput`), `records.print` and `records.export`, the print and export settings, the logo store, the CSV exports and the incident, arrest and case report prints (application layer and PDF), with the name print and the citation form logged, are built, every print and export is under `/api/v1` (`OutputApiEndpoints`), and the incident, arrest and case pages have Print report and every list page Export CSV; the incident report also prints the property on the report (write-flow demo audit, item 1) · Depends on: before go-live, 1.3, 1.4
 
 **Scope.** A printable, paginated PDF for incidents (front page, persons, offenses,
 narratives), arrests and cases; CSV export of any list view; every print and export audited
