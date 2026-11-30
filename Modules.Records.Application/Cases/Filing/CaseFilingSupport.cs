@@ -224,7 +224,7 @@ public static class CaseFilingSupport
                 charge.Id,
                 input.Counts,
                 charge.OffenseName,
-                ChargeLabels.Statute(charge.StatuteCode, charge.StatuteCitation),
+                ChargeLabels.AsStored(charge.StatuteCode, charge.StatuteCitation),
                 ChargeLabels.Level(charge.OffenseLevel, charge.ChargeLevel, charge.StateClass),
                 charge.DpsOffenseCode));
         }

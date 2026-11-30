@@ -12,6 +12,12 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
 {
     public const int MaxResults = 100;
 
+    /// <summary>
+    /// For a picker, the places under <see cref="MaxResults"/> kept for rows that cite no statute when more rows that cite
+    /// one match: enough for every such row a word like "theft" finds, while the rows with a statute keep the rest.
+    /// </summary>
+    public const int NoStatuteReserve = 20;
+
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
 
@@ -70,7 +76,7 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
             var byStatute = query.Where(c => c.StatuteCode == code &&
                                              EF.Functions.Like(c.StatuteCitation!.ToLower(), section, "\\"));
             if (await byStatute.AnyAsync(cancellationToken))
-                return await ToListAsync(byStatute, cancellationToken);
+                return await ToListAsync(byStatute, request.StatuteFirst, cancellationToken);
         }
 
         foreach (var word in term.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -86,17 +92,36 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
                 (c.NibrsCandidateCodes != null && EF.Functions.Like(c.NibrsCandidateCodes.ToLower(), pattern, "\\")));
         }
 
-        return await ToListAsync(query, cancellationToken);
+        return await ToListAsync(query, request.StatuteFirst, cancellationToken);
     }
 
-    private static async Task<IReadOnlyList<ChargeDto>> ToListAsync(IQueryable<Domain.Entities.Charge> query, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<ChargeDto>> ToListAsync(
+        IQueryable<Domain.Entities.Charge> query, bool statuteFirst, CancellationToken cancellationToken)
+    {
+        if (!statuteFirst)
+            return await ByNameAsync(query, MaxResults, cancellationToken); // the admin catalog (SearchChargesQuery.StatuteFirst)
+
+        // For a picker, the rows that cite a statute first, so "burglary" offers Burglary of Habitation (PC 30.02) above
+        // the generic Burglary row a report would carry with no statute (ChargeStatutes), then the rows that cite none.
+        // Those keep up to NoStatuteReserve places under the cap: "theft" matches more than MaxResults DPS rows with a
+        // statute, and the rows without one include the only Class C theft codes (THEFT CLASS C, the seed's Theft Under
+        // $100), which must stay reachable from the incident and arrest pickers.
+        var cited = await ByNameAsync(query.Where(ChargeStatutes.Cited), MaxResults, cancellationToken);
+        var notCited = await ByNameAsync(
+            query.Where(ChargeStatutes.NotCited), MaxResults - Math.Min(cited.Count, MaxResults - NoStatuteReserve), cancellationToken);
+
+        return cited.Take(MaxResults - notCited.Count).Concat(notCited).ToList();
+    }
+
+    private static async Task<List<ChargeDto>> ByNameAsync(
+        IQueryable<Domain.Entities.Charge> query, int take, CancellationToken cancellationToken)
     {
         var charges = await query
             .OrderBy(c => c.OffenseName)
             .ThenBy(c => c.UcrCode)
             .ThenBy(c => c.DpsOffenseCode)
             .ThenByDescending(c => c.EffectiveFrom)
-            .Take(MaxResults)
+            .Take(take)
             .ToListAsync(cancellationToken);
 
         return charges.Select(c => c.ToDto()).ToList();

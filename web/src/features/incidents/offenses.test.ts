@@ -46,4 +46,29 @@ describe('offenses staged for the save', () => {
     expect(occurredOnDate('2026-11-26T23:30')).toBe('2026-11-26');
     expect(occurredOnDate('')).toBeUndefined();
   });
+
+  it("shows the server's statute label, so a generic charge says no statute, on a linked and a staged row", () => {
+    const generic = {
+      chargeId: 'g',
+      offenseName: 'THEFT CLASS C',
+      statuteLabel: 'no statute',
+      statuteCitation: 'CLASS C',
+    } as RecordCharge;
+    const cited = {
+      chargeId: 'c',
+      offenseName: 'Robbery',
+      statuteLabel: 'PC 29.02',
+      statuteCitation: '29.02',
+    } as RecordCharge;
+    const staged = stageAdd(
+      noStagedCharges,
+      { ...theft, statuteLabel: 'no statute', statuteCitation: 'CLASS C' } as Charge,
+      [],
+    );
+    expect(offenseRows([generic, cited], staged).map((r) => r.statuteCitation)).toEqual([
+      'no statute',
+      'PC 29.02',
+      'no statute',
+    ]);
+  });
 });

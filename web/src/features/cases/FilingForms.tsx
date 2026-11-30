@@ -401,7 +401,9 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
               if (chosen.some((x) => x.chargeId === c.id)) return;
               charges.append({
                 chargeId: c.id,
-                label: [c.offenseName, chargeSummary(c)].filter(Boolean).join(' · '),
+                label: [c.offenseName, chargeSummary({ ...c, statuteCitation: c.statuteLabel || c.statuteCitation })]
+                  .filter(Boolean)
+                  .join(' · '),
                 counts: '1',
               });
             }}
@@ -826,7 +828,9 @@ function AcceptedCharges({
           if (values.some((x) => x.chargeId === c.id)) return;
           append({
             chargeId: c.id,
-            label: [c.offenseName, chargeSummary(c)].filter(Boolean).join(' · '),
+            label: [c.offenseName, chargeSummary({ ...c, statuteCitation: c.statuteLabel || c.statuteCitation })]
+              .filter(Boolean)
+              .join(' · '),
             counts: 1,
             keep: true,
           });

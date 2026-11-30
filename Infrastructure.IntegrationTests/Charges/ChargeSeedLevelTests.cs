@@ -170,13 +170,14 @@ public sealed class ChargeSeedLevelTests : IDisposable
             Assert.Equal(("90Z", "Group B", "Society"), (classB.UcrCode, classB.NibrsGroup, classB.CrimeAgainst));
         }
 
-        // A search for the offense offers the three rows, told apart by name, level and statute.
+        // A search for the offense offers the three rows, told apart by name, level and statute. The two that cite a
+        // statute come first, the Class B row, which cites none, last (SearchChargesHandler, write-flow audit item 6).
         var offered = await SearchAsync(new SearchChargesQuery(Term: "Failure to Identify"));
         Assert.Equal(
             [
-                ("Failure to Identify", "Class B misdemeanor", null, "90Z"),
                 (RefusalAfterArrest, "Class C misdemeanor", "PC 38.02(a)", "90Z"),
                 (RefusalByDetainedDriver, "Class C misdemeanor", "PC 38.02(b-1)", "90Z"),
+                ("Failure to Identify", "Class B misdemeanor", null, "90Z"),
             ],
             offered.Select(c => (c.OffenseName, c.LevelLabel, c.StatuteLabel, c.NibrsLabel)).ToList());
         Assert.All(offered, c => Assert.Null(c.DpsOffenseCode));

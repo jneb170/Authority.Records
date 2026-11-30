@@ -301,7 +301,7 @@
                                     <span class="badge text-bg-warning ms-1" title="Not offered for new records: this agency's state is @_state.Name.">@UsStates.NameOf(charge.State) law</span>
                                 }
                             </td>
-                            <td class="text-nowrap">@(charge.StatuteLabel ?? "—")</td>
+                            <td class="text-nowrap">@(ChargeLabels.AsStored(charge.StatuteCode, charge.StatuteCitation) ?? "—")</td>
                             <td>@charge.LevelLabel</td>
                             @if (ShowDpsColumn)
                             {
@@ -428,7 +428,7 @@
 
         try
         {
-            _charges = await ChargeService.SearchAsync(_searchTerm, includeInactive: _includeInactive, includeHistorical: _includeHistorical, includeOtherStates: true);
+            _charges = await ChargeService.SearchAsync(_searchTerm, includeInactive: _includeInactive, includeHistorical: _includeHistorical, includeOtherStates: true, statuteFirst: false);
         }
         catch (Exception ex)
         {

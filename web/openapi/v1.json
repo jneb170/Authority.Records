@@ -2716,6 +2716,9 @@
           "chargeLevel": {
             "type": "string"
           },
+          "citesStatute": {
+            "type": "boolean"
+          },
           "crimeAgainst": {
             "type": "string"
           },
@@ -15552,6 +15555,9 @@
           "chargeLevel": {
             "type": "string"
           },
+          "citesStatute": {
+            "type": "boolean"
+          },
           "dpsOffenseCode": {
             "type": [
               "null",
@@ -21878,6 +21884,7 @@
     },
     "/api/v1/charges": {
       "get": {
+        "description": "The charges that cite a statute come first, then those that cite none (citesStatute false: no section, or a DPS generic Class C code such as X CLASS C), each by offense name. At most 100; when more charges that cite a statute match, up to 20 places are kept for those that cite none.",
         "parameters": [
           {
             "in": "query",
