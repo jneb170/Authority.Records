@@ -40,7 +40,7 @@ For custom flows, write a small script using the helper:
 ```js
 const { start } = require('/home/user/Authority.Records/scripts/demo-browser/lib');
 (async () => {
-  const t = await start();                       // signs in via "Explore the live demo"
+  const t = await start();                       // signs in via "Explore the live demo" (lands on /app/)
   await t.go('/incidents/create');
   await t.page.click('button:has-text("Generate")');
   await t.page.click('button[type=submit]');
@@ -58,7 +58,8 @@ Use two `start()` calls for two independent visitors (separate browsers and cook
 
 `scripts/run-local-demo.sh` also builds the React app in `web/` (when its sources changed, with `npm ci` the first
 time) into `Modules.Records.UI/wwwroot/app/`, so the instance serves it at `http://127.0.0.1:8080/app/` beside the
-Blazor pages. `--no-web` skips that; without `npm` it warns and skips (in CI it fails).
+Blazor pages. `--no-web` skips that; without `npm` it warns and skips (in CI it fails). Without the build, `/app/` is
+a 404, and "Explore the live demo" lands there: open a classic page by its address, or sign in from a link to one.
 
 * **Sign in** at `/app/sign-in`: "Explore the live demo" (a new visitor each time), or email and password. The local
   admin on a `--fresh` database has no second factor yet, so the app sends it to set one up on the Razor page
@@ -90,7 +91,7 @@ holding a lock on records 10000/20000 from another script, or wait the 10 minute
 
 | Who | How | Role |
 |---|---|---|
-| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed) | Supervisor, Demo Police Department |
+| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor, Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
 | `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
 

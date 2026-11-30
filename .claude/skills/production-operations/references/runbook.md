@@ -66,7 +66,7 @@ load the bad one. A Caddyfile Caddy accepts but that breaks the site fails the v
 below, and `deploy.sh rollback` then puts back the Caddyfile from before the deploy
 (`Caddyfile.rollback`) as well as the app image and databases. The job then runs
 `scripts/demo-browser/check-deploy.js` from the runner against the public site (sign in as
-a demo visitor, open the incident list and one incident) and runs `deploy.sh rollback` if
+a demo visitor, see the React home render, open the incident list and one incident) and runs `deploy.sh rollback` if
 that fails. Deploys are serialised by a concurrency group and are not cancelled
 mid-flight. The nightly run then calls `.github/workflows/demo-reset.yml` to reset the demo
 data (see "Reset the demo data"), which runs the visitor check again;

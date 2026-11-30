@@ -39,7 +39,8 @@
                     <span>Domain-driven design</span><span>Outbox &amp; read models</span><span>xUnit</span><span>Docker on AWS</span>
                 </div>
 
-                <form method="post" asp-page-handler="Demo" class="ar-auth-about-cta">
+                @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl). *@
+                <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-about-cta">
                     <button type="submit" class="btn btn-warning btn-lg fw-semibold">
                         <i class="bi bi-play-circle me-1"></i> Explore the live demo
                     </button>
@@ -115,7 +116,7 @@
                         <span>or</span>
                     </div>
 
-                    <form method="post" asp-page-handler="Demo" class="ar-auth-form">
+                    <form method="post" asp-page-handler="Demo" asp-route-returnUrl="@Model.ReturnUrl" class="ar-auth-form">
                         <button type="submit" class="btn btn-outline-secondary btn-lg w-100">
                             <i class="bi bi-eye me-1"></i> Try the demo
                         </button>
