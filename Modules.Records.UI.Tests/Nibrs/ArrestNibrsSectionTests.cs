@@ -28,6 +28,7 @@ public sealed class ArrestNibrsSectionTests : IDisposable
     public ArrestNibrsSectionTests()
     {
         _context.Services.AddSingleton<IArrestNibrsService>(_nibrs.Proxy);
+        _context.Services.AddScoped<FragmentLanding>();
         _context.Services.AddSingleton<INibrsReportService>(DispatchProxy.Create<INibrsReportService, Unused>());
         _context.Services.AddSingleton<ICurrentUserContext>(DispatchProxy.Create<ICurrentUserContext, NoPermissions>());
     }
@@ -208,10 +209,11 @@ public sealed class ArrestNibrsSectionTests : IDisposable
     }
 
     [Fact]
-    public void A_link_to_the_section_lands_on_it_once_the_report_has_loaded_and_only_once()
+    public void A_link_to_the_section_lands_on_it_once_the_report_has_loaded_and_only_once_per_navigation()
     {
         // As the incident's arrestee findings and the NIBRS work queue link to it.
-        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("arrests/10000#nibrs-section");
+        var nav = _context.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("arrests/10000#nibrs-section");
 
         var section = Render(Report(), canModify: false);
 
@@ -220,9 +222,17 @@ public sealed class ArrestNibrsSectionTests : IDisposable
         Assert.Equal("nibrs-section", section.Find("[data-testid=arrest-nibrs-section]").Id);
         _context.JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(heading);
 
-        // Later renders leave the reader where they are.
+        // Later renders leave the reader where they are; so does a section the page rebuilt on reloading the record
+        // (after a lock is freed, say), as the address still names the section.
         section.Render(p => p.Add(c => c.Revision, 1));
-        Assert.Single(_context.JSInterop.Invocations, i => i.Identifier == FocusIdentifier);
+        section.Dispose();
+        Render(Report(), canModify: false);
+        Assert.Equal(1, Focuses());
+
+        // Following a link again is a new navigation, which lands again.
+        nav.NavigateTo("arrests/10000#nibrs-section");
+        Render(Report(), canModify: false);
+        Assert.Equal(2, Focuses());
     }
 
     [Fact]
@@ -232,8 +242,10 @@ public sealed class ArrestNibrsSectionTests : IDisposable
 
         Render(Report(), canModify: false);
 
-        Assert.DoesNotContain(_context.JSInterop.Invocations, i => i.Identifier == FocusIdentifier);
+        Assert.Equal(0, Focuses());
     }
+
+    private int Focuses() => _context.JSInterop.Invocations.Count(i => i.Identifier == FocusIdentifier);
 
     /// <summary>What <c>ElementReference.FocusAsync</c> calls.</summary>
     private const string FocusIdentifier = "Blazor._internal.domWrapper.focus";

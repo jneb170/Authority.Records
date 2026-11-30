@@ -5,9 +5,9 @@
     The incident's Arrestee Segments (NIBRS DE 40 to 52, roadmap 1.2 PR 7b), read-only: they come from the arrests and
     citations linked to the incident and reported as its arrestees, and are corrected on those records. A row whose
     apprehension holds a record the reader may not open shows only its sequence number and DE 44, as the query gives it
-    (specification, "What each view shows to whom"). Each row lists its own findings, and a finding that names one of the
-    row's records ("Enter the arrest offense (DE 45) on Arrest AR-2026-000002") links that name to the record's NIBRS
-    section, where its DE 41 to 52 are corrected.
+    (specification, "What each view shows to whom"). Each row links its records to their NIBRS sections, where DE 41 to 52
+    are corrected, and lists its own findings; a finding that names one of the row's records ("Enter the arrest offense
+    (DE 45) on Arrest AR-2026-000002") links that name too.
 *@
 @if (Arrestees.Count > 0)
 {
@@ -22,7 +22,7 @@
                         <span class="fw-semibold">Arrestee @a.SequenceLabel</span>
                         @foreach (var record in a.Records ?? [])
                         {
-                            <a href="@Href(record)">@KindLabel(record.Kind) @record.Number</a>
+                            <a href="@SectionHref(record)">@KindLabel(record.Kind) @record.Number</a>
                         }
                         <span class="text-muted">@Describe(a)</span>
                     </div>
@@ -74,11 +74,10 @@
             ? Findings.Where(f => f.Segment == "Arrestee" && f.ItemId == id)
             : [];
 
-    private static string Href(NibrsArrestRecordDto record) =>
-        record.Kind == NibrsArrestSourceKind.Arrest ? $"arrests/{record.RecordNumber}" : $"citations/{record.RecordNumber}";
-
     /// <summary>The record's NIBRS section (ArrestNibrsSection, on the arrest and the citation page), where its arrestee fields are corrected.</summary>
-    private static string SectionHref(NibrsArrestRecordDto record) => Href(record) + "#nibrs-section";
+    private static string SectionHref(NibrsArrestRecordDto record) =>
+        (record.Kind == NibrsArrestSourceKind.Arrest ? $"arrests/{record.RecordNumber}" : $"citations/{record.RecordNumber}")
+        + "#" + ArrestNibrsSection.SectionId;
 
     private static string KindLabel(NibrsArrestSourceKind kind) => kind == NibrsArrestSourceKind.Arrest ? "Arrest" : "Citation";
 

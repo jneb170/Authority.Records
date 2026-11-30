@@ -49,7 +49,7 @@ public sealed class IncidentNibrsTexasAndArresteesTests : IDisposable
             .Add(c => c.Findings, [mine, other]));
 
         var row = panel.Find("[data-testid=nibrs-arrestee]");
-        Assert.Equal("arrests/10003", row.QuerySelector("a")!.GetAttribute("href"));
+        Assert.Equal("arrests/10003#nibrs-section", row.QuerySelector("a")!.GetAttribute("href"));
         Assert.Contains("Arrest A-123", row.TextContent);
         Assert.Contains("13A", row.TextContent);
         Assert.Contains("arrested 2026-11-02", row.TextContent);

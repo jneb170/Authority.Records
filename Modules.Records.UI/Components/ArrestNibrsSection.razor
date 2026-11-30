@@ -5,7 +5,7 @@
 @using Modules.Records.UI.Helpers
 @using Modules.Records.UI.Services
 @inject IArrestNibrsService NibrsService
-@inject NavigationManager Nav
+@inject FragmentLanding Landing
 
 @*
     An arrest's or citation's NIBRS arrestee data (roadmap 1.2 PR 8), shared by both pages: how the apprehension is
@@ -202,7 +202,6 @@
     public const string SectionId = "nibrs-section";
 
     private ElementReference _heading;
-    private bool _wentToFragment;
     private ElementReference _editButton;
     private ElementReference _firstField;
     private bool? _focusForm;
@@ -219,11 +218,7 @@
         if (_loadedFor == (RecordId, Revision))
             return;
         if (_loadedFor?.Item1 != RecordId)
-        {
             _data = null;
-            _wentToFragment = false; // another record: a link may name its section too
-        }
-
         _form = null;
         _error = null;
         _loadedFor = (RecordId, Revision);
@@ -250,14 +245,12 @@
     /// <summary>
     /// A link such as <c>arrests/10001#nibrs-section</c> names this section, which the page renders only once the record has
     /// loaded and which is filled in only after this report has, after the browser looked for it. So the section goes
-    /// there itself, by moving focus to its heading, once: after the report (or its error) is shown.
+    /// there itself, by moving focus to its heading, once the report (or its error) is shown: once per navigation
+    /// (<see cref="FragmentLanding"/>), not again when the page reloads the record and rebuilds the section.
     /// </summary>
     private async Task GoToFragmentAsync()
     {
-        if (_wentToFragment || (_data is null && _error is null))
-            return;
-        _wentToFragment = true;
-        if (!string.Equals(new Uri(Nav.Uri).Fragment, "#" + SectionId, StringComparison.Ordinal))
+        if ((_data is null && _error is null) || !Landing.TryTake(SectionId))
             return;
         try
         {
