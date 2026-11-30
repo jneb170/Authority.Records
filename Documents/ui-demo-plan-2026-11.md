@@ -418,3 +418,34 @@ able to switch it off.
 
 **Owns:** the correction command, its validator and DTOs, the setting, the citation history display,
 and the correction parts of both citation screens.
+
+## After the showing: reports come first (owner, 30 November)
+
+Reports, and building custom reports, are a large concern for many agencies, so the owner put them
+first after the showing, in this order:
+
+1. **Print sections as exclusions (option 3 of the Property question on #424).**
+   - Today an agency's "Incident report sections" setting (likewise the arrest and case report
+     settings, `ConfigurationKeys.*PrintSections`, `SettingsCatalog`) stores the sections it
+     *kept*. So a section added later, such as Property (#424), never reaches an agency that saved
+     its own list.
+   - Change the stored value to the sections an agency *turned off*, so new sections appear for
+     everyone by default. Migrate the stored lists to the new meaning, keeping what each agency
+     prints today, and audit each change.
+   - A "Configurable, with defaults" setting change that touches existing data: Opus 5.5, `xhigh`.
+2. **Plan reports: standard reports (roadmap 1.21) and a custom report builder.**
+   - 1.21's standard set: a daily activity and media blotter, offenses by period and area, arrests
+     by charge, citations by officer, case workload and aging, clearance rates. Every number drills
+     down to its records and states its counting rule.
+   - The home page's agency-wide counts and activity map belong on this analytics page, with
+     defined measures (the specialist review of 29 November).
+   - A **custom report builder**: agencies choosing fields, filters, grouping and output. It is not
+     on the roadmap yet, so the planning step adds it.
+   - **The planning step** writes the specification first, covering:
+     - who may build, run and share a report;
+     - how each run is audited (it reads records in bulk);
+     - restricted, juvenile and sealed records;
+     - small-number rules for anything published;
+     - counting definitions, per the `police-analytics` skill;
+     - print and export through 1.7's pipeline.
+   - It touches access control and audit, so: Opus 5.5, `xhigh`, for the plan and the first slice.
