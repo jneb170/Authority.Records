@@ -715,6 +715,19 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
                 .Where(g => g.RecordId == recordId).ExecuteDeleteAsync();
     }
 
+    /// <summary>Test check only: the records the per-user store keeps as changed by a user (roadmap 2.2), in any agency.</summary>
+    public async Task<List<Modules.Records.Domain.Entities.UserRecordChange>> UserRecordChangesAsync(Guid userId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>().UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, AgencyA),
+            new NoDispatch());
+        return await db.Set<Modules.Records.Domain.Entities.UserRecordChange>().IgnoreQueryFilters()
+            .Where(c => c.UserId == userId).ToListAsync();
+    }
+
     /// <summary>Test check only: the records an audit row lists (roadmap 1.4, <c>AuditEntrySubjects</c>), in its order.</summary>
     public async Task<List<Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel>> AuditSubjectsAsync(Guid auditEntryId)
     {

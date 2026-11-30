@@ -3,7 +3,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
 
-public sealed class NameReadModel
+public sealed class NameReadModel : IStampedReadModel
 {
     public Guid Id { get; private set; }
     public long RecordNumber { get; private set; }

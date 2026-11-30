@@ -113,6 +113,12 @@ public interface IApplicationDbContext
     DbSet<IncidentContributor> IncidentContributors { get; }
 
     /// <summary>
+    /// The records each user changed, and when they last did (roadmap 2.2), for their "My recent work". Written only by
+    /// the persistence layer, in the save that changes the record.
+    /// </summary>
+    IQueryable<UserRecordChange> UserRecordChanges { get; }
+
+    /// <summary>
     /// The restrictions each restricted record carries (roadmap 1.3). Written only by the persistence layer, in the
     /// transaction of the save that changes them; read through <c>WhereVisibleTo</c>, never to show.
     /// </summary>

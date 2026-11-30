@@ -7071,6 +7071,43 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("RestrictedRecords", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.UserRecordChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("LastChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.HasIndex("UserId", "AgencyId", "LastChangedAtUtc");
+
+                    b.HasIndex("UserId", "AgencyId", "RecordId")
+                        .IsUnique();
+
+                    b.ToTable("UserRecordChanges", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Vehicle", b =>
                 {
                     b.Property<Guid>("Id")

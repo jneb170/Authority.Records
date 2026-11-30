@@ -5,7 +5,7 @@ using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.ReadModels;
 
-public sealed class ArrestReadModel
+public sealed class ArrestReadModel : IStampedReadModel
 {
     public Guid Id { get; private set; }
     public long RecordNumber { get; private set; }

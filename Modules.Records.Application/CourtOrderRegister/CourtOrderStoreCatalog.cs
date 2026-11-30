@@ -107,6 +107,9 @@ public static class CourtOrderStoreCatalog
         // that is gone, or that a removed record was a juvenile's.
         new("RestrictedRecords", CourtOrderStoreClass.PartOf),
         new("RecordAccessGrants", CourtOrderStoreClass.PartOf),
+        // The records each user changed (roadmap 2.2, the home page's "My recent work"): each row is one incident's,
+        // arrest's, citation's or name record's, by RecordType and RecordId, and goes with it, for the same reason.
+        new("UserRecordChanges", CourtOrderStoreClass.PartOf),
         new("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments"),
         new("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason"),
         new("VictimPseudonyms", CourtOrderStoreClass.PartOf, Incidents, "WithdrawalReason"),

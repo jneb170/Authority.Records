@@ -5,7 +5,7 @@ using Modules.Records.Domain.ValueObjects;
 
 namespace Modules.Records.Application.ReadModels;
 
-public sealed class IncidentReadModel
+public sealed class IncidentReadModel : IStampedReadModel
 {
     public Guid    Id             { get; private set; }
     public long    RecordNumber   { get; private set; }

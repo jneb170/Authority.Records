@@ -76,6 +76,14 @@ internal static class IncidentReviewFreeze
         incident.DomainEvents.Any(e => e is IncidentExceptionalClearanceChangedDomainEvent) &&
         incident.DomainEvents.All(e => e is IncidentExceptionalClearanceChangedDomainEvent || LockEvents.Contains(e.GetType()));
 
+    /// <summary>
+    /// The save moves the report through its review (a submission, withdrawal, approval or return): the review's step, not
+    /// a change to what the report says, so its actor becomes neither an author nor, for "My recent work", one who
+    /// changed it (<see cref="UserRecordChangeRecorder"/>).
+    /// </summary>
+    internal static bool IsReviewTransition(Incident incident) =>
+        incident.DomainEvents.Any(e => ReviewTransitionEvents.Contains(e.GetType()));
+
     /// <summary>The save only moves the report's status (and its lock), changing nothing it says.</summary>
     private static bool IsStatusChangeOnly(Incident incident) =>
         incident.DomainEvents.Count > 0 &&
@@ -108,7 +116,7 @@ internal static class IncidentReviewFreeze
             switch (entry.Entity)
             {
                 case Incident incident when entry.State != EntityState.Added:
-                    if (incident.DomainEvents.Any(e => ReviewTransitionEvents.Contains(e.GetType())))
+                    if (IsReviewTransition(incident))
                         transitions.Add(incident.Id);
                     else if (IsStatusChangeOnly(incident))
                         // Closing, reopening, archiving, voiding, deleting or re-routing the report is a supervisory act, not
