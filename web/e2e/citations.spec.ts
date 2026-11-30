@@ -98,6 +98,11 @@ test('a new citation in one press, then its own details changed under the lock a
 
   const word = uniqueWord('citnew');
   await page.getByRole('textbox', { name: 'Description' }).fill(`E2E citation ${word}`);
+  // A defendant is asked for (the visitor can search names); Create alone is refused.
+  const defendant = page.getByRole('combobox', { name: 'Defendant' });
+  await defendant.focus();
+  await page.keyboard.type('Reyes');
+  await page.getByRole('option', { name: /Reyes/ }).first().click();
   await page.getByRole('button', { name: /^Create the citation/ }).click();
   await expect(page.getByText(/Citation #\d+ created\./)).toBeVisible();
   await expect(page).toHaveURL(/\/app\/citations\/[0-9a-f-]{36}$/);
@@ -109,7 +114,7 @@ test('a new citation in one press, then its own details changed under the lock a
   await description.fill(`E2E citation ${word} corrected`);
   await page.getByRole('button', { name: /^Save/ }).first().click();
   await expect(page.getByText('Saved.')).toBeVisible();
-  await page.getByRole('button', { name: /^Release/ }).click();
+  // Save releases the lock: Modify is back without a Release.
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
 
   await page.reload();
