@@ -278,6 +278,17 @@ internal static partial class DemoDataset
     // ------------------------------------------------------------------
 
     /// <summary>
+    /// The demo agency's ORI (NIBRS DE 1). It has a Texas ORI's shape, TX and seven letters and digits as in DPS's
+    /// TXDPS0000, so it passes the NIBRS check (nine letters and digits; error 059, the state's code first), and is
+    /// fictional on its face: "DEMO" names it, and it is not county-numbered (TX, a county number, the agency's) as a real
+    /// agency's ORI could be. It replaced TX0000000, which read as a placeholder.
+    /// </summary>
+    internal const string DemoOri = "TXDEMO000";
+
+    /// <summary>The ORI the demo seeded before <see cref="DemoOri"/>.</summary>
+    internal const string PlaceholderOri = "TX0000000";
+
+    /// <summary>
     /// Settings a working department would have. Without them Generate produced "2026-000001" next to seeded
     /// numbers like "26-004102". Only keys that are missing are written, so an admin's later changes are kept.
     /// </summary>
@@ -287,8 +298,8 @@ internal static partial class DemoDataset
         (ConfigurationKeys.TimeZoneId, ConfigurationKeys.DefaultTimeZoneId),
         // A Texas agency: the UTC citation print, DPS offense code list and Texas filing statement apply.
         (ConfigurationKeys.AgencyState, UsStates.Texas),
-        // NIBRS DE 1: a placeholder Texas ORI, so the demo's NIBRS check does not report error 101 on every incident.
-        (ConfigurationKeys.AgencyOri, "TX0000000"),
+        // NIBRS DE 1, so the demo's NIBRS check does not report error 101 on every incident (see DemoOri).
+        (ConfigurationKeys.AgencyOri, DemoOri),
         (ConfigurationKeys.NarrativeLockTimeoutSeconds, "3600"),
         (ConfigurationKeys.MapStartCoordinates, "33.0200,-96.6990"),
         // Settings at their recommended default are not written: the settings page lists every setting with its
@@ -317,6 +328,9 @@ internal static partial class DemoDataset
     [
         // The demo used to sit in an empty field south of Austin; it now centres on downtown Plano.
         (ConfigurationKeys.MapStartCoordinates, "30.0680,-97.9400"),
+        // An ORI change does not mark accepted NIBRS reports changed (NibrsReportFingerprint leaves DE 1 out), so a report
+        // state recorded under the placeholder keeps its status, and its keys, until the nightly reset reseeds it.
+        (ConfigurationKeys.AgencyOri, PlaceholderOri),
     ];
 
     private static async Task EnsureAgencyConfigurationAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId)

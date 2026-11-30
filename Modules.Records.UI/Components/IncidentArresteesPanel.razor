@@ -5,7 +5,10 @@
     The incident's Arrestee Segments (NIBRS DE 40 to 52, roadmap 1.2 PR 7b), read-only: they come from the arrests and
     citations linked to the incident and reported as its arrestees, and are corrected on those records. A row whose
     apprehension holds a record the reader may not open shows only its sequence number and DE 44, as the query gives it
-    (specification, "What each view shows to whom"). Each row lists its own findings.
+    (specification, "What each view shows to whom"). Each row links its records to their NIBRS sections, where DE 43 and
+    45 to 52 are corrected (DE 41 and 42 come from the record's own number and date, DE 44 from the links), and lists its
+    own findings; a finding that names one of the row's records ("Enter the arrest offense (DE 45) on Arrest
+    AR-2026-000002") links that name too.
 *@
 @if (Arrestees.Count > 0)
 {
@@ -20,7 +23,7 @@
                         <span class="fw-semibold">Arrestee @a.SequenceLabel</span>
                         @foreach (var record in a.Records ?? [])
                         {
-                            <a href="@Href(record)">@KindLabel(record.Kind) @record.Number</a>
+                            <a href="@SectionHref(record)">@KindLabel(record.Kind) @record.Number</a>
                         }
                         <span class="text-muted">@Describe(a)</span>
                     </div>
@@ -41,13 +44,32 @@
                     var error = f.Severity == NibrsFindingSeverity.Error;
                     <div class="d-flex gap-2 ms-2" data-testid="nibrs-arrestee-finding">
                         <i class="bi @(error ? "bi-x-circle-fill text-danger" : "bi-exclamation-triangle-fill text-warning") mt-1" aria-hidden="true"></i>
-                        <span><span class="visually-hidden">@(error ? "Error: " : "Warning: ")</span>@f.Message <span class="text-muted">(@NibrsRules.Describe(f.ErrorNumber))</span></span>
+                        <span><span class="visually-hidden">@(error ? "Error: " : "Warning: ")</span><span>@foreach (var (text, record) in MessageParts(f.Message, a.Records ?? []))
+                        {
+                            @if (record is null)
+                            {
+                                @text
+                            }
+                            else
+                            {
+                                <a href="@SectionHref(record)">@text</a>
+                            }
+                        }</span> <span class="text-muted">(@NibrsRules.Describe(f.ErrorNumber))</span></span>
                     </div>
                 }
             </li>
         }
     </ul>
-    <div class="small text-muted mt-1">Arrestees come from the linked arrests and citations: correct them there.</div>
+    <div class="small text-muted mt-1" data-testid="nibrs-arrestees-where">
+        @if (Arrestees.Any(a => a.CanOpen))
+        {
+            <text>Arrestees come from the linked arrests and citations, linked above. Their arrestee fields are corrected in each record's NIBRS reporting section; each finding says what to change.</text>
+        }
+        else
+        {
+            <text>Arrestees come from the linked arrests and citations, and are corrected on those records.</text>
+        }
+    </div>
 }
 
 @code {
@@ -62,10 +84,56 @@
             ? Findings.Where(f => f.Segment == "Arrestee" && f.ItemId == id)
             : [];
 
-    private static string Href(NibrsArrestRecordDto record) =>
-        record.Kind == NibrsArrestSourceKind.Arrest ? $"arrests/{record.RecordNumber}" : $"citations/{record.RecordNumber}";
+    /// <summary>The record's NIBRS section (ArrestNibrsSection, on the arrest and the citation page), where its arrestee fields are corrected.</summary>
+    private static string SectionHref(NibrsArrestRecordDto record) =>
+        (record.Kind == NibrsArrestSourceKind.Arrest ? $"arrests/{record.RecordNumber}" : $"citations/{record.RecordNumber}")
+        + "#" + ArrestNibrsSection.SectionId;
 
     private static string KindLabel(NibrsArrestSourceKind kind) => kind == NibrsArrestSourceKind.Arrest ? "Arrest" : "Citation";
+
+    /// <summary>How a finding names a record: "Arrest AR-2026-000002", as NibrsArrestRecord.Label writes it (the seeded robbery's test ties the two).</summary>
+    private static string RecordLabel(NibrsArrestRecordDto record) => $"{KindLabel(record.Kind)} {record.Number}";
+
+    /// <summary>
+    /// <paramref name="message"/> in parts, each name of one of <paramref name="records"/> in it a part of its own with
+    /// that record, the text between with none. A name counts only as a whole word, so "Arrest A-12" is not found in
+    /// "Arrest A-123", and the longest name is tried first where two start alike.
+    /// </summary>
+    internal static IReadOnlyList<(string Text, NibrsArrestRecordDto? Record)> MessageParts(string message, IReadOnlyList<NibrsArrestRecordDto> records)
+    {
+        var names = records
+            .Select(r => (Label: RecordLabel(r), Record: r))
+            .Where(n => !string.IsNullOrWhiteSpace(n.Record.Number))
+            .OrderByDescending(n => n.Label.Length)
+            .ToList();
+        var parts = new List<(string, NibrsArrestRecordDto?)>();
+        var plainFrom = 0;
+        var i = 0;
+        while (i < message.Length)
+        {
+            var found = names.FirstOrDefault(n => string.CompareOrdinal(message, i, n.Label, 0, n.Label.Length) == 0
+                                                   && (i == 0 || !IsNamePart(message[i - 1]))
+                                                   && (i + n.Label.Length == message.Length || !IsNamePart(message[i + n.Label.Length])));
+            if (found.Record is null)
+            {
+                i++;
+                continue;
+            }
+
+            if (i > plainFrom)
+                parts.Add((message[plainFrom..i], null));
+            parts.Add((found.Label, found.Record));
+            i += found.Label.Length;
+            plainFrom = i;
+        }
+
+        if (plainFrom < message.Length)
+            parts.Add((message[plainFrom..], null));
+        return parts;
+    }
+
+    /// <summary>A character a record number goes on with: a letter, a digit or a hyphen.</summary>
+    private static bool IsNamePart(char c) => char.IsLetterOrDigit(c) || c == '-';
 
     private static string OffenseName(string code) => NibrsOffenses.Find(code) is { } o ? $"{o.Code} {o.Name}" : code;
 
