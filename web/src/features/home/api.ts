@@ -36,3 +36,18 @@ export const returnedToMeQuery = queryOptions({
       api.GET('/api/v1/incidents/reviews/returned', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
     ),
 });
+
+export type MyRecentWork = components['schemas']['MyRecentWorkDto'];
+export type MyWorkItem = components['schemas']['MyWorkItemDto'];
+
+/**
+ * The signed-in user's own work (records.read): their drafts and the reports returned to them, and the other records
+ * they created or last changed, at most ten rows a section. The server reads only their own work, each record type only
+ * for its read permission, and audits the read as a list naming exactly the rows it returns: the rows shown here.
+ * Read again whenever home is shown, as the queues are, so Back from a draft just finished does not list it still.
+ */
+export const myRecentWorkQuery = queryOptions({
+  queryKey: ['me', 'recent-work', 'home'] as const,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/me/recent-work', { signal })),
+});

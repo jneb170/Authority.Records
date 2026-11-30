@@ -1,12 +1,14 @@
 # Home in React (`/app/`)
 
-The React app's home page, over the routes `/api/v1` already has. No API route is added for it.
+The React app's home page, over the routes `/api/v1` already has, and one added for it: `GET /api/v1/me/recent-work`
+(PR 3), the user's own recent work.
 
 **Decision (29 November 2026):** the classic home page's three agency-wide sections (the counts, recent activity and
 the activity map) are **not** brought to React home, and home no longer links to them. A specialist review found that
 home should show the work waiting for the person signed in, not agency counts, an agency activity feed or a pin map.
 Agency counts need defined measures and the map needs care with locations, so both belong on a future analytics page.
-Home instead has a "Work waiting" block (below).
+Home instead has a "Work waiting" block (below), and in the agency feed's place "My recent work": the signed-in user's own
+drafts and recently changed records, never a colleague's (PR 3, below).
 
 ## Who sees it
 
@@ -26,7 +28,7 @@ Home instead has a "Work waiting" block (below).
 | The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | Dropped by decision (agency counts go to a future analytics page) | none |
 | A tile per area (incidents, arrests, citations, names) with View all and New | The same, each only where the user can read the area and New only where they may write; a new citation goes to `/app/citations/new` (it was left on the classic page only because the React create screen, PR 6 of `web-citations.md`, came later) | the React routes |
 | Report review queues: awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/returned` |
-| Recent activity (the user's last 20 records, else the agency's) | Dropped by decision | none |
+| Recent activity (the user's last 20 records, else the agency's) | Dropped by decision; in its place **My recent work**: only the user's own drafts, the reports returned to them and the records they created or last changed, never the agency's (below) | `GET /me/recent-work` |
 | Activity map with its window and layer filters, and "mapped events" | Dropped by decision (the map goes to a future analytics page) | none |
 | (none) | **Work waiting**, for `case.read`: the user's own counts (my cases, my open and overdue tasks, my returned requests) and, only for `case.supervise`, the agency queues a supervisor works (awaiting approval, to screen, unassigned, overdue cases, to file, no recent activity), each a link to its Cases tab, a zero left out, the section absent when all are zero (the task count links to the Cases My tasks tab). No task rows: `GET /cases/my-tasks` is audited as a list naming up to 500 cases, which home would log as viewed though it shows a few | `GET /cases/counts` (the Cases screens' own query; a reference read that names no records) |
 
@@ -41,7 +43,39 @@ issue date.
 The review queues are read again each time the page is shown, so Back from a report just approved, returned or
 resubmitted does not list it still.
 
+## My recent work (PR 3)
+
+For a role that reads at least one of incidents, arrests, citations and names (the block's read is not asked
+otherwise). One read, `GET /api/v1/me/recent-work` (`GetMyRecentWorkQuery`, `records.read`), which takes nothing: the
+user, agency and jurisdiction come from the session.
+
+- **My drafts**, with how many there are: the reports returned to the user (as creator or as the submitter of the
+  returned submission, the review queue's own rule), newest return first, then the incidents, arrests and citations
+  they started that are still drafts (an unissued citation is one), the one they worked on last first. A report
+  waiting for review says "Awaiting review", a returned one "Returned for changes". When there are more than ten, the
+  block says "The 10 you worked on last, of N".
+- **Recently created or changed**: the other records (incidents, arrests, citations and names) the user created or made
+  the last change to, the one they worked on last first. A record is in one list only: a draft the user started or a
+  report returned to them is under My drafts.
+- **Each row** links to its record's React screen and shows its number (or `#` and its record number), type, status,
+  description (incidents and citations) and the user's last action with its time in the agency's zone: Created,
+  Changed, or Submitted for a returned report they only submitted. It is what the record's stamps can say: the user
+  created it or made its last change. A record a colleague changed after the user is listed only if the user created
+  it, with the time they created it, so no row and no order says what a colleague did, and no row names anyone.
+- **Never the agency's records instead.** A user with no work of their own sees "Nothing yet", not the agency's latest
+  records as the classic feed shows (`GetRecentActivityQuery`, which stays on the classic page).
+- **Who sees what.** Each record type only for its read permission with its module switched on, and a restricted
+  (juvenile, sensitive, sealed) record only for a user who qualifies or took part in it: the read models'
+  `WhereVisibleTo`, as on the lists. A deleted incident and a name merged into another are left out.
+- **Its audit.** At most ten rows a section, and the read is audited as a list naming exactly the rows it returns,
+  which are the rows shown; the count of drafts names no record.
+- **A returned report shows twice** for an author who holds `incident.write`: under "Reports needing you", Returned to
+  me (with what to fix and who returned it), and under My drafts. The queue is where the comments are; My drafts is
+  the whole of what the user has unfinished.
+- Read again whenever home is shown, as the review queues are.
+
 ## Progress
 
 - [x] PR 1. The home page as above.
 - [x] PR 2. The classic-only sections dropped by decision, the work-waiting block, the New citation card on React, and the classic-view markers (sidebar entries that open a classic page, and "Related records" on the arrest and citation screens).
+- [ ] PR 3. My recent work: `GET /api/v1/me/recent-work` and the home block (Brief U of `Documents/demo-prep-2026-12.md`).

@@ -12,6 +12,12 @@ let awaiting: unknown[] = [];
 let returned: unknown[] = [];
 let failAwaiting = false;
 let caseCounts: Record<string, number> = {};
+let recentWork: { drafts: unknown[]; draftCount: number; recent: unknown[] } = {
+  drafts: [],
+  draftCount: 0,
+  recent: [],
+};
+let failRecentWork = false;
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -59,6 +65,13 @@ vi.mock('./api', async (original) => {
       queryFn: () => {
         asked.push('returned');
         return Promise.resolve(page(returned));
+      },
+    },
+    myRecentWorkQuery: {
+      ...actual.myRecentWorkQuery,
+      queryFn: () => {
+        asked.push('recent-work');
+        return failRecentWork ? Promise.reject(new Error('down')) : Promise.resolve(recentWork);
       },
     },
   };
@@ -129,6 +142,8 @@ beforeEach(() => {
   returned = [];
   failAwaiting = false;
   caseCounts = {};
+  recentWork = { drafts: [], draftCount: 0, recent: [] };
+  failRecentWork = false;
 });
 
 describe('the home page', () => {
@@ -142,8 +157,10 @@ describe('the home page', () => {
     expect(screen.getByRole('link', { name: 'New citation' })).toHaveAttribute('href', '/app/citations/new');
     expect(screen.getByRole('link', { name: 'New arrest' })).toHaveAttribute('href', '/app/arrests/new');
     expect(await screen.findByRole('heading', { name: 'Reports needing you' })).toBeInTheDocument();
-    // Only the queues are read: no record list, whose read is audited as naming the records on its page.
-    expect([...new Set(asked)].sort()).toEqual(['awaiting', 'returned']);
+    // Only the queues and the user's own work are read: no record list, whose read is audited as naming the records
+    // on its page.
+    await screen.findByRole('heading', { name: 'My recent work' });
+    expect([...new Set(asked)].sort()).toEqual(['awaiting', 'recent-work', 'returned']);
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -157,7 +174,8 @@ describe('the home page', () => {
     // Without write, no New.
     expect(screen.queryByRole('link', { name: 'New name' })).toBeNull();
     await new Promise((r) => setTimeout(r, 0));
-    expect(asked).toEqual([]);
+    // Only the user's own work, which the server limits to the names they may read.
+    expect(asked).toEqual(['recent-work']);
   });
 
   it('offers New only where the user may write', () => {
@@ -199,7 +217,7 @@ describe('the home page', () => {
     permissions = ['records.read', 'incident.read', 'incident.write'];
     mount();
     await screen.findByRole('grid', { name: 'Reports returned to me' });
-    expect(asked).toEqual(['returned']);
+    expect(asked.sort()).toEqual(['recent-work', 'returned']);
   });
 
   it('does not ask a reviewer who may not write for the reports returned to them', async () => {
@@ -207,13 +225,13 @@ describe('the home page', () => {
     permissions = ['records.read', 'incident.read', 'incident.approve'];
     mount();
     await screen.findByRole('grid', { name: 'Reports awaiting my review' });
-    expect(asked).toEqual(['awaiting']);
+    expect(asked.sort()).toEqual(['awaiting', 'recent-work']);
   });
 
   it('shows no review section when both queues are empty, and says so when one could not be read', async () => {
     mount();
     await new Promise((r) => setTimeout(r, 0));
-    expect(asked.sort()).toEqual(['awaiting', 'returned']);
+    expect(asked.sort()).toEqual(['awaiting', 'recent-work', 'returned']);
     expect(screen.queryByRole('heading', { name: 'Reports needing you' })).toBeNull();
     failAwaiting = true;
     mount();
@@ -298,6 +316,111 @@ describe('the home page', () => {
     });
   });
 
+  describe('my recent work', () => {
+    const item = (recordType: string, recordId: string, extra: object = {}) => ({
+      recordType,
+      recordId,
+      recordNumber: 100,
+      identifier: `${recordType}-${recordId}`,
+      description: null,
+      status: 'Draft',
+      review: null,
+      activity: 'Created',
+      activityAtUtc: '2026-11-27T15:00:00',
+      ...extra,
+    });
+    const section = async () => {
+      const heading = await screen.findByRole('heading', { level: 2, name: 'My recent work' });
+      const block = heading.closest('section');
+      if (!block) throw new Error('No my-recent-work section');
+      return block;
+    };
+
+    it('lists my drafts and my other records, each row a link to its record, and passes axe', async () => {
+      recentWork = {
+        drafts: [
+          item('Incident', 'inc-1', {
+            identifier: '26-000123',
+            review: 'Returned',
+            activity: 'Submitted',
+            description: 'Burglary',
+          }),
+          item('Arrest', 'arr-1', { identifier: 'A-26-0007' }),
+          item('Citation', 'cit-1', { identifier: '#88', description: 'Speeding' }),
+        ],
+        draftCount: 3,
+        recent: [
+          item('Incident', 'inc-2', { identifier: '26-000099', status: 'Open', activity: 'Changed' }),
+          item('Name', 'nam-1', { identifier: 'Reyes, Ana', status: null }),
+        ],
+      };
+      const { container } = mount();
+      const block = await section();
+
+      const drafts = within(block).getByRole('grid', { name: 'My drafts' });
+      const [first, second] = within(drafts).getAllByRole('row').slice(1);
+      const rows = within(drafts).getAllByRole('row').slice(1);
+      if (!first || !second) throw new Error('Expected two draft rows');
+      expect(rows.map((r) => r.getAttribute('data-href'))).toEqual([
+        '/app/incidents/inc-1',
+        '/app/arrests/arr-1',
+        '/app/citations/cit-1',
+      ]);
+      expect(within(first).getByText('Returned for changes')).toBeInTheDocument();
+      expect(within(first).getByText('Burglary')).toBeInTheDocument();
+      // When the user did it, in the agency's zone: 15:00 UTC is 09:00 in Chicago.
+      expect(within(first).getByText(/^Submitted .*09:00/)).toBeInTheDocument();
+      expect(within(second).getByText('Arrest')).toBeInTheDocument();
+      expect(within(block).getByText('3')).toBeInTheDocument();
+
+      const recent = within(block).getByRole('grid', { name: 'Records I recently created or changed' });
+      const recentRows = within(recent).getAllByRole('row').slice(1);
+      const [changed, person] = recentRows;
+      if (!changed || !person) throw new Error('Expected two recent rows');
+      expect(recentRows.map((r) => r.getAttribute('data-href'))).toEqual(['/app/incidents/inc-2', '/app/names/nam-1']);
+      expect(within(changed).getByText('Open')).toBeInTheDocument();
+      expect(within(person).getByText('Reyes, Ana')).toBeInTheDocument();
+      // Nothing in the block names a colleague: no "by" anyone.
+      expect(within(block).queryByText(/\bby\b/)).toBeNull();
+      expect((await axe(container)).violations).toEqual([]);
+    });
+
+    it('says how many drafts there are when it shows only the last ten', async () => {
+      recentWork = {
+        drafts: Array.from({ length: 10 }, (_, n) => item('Incident', `inc-${n}`)),
+        draftCount: 14,
+        recent: [],
+      };
+      mount();
+      const block = await section();
+      expect(within(block).getByText('The 10 you worked on last, of 14.')).toBeInTheDocument();
+      expect(within(block).getByText('No other records you created or changed.')).toBeInTheDocument();
+    });
+
+    it('says there is nothing yet, rather than showing anyone else’s records, when the user has no work', async () => {
+      mount();
+      const block = await section();
+      expect(within(block).getByText(/^Nothing yet\./)).toBeInTheDocument();
+      expect(within(block).queryByRole('grid')).toBeNull();
+    });
+
+    it('says so when it could not be read', async () => {
+      failRecentWork = true;
+      mount();
+      expect(await screen.findByText(/Could not load your recent work/)).toBeInTheDocument();
+    });
+
+    it('is neither shown nor asked for by a role that reads none of incidents, arrests, citations and names', async () => {
+      permissions = ['records.read', 'case.read'];
+      recentWork = { drafts: [item('Incident', 'inc-1')], draftCount: 1, recent: [] };
+      mount();
+      await waitFor(() => expect(asked).toContain('case-counts'));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.queryByRole('heading', { name: 'My recent work' })).toBeNull();
+      expect(asked).not.toContain('recent-work');
+    });
+  });
+
   it('re-reads both review queues when the user returns to Home, even while the cache is still fresh', async () => {
     awaiting = [report(1)];
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
@@ -307,7 +430,8 @@ describe('the home page', () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText('26-000001')).toBeInTheDocument();
-    expect(asked.sort()).toEqual(['awaiting', 'returned']);
+    await screen.findByRole('heading', { name: 'My recent work' });
+    expect(asked.sort()).toEqual(['awaiting', 'recent-work', 'returned']);
 
     first.unmount();
     asked.length = 0;
@@ -327,6 +451,7 @@ describe('the home page', () => {
     );
     expect(await screen.findByText('Missing witness')).toBeInTheDocument();
     expect(screen.queryByText('26-000001')).toBeNull();
-    expect(asked.sort()).toEqual(['awaiting', 'returned']);
+    await screen.findByRole('heading', { name: 'My recent work' });
+    expect(asked.sort()).toEqual(['awaiting', 'recent-work', 'returned']);
   });
 });

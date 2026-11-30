@@ -37,6 +37,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the agency's modules
 - the record prints and list exports
 - NIBRS
+- the signed-in user's own work (`/me/recent-work`, the React home page)
 
 ## Adding an endpoint: the checklist
 

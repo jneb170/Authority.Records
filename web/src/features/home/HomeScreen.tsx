@@ -1,9 +1,11 @@
 // The home page, over the routes /api/v1 already has (Documents/specs/web-home.md).
 // The welcome line, a tile for each record area the user can read with its list and its new-record form, the report
-// review queues, and for case.read the work waiting for this user (the case queue counts, each a link to its list, a zero
+// review queues, "My recent work" (the user's own drafts and recently changed records, MyRecentWork.tsx, from
+// GET /me/recent-work), and for case.read the work waiting for this user (the case queue counts, each a link to its list, a zero
 // left out; no task rows: the my-tasks route is audited as a list of up to 500 cases). The classic home's agency-wide
 // counts, recent activity feed and activity map are dropped from this page by decision (Documents/specs/web-home.md): home shows the work waiting for the person signed
-// in, and agency counts and the map belong on a future analytics page. Nothing here is counted from the record lists:
+// in, and agency counts and the map belong on a future analytics page. The agency feed's place is taken by the user's
+// own recent work, which never falls back to colleagues' records. Nothing here is counted from the record lists:
 // a list read is audited as a list and names the records on its page, which the user never saw. A record type the user
 // cannot read, its module switched off or its read permission missing, is not shown at all (layout/areas.ts).
 import { useEffect, type ReactNode } from 'react';
@@ -20,6 +22,7 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { caseCountsQuery } from '../cases/api';
 import { workWaiting } from './workWaiting';
 import { awaitingReviewQuery, returnedToMeQuery, type ReviewQueueItem } from './api';
+import { MyRecentWork } from './MyRecentWork';
 import styles from './home.module.css';
 
 /** Today in the agency's zone, as the classic page's header: "Friday, November 27, 2026". */
@@ -49,6 +52,14 @@ export function HomeScreen() {
   }, []);
 
   const today = settings ? todayIn(settings.timeZoneId) : '';
+  // "My recent work" lists incidents, arrests, citations and names, each only for its read permission; with none of
+  // them there is nothing it could list, so it is neither shown nor asked for.
+  const readsRecords = [
+    Permissions.incidentRead,
+    Permissions.arrestRead,
+    Permissions.citationRead,
+    Permissions.nameRead,
+  ].some(can);
   const name = user.displayName || user.email || 'Officer';
   return (
     <>
@@ -69,6 +80,7 @@ export function HomeScreen() {
       {can(Permissions.incidentRead) && (
         <ReviewQueues user={user} timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
       )}
+      {readsRecords && <MyRecentWork timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />}
       {can(Permissions.caseRead) && <WorkWaiting supervisor={can(Permissions.caseSupervise)} />}
     </>
   );
