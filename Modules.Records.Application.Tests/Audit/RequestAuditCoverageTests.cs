@@ -114,11 +114,13 @@ public sealed partial class RequestAuditCoverageTests
     [Fact]
     public void The_report_rule_refuses_a_report_that_cannot_say_what_it_ran_or_that_names_records()
     {
-        Assert.Null(ReportProblem(typeof(SampleReport)));
-        Assert.Contains("IAuditReportSummary", ReportProblem(typeof(SampleReportWithoutSummary)));
-        Assert.Contains("names no record", ReportProblem(typeof(SampleReportNamingARecord)));
-        Assert.Contains("names no record", ReportProblem(typeof(SampleReportNamingRecords)));
-        Assert.Contains("names no record", ReportProblem(typeof(SampleReportListingRecords)));
+        Assert.Null(ReportProblem(typeof(SampleReportQuery)));
+        Assert.Null(ReportProblem(typeof(SamplePrepareReportCommand)));
+        Assert.Contains("IAuditReportSummary", ReportProblem(typeof(SampleReportWithoutSummaryQuery)));
+        Assert.Contains("names no record", ReportProblem(typeof(SampleReportNamingARecordQuery)));
+        Assert.Contains("names no record", ReportProblem(typeof(SampleReportNamingRecordsQuery)));
+        Assert.Contains("names no record", ReportProblem(typeof(SampleReportListingRecordsQuery)));
+        Assert.Contains("reads or writes", ReportProblem(typeof(SampleReportWithoutDirection)));
     }
 
     /// <summary>Why a <see cref="AuditKind.Report"/> request breaks D30, or null when it does not (or is another kind).</summary>
@@ -131,6 +133,12 @@ public sealed partial class RequestAuditCoverageTests
         if (audited.Subject is not null || audited.SubjectKey is not null || typeof(IAuditSubjectSource).IsAssignableFrom(request))
             return $"{request.Name} is a Report, which names no record (D30): drop Subject, SubjectKey and IAuditSubjectSource. " +
                    "A request that shows records is a List.";
+
+        // A run is a read, refused when its row cannot be written; a command audited as a Report has saved its change by
+        // then. Which one it is comes from its namespace or name, as for Admin.
+        if (!AuditRequestRule.HasDirection(request))
+            return $"{request.Name} is a Report, but neither its namespace (exactly one of Queries and Commands) nor, outside " +
+                   "both, its name (ending in Query or Command) says whether it reads or writes.";
 
         var response = ResponseType(request);
         var t = response is null ? null : Nullable.GetUnderlyingType(response) ?? response;
@@ -368,7 +376,7 @@ public sealed partial class RequestAuditCoverageTests
 
 public sealed record SampleReportResult(int Counted) : IAuditReportSummary
 {
-    public AuditReportSummary GetAuditReportSummary() => new("sample", null, 1, ReportAudience.Internal, DateTime.UtcNow, Counted, 1, 0);
+    public AuditReportSummary GetAuditReportSummary() => new("sample", null, 1, ReportAudience.Internal, null, null, DateTime.UtcNow, Counted, 1, 0);
 }
 
 public sealed record SampleCountedRecord(Guid Id) : IAuditSubject
@@ -378,23 +386,29 @@ public sealed record SampleCountedRecord(Guid Id) : IAuditSubject
 
 public sealed record SampleReportRows(IReadOnlyList<SampleCountedRecord> Items) : IAuditReportSummary
 {
-    public AuditReportSummary GetAuditReportSummary() => new("sample", null, 1, ReportAudience.Internal, DateTime.UtcNow, Items.Count, 1, 0);
+    public AuditReportSummary GetAuditReportSummary() => new("sample", null, 1, ReportAudience.Internal, null, null, DateTime.UtcNow, Items.Count, 1, 0);
 }
 
 [Audited(AuditKind.Report)]
-public sealed record SampleReport([property: AuditKeep] string Key) : IRequest<SampleReportResult>;
+public sealed record SampleReportQuery([property: AuditKeep] string Key) : IRequest<SampleReportResult>;
 
 [Audited(AuditKind.Report)]
-public sealed record SampleReportWithoutSummary([property: AuditKeep] string Key) : IRequest<int>;
+public sealed record SamplePrepareReportCommand([property: AuditKeep] string Key) : IRequest<SampleReportResult>;
+
+[Audited(AuditKind.Report)]
+public sealed record SampleReportWithoutDirection([property: AuditKeep] string Key) : IRequest<SampleReportResult>;
+
+[Audited(AuditKind.Report)]
+public sealed record SampleReportWithoutSummaryQuery([property: AuditKeep] string Key) : IRequest<int>;
 
 [Audited(AuditKind.Report, Subject = AuditSubjects.Incident, SubjectKey = nameof(RecordNumber))]
-public sealed record SampleReportNamingARecord(long RecordNumber) : IRequest<SampleReportResult>;
+public sealed record SampleReportNamingARecordQuery(long RecordNumber) : IRequest<SampleReportResult>;
 
 [Audited(AuditKind.Report)]
-public sealed record SampleReportNamingRecords(Guid Id) : IRequest<SampleReportResult>, IAuditSubjectSource
+public sealed record SampleReportNamingRecordsQuery(Guid Id) : IRequest<SampleReportResult>, IAuditSubjectSource
 {
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, Id)];
 }
 
 [Audited(AuditKind.Report)]
-public sealed record SampleReportListingRecords([property: AuditKeep] string Key) : IRequest<SampleReportRows>;
+public sealed record SampleReportListingRecordsQuery([property: AuditKeep] string Key) : IRequest<SampleReportRows>;

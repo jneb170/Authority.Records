@@ -120,9 +120,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         var entry = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null, report: report);
 
         // A Blazor page load runs its views and lists in prerender and again in the circuit: the second is coalesced
-        // (D18), and a report the same way (1.21, D30). A search, an export, an administrative read and an audit read are
-        // acts of the user's, each recorded.
-        var coalesceKey = rule.Kind is AuditKind.View or AuditKind.List or AuditKind.Report && !confirmsOutputs
+        // (D18), and a report's run the same way (1.21, D30). A search, an export, an administrative read, an audit read
+        // and a command (a public output prepared as a Report, D40) are acts of the user's, each recorded.
+        var coalesceKey = (rule.Kind is AuditKind.View or AuditKind.List || (rule.Kind == AuditKind.Report && rule.IsQuery)) && !confirmsOutputs
             ? CoalesceKey(entry, ComparableCriteria(rule, request), ReportShown(report))
             : null;
         if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))
@@ -390,11 +390,13 @@ public sealed class AuditBehavior<TRequest, TResponse>(
 
     /// <summary>
     /// What a report showed, for telling two runs apart when coalescing: everything in its summary but the as-of time,
-    /// which differs on every run. Two runs with the same parameters that counted different figures are two rows.
+    /// which differs on every run. Two runs with the same parameters that counted different figures, or covered another
+    /// period (a relative period on either side of midnight), are two rows.
     /// </summary>
     private static string ReportShown(AuditReportSummary? report) =>
         report is null ? string.Empty
-        : $"{report.DefinitionKey}|{report.SavedReportId}|{report.DefinitionVersion}|{report.Audience}|{report.RecordsCounted}|{report.Cells}|{report.CellsSuppressed}";
+        : $"{report.DefinitionKey}|{report.SavedReportId}|{report.DefinitionVersion}|{report.Audience}|{report.From:O}|{report.To:O}|" +
+          $"{report.RecordsCounted}|{report.Cells}|{report.CellsSuppressed}";
 
     private IReadOnlyList<AuditSubject> SafeRequestSubjects(AuditRequestRule rule, TRequest request)
     {

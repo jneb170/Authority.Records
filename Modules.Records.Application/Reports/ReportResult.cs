@@ -40,6 +40,8 @@ public sealed record ReportResult : IAuditReportSummary
             Metadata.SavedReportId,
             Metadata.DefinitionVersion,
             Metadata.Audience,
+            Metadata.From,
+            Metadata.To,
             Metadata.AsOfUtc,
             Metadata.RecordsCounted,
             cells.Count,

@@ -138,7 +138,20 @@ public static class ReportSettingValues
         return known.Count == asked.Count ? known : null;
     }
 
-    public static IReadOnlyList<string> ExtraSensitiveOffenses(string? value) => TryParseExtraSensitiveOffenses(value) ?? [];
+    /// <summary>
+    /// The codes a stored list adds that are still codes an agency may add, in code order. A code no longer accepted (one a
+    /// later version made always sensitive, or no longer lists) is left out and the others kept: the setting may only make
+    /// public outputs stricter, so one stale code must not drop the rest.
+    /// </summary>
+    public static IReadOnlyList<string> ExtraSensitiveOffenses(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return [];
+        var asked = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(c => c.ToUpperInvariant())
+            .ToHashSet(StringComparer.Ordinal);
+        return ExtraSensitiveOffenseChoices.Select(o => o.Code).Where(asked.Contains).ToList();
+    }
 
     public static string CanonicalExtraSensitiveOffenses(string value) =>
         TryParseExtraSensitiveOffenses(value) is { } codes ? (codes.Count == 0 ? None : string.Join(",", codes)) : value.Trim();

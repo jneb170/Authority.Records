@@ -49,7 +49,7 @@ public sealed class PermissionCatalogTests
         // definition that holds no record (D25), and a public output is a disclosure logged as one (D40).
         static bool ChangesNothing(string p) => p.EndsWith(".read", StringComparison.Ordinal)
             || p.StartsWith("restricted.", StringComparison.Ordinal)
-            || p.StartsWith("reports.", StringComparison.Ordinal)
+            || p is Permissions.ReportsRun or Permissions.ReportsBuild or Permissions.ReportsOfficer or Permissions.ReportsPublic
             || p is Permissions.RecordsPrint or Permissions.RecordsExport;
         Assert.All(RolePermissions.For(RoleNames.Analyst), p => Assert.True(ChangesNothing(p), p));
         Assert.All(RolePermissions.For(RoleNames.Command), p => Assert.True(ChangesNothing(p), p));

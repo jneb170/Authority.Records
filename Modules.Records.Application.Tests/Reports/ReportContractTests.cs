@@ -119,7 +119,7 @@ public sealed class ReportContractTests
         };
         Assert.True(Validator.Validate(largest).IsValid);
 
-        var json = AuditCriteria.Serialize(new SampleStandardRun(new string('k', 64), largest), new NoAuditIdentifierTokenizer());
+        var json = AuditCriteria.Serialize(new SampleStandardRunQuery(new string('k', 64), largest), new NoAuditIdentifierTokenizer());
 
         using var criteria = JsonDocument.Parse(json);
         Assert.False(criteria.RootElement.TryGetProperty("Truncated", out _), json);
@@ -138,12 +138,12 @@ public sealed class ReportContractTests
         // No request takes the parameters yet (1.21 PR 4 adds them), so the coverage theories cannot reach them: these are
         // the rules each Report request will be held to.
         var coverage = new RequestAuditCoverageTests();
-        coverage.Every_request_declares_how_it_is_audited(typeof(SampleStandardRun));
-        coverage.Reports_say_what_they_ran_and_name_no_record(typeof(SampleStandardRun));
-        coverage.Identifiers_and_secrets_never_reach_the_audit_trail(typeof(SampleStandardRun));
-        coverage.Typed_search_text_is_masked_as_free_text(typeof(SampleStandardRun));
-        coverage.Every_text_of_a_search_is_masked_or_kept_on_purpose(typeof(SampleStandardRun));
-        coverage.No_identifier_reaches_the_criteria_at_any_depth_in_any_assembly(typeof(SampleStandardRun));
+        coverage.Every_request_declares_how_it_is_audited(typeof(SampleStandardRunQuery));
+        coverage.Reports_say_what_they_ran_and_name_no_record(typeof(SampleStandardRunQuery));
+        coverage.Identifiers_and_secrets_never_reach_the_audit_trail(typeof(SampleStandardRunQuery));
+        coverage.Typed_search_text_is_masked_as_free_text(typeof(SampleStandardRunQuery));
+        coverage.Every_text_of_a_search_is_masked_or_kept_on_purpose(typeof(SampleStandardRunQuery));
+        coverage.No_identifier_reaches_the_criteria_at_any_depth_in_any_assembly(typeof(SampleStandardRunQuery));
     }
 
     // --- The result ----------------------------------------------------------------------------------------------
@@ -176,7 +176,8 @@ public sealed class ReportContractTests
         };
 
         Assert.Equal(
-            new AuditReportSummary("offenses-by-period-and-area", null, 2, ReportAudience.Public, asOf, 57, Cells: 6, CellsSuppressed: 2),
+            new AuditReportSummary("offenses-by-period-and-area", null, 2, ReportAudience.Public, new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31),
+                asOf, 57, Cells: 6, CellsSuppressed: 2),
             result.GetAuditReportSummary());
     }
 
@@ -233,4 +234,4 @@ public sealed class ReportContractTests
 
 /// <summary>A standard report's run as 1.21 PR 4 will shape it: the report's key and the shared parameters.</summary>
 [Audited(AuditKind.Report)]
-public sealed record SampleStandardRun([property: AuditKeep] string Key, ReportParameters Parameters) : IRequest<ReportResult>;
+public sealed record SampleStandardRunQuery([property: AuditKeep] string Key, ReportParameters Parameters) : IRequest<ReportResult>;

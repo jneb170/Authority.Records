@@ -109,6 +109,18 @@ public sealed class ReportSettingsTests
             settings.SensitiveOffenses.Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public void A_stored_code_no_longer_accepted_is_left_out_and_the_others_kept()
+    {
+        // The setting may only make public outputs stricter: one stale code (made always sensitive by a later version,
+        // or no longer listed) must not drop the others the agency added.
+        var definition = SettingsCatalog.Get(ConfigurationKeys.PublicSensitiveOffensesExtra);
+        Assert.NotNull(definition.Validate("13B,11A,90Z"));
+        Assert.Equal("13B", definition.Resolve("13B,11A,90Z", StateProfile.Texas));
+        Assert.Equal(["13B"], ReportSettingValues.ExtraSensitiveOffenses("13B,11A,90Z"));
+        Assert.Equal(ReportSettingValues.None, definition.Resolve("90Z", StateProfile.Texas));
+    }
+
     [Theory]
     [InlineData("4", false)]
     [InlineData("5", true)]

@@ -34,6 +34,8 @@ public enum ReportAudience
 /// <param name="SavedReportId">The saved report that ran; null for any other.</param>
 /// <param name="DefinitionVersion">The built-in definition's version, or the saved report's version, at the run.</param>
 /// <param name="Audience">Who the figures are for.</param>
+/// <param name="From">The first day of the period as applied (a relative period resolved), an agency-local date; null for none.</param>
+/// <param name="To">The last day of the period as applied, included.</param>
 /// <param name="AsOfUtc">The moment the figures are as of.</param>
 /// <param name="RecordsCounted">How many records the figures count: the row's <c>ResultCount</c>.</param>
 /// <param name="Cells">How many cells the result shows, totals included.</param>
@@ -43,6 +45,8 @@ public sealed record AuditReportSummary(
     Guid? SavedReportId,
     int? DefinitionVersion,
     ReportAudience Audience,
+    DateOnly? From,
+    DateOnly? To,
     DateTime AsOfUtc,
     int RecordsCounted,
     int Cells,

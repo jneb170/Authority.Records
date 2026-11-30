@@ -1226,6 +1226,11 @@ public static class SettingsCatalog
                 ? $"PublicSensitiveOffensesExtra must be \"{ReportSettingValues.None}\" or a comma-separated list of NIBRS Group A offense codes. " +
                   $"{string.Join(", ", ReportSettingValues.FixedSensitiveOffenses)} are always treated as sensitive, so they are not listed."
                 : null,
+            // ReportSettingValues.ExtraSensitiveOffenses: a stored code no longer accepted is left out and the others kept.
+            ResolveWith = (stored, _state) =>
+                stored is null ? ReportSettingValues.None
+                : ReportSettingValues.ExtraSensitiveOffenses(stored) is { Count: > 0 } codes ? string.Join(",", codes)
+                : ReportSettingValues.None,
         },
         new()
         {
