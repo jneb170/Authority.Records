@@ -60,7 +60,7 @@ const answer: Charge[] = [
     levelLabel: 'Class C misdemeanor',
     statuteCode: 'X',
     statuteCitation: 'CLASS C',
-    statuteLabel: 'X CLASS C',
+    statuteLabel: 'no statute',
     dpsOffenseCode: '23999999',
     nibrsLabel: 'agency decision (LAD)',
     citesStatute: false,

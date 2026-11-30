@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Charges;
 /// <para>
 /// One rule for every use: a citation prints and counts a charge's statute by it (<c>CitationChargeStatutes</c>), and
 /// pickers list the rows that cite none after the others and say "no statute" on them (<c>SearchChargesHandler</c>,
-/// <c>ChargeDto.CitesStatute</c>). Such rows stay valid choices.
+/// <c>ChargeDto.CitesStatute</c>), and a record's charge list and prints say it for a generic code (<c>ChargeLabels.Statute</c>). Such rows stay valid choices.
 /// </para>
 /// </summary>
 internal static class ChargeStatutes

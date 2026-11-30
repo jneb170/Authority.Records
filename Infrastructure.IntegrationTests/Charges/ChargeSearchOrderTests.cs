@@ -81,6 +81,7 @@ public sealed class ChargeSearchOrderTests : IDisposable
         // The row keeps its DPS code and statute as published; only its place in the list and its label change.
         var generic = found.Single(c => c.DpsOffenseCode == "23999999");
         Assert.Equal("no statute", generic.StatuteLabel);
+        Assert.Equal(("X", "CLASS C"), (generic.StatuteCode, generic.StatuteCitation));
     }
 
     /// <summary>
