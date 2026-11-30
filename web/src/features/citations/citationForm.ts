@@ -25,6 +25,10 @@ export const issueDateChoices = [
 /** SaveCitationPageCommandValidator.CitationNumMaxLength and the description's MaximumLength(500). */
 export const citationNumMaxLength = 50;
 export const descriptionMaxLength = 500;
+/** CitationCorrectionRules.MaxReasonLength, as the server checks it: trimmed (CitationCorrectionReasonRule). */
+export const correctionReasonMaxLength = 500;
+/** CitationCorrectionReasonRule.RequiredMessage. */
+export const correctionReasonRequiredMessage = 'Say why you are correcting this issued citation.';
 
 const max = (n: number, what: string) => z.string().max(n, `${what} must not exceed ${n} characters.`);
 
@@ -86,8 +90,13 @@ export interface EditContext extends TimeCheck {
   courtRequired: boolean;
   /** The citation as loaded: its time of day is unknown (the field starts empty). */
   timeUnknown: boolean;
-  /** Issued: its number cannot be cleared ("An issued citation keeps its citation number."). */
+  /** Issued: its number cannot be cleared ("An issued citation keeps its citation number."), and a save is a correction. */
   isIssued: boolean;
+  /**
+   * The agency requires a reason for a correction (`citationCorrectionReasonRequired`, the CitationCorrectionReason
+   * setting): the save of an issued citation is refused without one (CitationCorrectionReasonRule).
+   */
+  reasonRequired: boolean;
   /**
    * The time and choice as loaded (citationValues). Left as they are, they go back unchanged and the server keeps the
    * citation's own time and zone, so they are not checked again (as the server does not: EntryTimeValidation).
@@ -105,11 +114,21 @@ export const citationFormSchema = (ctx: EditContext) =>
       // Picklist and location ids; '' is "none".
       courtId: z.string(),
       locationId: z.string(),
+      // Why an issued citation is corrected; never read back (each correction is its own entry in the history).
+      correctionReason: z.string(),
     })
     .superRefine((v, issues) => {
-      const add = (path: 'citationNum' | 'issueDate' | 'issueDateChoice' | 'courtId', message: string) =>
-        issues.addIssue({ code: 'custom', path: [path], message });
+      const add = (
+        path: 'citationNum' | 'issueDate' | 'issueDateChoice' | 'courtId' | 'correctionReason',
+        message: string,
+      ) => issues.addIssue({ code: 'custom', path: [path], message });
       if (ctx.isIssued && !v.citationNum.trim()) add('citationNum', 'An issued citation keeps its citation number.');
+      if (ctx.isIssued) {
+        const reason = v.correctionReason.trim();
+        if (ctx.reasonRequired && !reason) add('correctionReason', correctionReasonRequiredMessage);
+        if (reason.length > correctionReasonMaxLength)
+          add('correctionReason', `The reason can't be longer than ${correctionReasonMaxLength} characters.`);
+      }
       if (ctx.courtRequired && !v.courtId) add('courtId', 'Court is required.');
       const untouched =
         ctx.loaded !== undefined &&
@@ -131,6 +150,7 @@ export const citationLabels: Record<keyof CitationFormValues, string> = {
   issueDateChoice: 'Which time',
   courtId: 'Court',
   locationId: 'Location',
+  correctionReason: 'Reason for the correction',
 };
 
 /** The validators' property names, lower-cased last segment → the form's fields. */
@@ -141,6 +161,7 @@ export const citationServerFields: Record<string, keyof CitationFormValues> = {
   issuedatechoice: 'issueDateChoice',
   courtid: 'courtId',
   locationid: 'locationId',
+  correctionreason: 'correctionReason',
 };
 
 /** The form's values for a stored citation. */
@@ -153,6 +174,8 @@ export function citationValues(c: Citation, zone: string): CitationFormValues {
     issueDateChoice: storedChoice(c, zone),
     courtId: c.courtId ?? '',
     locationId: c.locationId ?? '',
+    // Each correction gives its own reason: a read never fills it.
+    correctionReason: '',
   };
 }
 
@@ -191,6 +214,8 @@ const calendar = (value: string | null | undefined) => wallClockParts(value)?.da
  *   its time and zone. Changed, the wall time in the agency's zone with `entryTimeZoneId` and, in a repeated hour, the
  *   choice, and the time known.
  * - No incident or charge changes (spec, PR 5).
+ * - The correction's reason, trimmed, only for a citation the newest read says is issued (the server ignores it on one
+ *   not yet issued).
  */
 export function toUpdateCitationRequest(
   values: CitationFormValues,
@@ -294,6 +319,7 @@ export function toUpdateCitationRequest(
     incidentIdsToRemove: [],
     chargeIdsToAdd: [],
     chargeIdsToRemove: [],
+    correctionReason: latest.isIssued && values.correctionReason.trim() ? values.correctionReason.trim() : null,
   } satisfies Required<UpdateCitationRequest>;
 }
 

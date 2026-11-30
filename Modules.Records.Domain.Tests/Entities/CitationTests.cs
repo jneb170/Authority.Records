@@ -151,6 +151,72 @@ public sealed class CitationTests
         Assert.False(evt.DemandedEarlierHearing);
     }
 
+    // ---- Corrections after issue (the owner's decision of 30 November 2026) ----
+
+    [Fact]
+    public void RecordCorrection_OnAnIssuedCitation_KeepsWhoWhenAndTheTrimmedReason_AndRaisesItsEvent()
+    {
+        var citation = CreateCitation();
+        var context = new UserModificationContext(TestUserId);
+        citation.IssueComplete(context);
+        citation.ClearDomainEvents();
+
+        var correction = citation.RecordCorrection(context, "  Court date misread  ");
+
+        Assert.Same(correction, Assert.Single(citation.Corrections));
+        Assert.Equal("Court date misread", correction.Reason);
+        Assert.Equal(TestUserId, correction.UserId);
+        Assert.Equal(citation.Id, correction.CitationId);
+        Assert.True(correction.CorrectedAtUtc > DateTime.UtcNow.AddMinutes(-1));
+        var raised = Assert.Single(citation.DomainEvents.OfType<CitationCorrectedDomainEvent>());
+        Assert.Equal((citation.Id, correction.Id, TestUserId, "Court date misread"),
+            (raised.CitationId, raised.CorrectionId, raised.UserId, raised.Reason));
+    }
+
+    [Fact]
+    public void RecordCorrection_WithABlankReason_KeepsNone()
+    {
+        var citation = CreateCitation();
+        var context = new UserModificationContext(TestUserId);
+        citation.IssueComplete(context);
+
+        Assert.Null(citation.RecordCorrection(context, "   ").Reason);
+        Assert.Null(citation.RecordCorrection(context, null).Reason);
+        Assert.Equal(2, citation.Corrections.Count);
+    }
+
+    [Fact]
+    public void RecordCorrection_IsRefused_BeforeIssue_AndForAReasonTooLong()
+    {
+        var citation = CreateCitation();
+        var context = new UserModificationContext(TestUserId);
+
+        Assert.Equal("citation.correction.not-issued",
+            Assert.Throws<Modules.Records.Domain.Common.Exceptions.DomainException>(() => citation.RecordCorrection(context, "Typo")).Code);
+
+        citation.IssueComplete(context);
+        Assert.Equal("citation.correction.reason-too-long",
+            Assert.Throws<Modules.Records.Domain.Common.Exceptions.DomainException>(() =>
+                citation.RecordCorrection(context, new string('r', CitationCorrectionRules.MaxReasonLength + 1))).Code);
+        // Trimmed first, as the validator counts it.
+        citation.RecordCorrection(context, $" {new string('r', CitationCorrectionRules.MaxReasonLength)} ");
+        Assert.Single(citation.Corrections);
+    }
+
+    [Fact]
+    public void UpdateDetails_SaysWhetherAnythingTheCitationSaysChanged()
+    {
+        var citation = CreateCitation();
+        var context = new UserModificationContext(TestUserId);
+
+        Assert.False(citation.UpdateDetails(citation.Description, citation.IssueDate, citation.CourtId, citation.CitationNum, citation.DefendantNameId, context));
+        Assert.True(citation.UpdateDetails("Speeding, 45 in a 30", citation.IssueDate, citation.CourtId, citation.CitationNum, citation.DefendantNameId, context));
+        Assert.True(citation.UpdateDetails(citation.Description, citation.IssueDate, Guid.NewGuid(), citation.CitationNum, citation.DefendantNameId, context));
+        Assert.True(citation.UpdateDetails(citation.Description, citation.IssueDate, citation.CourtId, "CT-101", citation.DefendantNameId, context));
+        Assert.True(citation.UpdateDetails(citation.Description, citation.IssueDate.AddHours(-1), citation.CourtId, citation.CitationNum, citation.DefendantNameId, context));
+        Assert.True(citation.UpdateDetails(citation.Description, citation.IssueDate, citation.CourtId, citation.CitationNum, Guid.NewGuid(), context));
+    }
+
     private static Citation CreateCitation() =>
         new(TestJurisdictionId, TestAgencyId, "Speeding", DateTime.UtcNow.AddDays(-1), "CT-100");
 }

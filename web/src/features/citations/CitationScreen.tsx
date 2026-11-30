@@ -27,6 +27,7 @@ import {
   addCitationNarrative,
   citationByNumberQuery,
   citationChargesQuery,
+  citationCorrectionsQuery,
   citationIncidentsQuery,
   citationNarrativesQuery,
   citationQuery,
@@ -413,6 +414,8 @@ function CitationRecord({
             )}
           </Form>
 
+          {/* A citation not yet issued is edited, not corrected, so it has none. */}
+          {citation.isIssued && <CorrectionsSection citationId={citation.id} when={when} userId={user.userId} />}
           {canReadCharges && <ChargesSection citationId={citation.id} when={when} />}
           {canReadIncidents && <IncidentsSection citationId={citation.id} when={when} />}
           {canReadRecords && (
@@ -604,6 +607,36 @@ function ChargesSection({ citationId, when }: { citationId: string; when: When }
                 ]
                   .filter(Boolean)
                   .join(' · ')}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * The changes saved to the issued citation (GET /citations/{id}/corrections), newest first, with who made each and why:
+ * the history an issued citation keeps because a change to it does not change the defendant's copy.
+ */
+function CorrectionsSection({ citationId, when, userId }: { citationId: string; when: When; userId: string }) {
+  const { data, error } = useQuery(citationCorrectionsQuery(citationId));
+  return (
+    <Card id="citation-corrections" title="Corrections after issue">
+      {error ? (
+        <ProblemMessage error={error} action="Could not load the corrections" />
+      ) : !data ? (
+        <p aria-busy="true">Loading the corrections…</p>
+      ) : data.length === 0 ? (
+        <p className={styles.muted}>Not changed since it was issued.</p>
+      ) : (
+        <ul className={styles.rows}>
+          {data.map((c) => (
+            <li key={c.correctionId}>
+              <span className={styles.rowTitle}>{c.reason ?? 'No reason given'}</span>
+              <span className={styles.rowMeta}>
+                {when(c.correctedAtUtc)} by {c.userId === userId ? 'you' : (c.userName ?? 'another user')}
               </span>
             </li>
           ))}

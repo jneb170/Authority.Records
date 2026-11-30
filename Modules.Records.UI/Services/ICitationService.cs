@@ -33,7 +33,7 @@ public interface ICitationService
     Task<CitationChargeStatuteDto?> GetChargeStatuteAsync(Guid id);
     /// <summary>The legal notices the active agency's printed citation carries (none outside Texas).</summary>
     Task<Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.CitationPrintNoticesDto> GetPrintNoticesAsync();
-    Task UpdateDetailsAsync(Guid id, Guid? defendantNameId, string description, DateTime issueDate, Guid? courtId = null, string citationNum = "", Guid? locationId = null, NameSnapshotInput? atTimeOfName = null, CitationOfficerProfileInput? officerProfile = null, CitationTexasDetailsInput? texasDetails = null, CitationVehicleInput? vehicle = null);
+    Task UpdateDetailsAsync(Guid id, Guid? defendantNameId, string description, DateTime issueDate, Guid? courtId = null, string citationNum = "", Guid? locationId = null, NameSnapshotInput? atTimeOfName = null, CitationOfficerProfileInput? officerProfile = null, CitationTexasDetailsInput? texasDetails = null, CitationVehicleInput? vehicle = null, string? correctionReason = null);
     Task SavePageAsync(
         Guid id,
         Guid? defendantNameId,
@@ -55,7 +55,11 @@ public interface ICitationService
         string? entryTimeZoneId = null,
         AmbiguousTimeChoice? issueDateChoice = null,
         // 1.25 slice C: the version the page loaded the record with; a save over a newer one is refused.
-        Guid? expectedVersion = null);
+        Guid? expectedVersion = null,
+        // Why an issued citation is being changed; required while the agency's CitationCorrectionReason setting says so.
+        string? correctionReason = null);
+    /// <summary>The changes saved to the citation after it was issued, newest first; null when it cannot be seen.</summary>
+    Task<IReadOnlyList<Modules.Records.Application.Citations.Queries.GetCitationCorrections.CitationCorrectionDto>?> GetCorrectionsAsync(Guid id);
     Task AcquireLockAsync(Guid id);
     Task RenewLockAsync(Guid id);
     Task ReleaseLockAsync(Guid id);

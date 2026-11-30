@@ -93,6 +93,9 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
+
+        // A change to an issued citation says why, unless the agency's setting makes the reason optional.
+        CitationCorrectionReasonRule.Apply(this, x => x.CorrectionReason, x => x.CitationId, dbFactory);
     }
 
     /// <summary>Whether the citation has been issued.</summary>

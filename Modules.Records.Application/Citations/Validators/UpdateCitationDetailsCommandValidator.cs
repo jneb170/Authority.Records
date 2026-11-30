@@ -33,5 +33,8 @@ public sealed class UpdateCitationDetailsCommandValidator : AbstractValidator<Up
         RuleFor(x => x.EntryTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
+
+        // As the full save: a change to an issued citation says why, unless the agency's setting makes it optional.
+        CitationCorrectionReasonRule.Apply(this, x => x.CorrectionReason, x => x.CitationId, dbFactory);
     }
 }

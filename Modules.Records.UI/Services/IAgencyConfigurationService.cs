@@ -8,6 +8,12 @@ public interface IAgencyConfigurationService
 {
     Task<IReadOnlyList<AgencyConfigurationDto>> GetAllAsync();
     Task<AgencyConfigurationDto?> GetAsync(string key);
+
+    /// <summary>
+    /// The settings a client behaves by, each resolved through <c>AgencySettings</c> as the settings catalog reads it
+    /// (the same values <c>GET /api/v1/agency/settings</c> gives the React screens).
+    /// </summary>
+    Task<Modules.Records.Application.Configurations.Queries.GetClientSettings.ClientSettingsDto> GetClientSettingsAsync();
     Task SetAsync(string key, string value);
     Task DeleteAsync(string key);
 

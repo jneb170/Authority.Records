@@ -47,6 +47,18 @@ namespace Shared.Infrastructure.Persistence.Configurations
 
             builder.Property(x => x.Status)
                    .HasConversion<int>();
+
+            // Corrections after issue (the owner's decision of 30 November 2026): who changed the issued citation, when and why.
+            builder.OwnsMany(x => x.Corrections, c =>
+            {
+                c.ToTable("CitationCorrections");
+                c.WithOwner().HasForeignKey(x => x.CitationId);
+                c.HasKey(x => x.Id);
+                c.Property(x => x.Id).ValueGeneratedNever();
+                c.HasIndex(x => new { x.CitationId, x.CorrectedAtUtc });
+                c.Property(x => x.Reason).HasMaxLength(CitationCorrectionRules.MaxReasonLength).IsRequired(false);
+            });
+            builder.Navigation(x => x.Corrections).HasField("_corrections").UsePropertyAccessMode(PropertyAccessMode.Field);
         }
     }
 }

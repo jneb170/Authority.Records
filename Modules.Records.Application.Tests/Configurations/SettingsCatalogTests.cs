@@ -128,6 +128,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
     [InlineData(ConfigurationKeys.ReportAmendmentMode)]
+    [InlineData(ConfigurationKeys.CitationCorrectionReason)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -147,6 +148,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
             ConfigurationKeys.ReportAmendmentMode => ReportAmendmentModes.All,
+            ConfigurationKeys.CitationCorrectionReason => CitationCorrectionReasonModes.All,
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -225,6 +227,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.TimeZoneId, null }, { ConfigurationKeys.TimeZoneId, "America/Denver" }, { ConfigurationKeys.TimeZoneId, "Mountain Standard Time" }, { ConfigurationKeys.TimeZoneId, "Mars/Olympus" },
         { ConfigurationKeys.IncidentDuplicateWindowMinutes, null }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "090" }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "2000" },
         { ConfigurationKeys.CitationFineAlternativesNotice, null }, { ConfigurationKeys.CitationFineAlternativesNotice, " Ask the court about payment plans. " }, { ConfigurationKeys.CitationFineAlternativesNotice, "  " },
+        { ConfigurationKeys.CitationCorrectionReason, null }, { ConfigurationKeys.CitationCorrectionReason, " Optional " }, { ConfigurationKeys.CitationCorrectionReason, "optional" }, { ConfigurationKeys.CitationCorrectionReason, "Never" },
         { FilingCustodyDays, null }, { FilingCustodyDays, "5" }, { FilingCustodyDays, "45" },
         { ConfigurationKeys.PrintHeaderText, null }, { ConfigurationKeys.PrintHeaderText, " City of Example PD " }, { ConfigurationKeys.PrintHeaderText, " " }, { ConfigurationKeys.PrintHeaderText, new string('H', 121) },
         { ConfigurationKeys.PrintMarking, null }, { ConfigurationKeys.PrintMarking, "" }, { ConfigurationKeys.PrintMarking, " Law enforcement only. " }, { ConfigurationKeys.PrintMarking, new string('M', 201) },
@@ -384,6 +387,8 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).NibrsMode;
             case ConfigurationKeys.ReportAmendmentMode:
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).AmendmentMode;
+            case ConfigurationKeys.CitationCorrectionReason:
+                return await Modules.Records.Application.Citations.CitationCorrectionReasonRule.ReadModeAsync(db, agencyId, ct);
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();
             case ConfigurationKeys.AgencyOri: return (await AgencyNibrsSettings.GetAsync(db, agencyId, ct)).Ori;
             case ConfigurationKeys.NibrsArrestTypeMap:
