@@ -140,6 +140,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
 
+    /// <inheritdoc />
+    public IQueryable<UserRecordChange> UserRecordChanges => Set<UserRecordChange>();
+
     // Never AsNoTracking here: these sets are read inside other queries' WHERE, and EF Core applies AsNoTracking found
     // anywhere in a query to the whole query, so a command's tracked record would stop being saved.
 
@@ -367,6 +370,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
+        // Roadmap 2.2: note the records this save changes as the saving user's, for their "My recent work", in this save.
+        await UserRecordChangeRecorder.ApplyAsync(this, TryGetCurrentUserId(), TryGetActorAgencyId(), cancellationToken);
         Guid? tenantId = null;
         // The outbox rows of this save's events and notices, in the order they are dispatched below.
         var outboxMessages = new List<OutboxMessage>();
@@ -1183,6 +1188,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<IncidentContributor>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // The records each user changed (roadmap 2.2): not an AggregateRoot either, so the same filters by hand. A row's
+        // agency is the one the user was working in.
+        modelBuilder.Entity<UserRecordChange>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<UserRecordChange>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // Property items are a shared index, but an item that cannot be told apart from others like

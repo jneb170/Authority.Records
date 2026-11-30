@@ -34,11 +34,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             {
                 entry.Entity.SetCreatedAudit(userId, now);
             }
-            // Opening an amendment with the lock (1.1 PR 3) is taking the lock, not an edit: it leaves "modified by" alone.
-            // A save that only moves the concurrency token (IApplicationDbContext.TouchConcurrencyToken) is not an edit either.
-            else if (entry.State == EntityState.Modified &&
-                     !IsLockOnlyChange(entry, e => e is Modules.Records.Domain.DomainEvents.IncidentAmendmentStartedDomainEvent) &&
-                     !IsConcurrencyOnlyChange(entry))
+            else if (IsEdit(entry))
             {
                 entry.Entity.SetModifiedAudit(userId, now);
             }
@@ -46,6 +42,18 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
 
         return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
+
+    /// <summary>
+    /// True when the save of a modified record is an edit, which makes the saving user its last modifier. Opening an
+    /// amendment with the lock (1.1 PR 3) is taking the lock, not an edit: it leaves "modified by" alone. A save that
+    /// only moves the concurrency token (IApplicationDbContext.TouchConcurrencyToken) is not an edit either. The per-user
+    /// change store (<c>UserRecordChangeRecorder</c>) asks the same, so a user's recent changes are exactly the saves
+    /// that made them a record's "modified by".
+    /// </summary>
+    internal static bool IsEdit(EntityEntry<AggregateRoot> entry) =>
+        entry.State == EntityState.Modified &&
+        !IsLockOnlyChange(entry, e => e is Modules.Records.Domain.DomainEvents.IncidentAmendmentStartedDomainEvent) &&
+        !IsConcurrencyOnlyChange(entry);
 
     // What a lock acquire, renew, release or takeover writes to the record's own row, besides the
     // concurrency columns every save moves.
