@@ -1,6 +1,6 @@
-# Before the showing on Friday 4 December: plan and session briefs (30 November 2026)
+# Before the showing on Tuesday 8 December: plan and session briefs (30 November 2026)
 
-The showing moved to Friday. Everything in `Documents/ui-demo-plan-2026-11.md` has merged and was
+The showing moved to Friday 4 December, and then to Tuesday 8 December. Everything in `Documents/ui-demo-plan-2026-11.md` has merged and was
 deployed on 30 November at 04:17 UTC. This plan uses the extra days.
 
 **Status (30 November, 20:30 UTC).** Every brief has merged: U #439, V #440, W #441 (the owner's
@@ -11,8 +11,9 @@ Nightly run at 09:07 UTC on 1 December.
 - At most two Opus sessions run at once, so the owner can watch token use. Sonnet sessions may run up
   to five at once.
 - The conductor (`session_01NCKqUhRkRHSNfCwNso6U4M`) merges, one PR at a time.
-- **Code freeze is Wednesday night (UTC).** The Nightly run deploys at 09:07 UTC Thursday, and a
-  dress rehearsal follows on the live site.
+- **Code freeze is Sunday 6 December, at midnight UTC.** The Nightly run deploys at 09:07 UTC on
+  Monday 7 December, and a dress rehearsal follows on the live site. A PR that misses the freeze
+  waits on its branch until after the showing.
 
 | Brief | What | Model, effort | Starts |
 |---|---|---|---|
@@ -201,7 +202,7 @@ to stay: if I changed it recently, it is in my recently changed, whoever changed
   - pruning.
 - **Review.** It is an audited read with stored data: up to three review rounds and
   `security-review`.
-- **Timing.** Code freeze is Wednesday night UTC. If it can't be merged by then, push it as a draft
+- **Timing.** Code freeze is Sunday 6 December at midnight UTC. If it can't be merged by then, push it as a draft
   and say so: it waits until after the showing.
 
 **Owns:** the recent-work query and its source, any new table and migration, and their tests.
@@ -209,7 +210,7 @@ to stay: if I changed it recently, it is in my recently changed, whoever changed
 
 ## Brief DS: a demo script for the showing (Sonnet 5.5, `medium`; docs only)
 
-**Goal.** A walkthrough the owner can follow on Friday: what to open, what to click, what to say, and
+**Goal.** A walkthrough the owner can follow at the showing: what to open, what to click, what to say, and
 what to steer around. It covers what is live after the Nightly deploy at 09:07 UTC on Tuesday
 1 December.
 
@@ -268,3 +269,44 @@ Close it out on paper.
 
 **Owns:** `CLAUDE.md`'s sprint section and its conventions lines, `Documents/sprint-2026-11-state.md`,
 `Documents/sprint-2026-11.md`'s banner, and PR #368. One docs PR.
+
+## The big items (from 1 December)
+
+The showing moved to Tuesday 8 December, so the owner started the next large items once DS and SC
+merged. Two tracks run side by side, each one PR at a time, and each takes the lock on one Opus
+session (the limit of two still holds, so the second track starts when Z merges):
+
+| Track | Spec | Order | Model, effort |
+|---|---|---|---|
+| R: reports and the custom report builder (1.21, 1.28) | `Documents/specs/1.21-reports.md` | PR 2, 3, 4, then 5 and 7, 6, 8, 9, 10 | each PR's line in the spec's Progress list |
+| WA: warrants (1.16) | `Documents/specs/1.16-warrants.md` | PR 4 (API), 5 (React screens), 6 (where an officer meets the person) | Opus 5.5: PR 4 and 6 `xhigh`, PR 5 `high` |
+
+- **Where they touch.** Both tracks change the OpenAPI snapshot (R PR 4 on, WA PR 4) and the
+  navigation (R PR 6, WA PR 5). The conductor merges one at a time; the later PR takes current
+  `master` and regenerates the snapshot, never hand-merging it.
+- **Before the showing.** What merges by the freeze deploys on Monday. Warrants stays switched off for
+  the demo (`DemoModules.WithoutScreens`) until WA PR 5 merges with its screens; that PR switches it on
+  only if it lands before the freeze, and DS's script then gains a warrants step. Reports PRs 2 to 5
+  change nothing a visitor sees.
+
+## Brief R: the next reports PR (Opus 5.5, `xhigh` unless the spec's line says `high`)
+
+- **Do** the first unticked PR in the Progress list of `Documents/specs/1.21-reports.md`, exactly as
+  its line and the sections it cites say. Read the skills its sections name (`police-analytics`,
+  `agency-structure-and-permissions`, `http-api-conventions`, `frontend-conventions` for screens).
+- **Tick** its line in the same PR, and record anything the spec got wrong under its Review section.
+- The owner's rulings at the end of the spec stand: Q2 and Q6 are per-agency settings, built in the PR
+  that first needs them.
+- **Owns:** what that line lists. One PR.
+
+## Brief WA: the next warrants PR (Opus 5.5; `xhigh` for PRs 4 and 6, `high` for PR 5)
+
+- **Do** the first unticked PR in the Progress list of `Documents/specs/1.16-warrants.md`. Read
+  `ncic-cjis`, `texas-arrest-to-court`, `rms-data-entry`, and `http-api-conventions` (PR 4) or
+  `frontend-conventions` (PRs 5 and 6).
+- **PR 5 only:** switch warrants on for the demo agency (take it out of `DemoModules.WithoutScreens`)
+  and check its demo data on a local demo, but only if the PR can merge before the freeze. Otherwise
+  leave the switch for a one-line PR after the showing.
+- **PRs 4 and 6** decide who can see what: run `security-review` and a second reviewer briefed only
+  on who can see and do what, and on what is audited, as the spec says.
+- **Tick** its line in the same PR. **Owns:** what that line lists. One PR.
