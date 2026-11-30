@@ -3,6 +3,10 @@
 The showing moved to Friday. Everything in `Documents/ui-demo-plan-2026-11.md` has merged and was
 deployed on 30 November at 04:17 UTC. This plan uses the extra days.
 
+**Status (30 November, 20:30 UTC).** Every brief has merged: U #439, V #440, W #441 (the owner's
+rulings are recorded in `Documents/specs/1.21-reports.md`), X #438 and Y #437. They deploy with the
+Nightly run at 09:07 UTC on 1 December.
+
 **How it runs.**
 - At most two Opus sessions run at once, so the owner can watch token use. Sonnet sessions may run up
   to five at once.
