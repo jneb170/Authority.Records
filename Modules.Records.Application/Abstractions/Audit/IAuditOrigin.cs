@@ -17,9 +17,10 @@ public interface IAuditOrigin
     string? SessionId { get; }
 
     /// <summary>
-    /// True once the caller has gone, taking the request's services with it: a Blazor circuit that closed (its tab was
-    /// closed or reloaded) while a page's request was still running. Blazor disposes the circuit's scope then, and the
-    /// contexts the request reads through with it, so what the request throws next is its caller leaving, not a failure.
+    /// True once the caller has gone: a Blazor circuit that closed (its tab was closed or reloaded) while a page's request
+    /// was still running. The UI host waits for such a request before Blazor disposes the circuit's scope, up to a limit
+    /// (roadmap 1.6D); one still running after it has the contexts it reads through disposed under it, so what it throws
+    /// next is its caller leaving, not a failure.
     /// False for an HTTP request, whose scope lives until its response (a client that aborts cancels the request's
     /// token instead), and for work with no caller.
     /// </summary>

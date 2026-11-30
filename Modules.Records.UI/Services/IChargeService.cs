@@ -9,7 +9,7 @@ namespace Modules.Records.UI.Services;
 
 public interface IChargeService
 {
-    Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false, DateOnly? effectiveOn = null, bool includeHistorical = false, bool includeOtherStates = false);
+    Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false, DateOnly? effectiveOn = null, bool includeHistorical = false, bool includeOtherStates = false, bool statuteFirst = true);
     Task<int> CountAsync(bool includeInactive = false);
     Task<Guid> CreateAsync(CreateChargeCommand command);
     Task UpdateAsync(UpdateChargeCommand command);

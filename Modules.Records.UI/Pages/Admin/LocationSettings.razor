@@ -1,6 +1,6 @@
 @page "/admin/location-settings"
 @attribute [Authorize(Policy = Permissions.AdminConfig)]
-@inject IMediator Mediator
+@inject ISender Mediator
 @inject IGoogleMapsConfigService GoogleMapsConfig
 @using MediatR
 @using Microsoft.AspNetCore.Authorization
