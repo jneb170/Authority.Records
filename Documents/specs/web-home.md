@@ -79,4 +79,4 @@ user, agency and jurisdiction come from the session.
 
 - [x] PR 1. The home page as above.
 - [x] PR 2. The classic-only sections dropped by decision, the work-waiting block, the New citation card on React, and the classic-view markers (sidebar entries that open a classic page, and "Related records" on the arrest and citation screens).
-- [x] PR 3. My recent work: `GET /api/v1/me/recent-work` and the home block (Brief U of `Documents/demo-prep-2026-12.md`).
+- [x] PR 3. My recent work: `GET /api/v1/me/recent-work` and the home block (Brief U of the demo preparation, 30 November 2026).
