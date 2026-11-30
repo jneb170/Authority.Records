@@ -17,16 +17,24 @@ namespace Modules.Records.Application.Printing;
 /// </summary>
 public static class LegacyPrintSectionSettings
 {
-    /// <summary>One old key: its replacement, and the sections its report had before Property was added (#424).</summary>
+    /// <summary>
+    /// One old key: its replacement, the sections its report had before Property was added (#424), and the codes an old
+    /// list could hold. Written out, not read from <see cref="PrintSections"/>: a section added after the old keys were
+    /// retired was never in an old list, and must not be left out by converting one.
+    /// </summary>
     public sealed record Setting(string OldKey, string NewKey, IReadOnlyList<string> KnownBefore, IReadOnlyList<string> All);
 
     public static readonly IReadOnlyList<Setting> All =
     [
         new("IncidentPrintSections", ConfigurationKeys.IncidentPrintSectionsOff,
-            [PrintSections.Persons, PrintSections.Offenses, PrintSections.Narratives, PrintSections.Links, PrintSections.Case],
-            PrintSections.Incident),
-        new("ArrestPrintSections", ConfigurationKeys.ArrestPrintSectionsOff, PrintSections.Arrest, PrintSections.Arrest),
-        new("CasePrintSections", ConfigurationKeys.CasePrintSectionsOff, PrintSections.CaseReport, PrintSections.CaseReport),
+            ["persons", "offenses", "narratives", "links", "case"],
+            ["persons", "offenses", "property", "narratives", "links", "case"]),
+        new("ArrestPrintSections", ConfigurationKeys.ArrestPrintSectionsOff,
+            ["photo", "charges", "incidents", "narratives"],
+            ["photo", "charges", "incidents", "narratives"]),
+        new("CasePrintSections", ConfigurationKeys.CasePrintSectionsOff,
+            ["screening", "activities", "tasks", "filings"],
+            ["screening", "activities", "tasks", "filings"]),
     ];
 
     /// <summary>The old key's conversion, or null when <paramref name="key"/> is not one of the old keys.</summary>

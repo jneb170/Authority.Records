@@ -58,6 +58,45 @@ public sealed class PrintSettingsTests
         Assert.Equal(PrintSections.None, definition.Resolve(null, StateProfile.Texas));
     }
 
+    [Theory]
+    [InlineData("IncidentPrintSections", "persons,offenses", "narratives,links,case")]
+    [InlineData("IncidentPrintSections", "persons,offenses,narratives,links,case", "none")]
+    [InlineData("IncidentPrintSections", "persons,offenses,property,narratives,links,case", "none")]
+    [InlineData("IncidentPrintSections", " Property , NARRATIVES", "persons,offenses,links,case")]
+    [InlineData("IncidentPrintSections", "None", "persons,offenses,narratives,links,case")]
+    [InlineData("ArrestPrintSections", "photo", "charges,incidents,narratives")]
+    [InlineData("CasePrintSections", "tasks,screening", "activities,filings")]
+    [InlineData("IncidentPrintSections", "weather", null)]
+    [InlineData("IncidentPrintSections", "photo", null)]
+    [InlineData("CasePrintSections", " ", null)]
+    public void A_kept_list_leaves_out_the_sections_its_report_had_before_property_that_it_did_not_keep(string key, string kept, string? leftOut)
+    {
+        Assert.Equal(leftOut, LegacyPrintSectionSettings.LeftOut(LegacyPrintSectionSettings.Find(key)!, kept));
+    }
+
+    [Fact]
+    public void The_old_lists_hold_sections_their_report_still_has_and_only_the_incident_report_gained_one()
+    {
+        // Property came with #424; every other section was there before. A section added from now on is in no old list,
+        // so these lists stay as they are.
+        var incident = LegacyPrintSectionSettings.Find("IncidentPrintSections")!;
+        Assert.Equal(incident.All.Where(c => c != PrintSections.Property), incident.KnownBefore);
+        Assert.Contains(PrintSections.Property, incident.All);
+        foreach (var (legacy, report) in new[]
+                 {
+                     (incident, PrintSections.Incident),
+                     (LegacyPrintSectionSettings.Find("ArrestPrintSections")!, PrintSections.Arrest),
+                     (LegacyPrintSectionSettings.Find("CasePrintSections")!, PrintSections.CaseReport),
+                 })
+        {
+            // In the report's order, so a converted value is the new key's canonical form.
+            Assert.Equal(legacy.All, report.Where(legacy.All.Contains));
+            Assert.Equal(legacy.KnownBefore, legacy.All.Where(legacy.KnownBefore.Contains));
+            Assert.Equal(legacy.All.Count, report.Count(legacy.All.Contains));
+        }
+        Assert.All(LegacyPrintSectionSettings.All.Where(l => l != incident), legacy => Assert.Equal(legacy.All, legacy.KnownBefore));
+    }
+
     [Fact]
     public void The_old_keys_that_listed_the_sections_kept_are_no_longer_settings()
     {
