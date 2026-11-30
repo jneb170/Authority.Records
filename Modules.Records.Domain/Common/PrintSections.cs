@@ -14,6 +14,7 @@ public static class PrintSections
     // Incident report
     public const string Persons = "persons";
     public const string Offenses = "offenses";
+    public const string Property = "property";
     public const string Narratives = "narratives";
     public const string Links = "links";
     public const string Case = "case";
@@ -32,7 +33,7 @@ public static class PrintSections
     /// <summary>The value that ticks no optional section.</summary>
     public const string None = "none";
 
-    public static readonly IReadOnlyList<string> Incident = [Persons, Offenses, Narratives, Links, Case];
+    public static readonly IReadOnlyList<string> Incident = [Persons, Offenses, Property, Narratives, Links, Case];
     public static readonly IReadOnlyList<string> Arrest = [Photo, Charges, Incidents, Narratives];
     public static readonly IReadOnlyList<string> CaseReport = [Screening, Activities, Tasks, Filings];
 
@@ -41,6 +42,7 @@ public static class PrintSections
         Front => "Front page",
         Persons => "Persons",
         Offenses => "Offenses and charges",
+        Property => "Property",
         Narratives => "Narratives",
         Links => "Arrests and citations",
         Case => "Case",

@@ -1,7 +1,7 @@
 // Playwright helper for driving a local demo instance started with scripts/run-local-demo.sh.
 //
 //   const { start } = require('./lib');
-//   const t = await start();                 // signs in via "Explore the live demo"
+//   const t = await start();                 // signs in via "Explore the live demo" (lands on /app/)
 //   await t.go('/incidents'); await t.shot('incidents');
 //   console.log(t.events);                   // console errors, page errors, HTTP >= 400
 //   await t.browser.close();

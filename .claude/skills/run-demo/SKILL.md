@@ -40,7 +40,7 @@ For custom flows, write a small script using the helper:
 ```js
 const { start } = require('/home/user/Authority.Records/scripts/demo-browser/lib');
 (async () => {
-  const t = await start();                       // signs in via "Explore the live demo"
+  const t = await start();                       // signs in via "Explore the live demo" (lands on /app/)
   await t.go('/incidents/create');
   await t.page.click('button:has-text("Generate")');
   await t.page.click('button[type=submit]');
@@ -58,7 +58,8 @@ Use two `start()` calls for two independent visitors (separate browsers and cook
 
 `scripts/run-local-demo.sh` also builds the React app in `web/` (when its sources changed, with `npm ci` the first
 time) into `Modules.Records.UI/wwwroot/app/`, so the instance serves it at `http://127.0.0.1:8080/app/` beside the
-Blazor pages. `--no-web` skips that; without `npm` it warns and skips (in CI it fails).
+Blazor pages. `--no-web` skips that; without `npm` it warns and skips (in CI it fails). Without the build, `/app/` is
+a 404, and "Explore the live demo" lands there: open a classic page by its address, or sign in from a link to one.
 
 * **Sign in** at `/app/sign-in`: "Explore the live demo" (a new visitor each time), or email and password. The local
   admin on a `--fresh` database has no second factor yet, so the app sends it to set one up on the Razor page
@@ -90,7 +91,7 @@ holding a lock on records 10000/20000 from another script, or wait the 10 minute
 
 | Who | How | Role |
 |---|---|---|
-| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed) | Supervisor, Demo Police Department |
+| Demo visitor | "Explore the live demo" button (posts `?handler=Demo`; no password needed). Lands on the React home, `/app/`, unless the sign-in page was opened with a `returnUrl` naming another page | Supervisor, Demo Police Department |
 | `demo@authorityrecords.dev` / `Demo@1234` | Sign-in form (password is a public constant in `Demo/DemoUserDefaults.cs`) | same account |
 | `admin@demo.authorityrecords.dev` | Password = `DEMO_ADMIN_PASSWORD` (default `Local-Admin-1!`), then two-step sign-in (below) | Admin, so you can see Charges, Logs, Users, Agencies, Hotkeys, Location Settings |
 
@@ -127,7 +128,11 @@ assignee list and caseload except as "You".
 segments and the NIBRS check. Seeded (`Demo/DemoNibrs.cs`, idempotent, skipped once an incident has an
 offense): burglary `10000`, assault `10005`, park narcotics `10009` and shoplift `10006` pass the check;
 the robbery `10004` is left with two findings (no weapon, no injury) to fix in modify mode. The draft
-vehicle theft `10007` has none, so "Add from charges" offers 240.
+vehicle theft `10007` has none, so "Add from charges" offers 240. Report states (`Demo/DemoNibrsReports.cs`,
+idempotent, skipped once an incident has one): the state accepted the park narcotics `10009` as it stands, the
+burglary `10000` and the assault `10005` before a correction (changed since acceptance), and the trespass `10002`
+as a burglary it no longer reports (deletion needed), so the work queue at `/app/nibrs/queue` holds three. Recording
+an acceptance or deletion on a classic page takes one out until the nightly reset.
 
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
