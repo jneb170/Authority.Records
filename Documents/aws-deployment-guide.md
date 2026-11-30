@@ -258,7 +258,7 @@ PostgreSQL databases as recorded (one that did not exist before is dropped); for
 PostgreSQL image the databases, after putting back the compose file from before the deploy.
 A failed pull, or a database that does not become ready, stops the deploy before the running
 app is stopped, with `.env` naming the running image again. The deploy job then opens the site from a GitHub runner, signs in with **Explore the
-live demo** and opens an incident (`scripts/demo-browser/check-deploy.js`). If that fails,
+live demo**, waits for the React home it lands on, and opens an incident (`scripts/demo-browser/check-deploy.js`). If that fails,
 the job runs `deploy.sh rollback`, detached from the SSH session so a cancelled run cannot
 stop it half way (its log is `deploy-rollback.log` on the host). Either way the workflow run
 fails and GitHub emails you. Each deploy prints `free -m` and `docker stats` at the end.

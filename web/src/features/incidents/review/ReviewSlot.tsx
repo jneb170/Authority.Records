@@ -20,7 +20,14 @@ import dialogStyles from '../../../components/ConfirmDialog.module.css';
 import { isTransient } from '../../../locks/useRecordLock';
 import { formatInstant, utcInstant } from '../../../time/zonedTime';
 import { unlessDeleted } from '../../../api/deletedRecords';
-import { incidentKeys, incidentReviewQuery, type Incident, type IncidentReview } from '../api';
+import {
+  incidentKeys,
+  incidentReadinessQuery,
+  incidentReviewQuery,
+  type Incident,
+  type IncidentReadiness,
+  type IncidentReview,
+} from '../api';
 import { focusAfterDialog } from '../../../components/focusAfterDialog';
 import styles from '../incidents.module.css';
 
@@ -28,7 +35,7 @@ import styles from '../incidents.module.css';
 export const commentsMax = 2000;
 
 /** Why this user cannot submit from here right now, though the review read would let them. */
-export type SubmitHold = 'editing' | 'lapsed' | 'heldByOther';
+export type SubmitHold = 'editing' | 'lapsed' | 'heldByOther' | 'adding';
 
 export interface ReviewSlotProps {
   incident: Incident;
@@ -113,6 +120,26 @@ export function withheldReason(review: IncidentReview, mayApprove: boolean, mayW
     : undefined;
 }
 
+const missingLabels: Record<string, string> = {
+  OccurredOn: 'the occurred date and time',
+  Location: 'a location',
+  Description: 'a description',
+  Narrative: 'a narrative',
+  Charge: 'an offense',
+};
+
+/**
+ * Why submitting cannot work yet, when the readiness read already lists what the agency requires and the report lacks
+ * (the readiness panel below says the same, with links, while the report is a Draft or Open and can be changed). The server still checks: this only keeps the button from a refusal the
+ * page has already announced.
+ */
+export function submitBlockedReason(readiness: IncidentReadiness | undefined): string | undefined {
+  if (!readiness || readiness.isComplete || readiness.missing.length === 0) return undefined;
+  const list = readiness.missing.map((code) => missingLabels[code] ?? code);
+  const joined = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
+  return `Add ${joined} before submitting this report for review.`;
+}
+
 const labels: Record<ReviewStep, string> = {
   approveNow: 'Approve my report',
   submit: 'Submit for review',
@@ -128,6 +155,12 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
   // other would not.
   const { data: review, error: readError } = useQuery({
     ...incidentReviewQuery(incident.id),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+    retry: false,
+  });
+  // The same read as the readiness panel's (shared cache), to hold Submit back while the panel lists what is missing.
+  const { data: readiness } = useQuery({
+    ...incidentReadinessQuery(incident.id),
     enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
     retry: false,
   });
@@ -147,6 +180,7 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
   if (!shown) return null;
 
   const steps = reviewSteps(review, hold);
+  const blocked = steps.some((s) => s === 'submit' || s === 'approveNow') ? submitBlockedReason(readiness) : undefined;
   const why = withheldReason(
     review,
     hasPermission(user, Permissions.incidentApprove),
@@ -229,9 +263,11 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
         <p className={styles.reviewNote}>
           {hold === 'heldByOther'
             ? 'Someone else is editing this report. It can be submitted for review once they release it.'
-            : hold === 'lapsed'
-              ? 'Modify again to save your changes, or show the newest version, before submitting it for review.'
-              : 'Save and release the report to submit it for review.'}
+            : hold === 'adding'
+              ? 'Finish adding the person or property on screen, or cancel it, before submitting this report for review.'
+              : hold === 'lapsed'
+                ? 'Modify again to save your changes, or show the newest version, before submitting it for review.'
+                : 'Save and release the report to submit it for review.'}
         </p>
       )}
       {why && <p className={styles.reviewNote}>{why}</p>}
@@ -249,6 +285,11 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
           />
         )}
       </div>
+      {blocked && (
+        <p id="review-submit-blocked" className={styles.reviewNote}>
+          {blocked}
+        </p>
+      )}
       {steps.length > 0 && (
         <div role="group" aria-label="Review actions" className={styles.lifecycleActions}>
           {steps.map((step) => (
@@ -259,7 +300,12 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
                   ? 'primary'
                   : 'secondary'
               }
-              isDisabled={busy}
+              isDisabled={busy || (blocked !== undefined && (step === 'submit' || step === 'approveNow'))}
+              aria-describedby={
+                blocked !== undefined && (step === 'submit' || step === 'approveNow')
+                  ? 'review-submit-blocked'
+                  : undefined
+              }
               onPress={() => press(step)}
             >
               {labels[step]}
@@ -323,7 +369,7 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
       <ConfirmDialog
         isOpen={asking === 'approve' || asking === 'approveNow'}
         title={asking === 'approveNow' ? 'Approve your own report?' : 'Approve this report?'}
-        confirmLabel="Approve"
+        confirmLabel="Confirm approval"
         onConfirm={() => {
           // Closed before sending, so a second press cannot send it again.
           const step = asking;

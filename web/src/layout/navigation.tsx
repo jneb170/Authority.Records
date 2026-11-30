@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react';
 import {
   BookOpen,
+  ClipboardCheck,
   Briefcase,
   Building,
   Building2,
@@ -78,6 +79,7 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.protectionOrderRead],
         to: '/protection-orders',
       },
+      { label: 'NIBRS work queue', icon: icon(ClipboardCheck), anyOf: [Permissions.nibrsReport], to: '/nibrs/queue' },
     ],
   },
   {

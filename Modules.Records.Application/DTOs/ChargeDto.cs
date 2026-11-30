@@ -31,8 +31,16 @@ public sealed record ChargeDto(
     /// <summary>"Felony, 2nd degree", "Class B misdemeanor", or the legacy level text.</summary>
     public string LevelLabel => ChargeLabels.Level(OffenseLevel, ChargeLevel, StateClass);
 
-    /// <summary>"PC 30.02(c)(2)", or null when the row has no statute.</summary>
+    /// <summary>"PC 30.02(c)(2)", "no statute" for a DPS generic Class C code, or null when the row has neither code nor section.</summary>
     public string? StatuteLabel => ChargeLabels.Statute(StatuteCode, StatuteCitation);
+
+    /// <summary>
+    /// False for a row that cites no statute: one with no section (a generic seed row such as "Burglary", or an agency
+    /// row typed without one), or a DPS generic Class C code (statute "X CLASS C"). Pickers list such rows after the
+    /// others and say "no statute" there and in <see cref="StatuteLabel"/>; a citation gives no statute from them
+    /// (<c>CitationChargeStatutes</c>).
+    /// </summary>
+    public bool CitesStatute => Charges.ChargeStatutes.Cites(StatuteCode, StatuteCitation);
 
     /// <summary>
     /// "13B", "13A or 13B", "not reportable (999)", "not reportable" for an agency-defined row with no
@@ -69,7 +77,22 @@ public static class ChargeLabels
         };
     }
 
+    /// <summary>What a screen or print says in place of a statute for a DPS generic Class C code ("X CLASS C").</summary>
+    public const string NoStatute = "no statute";
+
+    /// <summary>
+    /// "PC 30.02(c)(2)", <see cref="NoStatute"/> for a DPS generic Class C code (its "X CLASS C" is a marker, not a
+    /// statute: <see cref="Charges.ChargeStatutes"/>), or null when the row has neither code nor section. Stored data is
+    /// unchanged; a state form that must show the DPS code as-is reads <c>DpsOffenseCode</c> or the stored columns.
+    /// </summary>
     public static string? Statute(string? statuteCode, string? statuteCitation) =>
+        statuteCode == Charges.ChargeStatutes.DpsGenericStatuteCode ? NoStatute : AsStored(statuteCode, statuteCitation);
+
+    /// <summary>
+    /// The code and section as stored ("X CLASS C" included): for what must keep the catalog's own text, such as the
+    /// admin catalog and the statute a case filing records.
+    /// </summary>
+    public static string? AsStored(string? statuteCode, string? statuteCitation) =>
         string.IsNullOrWhiteSpace(statuteCitation) && string.IsNullOrWhiteSpace(statuteCode)
             ? null
             : $"{statuteCode} {statuteCitation}".Trim();

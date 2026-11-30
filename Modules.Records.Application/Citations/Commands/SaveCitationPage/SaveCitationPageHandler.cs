@@ -54,6 +54,8 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             ?? throw new InvalidOperationException("Citation not found.");
         var storedCourtId = citation.CourtId;
         var storedLocationId = citation.LocationId;
+        // An issued citation changed by this save is corrected: the change is kept in its history (Citation.RecordCorrection).
+        var wasIssued = citation.IsIssued;
 
         // A reader who cannot read incidents (roadmap 1.3) is shown none on the citation, so asking to change its
         // incident links is refused.
@@ -109,7 +111,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         var entered = !RecordTimeZone.IsSameWallClock(issueDate, citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes) || choice is not null
             ? EnteredRecordTime.Read(issueDate, entryZone, choice, _entryPolicies, citation.AgencyId, nameof(request.IssueDate))
             : null;
-        citation.UpdateDetails(
+        var detailsChanged = citation.UpdateDetails(
             request.Description,
             issueDate,
             request.CourtId,
@@ -329,6 +331,10 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         // the version as it was.
         if (besideChanged)
             citation.MarkContentChanged();
+
+        // The reason is the validator's to require (CitationCorrectionReasonRule); a save that changed nothing is no correction.
+        if (wasIssued && (detailsChanged || besideChanged || citation.LocationId != storedLocationId))
+            citation.RecordCorrection(_modificationContext, request.CorrectionReason);
 
         await nibrsRefill.ApplyAsync(_dbContext, citation, _modificationContext, cancellationToken, chargeIdsToAdd, chargeIdsToRemove);
         await _dbContext.SaveChangesAsync(cancellationToken);

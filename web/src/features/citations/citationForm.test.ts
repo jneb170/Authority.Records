@@ -162,8 +162,25 @@ describe('the citation save body', () => {
       incidentIdsToRemove: [],
       chargeIdsToAdd: [],
       chargeIdsToRemove: [],
+      // None typed.
+      correctionReason: null,
     });
     expect(JSON.stringify(body)).not.toContain('***');
+  });
+
+  it('sends the correction reason trimmed for an issued citation, and none for one not yet issued', () => {
+    const values = { ...citationValues(stored, zone), correctionReason: '  Wrong court on the copy  ' };
+    expect(
+      toUpdateCitationRequest(values, stored, only('correctionReason'), { zone, modes }, null).correctionReason,
+    ).toBe('Wrong court on the copy');
+    const pending = { ...stored, isIssued: false } as Citation;
+    expect(
+      toUpdateCitationRequest(values, pending, only('correctionReason'), { zone, modes }, null).correctionReason,
+    ).toBeNull();
+    expect(
+      toUpdateCitationRequest({ ...values, correctionReason: '   ' }, stored, none, { zone, modes }, null)
+        .correctionReason,
+    ).toBeNull();
   });
 
   it('keeps what another user saved meanwhile in every field this user did not change', () => {
@@ -247,6 +264,7 @@ describe('the citation form rules', () => {
     courtRequired: false,
     timeUnknown: false,
     isIssued: false,
+    reasonRequired: true,
     loaded: { issueDate: '2026-11-20T14:05', issueDateChoice: undefined },
     ...over,
   });
@@ -262,11 +280,28 @@ describe('the citation form rules', () => {
         ...base,
         citationNum: ' ',
         courtId: '',
+        correctionReason: 'Number and court',
       }),
     ).toEqual({
       citationNum: 'An issued citation keeps its citation number.',
       courtId: 'Court is required.',
     });
+  });
+
+  it('asks why an issued citation is corrected while the agency requires it, and never on one not yet issued', () => {
+    const typed = (correctionReason: string) => ({ ...base, correctionReason });
+    expect(errors(citationFormSchema(ctx({ isIssued: true })), typed('  '))).toEqual({
+      correctionReason: 'Say why you are correcting this issued citation.',
+    });
+    expect(errors(citationFormSchema(ctx({ isIssued: true })), typed('Wrong court'))).toEqual({});
+    // The setting off: the reason may be left blank, but not too long.
+    expect(errors(citationFormSchema(ctx({ isIssued: true, reasonRequired: false })), typed(''))).toEqual({});
+    expect(errors(citationFormSchema(ctx({ isIssued: true, reasonRequired: false })), typed('x'.repeat(501)))).toEqual({
+      correctionReason: "The reason can't be longer than 500 characters.",
+    });
+    // Trimmed, as the server stores it.
+    expect(errors(citationFormSchema(ctx({ isIssued: true })), typed(` ${'x'.repeat(500)} `))).toEqual({});
+    expect(errors(citationFormSchema(ctx({ isIssued: false })), typed(''))).toEqual({});
   });
 
   it('refuses a typed time in the future, but not the untouched stored one', () => {

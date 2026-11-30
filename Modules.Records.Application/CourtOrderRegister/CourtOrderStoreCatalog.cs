@@ -93,6 +93,7 @@ public static class CourtOrderStoreCatalog
             "DefendantSignatureText", "ComplainantSignatureText"),
         new("CitationViolationFlags", CourtOrderStoreClass.PartOf, Citations),
         new("CitationVehicles", CourtOrderStoreClass.PartOf, Citations),
+        new("CitationCorrections", CourtOrderStoreClass.PartOf, Citations, "Reason"),
 
         // ---- Part of an incident ----
         new("IncidentOffenders", CourtOrderStoreClass.PartOf, Incidents),

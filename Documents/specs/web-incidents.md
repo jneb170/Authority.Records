@@ -172,7 +172,8 @@ Shown for `charge.read` (the search's permission). A combobox labelled "Add an o
 a code. It searches `GET /charges` with `effectiveOn` set to the occurred-on date in the field's own zone (the
 record's zone for an unchanged stored time, as the page's offense date is), and without it when no time is entered
 (the server then answers the charges in effect today). Each option shows the offense, level, statute and the codes
-the charge carries. Enter adds the charge to the list and clears the box for the next one; a charge already on the
+the charge carries. The server lists the charges that cite a statute first; one that cites none (`citesStatute`
+false: no section recorded, or a DPS generic Class C code's `X CLASS C`) says "no statute". Enter adds the charge to the list and clears the box for the next one; a charge already on the
 report is marked and not added twice.
 
 **No Texas content for other states.** The screen labels a code by the field that carries it (`dpsOffenseCode` as
@@ -214,7 +215,10 @@ Copying those rules into the client would drift, so:
 Workflow improvements over the page:
 
 - **No dead ends.** With readiness incomplete, Open and Close stay visible and list what is missing, each item a
-  link to its field, instead of a disabled button with a hint.
+  link to its field, instead of a disabled button with a hint. The one exception, by the owner's audit decision
+  (29 November): Submit for review (and Approve my report) is disabled, with what is missing named beside it, while
+  the panel lists gaps; the server check stays. Submit also waits while an Add person or Add property form holds
+  input, and an Add form keeps what was typed when Save releases the lock.
 - **Save and open in one step.** With unsaved edits the page refuses ("Save your changes first"); here the confirm
   dialog offers "Save and open" (or "Save and close"): save, re-read readiness, send the transition, stop at the
   first refusal and say which step failed.

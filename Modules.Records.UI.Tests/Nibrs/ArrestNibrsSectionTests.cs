@@ -1,5 +1,6 @@
 using System.Reflection;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Nibrs.Arrestees;
@@ -27,6 +28,7 @@ public sealed class ArrestNibrsSectionTests : IDisposable
     public ArrestNibrsSectionTests()
     {
         _context.Services.AddSingleton<IArrestNibrsService>(_nibrs.Proxy);
+        _context.Services.AddScoped<FragmentLanding>();
         _context.Services.AddSingleton<INibrsReportService>(DispatchProxy.Create<INibrsReportService, Unused>());
         _context.Services.AddSingleton<ICurrentUserContext>(DispatchProxy.Create<ICurrentUserContext, NoPermissions>());
     }
@@ -206,6 +208,78 @@ public sealed class ArrestNibrsSectionTests : IDisposable
         Assert.Equal(loads, _nibrs.Loads);
     }
 
+    [Fact]
+    public void A_link_to_the_section_lands_on_it_once_the_report_has_loaded_and_only_once_per_navigation()
+    {
+        // As the incident's arrestee findings and the NIBRS work queue link to it.
+        var nav = _context.Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("arrests/10000#nibrs-section");
+
+        var section = Render(Report(), canModify: false);
+
+        var heading = section.Find("h5");
+        Assert.Equal("-1", heading.GetAttribute("tabindex"));
+        Assert.Equal("nibrs-section", section.Find("[data-testid=arrest-nibrs-section]").Id);
+        _context.JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(heading);
+
+        // Later renders leave the reader where they are; so does a section the page rebuilt on reloading the record
+        // (after a lock is freed, say), as the address still names the section.
+        section.Render(p => p.Add(c => c.Revision, 1));
+        section.Dispose();
+        Render(Report(), canModify: false);
+        Assert.Equal(1, Focuses());
+
+        // Coming back to it from another page is a new navigation, which lands again.
+        nav.NavigateTo("incidents/10004");
+        nav.NavigateTo("arrests/10000#nibrs-section");
+        Render(Report(), canModify: false);
+        Assert.Equal(2, Focuses());
+    }
+
+    [Fact]
+    public void The_section_lands_only_once_its_report_is_shown_not_while_it_loads()
+    {
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("arrests/10000#nibrs-section");
+        var pending = new TaskCompletionSource<NibrsArrestReportDto>();
+        _nibrs.Pending = pending;
+
+        var section = Render(Report(), canModify: false);
+
+        Assert.Contains("Loading…", section.Markup);
+        Assert.Equal(0, Focuses());
+
+        pending.SetResult(Report());
+        section.WaitForAssertion(() => Assert.Single(section.FindAll("[data-testid=arrest-nibrs-fields]")));
+        Assert.Equal(1, Focuses());
+    }
+
+    [Fact]
+    public void A_section_whose_report_could_not_be_read_still_lands_to_say_so()
+    {
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("arrests/10000#nibrs-section");
+        _nibrs.LoadFailure = new InvalidOperationException("The NIBRS report could not be read.");
+
+        var section = Render(Report(), canModify: false);
+
+        Assert.Contains("could not be read", section.Find("[data-testid=arrest-nibrs-error]").TextContent);
+        _context.JSInterop.VerifyFocusAsyncInvoke().Arguments[0].ShouldBeElementReferenceTo(section.Find("h5"));
+    }
+
+    [Fact]
+    public void Without_a_link_to_the_section_nothing_moves()
+    {
+        _context.Services.GetRequiredService<NavigationManager>().NavigateTo("arrests/10000#arrest-charges");
+
+        Render(Report(), canModify: false);
+
+        Assert.Equal(0, Focuses());
+    }
+
+    private int Focuses() => _context.JSInterop.Invocations.Count(i => i.Identifier == FocusIdentifier);
+
+    /// <summary>What <c>ElementReference.FocusAsync</c> calls.</summary>
+    private const string FocusIdentifier = "Blazor._internal.domWrapper.focus";
+
     public void Dispose() => _context.Dispose();
 
     private sealed class Recording
@@ -220,6 +294,12 @@ public sealed class ArrestNibrsSectionTests : IDisposable
         public NibrsArrestReportDto Report { get; set; } = null!;
         public int Loads { get; set; }
         public Exception? Failure { get; set; }
+
+        /// <summary>A report still on its way: <c>GetAsync</c> answers when it is set.</summary>
+        public TaskCompletionSource<NibrsArrestReportDto>? Pending { get; set; }
+
+        /// <summary>Why reading the report fails, when it does.</summary>
+        public Exception? LoadFailure { get; set; }
         public List<(NibrsArrestSourceKind Kind, Guid Id, NibrsArresteeDetails Details)> Updated { get; } = [];
         public List<(Guid IncidentId, bool Report)> Switched { get; } = [];
     }
@@ -235,7 +315,9 @@ public sealed class ArrestNibrsSectionTests : IDisposable
             {
                 case nameof(IArrestNibrsService.GetAsync):
                     owner.Loads++;
-                    return Task.FromResult(owner.Report);
+                    if (owner.LoadFailure is { } loadFailure)
+                        return Task.FromException<NibrsArrestReportDto>(loadFailure);
+                    return owner.Pending?.Task ?? Task.FromResult(owner.Report);
                 case nameof(IArrestNibrsService.UpdateAsync):
                     if (owner.Failure is { } updateFailure)
                         return Task.FromException(updateFailure);

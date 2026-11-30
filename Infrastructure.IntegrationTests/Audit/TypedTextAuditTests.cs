@@ -42,6 +42,7 @@ public sealed class TypedTextAuditTests
         [
             typeof(IncidentVoidedDomainEvent), typeof(IncidentReopenedDomainEvent), typeof(IncidentAmendmentStartedDomainEvent),
             typeof(LockOverriddenDomainEvent<Incident>), typeof(IncidentExceptionalClearanceChangedDomainEvent),
+            typeof(CitationCorrectedDomainEvent),
         ];
 
         Assert.All(named, t => Assert.Contains("Reason", AuditLogEntryFactory.TypedTextProperties(t)));
@@ -76,6 +77,16 @@ public sealed class TypedTextAuditTests
         var message = Message(new IncidentAmendmentStartedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Typed));
 
         Assert.EndsWith("Reason: Duplicate of a report for [SSN], called back on [PHONE]", message);
+    }
+
+    [Fact]
+    public void A_citation_corrections_reason_is_readable_but_masked_in_its_message()
+    {
+        var message = Message(new CitationCorrectedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Typed));
+
+        Assert.Equal("Issued citation corrected. Reason: Duplicate of a report for [SSN], called back on [PHONE]", message);
+        Assert.Equal("Issued citation corrected. No reason given (the agency does not require one).",
+            Message(new CitationCorrectedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null)));
     }
 
     [Fact]

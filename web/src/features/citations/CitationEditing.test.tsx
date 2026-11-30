@@ -1,6 +1,6 @@
 // The citation record's editing, with the router, the session and the API replaced: Modify on a pending citation;
-// "Correct issued citation…", never Modify or its key, on an issued one, and only after the warning; the save body
-// carries the change and sends every other part back as the newest read has it.
+// "Correct issued citation…", never Modify or its key, on an issued one, and only after the warning, with the reason the
+// agency requires; the save body carries the change and sends every other part back as the newest read has it.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -23,6 +23,7 @@ const settings = {
   hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
   hasStateCitationForm: true,
   citationMinimumWaivedOnEarlierHearingDemand: false,
+  citationCorrectionReasonRequired: true,
 };
 const id = 'cccc0000-0000-4000-8000-000000000001';
 let user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
@@ -68,6 +69,10 @@ vi.mock('./api', async (original) => ({
   issueCheckQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'issue-check'],
     queryFn: () => Promise.resolve({ problems: [], warnings: [] }),
+  }),
+  citationCorrectionsQuery: (cid: string) => ({
+    queryKey: ['citations', 'detail', cid, 'corrections'],
+    queryFn: () => Promise.resolve([]),
   }),
   displayNamesQuery: () => ({ queryKey: ['users'], queryFn: () => Promise.resolve({}) }),
   picklistLabelsQuery: () => ({ queryKey: ['labels'], queryFn: () => Promise.resolve({ court1: 'Municipal Court' }) }),
@@ -147,7 +152,19 @@ describe('editing a citation', () => {
     saved.length = 0;
     saveAnswer = undefined;
     acquired = 0;
+    settings.citationCorrectionReasonRequired = true;
   });
+
+  /** Opens the correction of an issued citation, past the warning. */
+  async function startCorrection() {
+    await userEvent.click(await screen.findByRole('button', { name: /Correct issued citation…/ }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Correct this issued citation?' })).getByRole('button', {
+        name: 'Continue',
+      }),
+    );
+    await screen.findByText(/You are editing/);
+  }
 
   it('modifies a pending citation at once and saves the change with every other part as read', async () => {
     const { container } = mount();
@@ -211,16 +228,11 @@ describe('editing a citation', () => {
   it('releases the lock when a correction of an issued citation is saved, offering the correction again', async () => {
     record = { ...base, isIssued: true };
     mount();
-    await userEvent.click(await screen.findByRole('button', { name: /Correct issued citation…/ }));
-    await userEvent.click(
-      within(await screen.findByRole('alertdialog', { name: 'Correct this issued citation?' })).getByRole('button', {
-        name: 'Continue',
-      }),
-    );
-    await screen.findByText(/You are editing/);
+    await startCorrection();
     const description = screen.getByRole('textbox', { name: 'Description' });
     await userEvent.clear(description);
     await userEvent.type(description, 'Corrected');
+    await userEvent.type(screen.getByRole('textbox', { name: /Reason for the correction/ }), 'Typo on the copy');
     await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
@@ -228,8 +240,76 @@ describe('editing a citation', () => {
     expect(record.isLocked).toBe(false);
   });
 
+  it('asks why on a correction where the agency requires it, refuses none before sending, and sends the reason', async () => {
+    record = { ...base, isIssued: true };
+    const { container } = mount();
+    await startCorrection();
+    const reason = screen.getByRole('textbox', { name: /Reason for the correction/ });
+    expect(reason).toBeRequired();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' 45 in a 30');
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(reason).toHaveAccessibleDescription(/Say why you are correcting this issued citation\./),
+    );
+    expect(saved).toHaveLength(0);
+    expect((await axe(container)).violations).toEqual([]);
+
+    await userEvent.type(reason, '  Speed was misread  ');
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ description: 'Speeding 45 in a 30', correctionReason: 'Speed was misread' });
+
+    // The next correction gives its own reason: the field starts empty again.
+    await screen.findByText('Saved.');
+    await startCorrection();
+    expect(screen.getByRole('textbox', { name: /Reason for the correction/ })).toHaveValue('');
+  });
+
+  it("puts the server's refusal of the reason on its field and keeps the edit", async () => {
+    record = { ...base, isIssued: true };
+    // The screen read the agency as not requiring one; the server, which decides, does.
+    settings.citationCorrectionReasonRequired = false;
+    mount();
+    await startCorrection();
+    const reason = screen.getByRole('textbox', { name: /Reason for the correction/ });
+    expect(reason).not.toBeRequired();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    saveAnswer = new ApiProblem(400, {
+      status: 400,
+      code: 'validation',
+      title: 'Validation failed',
+      errors: { CorrectionReason: ['Say why you are correcting this issued citation.'] },
+    });
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(reason).toHaveAccessibleDescription(/Say why you are correcting this issued citation\./),
+    );
+    expect(saved[0]).toMatchObject({ correctionReason: null });
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Speeding again');
+  });
+
+  it('saves a correction without a reason where the agency lets it', async () => {
+    record = { ...base, isIssued: true };
+    settings.citationCorrectionReasonRequired = false;
+    mount();
+    await startCorrection();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ description: 'Speeding again', correctionReason: null });
+  });
+
+  it('asks no reason when a pending citation is modified', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(screen.queryByRole('textbox', { name: /Reason for the correction/ })).not.toBeInTheDocument();
+  });
+
   it('refuses to clear an issued citation’s number before sending anything', async () => {
     record = { ...base, isIssued: true, isLocked: true, lockedByUserId: 'me' };
+    settings.citationCorrectionReasonRequired = false;
     mount();
     // Held by this user already (another tab): resuming an issued citation's edit asks first too.
     await userEvent.click(await screen.findByRole('button', { name: /Resume editing/ }));

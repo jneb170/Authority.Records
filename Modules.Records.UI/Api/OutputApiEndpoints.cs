@@ -157,7 +157,7 @@ public static class OutputApiEndpoints
 }
 
 /// <summary>What to print. Both optional.</summary>
-/// <param name="Sections">Section codes, in any order (they print in the report's). Null for the agency's default sections; empty for the front page only. Incident: persons, offenses, narratives, links, case. Arrest: photo, charges, incidents, narratives. Case: screening, activities, tasks, filings.</param>
+/// <param name="Sections">Section codes, in any order (they print in the report's). Null for the agency's default sections; empty for the front page only. Incident: persons, offenses, property, narratives, links, case. Arrest: photo, charges, incidents, narratives. Case: screening, activities, tasks, filings.</param>
 /// <param name="Recipient">Who the copy is for, printed on it and logged (at most 120 characters).</param>
 public sealed record PrintReportRequest(IReadOnlyList<string>? Sections = null, string? Recipient = null);
 

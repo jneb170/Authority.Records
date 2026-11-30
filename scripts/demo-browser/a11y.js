@@ -143,6 +143,7 @@ const DEFAULT_PAGES = [
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]'], as: 'protection order' },
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'protection order editing' },
     { route: '/app/protection-orders/new' },
+    { route: '/app/nibrs/queue' },
   ].map((p) => ({ ...p, bothThemes: true })),
 ];
 

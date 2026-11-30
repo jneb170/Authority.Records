@@ -35,7 +35,10 @@ public static class LookupApiEndpoints
             .WithDescription("Repeat ids for each item (?ids=...&ids=...). Ids that are not a picklist item in your jurisdiction are left out.");
 
         lookups.MapGet("/charges", SearchChargesAsync)
-            .WithSummary("Search the agency's active charges, as the charge picker does");
+            .WithSummary("Search the agency's active charges, as the charge picker does")
+            .WithDescription("The charges that cite a statute come first, then those that cite none (citesStatute false: no "
+                + "section, or a DPS generic Class C code such as X CLASS C), each by offense name. At most 100; when more charges "
+                + "that cite a statute match, up to 20 places are kept for those that cite none.");
 
         lookups.MapGet("/charges/in-effect", GetChargesInEffectAsync)
             .WithSummary("Whether each of these charges was in effect on an offense date, by the rule a report's save applies")

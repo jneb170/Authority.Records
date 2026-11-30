@@ -380,7 +380,10 @@ between (1.25 PR 5).
   A citation stays a draft once issued, so its lock can always be taken: its issue, and a save of an issued
   citation (the charging document the defendant holds), need the caller's own lock in the aggregate
   (`Citation.Issue`, `UpdateDetails`), as a save past Draft does. Another user's lock is
-  `record.lock.ownership`, which brings the take-over notice (1.25 slice C).
+  `record.lock.ownership`, which brings the take-over notice (1.25 slice C). A save of an issued citation also
+  carries `correctionReason` while the agency's `CitationCorrectionReason` setting requires it (a 400 on the field,
+  from the validator, so before the lock check), and each one that changes the citation is listed by
+  `GET /citations/{id}/corrections`.
 - **Allowed actions are `GET /{id}/actions`** (1.25 PR 10: incidents and arrests; citations
   and cases come with their slices). Each lifecycle action is `{ allowed, code, reason }`,
   asked of the action's own command:

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Common;
@@ -30,6 +31,9 @@ public sealed class DemoVisitorAccountsTests : IDisposable
             services.AddSingleton<TimeProvider>(_time);
             services.AddSingleton(Options.Create(_options));
             services.AddScoped<DemoVisitorAccounts>();
+            // The hourly clean-up's batch logged EF's "Take without OrderBy" warning in the demo's log, next to the
+            // PostgreSQL smoke's failures (development plan D3): every query here fails on it instead.
+            services.ConfigureDbContext<AuthDbContext>(o => o.ConfigureWarnings(w => w.Throw(CoreEventId.RowLimitingOperationWithoutOrderByWarning)));
         });
     }
 

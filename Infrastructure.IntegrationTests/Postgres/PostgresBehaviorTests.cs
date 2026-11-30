@@ -398,6 +398,41 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal(0, await CountAsync("Disorderly%Conduct"));
     }
 
+    /// <summary>
+    /// PostgreSQL's collation sorts "Burglary" before "BURGLARY OF HABITATION" (case is weighed last), so by name alone
+    /// the generic row came first in the picker (write-flow audit item 6). The rows that cite a statute come first, and
+    /// a DPS generic Class C code (statute "X CLASS C") counts as citing none.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheChargeSearch_ListsTheRowsThatCiteAStatute_First()
+    {
+        var tenant = new TestTenantProvider(Database.TenantId, Database.AgencyId);
+        var listDate = new DateOnly(2025, 9, 1);
+        await using (var write = Database.CreateAppContext())
+        {
+            write.Charges.AddRange(
+                new Charge(Database.TenantId, Database.AgencyId, UsStates.Texas, "Burglary", "", "", "", "220",
+                    OffenseLevel.FelonyUnspecified, false),
+                Charge.FromDpsList(Database.TenantId, Database.AgencyId, "22990003", "BURGLARY OF HABITATION", "PC", "30.02(c)(2)",
+                    OffenseLevel.SecondDegreeFelony, 20, listDate),
+                Charge.FromDpsList(Database.TenantId, Database.AgencyId, "23999999", "THEFT CLASS C", "X", "CLASS C",
+                    OffenseLevel.ClassCMisdemeanor, 20, listDate),
+                Charge.FromDpsList(Database.TenantId, Database.AgencyId, "23990011", "THEFT PROP >=$100<$750", "PC", "31.03(e)(2)",
+                    OffenseLevel.ClassBMisdemeanor, 20, listDate));
+            await write.SaveChangesAsync();
+        }
+
+        async Task<IReadOnlyList<string>> NamesAsync(string term)
+        {
+            await using var read = Database.CreateAppContext();
+            return (await new SearchChargesHandler(read, tenant).Handle(new SearchChargesQuery(term), CancellationToken.None))
+                .Select(c => c.OffenseName).ToList();
+        }
+
+        Assert.Equal(["BURGLARY OF HABITATION", "Burglary"], await NamesAsync("burglary"));
+        Assert.Equal(["THEFT PROP >=$100<$750", "THEFT CLASS C"], await NamesAsync("theft"));
+    }
+
     [PostgresFact]
     public async Task TheAccountsSchema_Builds_AndSavesAJurisdictionAnAgencyAndAUser()
     {

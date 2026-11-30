@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.UI.Services;
 
@@ -79,7 +80,8 @@ public sealed class UiAuditOriginTests
         var origin = Origin(http: null, circuit, SignedIn("s-4"));
         Assert.False(origin.CallerLeft);
 
-        await new CircuitCloseHandler(circuit).OnCircuitClosedAsync(null!, CancellationToken.None);
+        await new CircuitCloseHandler(circuit, new CircuitRequests(), NullLogger<CircuitCloseHandler>.Instance)
+            .OnCircuitClosedAsync(null!, CancellationToken.None);
 
         Assert.True(origin.CallerLeft);
         Assert.Equal(AuditSources.Web, origin.Source);

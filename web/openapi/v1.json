@@ -2716,6 +2716,9 @@
           "chargeLevel": {
             "type": "string"
           },
+          "citesStatute": {
+            "type": "boolean"
+          },
           "crimeAgainst": {
             "type": "string"
           },
@@ -2886,6 +2889,42 @@
         "required": [
           "text",
           "isStateStatute"
+        ],
+        "type": "object"
+      },
+      "CitationCorrectionDto": {
+        "properties": {
+          "correctedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "correctionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "userName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "correctionId",
+          "userId",
+          "userName",
+          "correctedAtUtc",
+          "reason"
         ],
         "type": "object"
       },
@@ -3798,6 +3837,9 @@
           "ambiguousLocalTime": {
             "type": "string"
           },
+          "citationCorrectionReasonRequired": {
+            "type": "boolean"
+          },
           "citationMinimumWaivedOnEarlierHearingDemand": {
             "type": "boolean"
           },
@@ -3847,7 +3889,8 @@
           "incidentRequiredFields",
           "hotkeys",
           "hasStateCitationForm",
-          "citationMinimumWaivedOnEarlierHearingDemand"
+          "citationMinimumWaivedOnEarlierHearingDemand",
+          "citationCorrectionReasonRequired"
         ],
         "type": "object"
       },
@@ -15512,6 +15555,9 @@
           "chargeLevel": {
             "type": "string"
           },
+          "citesStatute": {
+            "type": "boolean"
+          },
           "dpsOffenseCode": {
             "type": [
               "null",
@@ -18166,6 +18212,12 @@
             ]
           },
           "citationNum": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "correctionReason": {
             "type": [
               "null",
               "string"
@@ -21832,6 +21884,7 @@
     },
     "/api/v1/charges": {
       "get": {
+        "description": "The charges that cite a statute come first, then those that cite none (citesStatute false: no section, or a DPS generic Class C code such as X CLASS C), each by offense name. At most 100; when more charges that cite a statute match, up to 20 places are kept for those that cite none.",
         "parameters": [
           {
             "in": "query",
@@ -22234,7 +22287,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes (or the citation has none yet) and otherwise kept; a snapshot is never removed. A court is required when the agency's Court picklist setting says so. Texas details are ignored outside Texas.",
+        "description": "Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes (or the citation has none yet) and otherwise kept; a snapshot is never removed. A court is required when the agency's Court picklist setting says so. Texas details are ignored outside Texas. Saving an issued citation is a correction: every such save needs correctionReason while the agency's CitationCorrectionReason setting says so (400 on correctionReason otherwise, checked before the lock), and each one that changes something is kept in its history (GET corrections).",
         "parameters": [
           {
             "in": "path",
@@ -22341,6 +22394,41 @@
           }
         },
         "summary": "The charges on the citation",
+        "tags": [
+          "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/corrections": {
+      "get": {
+        "description": "Empty for a citation never corrected or not yet issued. userName is null when the user's name cannot be shown; reason is null when the agency let the correction go without one.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CitationCorrectionDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The changes saved to the citation after it was issued, newest first: who, when and why",
         "tags": [
           "Citations"
         ]

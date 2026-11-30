@@ -476,6 +476,13 @@ public static class ConfigurationKeys
     public const int MaxCitationFineAlternativesNoticeLength = MaxValueLength;
 
     /// <summary>
+    /// Whether a correction to an issued citation needs a reason. One of <see cref="CitationCorrectionReasonModes"/>:
+    /// "Required" (default) refuses a correction without one; "Optional" asks for it but saves without. Either way the
+    /// correction is kept in the citation's history with who and when, and every change is in the audit trail.
+    /// </summary>
+    public const string CitationCorrectionReason = "CitationCorrectionReason";
+
+    /// <summary>
     /// The Texas floor under <see cref="CitationMinimumDaysToAppearance"/>: 10 days, the minimum Texas
     /// sets for a traffic notice to appear unless the person demands an earlier hearing (Transportation
     /// Code sec. 543.006(a), verified 2026-11-22). A citation record does not reliably say whether it is

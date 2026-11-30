@@ -1,6 +1,11 @@
-@* One-line description of a catalog charge: level, statute, DPS and NIBRS codes. *@
+@* One-line description of a catalog charge: level, statute, DPS and NIBRS codes. A picker passes CitesStatute, so a
+   row that cites no statute says so (ChargeDto.CitesStatute): its statute, if any, is DPS's "X CLASS C" marker. *@
 <span>@Level</span>
-@if (!string.IsNullOrWhiteSpace(Statute))
+@if (CitesStatute is false)
+{
+    <span> · no statute</span>
+}
+else if (!string.IsNullOrWhiteSpace(Statute))
 {
     <span> · @Statute</span>
 }
@@ -16,6 +21,9 @@
 @code {
     [Parameter] public string Level { get; set; } = string.Empty;
     [Parameter] public string? Statute { get; set; }
+
+    /// <summary>The row's <c>ChargeDto.CitesStatute</c>; left out (a record's own charge list), the statute shows as it is.</summary>
+    [Parameter] public bool? CitesStatute { get; set; }
     [Parameter] public string? DpsOffenseCode { get; set; }
     [Parameter] public string? Nibrs { get; set; }
 }

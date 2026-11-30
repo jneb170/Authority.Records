@@ -3,8 +3,10 @@
 // read, the version the edit began from sent with the save. On an issued citation the action is "Correct issued
 // citation…", never the plain Modify or its key: it says first that the defendant's copy does not change, because the
 // server allows the edit under the lock but how an issued citation is corrected is the agency's procedure and the owner's
-// decision (spec, "Decisions taken"). The defendant, vehicle, violation, court appearance, officer, charges and
-// incidents are edited in later slices; the save sends them back exactly as read (citationForm.ts).
+// decision (spec, "Decisions taken"). A correction asks why: required while the agency's CitationCorrectionReason setting
+// says so (the owner's decision of 30 November 2026), the server's refusal shown on the field, and each saved one listed
+// in the citation's corrections (CorrectionsSection.tsx). The defendant, vehicle, violation, court appearance, officer,
+// charges and incidents are edited in later slices; the save sends them back exactly as read (citationForm.ts).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -35,6 +37,7 @@ import {
   citationNumMaxLength,
   citationServerFields,
   citationValues,
+  correctionReasonMaxLength,
   descriptionMaxLength,
   issueDateChoices,
   toUpdateCitationRequest,
@@ -86,6 +89,8 @@ export function useCitationEditing(
 
   const courtSetting = useQuery(picklistSettingQuery(CitationPicklists.court));
   const courtRequired = courtSetting.data?.isRequired ?? false;
+  // The agency's CitationCorrectionReason setting (GET /agency/settings); the save's validator decides in the end.
+  const reasonRequired = settings.citationCorrectionReasonRequired;
 
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
@@ -108,6 +113,7 @@ export function useCitationEditing(
           courtRequired,
           timeUnknown: citation.issuedAtTimeUnknown,
           isIssued: citation.isIssued,
+          reasonRequired,
           loaded: { issueDate: defaults.issueDate, issueDateChoice: defaults.issueDateChoice },
         }),
       )(values, context, options),
@@ -190,7 +196,8 @@ export function useCitationEditing(
             savedVersion = null;
           }
         }
-        reset(updated ? citationValues(updated, zone) : values, savedVersion);
+        // The reason was this correction's: the next one gives its own.
+        reset({ ...(updated ? citationValues(updated, zone) : values), correctionReason: '' }, savedVersion);
         setSaved(true);
         // The edit is over once it is saved, as on the incident: nothing on the server needs the lock kept, and a
         // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again.
@@ -341,6 +348,26 @@ export function useCitationEditing(
 
   const details = (
     <div className={styles.grid}>
+      {correcting && (
+        <div className={styles.wide}>
+          <FormTextField
+            formId={citationFormId}
+            control={control}
+            name="correctionReason"
+            label="Reason for the correction"
+            multiline
+            rows={2}
+            maxLength={correctionReasonMaxLength}
+            isRequired={reasonRequired}
+            isReadOnly={readOnly}
+            description={
+              reasonRequired
+                ? 'Why this issued citation is being changed. It is kept in the citation’s corrections and the audit trail.'
+                : 'Why this issued citation is being changed, if you can say. It is kept in the citation’s corrections and the audit trail.'
+            }
+          />
+        </div>
+      )}
       <FormTextField
         formId={citationFormId}
         control={control}

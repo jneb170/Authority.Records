@@ -22,4 +22,6 @@ public sealed record UpdateCitationDetailsCommand(
     CitationVehicleInput? Vehicle = null,
     // #134 step 4: see SaveCitationPageCommand.
     string? EntryTimeZoneId = null,
-    AmbiguousTimeChoice? IssueDateChoice = null) : IRequest;
+    AmbiguousTimeChoice? IssueDateChoice = null,
+    // Why an issued citation is being changed: see SaveCitationPageCommand.
+    [property: AuditRedact(AuditMask.FreeText)] string? CorrectionReason = null) : IRequest;

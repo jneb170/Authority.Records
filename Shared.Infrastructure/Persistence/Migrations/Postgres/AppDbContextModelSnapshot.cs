@@ -8252,6 +8252,39 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Citation", b =>
+                {
+                    b.OwnsMany("Modules.Records.Domain.Entities.CitationCorrection", "Corrections", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("CitationId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateTime>("CorrectedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<string>("Reason")
+                                .HasMaxLength(500)
+                                .HasColumnType("character varying(500)");
+
+                            b1.Property<Guid>("UserId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("CitationId", "CorrectedAtUtc");
+
+                            b1.ToTable("CitationCorrections", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("CitationId");
+                        });
+
+                    b.Navigation("Corrections");
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.CitationNameSnapshot", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Citation", null)
