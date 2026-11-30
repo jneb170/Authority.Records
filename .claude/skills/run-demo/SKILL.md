@@ -127,7 +127,11 @@ assignee list and caseload except as "You".
 segments and the NIBRS check. Seeded (`Demo/DemoNibrs.cs`, idempotent, skipped once an incident has an
 offense): burglary `10000`, assault `10005`, park narcotics `10009` and shoplift `10006` pass the check;
 the robbery `10004` is left with two findings (no weapon, no injury) to fix in modify mode. The draft
-vehicle theft `10007` has none, so "Add from charges" offers 240.
+vehicle theft `10007` has none, so "Add from charges" offers 240. Report states (`Demo/DemoNibrsReports.cs`,
+idempotent, skipped once an incident has one): the state accepted the park narcotics `10009` as it stands, the
+burglary `10000` and the assault `10005` before a correction (changed since acceptance), and the trespass `10002`
+as a burglary it no longer reports (deletion needed), so the work queue at `/app/nibrs/queue` holds three. Recording
+an acceptance or deletion on a classic page takes one out until the nightly reset.
 
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),

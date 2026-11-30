@@ -197,6 +197,7 @@ internal static partial class DemoDataset
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            await DemoNibrsReports.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await ApplyDemoModulesSafelyAsync(sp, logger);
             return;
         }
@@ -226,6 +227,8 @@ internal static partial class DemoDataset
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // Last: the state accepts only opened reports, and a case closed as cleared would change one.
+            await DemoNibrsReports.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
 
             logger.LogInformation(
                 "Demo dataset seeded for agency {AgencyId}: {Locations} locations, {Names} names, {Incidents} incidents, {Arrests} arrests, {Citations} citations ({Failures} step(s) failed).",
