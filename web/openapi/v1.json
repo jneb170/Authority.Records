@@ -15515,6 +15515,9 @@
           "chargeLevel": {
             "type": "string"
           },
+          "citesStatute": {
+            "type": "boolean"
+          },
           "dpsOffenseCode": {
             "type": [
               "null",

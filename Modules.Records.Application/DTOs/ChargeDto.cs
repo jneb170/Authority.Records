@@ -76,8 +76,18 @@ public static class ChargeLabels
         };
     }
 
+    /// <summary>What a screen or print says in place of a statute for a DPS generic Class C code ("X CLASS C").</summary>
+    public const string NoStatute = "no statute";
+
+    /// <summary>
+    /// "PC 30.02(c)(2)", <see cref="NoStatute"/> for a DPS generic Class C code (its "X CLASS C" is a marker, not a
+    /// statute: <see cref="Charges.ChargeStatutes"/>), or null when the row has neither code nor section. Stored data is
+    /// unchanged; a state form that must show the DPS code as-is reads <c>DpsOffenseCode</c> or the stored columns.
+    /// </summary>
     public static string? Statute(string? statuteCode, string? statuteCitation) =>
-        string.IsNullOrWhiteSpace(statuteCitation) && string.IsNullOrWhiteSpace(statuteCode)
-            ? null
-            : $"{statuteCode} {statuteCitation}".Trim();
+        statuteCode == Charges.ChargeStatutes.DpsGenericStatuteCode
+            ? NoStatute
+            : string.IsNullOrWhiteSpace(statuteCitation) && string.IsNullOrWhiteSpace(statuteCode)
+                ? null
+                : $"{statuteCode} {statuteCitation}".Trim();
 }
