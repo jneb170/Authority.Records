@@ -141,9 +141,14 @@ public sealed class GetMyRecentWorkHandler(
     private static MyWorkItemDto Incident(ReadModels.IncidentReadModel r, Guid me)
     {
         var (activity, at) = LastActivity(me, r.CreatedBy, r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc);
+        // A returned report waits on someone only while it can still be resubmitted (a draft or open report, as
+        // ReturnedReports reads it); one closed after approval was turned off keeps the status but waits on no one.
+        var waiting = r.ReviewStatus == ReviewStatuses.Pending
+            || (r.ReviewStatus == ReviewStatuses.Returned
+                && r.Status is nameof(RecordStatus.Draft) or nameof(RecordStatus.Open));
         return new MyWorkItemDto(
             "Incident", r.Id, r.RecordNumber, NumberOr(r.IncidentNum, r.RecordNumber), r.Description, r.Status,
-            r.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Returned ? r.ReviewStatus : null, activity, at);
+            waiting ? r.ReviewStatus : null, activity, at);
     }
 
     /// <summary>

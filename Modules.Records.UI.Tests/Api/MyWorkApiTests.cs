@@ -128,6 +128,29 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
+    public async Task A_returned_report_that_can_no_longer_be_resubmitted_is_not_waiting_on_anyone()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var id = await CreateCompleteIncidentAsync(officer);
+        var reviewId = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/review/submit", new { })))
+            .GetProperty("pendingReviewId").GetGuid();
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/review/return", new { reviewId, comments = "Redo it." }));
+
+        // Closed after the agency stopped reviewing reports: it keeps its Returned review, but nobody can resubmit it.
+        await host.SetIncidentStatusAsync(id, RecordStatus.Closed);
+        await host.RebuildReadModelsAsync(agency);
+
+        var work = await JsonAsync(await officer.GetAsync(Route));
+
+        Assert.DoesNotContain(id, Ids(work, "drafts"));
+        var row = Row(work, "recent", id);
+        Assert.Equal("Closed", row.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("review").ValueKind);
+    }
+
+    [Fact]
     public async Task A_record_type_appears_only_to_holders_of_its_read_permission()
     {
         // The agency's officers may write arrests and citations but not read them (roadmap 1.3R lets an agency do so).
