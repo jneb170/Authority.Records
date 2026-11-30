@@ -83,8 +83,9 @@ public static class CitationApiEndpoints
                 + "left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes "
                 + "(or the citation has none yet) and otherwise kept; a snapshot is never removed. A court is required when the agency's "
                 + "Court picklist setting says so. Texas details are ignored outside Texas. Saving an issued citation is a correction: "
-                + "it needs correctionReason while the agency's CitationCorrectionReason setting says so (400 on correctionReason "
-                + "otherwise), and each one that changes something is kept in its history (GET corrections).");
+                + "every such save needs correctionReason while the agency's CitationCorrectionReason setting says so (400 on "
+                + "correctionReason otherwise, checked before the lock), and each one that changes something is kept in its history "
+                + "(GET corrections).");
         citations.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the citation (it can be restored)");
         citations.MapPost("/{id:guid}/restore", RestoreAsync).Produces<CitationDto>().Produces(StatusCodes.Status204NoContent)

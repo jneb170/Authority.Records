@@ -1206,8 +1206,8 @@ else if (_citation is not null)
         _currentUserId = TenantProvider.GetUserId();
         await LoadAsync();
         await LoadLockTimeoutAsync();
-        _correctionReasonRequired = CitationCorrectionReasonModes.IsRequired(
-            (await ConfigService.GetAsync(ConfigurationKeys.CitationCorrectionReason))?.Value);
+        // The agency's CitationCorrectionReason setting as AgencySettings resolves it (the React screen reads the same).
+        _correctionReasonRequired = (await ConfigService.GetClientSettingsAsync()).CitationCorrectionReasonRequired;
         _canWrite = CurrentUser.HasPermission(Permissions.CitationWrite);
         _canDelete = CurrentUser.HasPermission(Permissions.CitationDelete);
 
