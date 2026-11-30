@@ -1093,6 +1093,11 @@ public static class SettingsCatalog
             DefaultFor = _ => CourtOrders.AnotherUser,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.CourtOrderConfirmation, CourtOrders.Confirmations),
+            // This switches the register's two-person rule off. The administrator is kept out of the register, so
+            // admin.config alone does not change it: it also takes the permission of the second person the rule
+            // names, as the sealed-warrant notice takes warrant.confidential (D32, D37). Neither does the register's
+            // permission alone, since the command itself needs admin.config: the people the rule binds cannot lift it.
+            Permission = Modules.Records.Application.Abstractions.Permissions.CourtOrderConfirm,
         },
         new()
         {

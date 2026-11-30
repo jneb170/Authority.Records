@@ -108,6 +108,49 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task A_setting_that_needs_a_stricter_permission_is_neither_imported_nor_reset_by_an_administrator_without_it()
+    {
+        // The court order register's two-person rule (roadmap 1.20, D32) is changed only with court-order.confirm as
+        // well as admin.config, and an import is one more way to change a setting.
+        const string key = ConfigurationKeys.CourtOrderConfirmation;
+        _tenant.AgencyId = AgencyB;
+        var withoutIt = await ExportAsync();
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(key, CourtOrders.SameUserMayConfirm, new AdminAndRecordsUser());
+        var switchedOff = await ExportAsync();
+        Assert.Contains(switchedOff.Settings!, s => s.Key == key && s.Value == CourtOrders.SameUserMayConfirm);
+
+        // A file that switches the rule off does not switch it off for an administrator who may not confirm.
+        _tenant.AgencyId = AgencyB;
+        var preview = await PreviewAsync(switchedOff, changeStateAndTimeZone: false);
+        var row = preview.Rows.Single(r => r.Key == key);
+        Assert.Equal(ImportRowKind.Skipped, row.Kind);
+        Assert.Contains(Permissions.CourtOrderConfirm, row.Reason);
+        await ImportAsync(switchedOff, preview.BaseFingerprint, changeStateAndTimeZone: false);
+        Assert.Equal(CourtOrders.AnotherUser, (await ReadAsync(AgencyB)).Effective(key));
+
+        // Nor does a file without the setting reset a value the agency stored.
+        await SetAsync(key, CourtOrders.SameUserMayConfirm, new AdminAndRecordsUser());
+        preview = await PreviewAsync(withoutIt, changeStateAndTimeZone: false);
+        Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == key).Kind);
+        await ImportAsync(withoutIt, preview.BaseFingerprint, changeStateAndTimeZone: false);
+        Assert.Equal(CourtOrders.SameUserMayConfirm, (await ReadAsync(AgencyB)).Effective(key));
+
+        // Someone who holds both permissions imports it either way: the same file resets the stored value, and the
+        // other file sets it again.
+        var both = new AdminAndRecordsUser();
+        preview = await PreviewAsync(withoutIt, changeStateAndTimeZone: false, both);
+        Assert.Equal(ImportRowKind.ResetToDefault, preview.Rows.Single(r => r.Key == key).Kind);
+        await ImportAsync(withoutIt, preview.BaseFingerprint, changeStateAndTimeZone: false, user: both);
+        Assert.Equal(CourtOrders.AnotherUser, (await ReadAsync(AgencyB)).Effective(key));
+
+        preview = await PreviewAsync(switchedOff, changeStateAndTimeZone: false, both);
+        Assert.NotEqual(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == key).Kind);
+        await ImportAsync(switchedOff, preview.BaseFingerprint, changeStateAndTimeZone: false, user: both);
+        Assert.Equal(CourtOrders.SameUserMayConfirm, (await ReadAsync(AgencyB)).Effective(key));
+    }
+
+    [Fact]
     public async Task A_value_under_the_target_states_floor_refuses_the_whole_import()
     {
         // Oklahoma has no adult-age floor of its own; Texas law sets 17 (Penal Code 8.07).
@@ -292,10 +335,10 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
     }
 
-    private async Task SetAsync(string key, string value)
+    private async Task SetAsync(string key, string value, ICurrentUserContext? user = null)
     {
         await using var db = CreateContext();
-        await new SetAgencyConfigurationHandler(db, _tenant, new DefaultRoles())
+        await new SetAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), user)
             .Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None);
     }
 
@@ -306,18 +349,20 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             .Handle(new ExportAgencyConfigurationQuery(), CancellationToken.None);
     }
 
-    private async Task<ConfigurationImportPreview> PreviewAsync(AgencyConfigurationDocument document, bool changeStateAndTimeZone)
+    private async Task<ConfigurationImportPreview> PreviewAsync(
+        AgencyConfigurationDocument document, bool changeStateAndTimeZone, ICurrentUserContext? user = null)
     {
         await using var db = CreateContext();
-        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), new AdminUser())
+        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), user ?? new AdminUser())
             .Handle(new PreviewAgencyConfigurationImportQuery(document, changeStateAndTimeZone), CancellationToken.None);
     }
 
     private async Task<ConfigurationImportResult> ImportAsync(
-        AgencyConfigurationDocument document, string fingerprint, bool changeStateAndTimeZone, IReadOnlyList<string>? sections = null)
+        AgencyConfigurationDocument document, string fingerprint, bool changeStateAndTimeZone, IReadOnlyList<string>? sections = null,
+        ICurrentUserContext? user = null)
     {
         await using var db = CreateContext();
-        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new AdminUser())
+        return await new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), user ?? new AdminUser())
             .Handle(new ImportAgencyConfigurationCommand(document, sections ?? document.Sections, fingerprint, changeStateAndTimeZone), CancellationToken.None);
     }
 
@@ -351,6 +396,13 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     private sealed class AdminUser : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => roleName == RoleNames.Admin;
+        public bool IsDemoUser => false;
+    }
+
+    /// <summary>Someone who holds both admin.config and the records unit's restricted permissions.</summary>
+    private sealed class AdminAndRecordsUser : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => roleName is RoleNames.Admin or RoleNames.Records;
         public bool IsDemoUser => false;
     }
 

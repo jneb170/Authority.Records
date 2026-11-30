@@ -12,6 +12,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
+import { ExportCsvButton } from '../../components/DownloadButtons';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
@@ -26,6 +27,7 @@ import {
   arrestListQuery,
   clearArrestDeleted,
   displayNamesQuery,
+  exportArrestList,
   type Arrest,
   type ArrestListParams,
 } from './api';
@@ -148,13 +150,22 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
         title="Arrests"
         meta={total !== undefined ? `${total.toLocaleString()} arrest records` : 'Arrest records'}
         actions={
-          canCreate && (
-            <Link className={styles.primaryLink} to="/arrests/new" search={{}}>
-              <Plus aria-hidden="true" />
-              New arrest
-              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </Link>
-          )
+          <>
+            {/* The list as filtered and sorted now; the server withholds juvenile rows and enforces the row cap. */}
+            <ExportCsvButton
+              user={user}
+              readPermission={Permissions.arrestRead}
+              exportList={exportArrestList(params)}
+              fallbackName="arrests.csv"
+            />
+            {canCreate && (
+              <Link className={styles.primaryLink} to="/arrests/new" search={{}}>
+                <Plus aria-hidden="true" />
+                New arrest
+                {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+              </Link>
+            )}
+          </>
         }
       />
       <DeletedNotice />
