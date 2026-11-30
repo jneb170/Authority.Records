@@ -23,8 +23,8 @@ namespace Shared.Infrastructure.Audit;
 /// <remarks>
 /// <para>
 /// Each write takes a scope of its own from the root (<see cref="IServiceScopeFactory"/>) and builds its context there,
-/// never from the caller's scope. A Blazor circuit disposes its scope when its tab closes, while a page's request may
-/// still be running; the row that records that request must still be written, and a context built from the disposed
+/// never from the caller's scope. A Blazor circuit disposes its scope when its tab closes, and the UI host waits for a
+/// page's running requests only up to a limit (roadmap 1.6D), so a request may still be running then; the row that records that request must still be written, and a context built from the disposed
 /// scope would throw <see cref="ObjectDisposedException"/> and read as an audit failure (CJIS AU-5) when nothing was
 /// lost. The scope also keeps two audited reads running at once (a page loading its parts with <c>Task.WhenAll</c>) off
 /// the caller's one scoped <c>AuthDbContext</c> when the actor's name is looked up. It is not free: the context's scoped

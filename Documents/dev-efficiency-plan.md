@@ -22,6 +22,7 @@ and this PR implements the plan except as noted:
   B7–B9 are conductor practice and need no code.
 - **Done later:** D1, in its own PR: the role-write guard skips only `.claude/worktrees/` (it had skipped
   every hidden folder at the root), and tests prove it still finds the product's role writes.
+- **D3, later the same day:** fixed in its own PR; see D3's row in section 2.
 
 **What changed in the brief.** The live demo no longer has to be up and current at all times:
 nobody is relying on it right now. So `master` still has to build and pass its tests, but a
@@ -155,7 +156,7 @@ for a law-enforcement RMS.
 |---|---|
 | D1 | `UserRoleWriteCoverageTests` (the access-control guard for 1.3, D27 and D37) excludes only `.claude/worktrees`, with a test proving real code is still scanned. |
 | D2 | The `/admin/nicknames#with-pairs` contrast reading in the crawl (`a11y.js` lines 456–458): wait for the page to settle before measuring, or fix the real contrast. |
-| D3 | A context disposed under a running reader breaks another request on the shared PostgreSQL pool (about 1 in 100 tab closes; it fails the smoke because the app logs an error). |
+| D3 | A context disposed under a running reader breaks another request on the shared PostgreSQL pool (about 1 in 100 tab closes; it fails the smoke because the app logs an error). **Fixed:** Blazor disposed a closing circuit's scope, and with it the records contexts of the requests still running in it, without waiting for them. The circuit now refuses new requests and waits for its running ones before Blazor disposes the scope (`CircuitRequests`, `CircuitCloseHandler`; `CircuitRequestsTests`). Closing 300 tabs during their loads had logged 12 errors (Npgsql stream and message errors as well as the disposed context); after the fix, 900 logged none. The "Take without OrderBy" warning before the error was another query: the demo visitor clean-up on the accounts context, now ordered. |
 
 ## 3. Order of work
 

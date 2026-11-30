@@ -416,8 +416,12 @@ The existing suites build a SQLite schema with `EnsureCreated()` and cannot see:
 The app started in the Production configuration on PostgreSQL with `EnsureCreated()`,
 seeded the demo agency, answered `/health` as healthy, and `scripts/demo-browser/smoke.js`
 passed every page at both widths, flagging only its deliberate 404 **[run]**. The log
-showed one `ObjectDisposedException` on a disposed `AppDbContext` during the crawl; it
-was not compared with a SQLite run **[unverified]**.
+showed one `ObjectDisposedException` on a disposed `AppDbContext` during the crawl. Its cause
+(development plan D3, 29 November): Blazor disposed a closing circuit's scope, and the records
+contexts of the requests still running in it, without waiting for them; closing tabs during
+their loads also broke Npgsql's reads (stream and message errors) **[run]**. A closing circuit now
+waits for its running requests first (`CircuitRequests`, see `ARCHITECTURE.md`); 900 tab closes
+then logged no error **[run]**.
 
 ## Operating PostgreSQL on the demo host
 
