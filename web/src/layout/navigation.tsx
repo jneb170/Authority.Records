@@ -39,6 +39,8 @@ export interface NavEntry {
   icon: ReactNode;
   /** Shown when the user holds any of these. */
   anyOf: string[];
+  /** When given, the user must also hold any one of these (so the entry needs both groups, each by any-of). */
+  andAnyOf?: string[];
   /** A route in this app. */
   to?: string;
   /** A Blazor page, until it moves here. */
@@ -79,7 +81,14 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.protectionOrderRead],
         to: '/protection-orders',
       },
-      { label: 'NIBRS work queue', icon: icon(ClipboardCheck), anyOf: [Permissions.nibrsReport], to: '/nibrs/queue' },
+      {
+        // The queue lists only reports of records the reader may open: without any record read it is always empty.
+        label: 'NIBRS work queue',
+        icon: icon(ClipboardCheck),
+        anyOf: [Permissions.nibrsReport],
+        andAnyOf: [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead],
+        to: '/nibrs/queue',
+      },
     ],
   },
   {
@@ -156,9 +165,15 @@ export function visibleNavigation(permissions: readonly string[], demoOffered: b
   return navigation
     .map((section) => ({
       ...section,
-      entries: section.entries.filter(
-        (e) => e.anyOf.some((p) => permissions.includes(p)) && (!e.demoOnly || demoOffered),
-      ),
+      entries: section.entries.filter((e) => entryAllowed(e, permissions) && (!e.demoOnly || demoOffered)),
     }))
     .filter((section) => section.entries.length > 0);
+}
+
+/** Whether the permissions satisfy the entry's rule: any of `anyOf`, and, where given, any of `andAnyOf` too. */
+export function entryAllowed(entry: NavEntry, permissions: readonly string[]): boolean {
+  return (
+    entry.anyOf.some((p) => permissions.includes(p)) &&
+    (!entry.andAnyOf || entry.andAnyOf.some((p) => permissions.includes(p)))
+  );
 }
