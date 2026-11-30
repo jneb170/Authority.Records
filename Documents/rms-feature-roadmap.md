@@ -774,7 +774,7 @@ persons' name records. See the `texas-arrest-to-court` skill.
 
 ### 1.19 Records release and redaction (Texas Public Information Act)
 
-Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint; release copies are decided and issued through the 1.7 pipeline (PRs 3a and 3b, #358 and #372); the HTTP API, React screens and pseudonyms in prints to come · Depends on: builds on 1.7, #183; before go-live, 1.3
+Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint; release copies are decided (PR 3a, #358) and issued, drawn through the 1.7 pipeline (PR 3b, #372); the HTTP API, React screens and pseudonyms in prints to come · Depends on: builds on 1.7, #183; before go-live, 1.3
 
 **Why.** Records requests are rising fast (Albuquerque up 69% this year), and Texas law
 sets deadlines: an agency that wants to withhold must generally ask the Attorney General
