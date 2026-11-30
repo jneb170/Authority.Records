@@ -185,8 +185,8 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   `OnPostDemoAsync` refuse when `Demo:Enabled` is off, which it does not check today. A
   failure renders the Razor sign-in page with its message. Since Brief F of
   `Documents/ui-demo-plan-2026-11.md`, the classic sign-in page's own demo button lands in
-  the app too: on `/app/`, or on the page its `returnUrl` names when that is a local page
-  other than the site root (`LoginModel.DemoLandingUrl`).
+  the app too: on `/app/`, or on the page its `returnUrl` names when that is a local,
+  percent-encoded address other than the site root (`LoginModel.DemoLandingUrl`).
 - **Token handling**: the antiforgery token is held in memory only, fetched again after
   sign-in, sign-out and any `antiforgery` 400. Before replaying a request after such a
   400, the client re-reads `/me`: it retries once only if the `userId` is unchanged;

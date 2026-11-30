@@ -97,6 +97,9 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
     [Theory]
     [InlineData("/incidents/\u00e9")]
     [InlineData("/names?q=Jos\u00e9")]
+    [InlineData("/incidents\r\nX-Injected: 1")]
+    [InlineData("/incidents\tx")]
+    [InlineData("/incidents\u007f")]
     public async Task A_demo_sign_in_from_a_link_the_server_cannot_redirect_to_lands_on_the_React_app(string returnUrl)
     {
         using var client = host.NewClient();
