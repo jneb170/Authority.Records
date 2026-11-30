@@ -1,6 +1,6 @@
 @page "/admin/hotkeys"
 @attribute [Authorize(Policy = Permissions.AdminConfig)]
-@inject IMediator Mediator
+@inject ISender Mediator
 @inject IHotkeyConfigService HotkeyConfig
 @inject IJSRuntime JS
 @using MediatR

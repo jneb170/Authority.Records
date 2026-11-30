@@ -1,6 +1,6 @@
 @page "/admin/roles"
 @attribute [Authorize(Policy = Permissions.AdminRoles)]
-@inject IMediator Mediator
+@inject ISender Mediator
 @inject IActiveAgencyContext AgencyContext
 @using MediatR
 @using Microsoft.AspNetCore.Authorization

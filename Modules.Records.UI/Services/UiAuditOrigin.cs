@@ -128,16 +128,32 @@ public sealed class CircuitClientAddress
 }
 
 /// <summary>
-/// Marks the circuit closed when Blazor closes it (roadmap 1.4, CJIS AU-5). Blazor runs the circuit handlers' closing
-/// hooks before it disposes the circuit's scope, so a page request still running then (a Home page whose tab was closed
-/// while it loaded) reads <see cref="IAuditOrigin.CallerLeft"/> as true when the disposed scope makes it fail, and
-/// <c>AuditBehavior</c> records it as cancelled rather than failed.
+/// Closes the circuit's scope in order when Blazor closes the circuit. Blazor awaits the circuit handlers' closing hooks
+/// before it disposes the circuit's scope, so this one:
+/// <list type="number">
+/// <item>refuses the circuit's new requests and waits for its running ones (<see cref="CircuitRequests"/>, roadmap 1.6D),
+/// so that Blazor does not dispose the records contexts they are reading through;</item>
+/// <item>then marks the circuit closed (roadmap 1.4, CJIS AU-5): a page request still running after the wait reads
+/// <see cref="IAuditOrigin.CallerLeft"/> as true when the disposal makes it fail, and <c>AuditBehavior</c> records it as
+/// cancelled rather than failed. One that fails during the wait is recorded as it failed.</item>
+/// </list>
 /// </summary>
-public sealed class CircuitCloseHandler(CircuitClientAddress circuit) : CircuitHandler
+public sealed class CircuitCloseHandler(
+    CircuitClientAddress circuit,
+    CircuitRequests requests,
+    ILogger<CircuitCloseHandler> logger) : CircuitHandler
 {
-    public override Task OnCircuitClosedAsync(Circuit closed, CancellationToken cancellationToken)
+    public override async Task OnCircuitClosedAsync(Circuit closed, CancellationToken cancellationToken)
     {
+        // The wait first: nothing is disposed under a request while it lasts, so one that fails then has failed, and
+        // its row says so. Only a request still running after it has its caller leave under it.
+        var drained = await requests.CloseAsync(CircuitRequests.DrainTimeout);
         circuit.MarkClosed();
-        return Task.CompletedTask;
+        if (!drained)
+        {
+            logger.LogWarning(
+                "A closed circuit still had {Count} request(s) running after {Timeout}; its scope is disposed under them.",
+                requests.Running, CircuitRequests.DrainTimeout);
+        }
     }
 }
