@@ -1,4 +1,5 @@
 using Infrastructure.IntegrationTests.Common;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
@@ -6,6 +7,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
+using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
 
@@ -65,6 +67,55 @@ public sealed class PostgresMyRecentWorkTests : IDisposable
         Assert.DoesNotContain(theirs, work.Drafts.Concat(work.Recent).Select(i => i.RecordId));
     }
 
+    [PostgresFact]
+    public async Task AChangeOfMine_IsKeptAfterAColleaguesLaterChange_AndTheStoreIsPruned_OnPostgres()
+    {
+        var me = Guid.NewGuid();
+        var colleague = Guid.NewGuid();
+        // A colleague's report the user changed, then the colleague changed after them: its stamps no longer say so.
+        var theirs = await AddIncidentAsync("26-000011", colleague, changedBy: colleague);
+        var now = DateTime.UtcNow;
+        var seeded = Enumerable.Range(1, UserRecordChange.KeptPerUser)
+            .Select(i => new UserRecordChange(Database.TenantId, Database.AgencyId, me, UserRecordChangeTypes.Name, Guid.NewGuid(), now.AddHours(-1).AddMinutes(-i)))
+            .ToList();
+        await using (var seed = Database.CreateAppContext())
+        {
+            seed.Set<UserRecordChange>().AddRange(seeded);
+            await seed.SaveChangesAsync();
+        }
+
+        // The user's save of the report notes it and prunes the oldest row: the set-based delete runs on PostgreSQL.
+        await using (var save = CreateAppContextAs(me))
+        {
+            var incident = await save.Incidents.SingleAsync(i => i.Id == theirs);
+            save.Entry(incident).Property(i => i.Status).CurrentValue = RecordStatus.Closed;
+            await save.SaveChangesAsync();
+        }
+        await using (var check = Database.CreateAppContext())
+        {
+            var rows = await check.Set<UserRecordChange>().IgnoreQueryFilters().Where(r => r.UserId == me).ToListAsync();
+            Assert.Equal(UserRecordChange.KeptPerUser, rows.Count);
+            Assert.Contains(rows, r => r.RecordId == theirs && r.RecordType == UserRecordChangeTypes.Incident);
+            Assert.DoesNotContain(rows, r => r.Id == seeded[^1].Id);
+        }
+
+        await using var read = Database.CreateAppContext();
+        var work = await new GetMyRecentWorkHandler(read, new TestTenantProvider(Database.TenantId, Database.AgencyId), new User(me))
+            .Handle(new GetMyRecentWorkQuery(), CancellationToken.None);
+
+        var recent = Assert.Single(work.Recent);
+        Assert.Equal(theirs, recent.RecordId);
+        Assert.Equal("Changed", recent.Activity);
+        Assert.Empty(work.Drafts);
+    }
+
+    /// <summary>A context whose saves are the user's, in the test agency, as a signed-in request's are.</summary>
+    private AppDbContext CreateAppContextAs(Guid userId) =>
+        new(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+            new SignedIn(Database.TenantId, Database.AgencyId, userId),
+            new TestDomainEventDispatcher());
+
     private async Task<Guid> AddIncidentAsync(string number, Guid createdBy, Guid? changedBy = null)
     {
         await using var app = Database.CreateAppContext();
@@ -89,6 +140,14 @@ public sealed class PostgresMyRecentWorkTests : IDisposable
         app.IncidentReadModels.Add(IncidentReadModel.From(incident, 0, 0));
         await app.SaveChangesAsync();
         return incident.Id;
+    }
+
+    private sealed class SignedIn(Guid jurisdictionId, Guid agencyId, Guid userId) : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => jurisdictionId;
+        public Guid GetAgencyId() => agencyId;
+        public Guid GetUserId() => userId;
+        public void SetJurisdictionId(Guid id) { }
     }
 
     private sealed class User(Guid userId) : IModificationContext

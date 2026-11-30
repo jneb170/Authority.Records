@@ -27189,7 +27189,7 @@
     },
     "/api/v1/me/recent-work": {
       "get": {
-        "description": "Needs records.read. drafts: reports returned to you (newest return first), then the incidents, arrests and citations you started that are still drafts (an unissued citation is one), at most 10; draftCount says how many there are in all. recent: the other records you created or made the last change to (incidents, arrests, citations, names), at most 10. Only your own work: never a colleague's records, and no row names a colleague. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. activityAtUtc is when you last did what activity says.",
+        "description": "Needs records.read. drafts: reports returned to you (newest return first), then the incidents, arrests and citations you started that are still drafts (an unissued citation is one), at most 10; draftCount says how many there are in all. recent: the other records you created or changed (incidents, arrests, citations, names), one a colleague changed after you included, at most 10. Only your own work: never a colleague's records, and no row names a colleague or says what they did. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. activityAtUtc is when you last did what activity says.",
         "responses": {
           "200": {
             "content": {

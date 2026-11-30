@@ -237,7 +237,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1G.5 | Crash reports through TxDOT CRIS | 1G | XL | 3 | Not built |
 | 1G.6 | Electronic filing with the prosecutor | 1G | L per county | 4 | Packet export exists |
 | 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Built on the classic new-name page: a scan prefills a new name (#202). Not on citations or in the React app |
-| 2.2 | "My work" queue | 2 | S | 4 | In progress: the React home lists the user's drafts, the reports returned to them and the records they last created or changed (`GET /api/v1/me/recent-work`), beside the review queues and the case counts; open locks not yet |
+| 2.2 | "My work" queue | 2 | S | 4 | In progress: the React home lists the user's drafts, the reports returned to them and the records they last created or changed, kept after a colleague's later change (`GET /api/v1/me/recent-work`), beside the review queues and the case counts; open locks not yet |
 | 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Unblocked: the 1.4 audit records the records each request touched (`AuditEntrySubjects`); no per-record tab yet |
 | 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
 | 2.5 | Command palette and jump-to-record | 2 | S | 3 | Hotkeys exist; the React app opens an incident by its number (`/app/incidents/by-number/{n}`); no palette |

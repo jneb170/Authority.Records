@@ -54,15 +54,26 @@ user, agency and jurisdiction come from the session.
   they started that are still drafts (an unissued citation is one), the one they worked on last first. A report
   waiting for review says "Awaiting review", a returned one "Returned for changes". When there are more than ten, the
   block says "The first 10 of your N drafts".
-- **Recently created or changed**: the other records (incidents, arrests, citations and names) the user created or made
-  the last change to, the one they worked on last first. A record is in one list only: a draft the user started or a
-  report returned to them is under My drafts.
+- **Recently created or changed**: the other records (incidents, arrests, citations and names) the user created or
+  changed, the one they worked on last first. A record the user changed stays theirs after a colleague changes it later
+  (the owner's decision of 30 November, Brief Z). A record is in one list only: a draft the user started or a report
+  returned to them is under My drafts.
 - **Each row** links to its record's React screen and shows its number (or `#` and its record number), type, status,
   description (incidents and citations) and the user's last action with its time in the agency's zone: Created,
   Changed, or Submitted for a returned report whose returned submission was theirs and is the latest thing they did to
-  it. An unissued citation's status is Pending, as on the citation screens. It is what the record's stamps can say: the user
-  created it or made its last change. A record a colleague changed after the user is listed only if the user created
-  it, with the time they created it, so no row and no order says what a colleague did, and no row names anyone.
+  it. An unissued citation's status is Pending, as on the citation screens. The time and the order are the user's own
+  last change, else their creation, so no row and no order says what a colleague did, and no row names anyone.
+- **Where "changed" comes from.** A record's own stamps name only its creator and its last modifier, so they forget the
+  user's change once a colleague changes the record after them. The persistence layer therefore keeps, per user, agency
+  and record, when the user last changed it (`UserRecordChanges`, `UserRecordChangeRecorder`), written in the save that
+  changes the record: an edit that makes the user its "modified by" (status changes included), but not its creation (the
+  record keeps its creator), a lock taken or released, a read, or a step of a report's review (a submission shows as
+  Submitted from the review itself, and a reviewer has not changed what the report says). One row per user, agency and
+  record, moved forward in place, and a user's rows in an agency are pruned to the newest 100 whenever a new one is
+  added. The audit trail was the other candidate: it holds the same changes, but reading it for a home page would make
+  every home page an audit read, and the trail is the largest table there is, while the store is a few rows per user.
+- **Changes from before the store.** The store begins empty when it ships and is not backfilled. A record the user
+  changed before then is listed as before: while they created it or are still its last modifier.
 - **Never the agency's records instead.** A user with no work of their own sees "Nothing yet", not the agency's latest
   records as the classic feed shows (`GetRecentActivityQuery`, which stays on the classic page).
 - **Who sees what.** Each record type only for its read permission with its module switched on, and a restricted
@@ -80,3 +91,5 @@ user, agency and jurisdiction come from the session.
 - [x] PR 1. The home page as above.
 - [x] PR 2. The classic-only sections dropped by decision, the work-waiting block, the New citation card on React, and the classic-view markers (sidebar entries that open a classic page, and "Related records" on the arrest and citation screens).
 - [x] PR 3. My recent work: `GET /api/v1/me/recent-work` and the home block (Brief U of the demo preparation, 30 November 2026).
+- [x] PR 4. "Recently changed" keeps what the user changed after a colleague's later change: the per-user store of recent
+  changes (Brief Z of the demo preparation, 30 November 2026).
