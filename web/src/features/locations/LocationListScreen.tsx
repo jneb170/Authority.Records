@@ -10,6 +10,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { LockBadge } from '../../components/LockBadge';
+import { ExportCsvButton } from '../../components/DownloadButtons';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -23,6 +24,7 @@ import {
   LocationPicklists,
   LocationSort,
   displayNamesQuery,
+  exportLocationList,
   isLocation,
   locationKeys,
   restoreLocation,
@@ -126,13 +128,21 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
             : 'Addresses and places'
         }
         actions={
-          canCreate && (
-            <Link className={styles.primaryLink} to="/locations/new">
-              <Plus aria-hidden="true" />
-              New location
-              {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
-            </Link>
-          )
+          <>
+            <ExportCsvButton
+              user={user}
+              readPermission={Permissions.locationRead}
+              exportList={exportLocationList(params)}
+              fallbackName="locations.csv"
+            />
+            {canCreate && (
+              <Link className={styles.primaryLink} to="/locations/new">
+                <Plus aria-hidden="true" />
+                New location
+                {bindings && <kbd aria-hidden="true">{showBinding(bindings.new)}</kbd>}
+              </Link>
+            )}
+          </>
         }
       />
       <DeletedMessage />

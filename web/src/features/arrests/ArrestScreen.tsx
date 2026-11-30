@@ -17,6 +17,7 @@ import { Button } from '../../components/Button';
 import { requestHeadingFocus } from '../../layout/focusHeading';
 import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { LocationPicker } from '../../components/LocationPicker';
+import { PrintReportButton } from '../../components/DownloadButtons';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -39,6 +40,7 @@ import {
   clearArrestDeleted,
   displayNamesQuery,
   picklistSettingQuery,
+  printArrestReport,
   saveArrest,
   type Arrest,
 } from './api';
@@ -637,11 +639,21 @@ function ArrestEditor({
         }
         actions={
           <>
+            {/* Not for a copy of an arrest deleted elsewhere: the route answers 404. */}
+            {!(refreshError instanceof ApiProblem && refreshError.code === ProblemCodes.notFound) && (
+              <PrintReportButton
+                user={user}
+                readPermission={Permissions.arrestRead}
+                print={printArrestReport(arrest.id)}
+                fallbackName={`arrest-${arrest.recordNumber}.pdf`}
+                hasUnsavedChanges={editing && dirty}
+              />
+            )}
             {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
             {hasPermission(user, Permissions.recordsRead) && (
               <a className={styles.secondaryLink} href={`${classic}/relationships`}>
                 <Network aria-hidden="true" />
-                Related records
+                Related records (classic view)
               </a>
             )}
             <a className={styles.secondaryLink} href={classic}>

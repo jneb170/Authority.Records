@@ -7,6 +7,7 @@ import type { components } from '../../api/schema.gen';
 
 export type Name = components['schemas']['NameDto'];
 export type NamesPage = components['schemas']['PagedResultOfNameDto'];
+export type Mugshot = components['schemas']['MugshotDto'];
 export type PicklistItem = components['schemas']['PicklistItemDto'];
 
 /** The list's filters, sort and page, as they appear in the URL (see routes.tsx). No identifier is ever one of them. */
@@ -187,5 +188,38 @@ export const locationQuery = (id: string) =>
   queryOptions({
     queryKey: ['locations', 'detail', id],
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/{id}', { signal, params: { path: { id } } })),
+    staleTime: 60_000,
+  });
+
+/**
+ * The list as filtered and sorted, every page of it, as CSV (POST /names/export). `dobFrom` and `dobTo` are the same
+ * bounds the list sent (`dateOfBirthRange`), so the file is the list that was shown. The filters go in the body.
+ */
+export const exportNameList = (params: NameListParams, dobFrom: string | undefined, dobTo: string | undefined) => () =>
+  api.POST('/api/v1/names/export', {
+    body: {
+      nameContains: params.q || undefined,
+      nameType: params.type ?? undefined,
+      sexId: params.sex ?? undefined,
+      raceId: params.race ?? undefined,
+      hairColorId: params.hair ?? undefined,
+      eyeColorId: params.eye ?? undefined,
+      dateOfBirthFrom: dobFrom ?? undefined,
+      dateOfBirthTo: dobTo ?? undefined,
+      heightInchesMin: params.heightMin ?? undefined,
+      heightInchesMax: params.heightMax ?? undefined,
+      weightLbsMin: params.weightMin ?? undefined,
+      weightLbsMax: params.weightMax ?? undefined,
+      sort: params.sort,
+      descending: params.desc,
+    },
+    parseAs: 'blob',
+  });
+
+/** The name's photos, the primary first (GET /api/v1/names/{id}/mugshots, records.read). Display only here. */
+export const nameMugshotsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['names', 'mugshots', id],
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/{id}/mugshots', { signal, params: { path: { id } } })),
     staleTime: 60_000,
   });
