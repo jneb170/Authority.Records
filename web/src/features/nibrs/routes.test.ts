@@ -1,5 +1,5 @@
 // The NIBRS work queue's route answers "Page not found" to a user without nibrs.report (requireRead, layout/areas.ts),
-// says its module is switched off where the session lists it as switched off, and is in the menu only for nibrs.report.
+// says its module is switched off where the session lists it as switched off, and is in the menu only for nibrs.report with a record read.
 // The server still refuses each request on its own.
 import { createRootRoute, isNotFound } from '@tanstack/react-router';
 import { vi } from 'vitest';
