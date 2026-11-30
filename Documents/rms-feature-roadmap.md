@@ -222,7 +222,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order, parties, history and HTTP API built; React list, order page, name section, entry and correction, confidential details and history actions built (5b and 5c in draft) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register is built; no order changes a record yet |
-| 1.21 | Standard reports and statistics | 1 | L | 4 | Specified with 1.28 (`Documents/specs/1.21-reports.md`); built: only the classic home page's counts, recent activity and activity map |
+| 1.21 | Standard reports and statistics | 1 | L | 4 | Specified with 1.28 (`Documents/specs/1.21-reports.md`); built: the permissions, module, `Report` audit kind and settings (PR 2), and the classic home page's counts, recent activity and activity map |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
 | 1.24 | Administrative modules: personnel, equipment, fleet, permits, civil process | 1 | L each | 2 | Not built |
@@ -819,7 +819,7 @@ carried out without keeping the expunged identifiers.
 
 ### 1.21 Standard reports and statistics
 
-Effort L (was M; re-sized with the specification) · Value 4 · Status: specified in `Documents/specs/1.21-reports.md`, with 1.28. Built so far: only the classic home page's counts, recent activity and activity map. The specification adds the counts and the map to a React analytics page; the classic ones stay · Depends on: builds on 1.2, 1.12 (beats and districts; ZIP code and city until then); before go-live, #134, 1.3
+Effort L (was M; re-sized with the specification) · Value 4 · Status: specified in `Documents/specs/1.21-reports.md`, with 1.28. Built so far: the `reports` module and its four permissions, the `Report` audit kind, the shared report contracts and the Reports settings (the spec's PR 2), and the classic home page's counts, recent activity and activity map. The specification adds the counts and the map to a React analytics page; the classic ones stay · Depends on: builds on 1.2, 1.12 (beats and districts; ZIP code and city until then); before go-live, #134, 1.3
 
 Daily activity and media blotter, offenses by period and area, arrests by charge,
 citations by officer, case workload and aging, clearance rates. Every number can be drilled
