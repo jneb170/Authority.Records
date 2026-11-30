@@ -470,6 +470,30 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(JsonValueKind.Array, (await charges.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).ValueKind);
     }
 
+    /// <summary>
+    /// The React charge picker shows the API's order and label (write-flow audit item 6): the charges that cite a statute
+    /// first, and <c>citesStatute</c> false on one that cites none, which the picker labels "no statute".
+    /// </summary>
+    [Fact]
+    public async Task ChargeSearch_ListsTheChargesThatCiteAStatuteFirst_AndSaysWhichCiteNone()
+    {
+        var agency = Guid.NewGuid();
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(officer);
+        var word = $"Qz{Guid.NewGuid():N}";
+        // By name alone the charge with no statute would come first.
+        var none = await host.AddChargeAsync(agency, $"{word} A without a statute");
+        var cited = await host.AddCitationChargeAsync(agency, "PC", "30.02(c)(2)", $"{word} B with a statute");
+
+        var response = await client.GetAsync($"/api/v1/charges?q={word}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var found = (await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).EnumerateArray()
+            .Select(c => (c.GetProperty("id").GetGuid(), c.GetProperty("citesStatute").GetBoolean()))
+            .ToList();
+        Assert.Equal([(cited, true), (none, false)], found);
+    }
+
     [Fact]
     public async Task ChargesInEffect_AnswersForTheAgencysChargesOnly_AndNeedsAtLeastOne()
     {

@@ -35,11 +35,11 @@ public sealed record ChargeDto(
     public string? StatuteLabel => ChargeLabels.Statute(StatuteCode, StatuteCitation);
 
     /// <summary>
-    /// False for a row that cites no statute: one that records none (a generic seed row such as "Burglary", or an agency
+    /// False for a row that cites no statute: one with no section (a generic seed row such as "Burglary", or an agency
     /// row typed without one), or a DPS generic Class C code (statute "X CLASS C"). Pickers list such rows after the
-    /// others and say "no statute".
+    /// others and say "no statute"; a citation gives no statute from them (<c>CitationChargeStatutes</c>).
     /// </summary>
-    public bool CitesStatute => Charges.ChargeStatutes.Cites(StatuteCode, StatuteCitation, DpsOffenseCode);
+    public bool CitesStatute => Charges.ChargeStatutes.Cites(StatuteCode, StatuteCitation);
 
     /// <summary>
     /// "13B", "13A or 13B", "not reportable (999)", "not reportable" for an agency-defined row with no

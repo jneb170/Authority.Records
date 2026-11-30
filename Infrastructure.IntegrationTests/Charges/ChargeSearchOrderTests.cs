@@ -82,22 +82,24 @@ public sealed class ChargeSearchOrderTests : IDisposable
     }
 
     /// <summary>
-    /// "X" is the DPS list's marker only where the row carries a DPS code. An agency-defined row without one keeps the
-    /// statute the agency typed, even "X".
+    /// "X" is the DPS list's marker for its generic Class C codes, also on an agency row copied without its DPS code: the
+    /// citation gives no statute from either (CitationChargeStatutes), so the picker does not list them with the rows that
+    /// cite one.
     /// </summary>
     [Fact]
-    public async Task TheDpsMarker_CountsOnlyOnARowThatCarriesADpsCode()
+    public async Task TheDpsMarker_CitesNoStatute_WithOrWithoutItsDpsCode()
     {
         await AddAsync(
-            Agency("Theft by Check (Agency X)", OffenseLevel.ClassCMisdemeanor, "90Z", "X", "1.01"),
+            Agency("Theft by Check", OffenseLevel.ClassCMisdemeanor, "90Z", "PC", "32.41(f)"),
+            Agency("Theft Class C (Copied without its code)", OffenseLevel.ClassCMisdemeanor, "90Z", "X", "CLASS C"),
             Agency("Theft Class C (Copied from DPS)", OffenseLevel.ClassCMisdemeanor, "90Z", "X", "CLASS C", dpsOffenseCode: "23999999"));
 
         var answer = await SearchAsync("theft");
-        var found = answer.ToDictionary(c => c.OffenseName, c => c.CitesStatute);
 
-        Assert.True(found["Theft by Check (Agency X)"]);
-        Assert.False(found["Theft Class C (Copied from DPS)"]);
-        Assert.Equal("Theft by Check (Agency X)", answer[0].OffenseName);
+        Assert.Equal(
+            ["Theft by Check", "Theft Class C (Copied from DPS)", "Theft Class C (Copied without its code)"],
+            answer.Select(c => c.OffenseName));
+        Assert.Equal([true, false, false], answer.Select(c => c.CitesStatute));
         AssertCitingRowsFirst(answer);
     }
 
@@ -116,11 +118,11 @@ public sealed class ChargeSearchOrderTests : IDisposable
     }
 
     /// <summary>
-    /// A row records its statute with a code, a section or both; any of them counts, in the query's order as in
-    /// <see cref="ChargeDto.CitesStatute"/>.
+    /// A section cites a statute, with or without its code; a code alone ("PC") names none, so the citation would print
+    /// no section from it either. The query's order agrees with <see cref="ChargeDto.CitesStatute"/>.
     /// </summary>
     [Fact]
-    public async Task ACodeOrASectionAlone_CountsAsCitingAStatute()
+    public async Task ASectionCites_ACodeAloneDoesNot()
     {
         await AddAsync(
             Agency("Assault", OffenseLevel.MisdemeanorUnspecified, "13B"),
@@ -129,7 +131,8 @@ public sealed class ChargeSearchOrderTests : IDisposable
 
         var found = await SearchAsync("assault");
 
-        Assert.Equal(["Assault by Contact", "Assault on a Sports Participant", "Assault"], found.Select(c => c.OffenseName));
+        Assert.Equal(["Assault by Contact", "Assault", "Assault on a Sports Participant"], found.Select(c => c.OffenseName));
+        Assert.Equal([true, false, false], found.Select(c => c.CitesStatute));
         AssertCitingRowsFirst(found);
     }
 

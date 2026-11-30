@@ -4,23 +4,24 @@ namespace Modules.Records.Application.Tests.Charges;
 
 /// <summary>
 /// Which catalog rows cite a statute (<see cref="ChargeDto.CitesStatute"/>): the charge pickers list the others last
-/// and say "no statute" on them. The query's ordering applies the same rule in SQL (ChargeSearchOrderTests).
+/// and say "no statute" on them, and a citation gives no statute from them. The query's ordering and the citation's
+/// statute apply the same rule in SQL (ChargeSearchOrderTests).
 /// </summary>
 public sealed class ChargeCitesStatuteTests
 {
     [Theory]
-    // An agency-defined row: whatever statute the agency recorded, even only a code or only a section.
+    // A section is what cites: a code alone ("PC") names no section, so a citation could not print one either.
     [InlineData(null, null, null, false)]
     [InlineData("PC", "30.02(c)(2)", null, true)]
-    [InlineData("PC", null, null, true)]
     [InlineData(null, "30.02", null, true)]
-    [InlineData("X", "1.01", null, true)]
-    // A row carrying a DPS code, a DPS list row or an agency-defined row copied from one (the rule reads the code, not
-    // where the row came from): the list's generic Class C codes have statute X, citation CLASS C.
+    [InlineData("PC", null, null, false)]
+    [InlineData("PC", "  ", null, false)]
+    // The DPS list's generic Class C codes have statute X, section CLASS C, with or without their DPS code.
     [InlineData("PC", "30.02(c)(2)", "22990003", true)]
     [InlineData("X", "CLASS C", "23999999", false)]
+    [InlineData("X", "CLASS C", null, false)]
     [InlineData(null, null, "26050014", false)]
-    public void CitesAStatute_UnlessItHasNone_OrIsADpsGenericCode(string? code, string? citation, string? dps, bool cites)
+    public void CitesAStatute_WhenItHasASection_AndIsNotADpsGenericCode(string? code, string? citation, string? dps, bool cites)
     {
         Assert.Equal(cites, Dto(code, citation, dps).CitesStatute);
     }
