@@ -57,7 +57,8 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("Arrest", Row(work, "drafts", arrestDraft).GetProperty("recordType").GetString());
         var citation = Row(work, "drafts", citationDraft);
         Assert.Equal("Citation", citation.GetProperty("recordType").GetString());
-        Assert.Equal("Draft", citation.GetProperty("status").GetString());
+        // Not yet issued, in the citation screens' word.
+        Assert.Equal("Pending", citation.GetProperty("status").GetString());
         Assert.Equal("Open", Row(work, "recent", opened).GetProperty("status").GetString());
         var name = Row(work, "recent", arrestee);
         Assert.Equal("Name", name.GetProperty("recordType").GetString());
@@ -319,15 +320,29 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
-    public async Task Each_section_holds_at_most_ten_rows_and_the_audit_row_names_exactly_those_returned()
+    public async Task Each_section_holds_at_most_ten_rows_across_record_types_and_the_audit_row_names_exactly_those_returned()
     {
+        // Each record type is read ten at a time, so only rows of several types together reach a section's limit.
         var agency = await NewAgencyAsync();
         var account = await host.CreateUserAsync(RoleNames.Officer, agency);
         using var officer = await host.SignedInAsync(account);
-        for (var i = 0; i < 12; i++)
-            await CreateIncidentAsync(officer, $"Draft {i}");
-        var opened = await CreateCompleteIncidentAsync(officer);
-        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{opened}/open"));
+        var incidentDrafts = new List<Guid>();
+        var citationDrafts = new List<Guid>();
+        for (var i = 0; i < 6; i++)
+        {
+            incidentDrafts.Add(await CreateIncidentAsync(officer, $"Draft {i}"));
+            citationDrafts.Add(await CreateCitationAsync(officer, $"Citation {i}"));
+        }
+        var opened = new List<Guid>();
+        for (var i = 0; i < 3; i++)
+        {
+            var id = await CreateCompleteIncidentAsync(officer);
+            await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/open"));
+            opened.Add(id);
+        }
+        var names = new List<Guid>();
+        for (var i = 0; i < 8; i++)
+            names.Add(await CreatePersonAsync(officer));
 
         var work = await JsonAsync(await officer.GetAsync(Route));
         var drafts = Ids(work, "drafts");
@@ -335,16 +350,25 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         Assert.Equal(10, drafts.Count);
         Assert.Equal(12, work.GetProperty("draftCount").GetInt32());
-        Assert.Equal([opened], recent);
+        Assert.Subset(incidentDrafts.Concat(citationDrafts).ToHashSet(), drafts.ToHashSet());
+        // The newest of each kind are kept: the last citation and incident drafts made, all eight names.
+        Assert.Contains(citationDrafts[^1], drafts);
+        Assert.Contains(incidentDrafts[^1], drafts);
+        Assert.Equal(10, recent.Count);
+        Assert.Subset(opened.Concat(names).ToHashSet(), recent.ToHashSet());
+        Assert.Superset(names.ToHashSet(), recent.ToHashSet());
 
         var row = Assert.Single(await host.AuditRowsForAsync(account.UserId), r => r.RequestName == "GetMyRecentWorkQuery");
         Assert.Equal("List", row.Category);
         Assert.Equal(AuditSources.Api, row.Source);
         Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
-        Assert.Equal(11, row.SubjectCount);
+        Assert.Equal(20, row.SubjectCount);
         var subjects = await host.AuditSubjectsAsync(row.Id);
         Assert.Equal(drafts.Concat(recent), subjects.Select(s => s.RecordId!.Value));
-        Assert.All(subjects, s => Assert.Equal(AuditSubjects.Incident, s.RecordType));
+        Assert.Equal(
+            work.GetProperty("drafts").EnumerateArray().Concat(work.GetProperty("recent").EnumerateArray())
+                .Select(r => r.GetProperty("recordType").GetString()),
+            subjects.Select(s => s.RecordType));
     }
 
     [Fact]

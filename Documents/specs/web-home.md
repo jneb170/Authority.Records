@@ -53,13 +53,14 @@ user, agency and jurisdiction come from the session.
   returned submission, the review queue's own rule), newest return first, then the incidents, arrests and citations
   they started that are still drafts (an unissued citation is one), the one they worked on last first. A report
   waiting for review says "Awaiting review", a returned one "Returned for changes". When there are more than ten, the
-  block says "The 10 you worked on last, of N".
+  block says "The first 10 of your N drafts".
 - **Recently created or changed**: the other records (incidents, arrests, citations and names) the user created or made
   the last change to, the one they worked on last first. A record is in one list only: a draft the user started or a
   report returned to them is under My drafts.
 - **Each row** links to its record's React screen and shows its number (or `#` and its record number), type, status,
   description (incidents and citations) and the user's last action with its time in the agency's zone: Created,
-  Changed, or Submitted for a returned report they only submitted. It is what the record's stamps can say: the user
+  Changed, or Submitted for a returned report whose returned submission was theirs and is the latest thing they did to
+  it. An unissued citation's status is Pending, as on the citation screens. It is what the record's stamps can say: the user
   created it or made its last change. A record a colleague changed after the user is listed only if the user created
   it, with the time they created it, so no row and no order says what a colleague did, and no row names anyone.
 - **Never the agency's records instead.** A user with no work of their own sees "Nothing yet", not the agency's latest

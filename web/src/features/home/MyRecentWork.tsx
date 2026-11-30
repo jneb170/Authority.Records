@@ -65,7 +65,7 @@ export function MyRecentWork({
               </h3>
               {draftCount > drafts.length && (
                 <p className={styles.muted}>
-                  The {drafts.length} you worked on last, of {draftCount}.
+                  The first {drafts.length} of your {draftCount} drafts.
                 </p>
               )}
               <DataTable

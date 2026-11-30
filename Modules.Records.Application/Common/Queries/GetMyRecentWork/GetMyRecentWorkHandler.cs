@@ -174,7 +174,7 @@ public sealed class GetMyRecentWorkHandler(
     {
         var (activity, at) = LastActivity(me, r.CreatedBy, r.ModifiedBy, r.CreatedAtUtc, r.UpdatedAtUtc);
         return new MyWorkItemDto(
-            "Citation", r.Id, r.RecordNumber, NumberOr(r.CitationNum, r.RecordNumber), r.Description, r.IsIssued ? "Issued" : Draft, null,
+            "Citation", r.Id, r.RecordNumber, NumberOr(r.CitationNum, r.RecordNumber), r.Description, r.IsIssued ? "Issued" : "Pending", null,
             activity, at);
     }
 

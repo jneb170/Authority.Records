@@ -10,9 +10,9 @@ using Modules.Records.Domain.ValueObjects;
 namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
-/// The home page's own work (<see cref="GetMyRecentWorkQuery"/>) on PostgreSQL, which the API tests run on SQLite: every
-/// read it makes is translated and run (the returned reports' review subquery, here over no returned report; the
-/// ordering by the user's own last action; the drafts left out of the recent list), and answers only the user's records.
+/// The home page's own work (<see cref="GetMyRecentWorkQuery"/>) on PostgreSQL, which the API tests run on SQLite: the
+/// returned reports' review subquery (over no returned report, so the read of their rows is skipped), the drafts, the
+/// ordering by the user's own last action and the recent list are translated and run, and answer only the user's records.
 /// </summary>
 public sealed class PostgresMyRecentWorkTests : IDisposable
 {

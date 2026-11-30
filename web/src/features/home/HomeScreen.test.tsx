@@ -408,7 +408,7 @@ describe('the home page', () => {
       };
       mount();
       const block = await section();
-      expect(within(block).getByText('The 10 you worked on last, of 14.')).toBeInTheDocument();
+      expect(within(block).getByText('The first 10 of your 14 drafts.')).toBeInTheDocument();
       expect(within(block).getByText('No other records you created or changed.')).toBeInTheDocument();
     });
 
