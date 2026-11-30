@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Charges;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Entities;
 
@@ -10,9 +11,10 @@ namespace Modules.Records.Application.Citations;
 /// citation prints it in the "Sec." blank, and the issue rule's <c>ViolationStatute</c> element counts it
 /// (see <see cref="CitationIssueReadiness.FactsRows"/>).
 /// <para>
-/// A linked charge gives a statute when its catalog row has a section (<see cref="Charge.StatuteCitation"/>)
-/// and is not one of the DPS list's generic Class C rows (statute <see cref="GenericStatuteCode"/>, section
-/// "CLASS C"), which name no section. Which box it marks:
+/// A linked charge gives a statute when its catalog row cites one (<see cref="ChargeStatutes"/>, the rule the charge
+/// pickers' "no statute" label follows): it has a section (<see cref="Charge.StatuteCitation"/>) and is not one of the
+/// DPS list's generic Class C rows (statute <see cref="ChargeStatutes.DpsGenericStatuteCode"/>, section "CLASS C"),
+/// which name no section. Which box it marks:
 /// <list type="bullet">
 /// <item><b>State Statute</b> when the row comes from the DPS offense code list, which lists only state
 /// statutes, or is an agency-defined row whose statute code is one the DPS list uses (PC, TRC, HSC and so
@@ -25,18 +27,14 @@ namespace Modules.Records.Application.Citations;
 /// </summary>
 internal static class CitationChargeStatutes
 {
-    /// <summary>The DPS list's statute code on its generic Class C rows ("23999999 THEFT CLASS C" and so on).</summary>
-    public const string GenericStatuteCode = "X";
-
     /// <summary>Catalog rows that give a statute and section.</summary>
-    public static IQueryable<Charge> GivingStatute(IApplicationDbContext db) =>
-        db.Charges.Where(ch => !string.IsNullOrWhiteSpace(ch.StatuteCitation) && ch.StatuteCode != GenericStatuteCode);
+    public static IQueryable<Charge> GivingStatute(IApplicationDbContext db) => db.Charges.Where(ChargeStatutes.Cited);
 
     /// <summary>Rows of <see cref="GivingStatute"/> known to cite a state statute.</summary>
     public static IQueryable<Charge> GivingStateStatute(IApplicationDbContext db)
     {
         var dpsStatuteCodes = db.Charges
-            .Where(d => d.DpsListVersion != null && d.StatuteCode != null && d.StatuteCode != GenericStatuteCode)
+            .Where(d => d.DpsListVersion != null && d.StatuteCode != null && d.StatuteCode != ChargeStatutes.DpsGenericStatuteCode)
             .Select(d => d.StatuteCode);
         return GivingStatute(db).Where(ch => ch.DpsListVersion != null || (ch.StatuteCode != null && dpsStatuteCodes.Contains(ch.StatuteCode)));
     }

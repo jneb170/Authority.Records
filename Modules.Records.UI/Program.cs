@@ -105,6 +105,10 @@ builder.Services.AddScoped<CircuitClientAddress>();
 builder.Services.AddScoped<Modules.Records.Application.Abstractions.Audit.IAuditOrigin, UiAuditOrigin>();
 // A request still running when its circuit closes (a tab closed while the page loads) is the caller leaving, not an
 // audit failure: the handler marks the circuit closed before Blazor disposes its scope (see CircuitCloseHandler).
+// Roadmap 1.6D: it also waits for the circuit's running requests first, so Blazor does not dispose the records contexts
+// they read through. Every ISender the host hands out counts its requests in the scope's CircuitRequests.
+builder.Services.AddScoped<CircuitRequests>();
+builder.Services.Replace(ServiceDescriptor.Transient<MediatR.ISender, CircuitTrackingSender>());
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, CircuitCloseHandler>();
 
 // Re-checks open circuits so a deactivated user's live session ends without a page reload.

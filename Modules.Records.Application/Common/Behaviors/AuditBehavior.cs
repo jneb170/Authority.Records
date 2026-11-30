@@ -84,8 +84,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             catch (Exception exception)
             {
                 // A request whose caller left while it ran (its Blazor circuit closed, a tab closed while the page
-                // loaded, and Blazor disposed the contexts it was reading through) fails with whatever the disposal
-                // broke: a disposed object, or a connection closed under its reader. That is the caller leaving, so what
+                // loaded, and the request outlived the host's wait for it, so Blazor disposed the contexts it was
+                // reading through) fails with whatever the disposal broke: a disposed object, or a connection closed
+                // under its reader. That is the caller leaving, so what
                 // would be Failed is Cancelled. A refusal keeps its outcome (a Denied stays Denied), and the row keeps
                 // the exception's type and says the caller left. A cancelled token alone proves nothing (the page may
                 // have cancelled a superseded search itself); what it cancels throws OperationCanceledException, which

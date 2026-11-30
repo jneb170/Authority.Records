@@ -428,7 +428,7 @@
 
         try
         {
-            _charges = await ChargeService.SearchAsync(_searchTerm, includeInactive: _includeInactive, includeHistorical: _includeHistorical, includeOtherStates: true);
+            _charges = await ChargeService.SearchAsync(_searchTerm, includeInactive: _includeInactive, includeHistorical: _includeHistorical, includeOtherStates: true, statuteFirst: false);
         }
         catch (Exception ex)
         {

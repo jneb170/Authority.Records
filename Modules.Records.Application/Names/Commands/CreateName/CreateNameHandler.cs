@@ -231,6 +231,7 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
                         && n.NameType == NameTypes.Person
                         && !n.IsUnidentified
                         && n.MergedIntoNameId == null) // a merged-away record is read only
+            .OrderBy(n => n.Id) // only whether there is one matters; ordered, so EF logs no "Take without OrderBy" warning
             .Take(2)
             .ToListAsync(cancellationToken);
         if (matches.Count != 1)
