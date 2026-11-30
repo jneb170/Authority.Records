@@ -68,6 +68,8 @@ export interface PeopleSectionProps {
   rules: PeopleRules;
   /** Input in the section's forms counts as activity on the report, renewing its lock while it is edited. */
   onActivity?: (() => void) | undefined;
+  /** Whether the Add form holds input: Submit for review waits for it, so the report never freezes without it. */
+  onDraft?: ((hasInput: boolean) => void) | undefined;
 }
 
 type Done = { kind: 'success' | 'info'; text: string };
@@ -105,7 +107,7 @@ function useContainHotkeys(ref: React.RefObject<HTMLElement | null>, hotkeys: Ho
   }, [ref, hotkeys]);
 }
 
-export function PeopleSection({ incident, user, settings, headingId, rules, onActivity }: PeopleSectionProps) {
+export function PeopleSection({ incident, user, settings, headingId, rules, onActivity, onDraft }: PeopleSectionProps) {
   const queryClient = useQueryClient();
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
   const { data, error } = useQuery({ ...incidentPersonsQuery(incident.id), enabled: () => notDeleted() });
@@ -119,6 +121,10 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
   // What was typed or chosen in the open form: kept on screen when the rules stop offering Add (Save on an amendment
   // releases the lock, and an approved report then takes no change), so Save never drops a half-filled form silently.
   const [addHasInput, setAddHasInput] = useState(false);
+  useEffect(() => {
+    onDraft?.(addHasInput);
+    return () => onDraft?.(false);
+  }, [addHasInput, onDraft]);
   if (adding && !rules.canAdd && !addHasInput) setAdding(false);
 
   /** Reads the people again, and what a change to them can move: the readiness, and the review of an approved report. */
@@ -203,7 +209,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
             onActivity={onActivity}
             onCancel={() => {
               setAdding(false);
-              requestAnimationFrame(() => addButton.current?.focus());
+              requestAnimationFrame(() => (addButton.current ?? document.getElementById(headingId))?.focus());
             }}
             onAdded={async (label, involvementId, linkedToExisting) => {
               const fresh = await reread();
@@ -707,7 +713,8 @@ function AddPersonForm({
   };
 
   const runAdd = async () => {
-    if (sendingRef.current) return;
+    // The Save hotkey comes here too: the server would refuse it, so it is not sent.
+    if (sendingRef.current || !canAdd) return;
     const found = {
       nameId: chosen ? undefined : 'Choose the person from the name index.',
       roleId: roleId ? undefined : 'Role is required.',
@@ -743,8 +750,8 @@ function AddPersonForm({
       <h3 id={`${formId}-title`}>Add a person</h3>
       {!canAdd && (
         <StatusMessage kind="warning">
-          People can no longer be added from here (the lock was released). What you entered is kept: press Modify again
-          to add this person, or Cancel to discard it.
+          People cannot be added from here now. What you entered is kept: add the person once the report can change
+          again, or Cancel to discard it.
         </StatusMessage>
       )}
       <p className={styles.muted}>

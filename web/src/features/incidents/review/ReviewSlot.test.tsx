@@ -79,6 +79,14 @@ describe('Submit for review', () => {
     expect(button).toHaveAccessibleDescription(reason.textContent ?? '');
   });
 
+  it('holds back Approve my report too, with the same reason', async () => {
+    review = baseReview({ canSubmit: true, canApproveNow: true });
+    readiness = { isComplete: false, missing: ['Narrative'] } as IncidentReadiness;
+    show();
+    expect(await screen.findByRole('button', { name: 'Approve my report' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Submit for review' })).toBeDisabled();
+  });
+
   it('is offered once the report is complete', async () => {
     review = baseReview({ canSubmit: true });
     readiness = { isComplete: true, missing: [] } as unknown as IncidentReadiness;

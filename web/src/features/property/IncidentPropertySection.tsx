@@ -78,17 +78,21 @@ export interface IncidentPropertySectionProps {
   settings: AgencySettings;
   /** The section's heading id, for the incident page's card (aria-labelledby). */
   headingId: string;
+  /** Whether the Add form holds input: Submit for review waits for it, so the report never freezes without it. */
+  onDraft?: ((hasInput: boolean) => void) | undefined;
 }
 
-export function IncidentPropertySection({ incident, settings, headingId }: IncidentPropertySectionProps) {
+export function IncidentPropertySection({ incident, settings, headingId, onDraft }: IncidentPropertySectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data: entries, error } = useQuery(incidentPropertyQuery(incident.id));
   const rules = incidentPropertyRules(incident, user);
   const [adding, setAdding] = useState(false);
-  // Whether the open form holds anything: it then stays on screen when the rules stop offering Add (Save on an
-  // amendment releases the lock), so Save never drops a half-filled form silently.
   const [addHasInput, setAddHasInput] = useState(false);
+  useEffect(() => {
+    onDraft?.(addHasInput);
+    return () => onDraft?.(false);
+  }, [addHasInput, onDraft]);
   const [done, setDone] = useState<{ kind: 'success' | 'info'; text: string }>();
   const addButton = useRef<HTMLButtonElement>(null);
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
@@ -141,10 +145,9 @@ export function IncidentPropertySection({ incident, settings, headingId }: Incid
           ))}
         </ul>
       )}
-      {(rules.canLink || (adding && addHasInput)) &&
+      {rules.canLink &&
         (adding ? (
           <LinkForm
-            canLink={rules.canLink}
             onHasInput={setAddHasInput}
             incidentId={incident.id}
             settings={settings}
@@ -817,7 +820,6 @@ interface LinkContext {
 
 /** Put an item on the report: the item, its role and date, and the report's facts. */
 function LinkForm({
-  canLink,
   onHasInput,
   incidentId,
   settings,
@@ -827,8 +829,6 @@ function LinkForm({
   onCancel,
   onLinked,
 }: {
-  /** False when the rules no longer offer Add: the form stays only to keep what was entered, and says so. */
-  canLink: boolean;
   onHasInput: (hasInput: boolean) => void;
   incidentId: string;
   settings: AgencySettings;
@@ -903,12 +903,6 @@ function LinkForm({
       <h3 id={`${formId}-title`} ref={heading} tabIndex={-1} className={styles.entryTitle}>
         Add property to the report
       </h3>
-      {!canLink && (
-        <StatusMessage kind="warning">
-          Property can no longer be added from here (the lock was released). What you entered is kept: press Modify
-          again to add it, or Cancel to discard it.
-        </StatusMessage>
-      )}
       <ErrorSummary
         formId={formId}
         errors={summary.errors as FieldErrors<LinkFormValues>}
@@ -978,7 +972,7 @@ function LinkForm({
           settings={settings}
         />
         <div className={styles.formActions}>
-          <Button variant="primary" type="submit" isDisabled={formState.isSubmitting || !canLink}>
+          <Button variant="primary" type="submit" isDisabled={formState.isSubmitting}>
             {formState.isSubmitting ? 'Adding…' : 'Put on the report'}
           </Button>
           <Button variant="quiet" onPress={onCancel}>

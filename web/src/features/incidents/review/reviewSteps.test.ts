@@ -29,6 +29,8 @@ describe('the review actions follow what the review read allows', () => {
   it('waits to submit until the report is saved and released, and while someone else holds it', () => {
     expect(reviewSteps(review({ canSubmit: true, canApproveNow: true }), 'editing')).toEqual([]);
     expect(reviewSteps(review({ canSubmit: true }), 'heldByOther')).toEqual([]);
+    // An Add person or Add property form holding input is saved by itself: submitting waits for it.
+    expect(reviewSteps(review({ canSubmit: true }), 'adding')).toEqual([]);
     // A reviewer's steps do not wait on the record lock: the server takes no lock for them.
     expect(reviewSteps(review({ canApprove: true, canReturn: true }), 'heldByOther')).toEqual(['approve', 'return']);
   });
@@ -68,7 +70,7 @@ describe('submitting waits while the readiness read lists what is missing', () =
       'Add a narrative before submitting this report for review.',
     );
     expect(submitBlockedReason(readiness(['Location', 'Charge']))).toBe(
-      'Add a location, an offense before submitting this report for review.',
+      'Add a location and an offense before submitting this report for review.',
     );
   });
 

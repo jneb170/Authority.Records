@@ -214,7 +214,10 @@ Copying those rules into the client would drift, so:
 Workflow improvements over the page:
 
 - **No dead ends.** With readiness incomplete, Open and Close stay visible and list what is missing, each item a
-  link to its field, instead of a disabled button with a hint.
+  link to its field, instead of a disabled button with a hint. The one exception, by the owner's audit decision
+  (29 November): Submit for review (and Approve my report) is disabled, with what is missing named beside it, while
+  the panel lists gaps; the server check stays. Submit also waits while an Add person or Add property form holds
+  input, and an Add form keeps what was typed when Save releases the lock.
 - **Save and open in one step.** With unsaved edits the page refuses ("Save your changes first"); here the confirm
   dialog offers "Save and open" (or "Save and close"): save, re-read readiness, send the transition, stop at the
   first refusal and say which step failed.

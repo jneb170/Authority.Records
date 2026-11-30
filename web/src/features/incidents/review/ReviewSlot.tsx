@@ -35,7 +35,7 @@ import styles from '../incidents.module.css';
 export const commentsMax = 2000;
 
 /** Why this user cannot submit from here right now, though the review read would let them. */
-export type SubmitHold = 'editing' | 'lapsed' | 'heldByOther';
+export type SubmitHold = 'editing' | 'lapsed' | 'heldByOther' | 'adding';
 
 export interface ReviewSlotProps {
   incident: Incident;
@@ -130,13 +130,14 @@ const missingLabels: Record<string, string> = {
 
 /**
  * Why submitting cannot work yet, when the readiness read already lists what the agency requires and the report lacks
- * (the panel above says the same, with links). The server still checks: this only keeps the button from a refusal the
+ * (the readiness panel below says the same, with links, while the report is a Draft or Open and can be changed). The server still checks: this only keeps the button from a refusal the
  * page has already announced.
  */
 export function submitBlockedReason(readiness: IncidentReadiness | undefined): string | undefined {
   if (!readiness || readiness.isComplete || readiness.missing.length === 0) return undefined;
   const list = readiness.missing.map((code) => missingLabels[code] ?? code);
-  return `Add ${list.join(', ')} before submitting this report for review.`;
+  const joined = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
+  return `Add ${joined} before submitting this report for review.`;
 }
 
 const labels: Record<ReviewStep, string> = {
@@ -262,9 +263,11 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
         <p className={styles.reviewNote}>
           {hold === 'heldByOther'
             ? 'Someone else is editing this report. It can be submitted for review once they release it.'
-            : hold === 'lapsed'
-              ? 'Modify again to save your changes, or show the newest version, before submitting it for review.'
-              : 'Save and release the report to submit it for review.'}
+            : hold === 'adding'
+              ? 'Finish adding the person or property on screen, or cancel it, before submitting this report for review.'
+              : hold === 'lapsed'
+                ? 'Modify again to save your changes, or show the newest version, before submitting it for review.'
+                : 'Save and release the report to submit it for review.'}
         </p>
       )}
       {why && <p className={styles.reviewNote}>{why}</p>}
