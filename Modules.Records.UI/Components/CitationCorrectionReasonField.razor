@@ -8,7 +8,7 @@
     <span> The defendant holds the copy issued to them, and a change here does not change it. Correct it here only as your agency's procedure allows.</span>
     <div class="mt-2">
         <FormField Label="Reason for the correction" For="@FieldId" Required="Required">
-            <textarea id="@FieldId" rows="2" maxlength="@CitationCorrectionRules.MaxReasonLength"
+            <textarea id="@FieldId" rows="2" maxlength="@CitationCorrectionRules.MaxReasonLength" @ref="_textarea"
                       class="form-control form-control-sm @(Error is null ? null : "is-invalid")"
                       aria-required="@(Required ? "true" : "false")"
                       aria-invalid="@(Error is null ? "false" : "true")"
@@ -42,7 +42,20 @@
     /// <summary>Why the reason was refused: the page's own check, or the save validator's message.</summary>
     [Parameter] public string? Error { get; set; }
 
+    private ElementReference _textarea;
+
     private Task OnInputAsync(ChangeEventArgs e) => ValueChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty);
+
+    /// <summary>Moves the focus to the reason, so a refusal is not missed when Save was pressed with the field out of view.</summary>
+    public ValueTask FocusAsync() => _textarea.FocusAsync();
+
+    /// <summary>
+    /// The page's announced message (its <c>role="alert"</c> status) for a refused save: the reason's refusal first, then
+    /// the rest. Said there too because the field may be out of view, or not shown at all where the page still has the
+    /// citation as pending.
+    /// </summary>
+    public static string? RefusalMessage(string? reason, string? others) =>
+        reason is null ? others : others is null ? reason : $"{reason} {others}";
 
     /// <summary>CitationCorrectionReasonRule.RequiredMessage.</summary>
     public const string RequiredMessage = "Say why you are correcting this issued citation.";

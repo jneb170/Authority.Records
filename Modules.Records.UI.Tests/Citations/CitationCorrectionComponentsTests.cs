@@ -83,6 +83,24 @@ public sealed class CitationCorrectionComponentsTests : IDisposable
     }
 
     [Fact]
+    public void The_page_announces_a_refused_reason_first_and_the_rest_after_it()
+    {
+        Assert.Equal("Say why. Number kept.", CitationCorrectionReasonField.RefusalMessage("Say why.", "Number kept."));
+        Assert.Equal("Say why.", CitationCorrectionReasonField.RefusalMessage("Say why.", null));
+        Assert.Equal("Number kept.", CitationCorrectionReasonField.RefusalMessage(null, "Number kept."));
+    }
+
+    [Fact]
+    public async Task A_refusal_can_move_the_focus_to_the_reason()
+    {
+        var field = _context.Render<CitationCorrectionReasonField>(p => p.Add(c => c.Required, true));
+
+        await field.InvokeAsync(() => field.Instance.FocusAsync().AsTask());
+
+        _context.JSInterop.VerifyFocusAsyncInvoke();
+    }
+
+    [Fact]
     public void The_history_lists_each_correction_as_given_with_who_and_why()
     {
         var history = _context.Render<CitationCorrectionHistory>(p => p

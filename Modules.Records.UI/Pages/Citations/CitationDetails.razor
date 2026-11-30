@@ -186,7 +186,7 @@ else if (_citation is not null)
 
     @if (_modifyMode && _citation.IsIssued)
     {
-        <CitationCorrectionReasonField @bind-Value="_correctionReason" Required="_correctionReasonRequired" Error="@_correctionReasonError" />
+        <CitationCorrectionReasonField @ref="_correctionReasonField" @bind-Value="_correctionReason" Required="_correctionReasonRequired" Error="@_correctionReasonError" />
     }
 
     <ConfirmDialog Visible="_showIssueConfirm"
@@ -1187,6 +1187,7 @@ else if (_citation is not null)
     // (CitationCorrectionReason) and the corrections saved so far.
     private string _correctionReason = string.Empty;
     private string? _correctionReasonError;
+    private CitationCorrectionReasonField? _correctionReasonField;
     private bool _correctionReasonRequired = true;
     private IReadOnlyList<Modules.Records.Application.Citations.Queries.GetCitationCorrections.CitationCorrectionDto>? _corrections;
 
@@ -1622,9 +1623,11 @@ else if (_citation is not null)
 
         // A save of an issued citation is a correction: it says why while the agency requires it.
         var correcting = _citation?.IsIssued == true;
-        _correctionReasonError = CitationCorrectionReasonField.CheckBeforeSave(correcting, _correctionReasonRequired, _correctionReason);
-        if (_correctionReasonError is not null)
+        if (CitationCorrectionReasonField.CheckBeforeSave(correcting, _correctionReasonRequired, _correctionReason) is { } missing)
+        {
+            await RefuseReasonAsync(missing, null);
             return false;
+        }
 
         if (IssueDateEntered is { } typedTime && Clock.ReadEntry(typedTime, _issueDateChoice) is { IsResolved: false } unread)
         {
@@ -1670,8 +1673,12 @@ else if (_citation is not null)
         }
         catch (FluentValidation.ValidationException ex) when (ex.Errors.Any())
         {
-            // Nothing was saved and the edits are still in the form. The reason's refusal goes under its field.
-            (_correctionReasonError, _actionError) = CitationCorrectionReasonField.SplitErrors(ex.Errors);
+            // Nothing was saved and the edits are still in the form. The reason's refusal goes under its field too.
+            var (reason, others) = CitationCorrectionReasonField.SplitErrors(ex.Errors);
+            if (reason is null)
+                _actionError = others;
+            else
+                await RefuseReasonAsync(reason, others);
             return false;
         }
         catch (Exception ex)
@@ -1679,6 +1686,21 @@ else if (_citation is not null)
             _actionError = await RecordLocks.DescribeLockLossAsync(_citationId, ex) ?? ex.Message;
             try { await LoadAsync(); } catch { _actionError += " (State may be out of sync — please refresh the page.)"; }
             return false;
+        }
+    }
+
+    /// <summary>
+    /// A refused reason: said under the field, announced with the page's other refusals, and the field focused when it is
+    /// shown, since Save is in the sticky toolbar and the field may be out of view.
+    /// </summary>
+    private async Task RefuseReasonAsync(string reason, string? others)
+    {
+        _correctionReasonError = reason;
+        _actionError = CitationCorrectionReasonField.RefusalMessage(reason, others);
+        if (_modifyMode && _citation?.IsIssued == true && _correctionReasonField is not null)
+        {
+            try { await _correctionReasonField.FocusAsync(); }
+            catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException or TaskCanceledException) { }
         }
     }
 

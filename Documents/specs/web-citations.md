@@ -128,7 +128,9 @@ Rules from the API the screens depend on:
 - **The snapshot's SSN** comes back masked; the mask sent back with the same defendant keeps the stored number.
 - **The server refuses** a save on an issued citation without the caller's lock, an issue without it, any write
   under another user's live lock, an issue time in the future (400 validation, "Issue time cannot be in the
-  future."), a blank number on an issued citation ("An issued citation keeps its citation number."), a change to
+  future."), a blank number on an issued citation ("An issued citation keeps its citation number."), a save of an
+  issued citation without `correctionReason` while the agency's `CitationCorrectionReason` setting requires it (400 on
+  `correctionReason`, "Say why you are correcting this issued citation.", checked before the lock), a change to
   incident links by a caller without `incident.read`, and a new defendant by a caller without `name.read`.
 - **The court requirement is checked on the save, not on the create**: a court is required only when the agency's
   Court picklist setting says so (`SaveCitationPageCommandValidator`), so a create can succeed and the save after it

@@ -868,9 +868,10 @@ public static class SettingsCatalog
             Area = SettingAreas.Citations,
             Title = "Reason for correcting an issued citation",
             Description = "An issued citation is the charging document the defendant holds, and a change to it does not change their " +
-                          "copy. Every change saved to it after issue is kept in its history, with who and when, and in the audit " +
-                          "trail. Required (recommended): a correction is refused without a reason. Optional: the reason is asked " +
-                          "for but may be left blank.",
+                          "copy. Each save that changes it after issue is a correction, kept in its history with who and when, and " +
+                          "in the audit trail. Its NIBRS arrestee data are reporting data, not the printed citation: a change to them " +
+                          "is in the audit trail but is no correction. Required (recommended): a correction is refused without a " +
+                          "reason. Optional: the reason is asked for but may be left blank.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((CitationCorrectionReasonModes.Required, "Required"),
                                     (CitationCorrectionReasonModes.Optional, "Optional")),
