@@ -740,7 +740,8 @@ public sealed record CreateCitationRequest(
 /// <param name="CorrectionReason">Why an issued citation is being changed (at most 500 characters), kept in its history
 /// (<c>GET /citations/{id}/corrections</c>) and the audit trail. Required while the agency's <c>CitationCorrectionReason</c>
 /// setting says so (<c>citationCorrectionReasonRequired</c> in <c>/agency/settings</c>): a save of an issued citation
-/// without one is a 400 with the error on <c>correctionReason</c>. Ignored for a citation not yet issued.</param>
+/// without one is a 400 with the error on <c>correctionReason</c>. For a citation not yet issued it is not required and
+/// not kept, though its length is still checked.</param>
 public sealed record UpdateCitationRequest(
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime IssueDate,
     string? Description = null,

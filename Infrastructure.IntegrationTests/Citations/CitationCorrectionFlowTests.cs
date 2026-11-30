@@ -153,6 +153,23 @@ public sealed class CitationCorrectionFlowTests : IDisposable
         Assert.Empty(await CorrectionRowsAsync(citationId));
     }
 
+    [Fact]
+    public async Task AChangeOnlyToThePlace_OrToWhatIsKeptBesideTheCitation_IsACorrection()
+    {
+        var citationId = await IssuedCitationAsync();
+
+        // The place alone, then the officer alone (kept in its own table beside the citation).
+        await Send(CompleteSave(citationId) with { LocationId = _choices.CourtLocationId, CorrectionReason = "Wrong place" });
+        await Send(CompleteSave(citationId) with
+        {
+            LocationId = _choices.CourtLocationId,
+            OfficerProfile = new CitationOfficerProfileInput(null, null, "M. Chen", "Police Officer", "232", "2B21"),
+            CorrectionReason = "Badge number",
+        });
+
+        Assert.Equal(["Badge number", "Wrong place"], (await Send(new GetCitationCorrectionsQuery(citationId)))!.Select(c => c.Reason));
+    }
+
     [Theory]
     [InlineData("Never")]
     [InlineData("")]

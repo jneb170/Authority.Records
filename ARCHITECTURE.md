@@ -284,7 +284,7 @@ Events are plain records that implement `IDomainEvent`. Base class `DomainEvent`
 
 **Arrest events** (among others): `ArrestCreatedDomainEvent`, `ArrestDetailsUpdatedDomainEvent`, `ArrestSoftDeletedDomainEvent`, `ArrestRestoredDomainEvent`
 
-**Citation events** (among others): `CitationCreatedDomainEvent`, `CitationDetailsUpdatedDomainEvent`, `CitationIssuedDomainEvent`, `CitationSoftDeletedDomainEvent`, `CitationRestoredDomainEvent`
+**Citation events** (among others): `CitationCreatedDomainEvent`, `CitationDetailsUpdatedDomainEvent`, `CitationIssuedDomainEvent`, `CitationCorrectedDomainEvent` (a change saved after issue, with its reason), `CitationSoftDeletedDomainEvent`, `CitationRestoredDomainEvent`
 
 **Charge events** (among others): `ChargeCreatedDomainEvent`, `ChargeUpdatedDomainEvent`, `ChargeActivatedDomainEvent`, `ChargeDeactivatedDomainEvent`, `ChargeDeletedDomainEvent`
 

@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Citations;
 /// The reason a save of an issued citation carries (the owner's decision of 30 November 2026 on the write-flow audit's
 /// item 8). An issued citation is the charging document the defendant holds: a change to it needs a reason while the
 /// agency's <see cref="ConfigurationKeys.CitationCorrectionReason"/> setting says so (by default). A citation not yet
-/// issued is edited, not corrected, and its reason is not asked for. Held by the validators of both saves of the
+/// issued is edited, not corrected: its reason is not asked for (only its length is checked) and is not kept. Held by the validators of both saves of the
 /// citation (<c>SaveCitationPageCommand</c>, <c>UpdateCitationDetailsCommand</c>), so neither is a way round it. A
 /// validator cannot tell whether the save will change anything, so every save of an issued citation needs the reason
 /// while it is required; the handlers record a correction only for one that changed something. The single-link commands
