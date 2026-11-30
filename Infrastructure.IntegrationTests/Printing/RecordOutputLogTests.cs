@@ -256,11 +256,11 @@ public sealed class RecordOutputLogTests : IDisposable
 
             db.AgencyConfigurations.AddRange(
                 new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.PrintHeaderText, "City of Example Police Department"),
-                new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.IncidentPrintSections, "persons,case"),
+                new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.IncidentPrintSectionsOff, "offenses,property,narratives,links"),
                 new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.ExportMaxRows, "2500"),
                 new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.PrintMarking, "Dissemination is logged."),
-                new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.ArrestPrintSections, "none"),
-                new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.CasePrintSections, "tasks,filings"),
+                new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.ArrestPrintSectionsOff, "photo,charges,incidents,narratives"),
+                new AgencyConfiguration(Jurisdiction, AgencyA, ConfigurationKeys.CasePrintSectionsOff, "screening,activities"),
                 new AgencyConfiguration(Jurisdiction, AgencyB, ConfigurationKeys.ExportMaxRows, "100"));
             await db.SaveChangesAsync();
         }

@@ -63,6 +63,52 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void A_file_exported_before_print_sections_were_stored_as_those_left_out_imports_its_kept_lists_converted()
+    {
+        // A file from before #424's option 3 lists the sections kept. Each list is imported under its new key as the
+        // sections left out, as the migration converted the stored lists: Property, added by #424, is never left out.
+        var preview = Plan(
+            Document(("IncidentPrintSections", "persons,offenses"), ("ArrestPrintSections", "photo,charges,incidents,narratives"),
+                ("CasePrintSections", "none")),
+            Stored((ConfigurationKeys.ArrestPrintSectionsOff, "photo")));
+
+        var incident = Row(preview, ConfigurationKeys.IncidentPrintSectionsOff);
+        Assert.Equal((ImportRowKind.Add, "narratives,links,case", "Incident report sections"), (incident.Kind, incident.IncomingValue, incident.Title));
+        // The row says what the file holds, as its key and value are not the file's.
+        Assert.Equal("The file holds IncidentPrintSections \"persons,offenses\", the sections kept, from before they were stored as the sections left out.",
+            incident.Reason);
+        var arrest = Row(preview, ConfigurationKeys.ArrestPrintSectionsOff);
+        Assert.Equal((ImportRowKind.Change, "photo", PrintSections.None), (arrest.Kind, arrest.CurrentValue, arrest.IncomingValue));
+        Assert.Equal("screening,activities,tasks,filings", Row(preview, ConfigurationKeys.CasePrintSectionsOff).IncomingValue);
+        Assert.DoesNotContain(preview.Rows, r => LegacyKey(r.Key));
+        Assert.True(preview.CanImport);
+    }
+
+    [Fact]
+    public void An_old_kept_list_the_rules_refuse_is_refused_under_its_new_key()
+    {
+        var preview = Plan(Document(("IncidentPrintSections", "weather")), Stored());
+
+        var row = Row(preview, ConfigurationKeys.IncidentPrintSectionsOff);
+        Assert.Equal((ImportRowKind.Refused, "weather"), (row.Kind, row.IncomingValue));
+        Assert.Contains("'weather' is not a section of this report", row.Reason);
+        Assert.EndsWith("The file holds IncidentPrintSections \"weather\", the sections kept, from before they were stored as the sections left out.", row.Reason);
+        Assert.False(preview.CanImport);
+    }
+
+    [Fact]
+    public void A_file_holding_both_keys_of_a_report_keeps_the_new_one_and_refuses_the_old_as_not_a_setting()
+    {
+        var preview = Plan(Document(("IncidentPrintSections", "persons"), (ConfigurationKeys.IncidentPrintSectionsOff, "links")), Stored());
+
+        var kept = Row(preview, ConfigurationKeys.IncidentPrintSectionsOff);
+        Assert.Equal((ImportRowKind.Add, "links", null), (kept.Kind, kept.IncomingValue, kept.Reason));
+        Assert.Equal(ImportRowKind.Refused, Row(preview, "IncidentPrintSections").Kind);
+    }
+
+    private static bool LegacyKey(string key) => Modules.Records.Application.Printing.LegacyPrintSectionSettings.Find(key) is not null;
+
+    [Fact]
     public void A_setting_that_identifies_the_agency_is_never_imported_or_reset()
     {
         var preview = Plan(Document((ConfigurationKeys.AgencyOri, "TX1111111")), Stored((ConfigurationKeys.PrintHeaderText, "Our PD")));

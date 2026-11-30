@@ -200,10 +200,27 @@ public sealed class PrintSectionsTests
     }
 
     [Fact]
-    public void Unset_or_invalid_settings_mean_every_section()
+    public void Unset_or_invalid_settings_leave_no_section_out()
     {
-        Assert.Equal(PrintSections.CaseReport, PrintSections.FromSetting(null, PrintSections.CaseReport));
-        Assert.Equal(PrintSections.CaseReport, PrintSections.FromSetting("bogus", PrintSections.CaseReport));
-        Assert.Equal([PrintSections.Tasks], PrintSections.FromSetting("tasks", PrintSections.CaseReport));
+        Assert.Equal(PrintSections.CaseReport, PrintSections.PrintedByDefault(null, PrintSections.CaseReport));
+        Assert.Equal(PrintSections.CaseReport, PrintSections.PrintedByDefault("bogus", PrintSections.CaseReport));
+        Assert.Equal(PrintSections.CaseReport, PrintSections.PrintedByDefault("none", PrintSections.CaseReport));
+    }
+
+    [Fact]
+    public void The_setting_lists_the_sections_left_out_and_every_other_section_prints_in_report_order()
+    {
+        Assert.Equal([PrintSections.Screening, PrintSections.Activities, PrintSections.Filings],
+            PrintSections.PrintedByDefault("tasks", PrintSections.CaseReport));
+        Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Links],
+            PrintSections.PrintedByDefault(" Case, NARRATIVES ", PrintSections.Incident));
+        Assert.Empty(PrintSections.PrintedByDefault(string.Join(",", PrintSections.Arrest), PrintSections.Arrest));
+    }
+
+    [Fact]
+    public void A_section_the_setting_does_not_name_prints_so_a_section_added_later_reaches_every_agency()
+    {
+        // A list saved before Property existed (#424) does not name it, so Property prints.
+        Assert.Contains(PrintSections.Property, PrintSections.PrintedByDefault("narratives,links", PrintSections.Incident));
     }
 }

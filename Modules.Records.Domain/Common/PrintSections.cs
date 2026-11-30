@@ -2,9 +2,10 @@ namespace Modules.Records.Domain.Common;
 
 /// <summary>
 /// The optional sections of each printed report (1.7). The front page always prints and is not listed. An agency
-/// chooses which sections are ticked by default (<see cref="ConfigurationKeys.IncidentPrintSections"/> and the
-/// arrest and case equivalents); the user can change the ticks for one print. A section the viewer may not see is
-/// left out whatever is ticked.
+/// chooses which sections print by default, stored as the sections it leaves out
+/// (<see cref="ConfigurationKeys.IncidentPrintSectionsOff"/> and the arrest and case equivalents), so a section added
+/// later prints for every agency until it turns it off; the user can choose other sections for one print. A section the
+/// viewer may not see is left out whatever is chosen.
 /// </summary>
 public static class PrintSections
 {
@@ -96,7 +97,10 @@ public static class PrintSections
         return true;
     }
 
-    /// <summary>The agency's default sections: every section when unset or invalid.</summary>
-    public static IReadOnlyList<string> FromSetting(string? value, IReadOnlyList<string> allowed) =>
-        value is not null && TryParse(value, allowed, out var codes, out _) ? codes : allowed;
+    /// <summary>
+    /// The agency's default sections, from its setting of the sections it leaves out: every section of
+    /// <paramref name="all"/> the setting does not list, in report order. Unset or invalid leaves none out.
+    /// </summary>
+    public static IReadOnlyList<string> PrintedByDefault(string? leftOut, IReadOnlyList<string> all) =>
+        leftOut is not null && TryParse(leftOut, all, out var off, out _) ? all.Where(code => !off.Contains(code)).ToArray() : all;
 }

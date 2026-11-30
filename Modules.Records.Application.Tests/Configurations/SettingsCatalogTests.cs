@@ -231,9 +231,10 @@ public sealed class SettingsCatalogTests
         { FilingCustodyDays, null }, { FilingCustodyDays, "5" }, { FilingCustodyDays, "45" },
         { ConfigurationKeys.PrintHeaderText, null }, { ConfigurationKeys.PrintHeaderText, " City of Example PD " }, { ConfigurationKeys.PrintHeaderText, " " }, { ConfigurationKeys.PrintHeaderText, new string('H', 121) },
         { ConfigurationKeys.PrintMarking, null }, { ConfigurationKeys.PrintMarking, "" }, { ConfigurationKeys.PrintMarking, " Law enforcement only. " }, { ConfigurationKeys.PrintMarking, new string('M', 201) },
-        { ConfigurationKeys.IncidentPrintSections, null }, { ConfigurationKeys.IncidentPrintSections, "NARRATIVES, persons" }, { ConfigurationKeys.IncidentPrintSections, "none" }, { ConfigurationKeys.IncidentPrintSections, "weather" },
-        { ConfigurationKeys.ArrestPrintSections, null }, { ConfigurationKeys.ArrestPrintSections, "photo" },
-        { ConfigurationKeys.CasePrintSections, null }, { ConfigurationKeys.CasePrintSections, "tasks,screening" },
+        { ConfigurationKeys.IncidentPrintSectionsOff, null }, { ConfigurationKeys.IncidentPrintSectionsOff, "NARRATIVES, persons" }, { ConfigurationKeys.IncidentPrintSectionsOff, "none" },
+        { ConfigurationKeys.IncidentPrintSectionsOff, "weather" }, { ConfigurationKeys.IncidentPrintSectionsOff, "persons,offenses,property,narratives,links,case" },
+        { ConfigurationKeys.ArrestPrintSectionsOff, null }, { ConfigurationKeys.ArrestPrintSectionsOff, "photo" }, { ConfigurationKeys.ArrestPrintSectionsOff, " " },
+        { ConfigurationKeys.CasePrintSectionsOff, null }, { ConfigurationKeys.CasePrintSectionsOff, "tasks,screening" }, { ConfigurationKeys.CasePrintSectionsOff, "None" },
         { ConfigurationKeys.ExportMaxRows, null }, { ConfigurationKeys.ExportMaxRows, "2500" }, { ConfigurationKeys.ExportMaxRows, "99" },
         { ConfigurationKeys.ReportApprovalRequired, null }, { ConfigurationKeys.ReportApprovalRequired, "supplement; INCIDENT" }, { ConfigurationKeys.ReportApprovalRequired, "none" },
         { ConfigurationKeys.ReportApprovalRequired, "Arrest" }, { ConfigurationKeys.ReportApprovalRequired, "Citation" }, { ConfigurationKeys.ReportApprovalRequired, " " },
@@ -364,12 +365,13 @@ public sealed class SettingsCatalogTests
                 var marking = (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).Marking;
                 return marking[ConfigurationKeys.PrintInternalCopyLine.Length..].Trim();
             }
-            case ConfigurationKeys.IncidentPrintSections:
-                return List((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).IncidentSections, PrintSections.None);
-            case ConfigurationKeys.ArrestPrintSections:
-                return List((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).ArrestSections, PrintSections.None);
-            case ConfigurationKeys.CasePrintSections:
-                return List((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).CaseSections, PrintSections.None);
+            // The reader gives the sections printed; the setting holds the others, those left out.
+            case ConfigurationKeys.IncidentPrintSectionsOff:
+                return List(PrintSections.Incident.Except((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).IncidentSections), PrintSections.None);
+            case ConfigurationKeys.ArrestPrintSectionsOff:
+                return List(PrintSections.Arrest.Except((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).ArrestSections), PrintSections.None);
+            case ConfigurationKeys.CasePrintSectionsOff:
+                return List(PrintSections.CaseReport.Except((await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).CaseSections), PrintSections.None);
             case ConfigurationKeys.ExportMaxRows:
                 return (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).ExportMaxRows.ToString();
             case ConfigurationKeys.OrganizationScope: return await Modules.Records.Application.Organization.OrganizationSettings.GetScopeAsync(db, agencyId, ct);

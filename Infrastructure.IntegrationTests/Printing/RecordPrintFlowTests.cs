@@ -364,7 +364,7 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         var incidentId = await CreateIncidentAsync(number: "26-PRINTDEF");
         await using (var db = CreateDb())
         {
-            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.IncidentPrintSections, "narratives"));
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.IncidentPrintSectionsOff, "persons,offenses,property,links,case"));
             await db.SaveChangesAsync();
         }
 
