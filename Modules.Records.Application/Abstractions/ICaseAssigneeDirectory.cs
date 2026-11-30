@@ -9,7 +9,7 @@ public interface ICaseAssigneeDirectory
 {
     /// <summary>
     /// Active users of <paramref name="agencyId"/> who can be primary investigator, ordered by role then name.
-    /// Temporary public-demo visitor accounts are left out of the list (they can still hold cases).
+    /// Temporary public-demo visitor accounts and the shared demo sign-in account are left out of the list (they can still hold cases).
     /// </summary>
     Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default);
 

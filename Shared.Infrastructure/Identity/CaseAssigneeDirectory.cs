@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -15,12 +16,17 @@ namespace Shared.Infrastructure.Identity;
 /// <para>
 /// The temporary per-visitor accounts of the public demo (marked with the demo-visitor claim)
 /// can hold cases but are left out of listings, which would otherwise fill with hundreds of
-/// "Demo Visitor" supervisors.
+/// "Demo Visitor" supervisors. The shared demo sign-in account (<see cref="DemoUserMatching.LoginEmailConfigKey"/>)
+/// is left out the same way.
 /// </para>
 /// <para>Each call reads on an accounts context of its own (see <see cref="AccountsContextLease"/>).</para>
 /// </summary>
-public sealed class CaseAssigneeDirectory(IServiceScopeFactory scopes, IAgencyRolePermissions agencyRoles) : ICaseAssigneeDirectory
+public sealed class CaseAssigneeDirectory(
+    IServiceScopeFactory scopes, IAgencyRolePermissions agencyRoles, IConfiguration configuration) : ICaseAssigneeDirectory
 {
+    private readonly string _demoEmail =
+        DemoUserMatching.ResolveDemoEmail(configuration[DemoUserMatching.LoginEmailConfigKey]);
+
     public async Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default)
     {
         if (agencyId == Guid.Empty)
@@ -37,7 +43,9 @@ public sealed class CaseAssigneeDirectory(IServiceScopeFactory scopes, IAgencyRo
         var hidden = visitorIds.ToHashSet(StringComparer.Ordinal);
 
         return rows
-            .Where(r => !hidden.Contains(r.User.Id))
+            .Where(r => !hidden.Contains(r.User.Id)
+                        && !DemoUserMatching.IsDemoEmail(r.User.Email, _demoEmail)
+                        && !DemoUserMatching.IsDemoEmail(r.User.UserName, _demoEmail))
             .GroupBy(r => r.User.Id)
             .Select(g =>
             {
