@@ -1356,6 +1356,8 @@ stays on Opus 5.5 at `high` and leaves this list alone.
 
 ## Paused: how to pick the sprint up
 
+> **History.** Written on 27 November. The sprint is closed: see "Closed (30 November 2026)" at the end of this file.
+
 **Rules while paused:** `CLAUDE.md` and the `ship` skill, unchanged. No PR merges itself.
 `master` is demo-ready and a push to it deploys. Only the owner restarts the sprint; to do
 so, re-gate `Publish Image` and `Deploy to Lightsail` on `workflow_dispatch` (see commit
@@ -1449,7 +1451,7 @@ file:
 | Fable run (cutover to PostgreSQL, permissions, read models, API, audit, release and the rest of wave 1 and 2) | 29 November | `Documents/fable-run-2026-11-29.md` |
 | Development efficiency plan (Actions minutes, tokens, time; PR #412) | 29 November | `Documents/dev-efficiency-plan.md` |
 | UI demo (briefs A to T, all merged) | 29 to 30 November | `Documents/ui-demo-plan-2026-11.md` (audits: `Documents/ui-demo-audit-2026-11.md`, `Documents/ui-demo-audit-writes-2026-11.md`) |
-| Demo prep for the showing on Friday 4 December (briefs U to Z, DS, SC) | 30 November | `Documents/demo-prep-2026-12.md` |
+| Demo prep for the showing on Friday 4 December (briefs U to Z) | 30 November | `Documents/demo-prep-2026-12.md` |
 
 The "Paused" section above describes the state on 27 November; treat it as history. Its table of open
 draft PRs is out of date: most of those PRs have since merged or been replaced.
@@ -1468,19 +1470,13 @@ recorded elsewhere (not re-checked on master):
 - **Offense picker** (`incident-create.spec.ts`, earlier `arrests.spec.ts:189`): intermittent, never seen
   in 9 runs on PostgreSQL. The first red Accessibility run that prints `===== Failure report` names the
   mechanism; the fix is in `SearchComboBox`.
-- **CaseManagementFlowTests screening sort** (`Screening_queue_sorts_by_weighted_score_and_flags_cases_under_the_threshold`):
+- **Screening sort test** (`CaseScreeningFlowTests`, in `Infrastructure.IntegrationTests/Cases`; `Screening_queue_sorts_by_weighted_score_and_flags_cases_under_the_threshold`):
   not seen again (25 of 25 alone). Keep the full xUnit output if it recurs; the suspect is the case read
   model's solvability factors not yet projected.
-- **Closed:** the SQLite 30-second hang (gone with the cutover) and `incident-review.spec` with seeded
-  draft 10007 (fixed by #345 and #385).
-- **Home page reads when a tab closes mid-load.** Closing a tab within about 100 ms of opening the Blazor
-  Home page fails its reads inside Npgsql, and the failed read's audit row cannot be written, so each one
-  logs a CJIS AU-5 critical alert (`ObjectDisposedException` at `AppDbContextAuditWriter.WriteAsync`). A
-  visitor who stays sees no error. Open for Audit: should a read cancelled by the circuit's end be audited
-  as refused or skipped, and not raise AU-5?
-- **The crawl's contrast check races a button's hover transition** (`/admin/nicknames#with-pairs`, "Add
-  missing standard pairs"): the retry click in `scripts/demo-browser/a11y.js` does not wait for the
-  transition before axe reads it. A crawl defect, not a product one.
+- **Closed:** the SQLite 30-second hang (gone with the cutover), `incident-review.spec` with seeded
+  draft 10007 (fixed by #345 and #385), the home page read cut short by a closing tab that raised a false
+  AU-5 alert (#407), and the crawl's contrast race on `/admin/nicknames#with-pairs` (the crawl now waits
+  for CSS transitions; efficiency plan D2).
 - **`/admin/users` writes its four Admin audit rows twice per visit** (prerender and interactive render):
   the Audit track's call.
 - Multi-user run commands are in `.claude/skills/run-demo/SKILL.md`. `UserRoleWriteCoverageTests` already
