@@ -27,8 +27,8 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 /// <remarks>
 /// <para>A warrant is its agency's only: another agency's warrant, a deleted one and a sealed one the caller may not read
-/// (D21) are a 404 on every route, writes included. With the module switched off its permissions are gone, so every route
-/// answers 403 (<c>module-switched-off</c>).</para>
+/// (D21) are a 404 on every route, writes included (a deleted one except on restore). With the module switched off its
+/// permissions are gone, so every route answers 403 (<c>module-switched-off</c>).</para>
 /// <para>No warrant, court or state file number travels in a URL: the list's number search is <c>POST /warrants/search</c>
 /// (#342), and the marker query is a POST so the page's name ids stay out of access logs.</para>
 /// <para>Instants (when a confirmation, attempt or service happened) are taken with their offset and kept in UTC; dates
