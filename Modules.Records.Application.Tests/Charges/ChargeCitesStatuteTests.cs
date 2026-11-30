@@ -26,6 +26,18 @@ public sealed class ChargeCitesStatuteTests
         Assert.Equal(cites, Dto(code, citation, dps).CitesStatute);
     }
 
+    [Theory]
+    [InlineData("X", "CLASS C", "no statute")]
+    [InlineData("PC", "30.02(c)(2)", "PC 30.02(c)(2)")]
+    [InlineData(null, null, null)]
+    public void StatuteLabel_SaysNoStatute_ForAGenericCode_OnEveryRecordChargeShape(string? code, string? citation, string? label)
+    {
+        Assert.Equal(label, Dto(code, citation, null).StatuteLabel);
+        var onRecord = RecordChargeDto.FromCharge(Dto(code, citation, null), DateTime.UtcNow);
+        Assert.Equal(label, onRecord.StatuteLabel);
+        Assert.Equal(code != "X" && !string.IsNullOrWhiteSpace(citation), onRecord.CitesStatute);
+    }
+
     private static ChargeDto Dto(string? statuteCode, string? statuteCitation, string? dpsOffenseCode) =>
         new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Charge", "", "", "", "", "Misdemeanor", "Class C", true, true,
             StatuteCode: statuteCode, StatuteCitation: statuteCitation, DpsOffenseCode: dpsOffenseCode);

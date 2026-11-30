@@ -30,7 +30,7 @@ export function chargeSummary(c: {
 
 /**
  * An option's line: the statute in full ("PC 30.02(c)(2)"), or "no statute" for a charge that cites none, whose
- * statute, if it has one, is the DPS list's "X CLASS C" marker for its generic Class C codes.
+ * statute, if it has one, is the DPS list's "X CLASS C" marker for its generic Class C codes (the server now words that "no statute" in statuteLabel too).
  */
 function chargeOptionSummary(c: Charge) {
   const statute = c.citesStatute === false ? 'no statute' : c.statuteLabel || c.statuteCitation;

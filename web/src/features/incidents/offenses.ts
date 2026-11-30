@@ -7,6 +7,7 @@ export interface OffenseRow {
   chargeId: string;
   offenseName: string;
   levelLabel: string | null | undefined;
+  /** The server's statute label ("PC 30.02", or "no statute" for a generic charge), not the raw citation. */
   statuteCitation: string | null | undefined;
   /** Carried only by charges from a state's code list where the agency's state has one (StateProfile). */
   dpsOffenseCode: string | null | undefined;
@@ -27,7 +28,7 @@ export function offenseRows(linked: readonly RecordCharge[], staged: StagedCharg
     chargeId: c.chargeId,
     offenseName: c.offenseName,
     levelLabel: c.levelLabel,
-    statuteCitation: c.statuteCitation,
+    statuteCitation: c.statuteLabel || c.statuteCitation,
     dpsOffenseCode: c.dpsOffenseCode,
     nibrsLabel: c.nibrsLabel,
     isActive: c.isActive,
@@ -38,7 +39,7 @@ export function offenseRows(linked: readonly RecordCharge[], staged: StagedCharg
       chargeId: c.id,
       offenseName: c.offenseName,
       levelLabel: c.levelLabel,
-      statuteCitation: c.statuteCitation,
+      statuteCitation: c.statuteLabel || c.statuteCitation,
       dpsOffenseCode: c.dpsOffenseCode,
       nibrsLabel: c.nibrsLabel,
       isActive: c.isActive,
