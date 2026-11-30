@@ -5,6 +5,12 @@ what the backend already does and polishes what people will see. It was reviewed
 before it was written down (13 findings, all taken). Model and effort per brief follow the
 `next-steps` skill.
 
+**Status (30 November, 04:00 UTC).** Every brief below is merged except K (docs housekeeping, running):
+A #417, B #419, C #418, D #420, E #421, F #428, H #422, I #423, J #432, L #429, M #426, N #425, O #427,
+P #424, Q #430, R #431, S #433, T #434. Also merged: #413 (court-order two-person rule), #414 (D1) and #416
+(D3). Tonight's scheduled Nightly was cancelled by the owner; it runs by hand once K merges, then is
+switched back on.
+
 ## Phases
 
 **Phase 1 (for the showing; four sessions at once, merged one at a time by the conductor)**
