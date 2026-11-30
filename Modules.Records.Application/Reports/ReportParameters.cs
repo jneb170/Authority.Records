@@ -12,8 +12,7 @@ namespace Modules.Records.Application.Reports;
 /// <remarks>
 /// Every property is kept on the run's audit row (D30), precisely enough to run the report again, so none holds typed
 /// text: each text is a code or a choice from a list, and the lists are short enough that the row keeps them whole
-/// (<see cref="ReportLimits"/>). Not bound from the browser as it is: an endpoint binds its own body (the
-/// <c>http-api-conventions</c> skill, "Contracts").
+/// (<see cref="ReportLimits"/>).
 /// </remarks>
 public sealed record ReportParameters
 {

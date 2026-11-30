@@ -1223,8 +1223,8 @@ public static class SettingsCatalog
             DefaultFor = _ => ReportSettingValues.None,
             ToCanonical = ReportSettingValues.CanonicalExtraSensitiveOffenses,
             Check = v => ReportSettingValues.TryParseExtraSensitiveOffenses(v) is null
-                ? $"PublicSensitiveOffensesExtra must be \"{ReportSettingValues.None}\" or a comma-separated list of NIBRS Group A offense codes. " +
-                  $"{string.Join(", ", ReportSettingValues.FixedSensitiveOffenses)} are always treated as sensitive, so they are not listed."
+                ? $"PublicSensitiveOffensesExtra must be \"{ReportSettingValues.None}\" or NIBRS Group A offense codes separated by commas, " +
+                  $"for example 13B,09A. {string.Join(", ", ReportSettingValues.FixedSensitiveOffenses)} are always treated as sensitive, so they cannot be added."
                 : null,
             // ReportSettingValues.ExtraSensitiveOffenses: a stored code no longer accepted is left out and the others kept.
             ResolveWith = (stored, _state) =>
