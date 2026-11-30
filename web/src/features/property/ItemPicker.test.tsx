@@ -92,6 +92,45 @@ describe('the item picker on an incident', () => {
     await waitFor(() => expect(sent.filter((r) => r.method === 'POST')).toHaveLength(2));
   });
 
+  it('says which field found nothing and offers the others, carrying plain text over', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.type(screen.getByRole('combobox', { name: /Item in the property index/ }), 'laptop');
+    // The list's own empty state names the other searches for screen readers.
+    expect(
+      await screen.findByText(/No item with that serial or owner-applied number\. Try make or description\./),
+    ).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.getByText(/^Searched by serial or owner-applied number\./)).toHaveTextContent(
+      'Searched by serial or owner-applied number. Search by make or by description instead?',
+    );
+    await user.click(screen.getByRole('button', { name: 'Search by description' }));
+    // Now searched by description with the same words; it finds nothing too, and offers the other fields.
+    await waitFor(() =>
+      expect(gets().some((url) => new URL(url).searchParams.get('DescriptionContains') === 'laptop')).toBe(true),
+    );
+    await user.keyboard('{Escape}');
+    expect(await screen.findByText(/^Searched by description\./)).toHaveTextContent(
+      'Searched by description. Search by serial or owner-applied number or by make instead?',
+    );
+    expect(screen.getByRole('combobox', { name: /Item in the property index/ })).toHaveValue('laptop');
+  });
+
+  it.each([serial, '7K2Q9', 'AB12'])(
+    'does not carry %s, which may be part of a number, into a list search',
+    async (typed) => {
+      const user = userEvent.setup();
+      show();
+      await user.type(screen.getByRole('combobox', { name: /Item in the property index/ }), typed);
+      await screen.findByText(/^Searched by serial/);
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Search by make' }));
+      expect(screen.getByRole('combobox', { name: /Item in the property index/ })).toHaveValue('');
+      await settle();
+      expect(gets().filter((url) => url.toUpperCase().includes(typed))).toEqual([]);
+    },
+  );
+
   it('works out the list search’s term from what is safe to send', () => {
     expect(listSearchTerm(true, 'Dell')).toBe('');
     expect(listSearchTerm(false, ` ${serial} `)).toBe('');

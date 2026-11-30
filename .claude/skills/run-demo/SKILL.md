@@ -121,7 +121,7 @@ asked to close it as cleared by arrest, for the visitor to approve or return. Th
 `CaseClosureApproval` is `Supervisor`. Visitors are Supervisors, so they can record solvability factors, screen cases in or out, log and
 strike activity, assign, complete, change and cancel tasks, write supplements, assign, approve or return
 requests, suspend, close and reopen (in one step, as the approver; the investigators' "Ask to suspend" side
-can't be driven in the browser because the demo investigators can't sign in, so it is covered by tests). A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts are left out of the
+can't be driven in the browser because the demo investigators can't sign in, so it is covered by tests). A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts and the shared demo account are left out of the
 assignee list and caseload except as "You".
 
 **NIBRS:** the incident page's "NIBRS reporting" section shows the offense, victim and offender
