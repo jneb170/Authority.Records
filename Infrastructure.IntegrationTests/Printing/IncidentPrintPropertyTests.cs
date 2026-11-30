@@ -133,7 +133,8 @@ public sealed class IncidentPrintPropertyTests : MasterIndexHarness
 
         Assert.DoesNotContain(report.Sections, s => s.Code == PrintSections.Property);
         Assert.Contains($"{PrintSections.Label(PrintSections.Property)} (no permission)", report.NotIncluded);
-        var printed = System.Text.Json.JsonSerializer.Serialize(report);
+        // Every word the report prints (a serialised report would hold no table cells: its blocks are abstract).
+        var printed = string.Join("\n", RecordPrintFlowTests.AllText(report));
         Assert.DoesNotContain("C02XK1234", printed);
         Assert.DoesNotContain("Latitude", printed);
         await using var db = CreateDb();
@@ -178,7 +179,7 @@ public sealed class IncidentPrintPropertyTests : MasterIndexHarness
         // What the report says about the item still prints; the vehicle's VIN, make and model do not.
         Assert.Equal("Taken from the driveway", row[1]);
         Assert.Equal("$4,000", row[5]);
-        var printed = System.Text.Json.JsonSerializer.Serialize(withheldReport);
+        var printed = string.Join("\n", RecordPrintFlowTests.AllText(withheldReport));
         Assert.DoesNotContain(Vin, printed);
         Assert.DoesNotContain("Accord", printed);
     }
