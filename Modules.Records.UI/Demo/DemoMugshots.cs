@@ -59,9 +59,10 @@ internal static class DemoMugshots
     private static async Task ApplyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Script script, ILogger logger)
     {
         var nameId = await db.Names
-            .Where(n => n.JurisdictionId == jurisdictionId && !n.IsDeleted
+            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null
                         && (n.LastOrBusinessName == script.Last || n.LastOrBusinessName == script.Last.ToUpper())
                         && (n.FirstName == script.First || n.FirstName == script.First.ToUpper()))
+            .OrderBy(n => n.RecordNumber) // the seeded person, not a visitor's later namesake
             .Select(n => (Guid?)n.Id)
             .FirstOrDefaultAsync();
         if (nameId is null)

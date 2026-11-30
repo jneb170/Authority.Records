@@ -44,6 +44,8 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>The demo quota the visitor test meets: records per window for a demo account.</summary>
     public const int DemoCreatesPerWindow = 2;
 
+    private readonly string _photoDirectory = Directory.CreateTempSubdirectory("api-test-photos-").FullName;
+
     private string AppConnection => $"Data Source=api-app-{_name};Mode=Memory;Cache=Shared;Foreign Keys=True";
     private string AuthConnection => $"Data Source=api-auth-{_name};Mode=Memory;Cache=Shared;Foreign Keys=True";
 
@@ -58,6 +60,8 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ConnectionStrings:SqliteAppConnection", AppConnection);
         builder.UseSetting("ConnectionStrings:SqliteAuthConnection", AuthConnection);
         builder.UseSetting("Demo:Enabled", "false");
+        // Photos a test host saves (the demo seed's) go to a temporary directory, not the source tree's App_Data.
+        builder.UseSetting("Mugshots:StoragePath", _photoDirectory);
         builder.UseSetting("Demo:RateLimit:MaxCreatesPerWindow", DemoCreatesPerWindow.ToString());
         builder.UseSetting("Api:SignIn:PermitLimit", SignInPermitLimit.ToString());
         builder.UseSetting("About:Enabled", "false");
@@ -709,6 +713,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     async Task IAsyncLifetime.DisposeAsync()
     {
         await DisposeAsync();
+        try { Directory.Delete(_photoDirectory, recursive: true); } catch (IOException) { }
         _appKeepAlive?.Dispose();
         _authKeepAlive?.Dispose();
     }

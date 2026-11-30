@@ -70,7 +70,7 @@ public sealed class DemoMugshotsTests(DemoDatasetSeedTests.SeededHost host) : IC
     }
 
     private Task<Guid> NameIdAsync(string last) => InScopeAsync(db =>
-        db.Names.IgnoreQueryFilters().Where(n => n.LastOrBusinessName == last || n.LastOrBusinessName == last.ToUpper()).Select(n => n.Id).FirstAsync());
+        db.Names.IgnoreQueryFilters().Where(n => n.LastOrBusinessName == last || n.LastOrBusinessName == last.ToUpper()).OrderBy(n => n.RecordNumber).Select(n => n.Id).FirstAsync());
 
     /// <summary>The photos each seeded name has, for the names that have any.</summary>
     private Task<List<(string Last, int Photos)>> CountsAsync() => InScopeAsync(async db =>
