@@ -86,6 +86,9 @@ export function IncidentPropertySection({ incident, settings, headingId }: Incid
   const { data: entries, error } = useQuery(incidentPropertyQuery(incident.id));
   const rules = incidentPropertyRules(incident, user);
   const [adding, setAdding] = useState(false);
+  // Whether the open form holds anything: it then stays on screen when the rules stop offering Add (Save on an
+  // amendment releases the lock), so Save never drops a half-filled form silently.
+  const [addHasInput, setAddHasInput] = useState(false);
   const [done, setDone] = useState<{ kind: 'success' | 'info'; text: string }>();
   const addButton = useRef<HTMLButtonElement>(null);
   const zone = incident.occurredOnTimeZoneId ?? settings.timeZoneId;
@@ -138,9 +141,11 @@ export function IncidentPropertySection({ incident, settings, headingId }: Incid
           ))}
         </ul>
       )}
-      {rules.canLink &&
+      {(rules.canLink || (adding && addHasInput)) &&
         (adding ? (
           <LinkForm
+            canLink={rules.canLink}
+            onHasInput={setAddHasInput}
             incidentId={incident.id}
             settings={settings}
             recoveredOnly={rules.recoveredOnly}
@@ -812,6 +817,8 @@ interface LinkContext {
 
 /** Put an item on the report: the item, its role and date, and the report's facts. */
 function LinkForm({
+  canLink,
+  onHasInput,
   incidentId,
   settings,
   recoveredOnly,
@@ -820,6 +827,9 @@ function LinkForm({
   onCancel,
   onLinked,
 }: {
+  /** False when the rules no longer offer Add: the form stays only to keep what was entered, and says so. */
+  canLink: boolean;
+  onHasInput: (hasInput: boolean) => void;
   incidentId: string;
   settings: AgencySettings;
   recoveredOnly: boolean;
@@ -845,6 +855,11 @@ function LinkForm({
     defaultValues: { ...emptyFacts(), roleId: '', involvedOn: '' },
   });
   const { control, handleSubmit, formState } = form;
+  const hasInput = Boolean(item) || formState.isDirty;
+  useEffect(() => {
+    onHasInput(hasInput);
+    return () => onHasInput(false);
+  }, [hasInput, onHasInput]);
   const [problem, setProblem] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [failedSubmits, setFailedSubmits] = useState(0);
@@ -888,6 +903,12 @@ function LinkForm({
       <h3 id={`${formId}-title`} ref={heading} tabIndex={-1} className={styles.entryTitle}>
         Add property to the report
       </h3>
+      {!canLink && (
+        <StatusMessage kind="warning">
+          Property can no longer be added from here (the lock was released). What you entered is kept: press Modify
+          again to add it, or Cancel to discard it.
+        </StatusMessage>
+      )}
       <ErrorSummary
         formId={formId}
         errors={summary.errors as FieldErrors<LinkFormValues>}
@@ -957,7 +978,7 @@ function LinkForm({
           settings={settings}
         />
         <div className={styles.formActions}>
-          <Button variant="primary" type="submit" isDisabled={formState.isSubmitting}>
+          <Button variant="primary" type="submit" isDisabled={formState.isSubmitting || !canLink}>
             {formState.isSubmitting ? 'Adding…' : 'Put on the report'}
           </Button>
           <Button variant="quiet" onPress={onCancel}>

@@ -169,6 +169,35 @@ beforeEach(() => {
   for (const f of [linkPerson, updatePerson, refreshPerson, removePerson]) f.mockReset();
 });
 
+describe('a half-filled Add form when the rules stop offering Add (Save released the lock)', () => {
+  it('keeps what was entered, says why, and offers no Add until the rules allow it again', async () => {
+    const { withRules } = show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    withRules(none);
+    expect(screen.getByText(/People can no longer be added from here/)).toBeInTheDocument();
+    expect(screen.getByText('Doe, John')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to the report' })).toBeDisabled();
+    withRules(all);
+    expect(screen.queryByText(/People can no longer be added/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to the report' })).toBeEnabled();
+  });
+
+  it('closes an empty form when Add is no longer offered, and Cancel discards a kept one', async () => {
+    const { withRules } = show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    withRules(none);
+    expect(screen.queryByRole('form', { name: 'Add a person' })).not.toBeInTheDocument();
+
+    withRules(all);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Person (required)' }));
+    withRules(none);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'Add a person' })).not.toBeInTheDocument();
+  });
+});
+
 describe('the people on the report', () => {
   it('lists each person by role and number, as the report copied them, opening their name record', async () => {
     persons = { people: [person()], arrestees: [] };

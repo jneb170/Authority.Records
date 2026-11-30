@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IncidentReview } from '../api';
-import { reviewSteps, withheldReason } from './ReviewSlot';
+import { reviewSteps, submitBlockedReason, withheldReason } from './ReviewSlot';
 
 const review = (actions: Partial<IncidentReview['actions']>) =>
   ({
@@ -57,5 +57,23 @@ describe('a step this user would expect but is not offered says why, as the revi
     expect(withheldReason(r, false, true)).toBe('Fill in the required fields first.');
     expect(withheldReason(r, true, false)).toBeUndefined();
     expect(withheldReason(review({ canSubmit: true, cannotSubmitReason: 'x' }), false, true)).toBeUndefined();
+  });
+});
+
+describe('submitting waits while the readiness read lists what is missing', () => {
+  const readiness = (missing: string[]) => ({ isComplete: missing.length === 0, missing }) as never;
+
+  it('says what to add, in the readiness panel’s words', () => {
+    expect(submitBlockedReason(readiness(['Narrative']))).toBe(
+      'Add a narrative before submitting this report for review.',
+    );
+    expect(submitBlockedReason(readiness(['Location', 'Charge']))).toBe(
+      'Add a location, an offense before submitting this report for review.',
+    );
+  });
+
+  it('holds nothing back when the report is complete or the read has not answered', () => {
+    expect(submitBlockedReason(readiness([]))).toBeUndefined();
+    expect(submitBlockedReason(undefined)).toBeUndefined();
   });
 });

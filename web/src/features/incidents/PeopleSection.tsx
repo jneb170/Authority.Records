@@ -77,11 +77,7 @@ type Hotkeys = AgencySettings['hotkeys'];
  * Keeps the enclosing incident screen's Save, Release and New hotkeys from firing while focus is inside a person
  * subform: Save submits this subform, and Release/New stop here instead of releasing the report's lock.
  */
-function useContainHotkeys(
-  ref: React.RefObject<HTMLElement | null>,
-  hotkeys: Hotkeys | undefined,
-  onSave: () => void,
-) {
+function useContainHotkeys(ref: React.RefObject<HTMLElement | null>, hotkeys: Hotkeys | undefined, onSave: () => void) {
   const onSaveRef = useRef(onSave);
   useEffect(() => {
     onSaveRef.current = onSave;
@@ -120,7 +116,10 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
   const addButton = useRef<HTMLButtonElement>(null);
   const zone = settings.timeZoneId;
   const clock = settings.timeDisplayFormat;
-  if (adding && !rules.canAdd) setAdding(false);
+  // What was typed or chosen in the open form: kept on screen when the rules stop offering Add (Save on an amendment
+  // releases the lock, and an approved report then takes no change), so Save never drops a half-filled form silently.
+  const [addHasInput, setAddHasInput] = useState(false);
+  if (adding && !rules.canAdd && !addHasInput) setAdding(false);
 
   /** Reads the people again, and what a change to them can move: the readiness, and the review of an approved report. */
   const reread = async (): Promise<ReportPersons | undefined> => {
@@ -193,9 +192,11 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
           </ul>
         </>
       )}
-      {rules.canAdd &&
+      {(rules.canAdd || (adding && addHasInput)) &&
         (adding ? (
           <AddPersonForm
+            canAdd={rules.canAdd}
+            onHasInput={setAddHasInput}
             incidentId={incident.id}
             user={user}
             hotkeys={settings.hotkeys}
@@ -662,6 +663,8 @@ function PersonRowForm({
 
 /** Choosing a person from the name index (or creating one there) and a role, then putting them on the report. */
 function AddPersonForm({
+  canAdd,
+  onHasInput,
   incidentId,
   user,
   hotkeys,
@@ -669,6 +672,9 @@ function AddPersonForm({
   onCancel,
   onAdded,
 }: {
+  /** False when the rules no longer offer Add: the form stays only to keep what was typed, and says so. */
+  canAdd: boolean;
+  onHasInput: (hasInput: boolean) => void;
   incidentId: string;
   user: CurrentUser;
   hotkeys: Hotkeys;
@@ -681,6 +687,11 @@ function AddPersonForm({
   const [chosen, setChosen] = useState<{ id: string; label: string }>();
   const [roleId, setRoleId] = useState('');
   const [typed, setTyped] = useState('');
+  const hasInput = Boolean(chosen || roleId || typed);
+  useEffect(() => {
+    onHasInput(hasInput);
+    return () => onHasInput(false);
+  }, [hasInput, onHasInput]);
   const [creating, setCreating] = useState(false);
   const [issues, setIssues] = useState<{ nameId?: string | undefined; roleId?: string | undefined }>({});
   const [problem, setProblem] = useState<unknown>();
@@ -730,6 +741,12 @@ function AddPersonForm({
   return (
     <section ref={section} className={styles.subform} aria-labelledby={`${formId}-title`}>
       <h3 id={`${formId}-title`}>Add a person</h3>
+      {!canAdd && (
+        <StatusMessage kind="warning">
+          People can no longer be added from here (the lock was released). What you entered is kept: press Modify again
+          to add this person, or Cancel to discard it.
+        </StatusMessage>
+      )}
       <p className={styles.muted}>
         The report keeps a copy of how the name record describes the person now. For someone not identified, add them on
         the Names screen as an unidentified person, then give an estimated age here once they are on the report.
@@ -778,7 +795,7 @@ function AddPersonForm({
         </div>
         {roles.error ? <ProblemMessage error={roles.error} action="Could not load the roles" /> : null}
         <div className={styles.formActions}>
-          <Button variant="primary" type="submit" isDisabled={sending}>
+          <Button variant="primary" type="submit" isDisabled={sending || !canAdd}>
             {sending ? 'Adding…' : 'Add to the report'}
           </Button>
           <Button variant="quiet" onPress={onCancel} isDisabled={sending}>
