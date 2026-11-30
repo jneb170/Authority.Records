@@ -206,3 +206,65 @@ to stay: if I changed it recently, it is in my recently changed, whoever changed
 
 **Owns:** the recent-work query and its source, any new table and migration, and their tests.
 `web/src/features/home/` only if the response shape changes.
+
+## Brief DS: a demo script for the showing (Sonnet 5.5, `medium`; docs only)
+
+**Goal.** A walkthrough the owner can follow on Friday: what to open, what to click, what to say, and
+what to steer around. It covers what is live after the Nightly deploy at 09:07 UTC on Tuesday
+1 December.
+
+**Do.**
+- **Find what is on master.** Read `Documents/ui-demo-plan-2026-11.md`, this file, and the two audits
+  (`Documents/ui-demo-audit-2026-11.md`, `Documents/ui-demo-audit-writes-2026-11.md`).
+- **Walk it on a fresh local demo** (`scripts/run-local-demo.sh --fresh`; read the `run-demo` skill
+  first, which covers the visitor create quota) at desktop width as a demo visitor. Note the record
+  numbers to open: demo seeds are stable after the nightly reset.
+- **Write `Documents/demo-script-2026-12.md`**, about 15 minutes in short numbered steps, each with
+  what to click and one line on why it matters to an agency:
+  - **Start:** "Explore the live demo" lands on the React app; the home page shows "Work waiting"
+    and "My recent work".
+  - **An incident:** people, property and narrative; the print with property; submit for review;
+    approve.
+  - **Names:** a name with photos (marked "DEMO").
+  - **A citation:** create one with a defendant; correct an issued citation, with its required
+    reason.
+  - **Reports:** an arrest report print; the CSV exports.
+  - **NIBRS:** the queue, a row leading to its record, and the ORI `TXDEMO000`.
+  - **Cases:** a case's work log and tasks.
+  - **Avoid:** what to steer around. These are the classic-only pages (marked in the sidebar),
+    warrants (hidden), and anything the audits left open.
+  - **Before you start:** a Q&A cheat sheet of five likely questions, with honest answers, and a
+    checklist: the demo was reset last night, sign in fresh, the browser at 100%.
+- Facts only from what you saw. Don't promise unbuilt features: name them as "on the roadmap" only
+  where `Documents/rms-feature-roadmap.md` says so.
+
+**Owns:** `Documents/demo-script-2026-12.md` only. One docs PR.
+
+## Brief SC: close out the sprint's paperwork (Sonnet 5.5, `medium`; docs only)
+
+**Goal.** The sprint of 26–27 November is over: the owner has run every session since by hand.
+Close it out on paper.
+
+**Do.**
+- **`CLAUDE.md`.** Remove the "Sprint paused since 2026-11-27 06:30 UTC" section. Keep its two
+  standing rules by moving them to "Key conventions" in a line or two:
+  - new modules get React screens only;
+  - the rules the tracks agreed in `Documents/sprint-2026-11.md`'s later sections still describe the
+    code.
+- **`Documents/sprint-2026-11-state.md`.** Add a short "Closed (30 November 2026)" section:
+  - what happened after the pause (the Fable run, the efficiency plan, the UI demo and demo prep
+    runs), each with its plan file;
+  - which drafts stay parked: #411 (legacy import, slice 1) and its "Resume here".
+- **The sprint rule book's banner** (`Documents/sprint-2026-11.md`): say the sprint is closed, and
+  point to the state file.
+- **PR #368** ("QA: where to resume after the sprint pause", a draft).
+  - Read it first. If anything in it is still true and not recorded elsewhere, copy it into the
+    state file's Closed section.
+  - Then close #368 with one comment saying where its content went, ending with the footer your
+    session's instructions give:
+    `gh api -X PATCH repos/jneb170/Authority.Records/pulls/368 -f state=closed`, and post the
+    comment through `gh api repos/jneb170/Authority.Records/issues/368/comments`.
+- **Don't touch:** code, workflows, or #411.
+
+**Owns:** `CLAUDE.md`'s sprint section and its conventions lines, `Documents/sprint-2026-11-state.md`,
+`Documents/sprint-2026-11.md`'s banner, and PR #368. One docs PR.
