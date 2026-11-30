@@ -1,0 +1,190 @@
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Tests.Infrastructure;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Tests.Reports;
+
+/// <summary>
+/// The report settings (roadmap 1.21, "Configuration and defaults"): the defaults, the state's fiscal year, the
+/// additions-only sensitive offenses, and the two-person rule over public outputs that the administrator alone cannot lift.
+/// Each key's reader against stored values is in <c>SettingsCatalogTests</c>.
+/// </summary>
+public sealed class ReportSettingsTests
+{
+    private static readonly string[] Keys =
+    [
+        ConfigurationKeys.ReportWeekStartsOn, ConfigurationKeys.ReportFiscalYearStartMonth, ConfigurationKeys.ReportPeriodAnchorDate,
+        ConfigurationKeys.PublicMinimumCellCount, ConfigurationKeys.PublicLocationPrecision, ConfigurationKeys.PublicSensitiveOffensesExtra,
+        ConfigurationKeys.BlotterTimePrecision, ConfigurationKeys.PublicOutputIssueSeparation, ConfigurationKeys.BlotterMarking,
+    ];
+
+    [Fact]
+    public void The_nine_settings_make_up_the_Reports_area()
+        => Assert.Equal(Keys.Order(StringComparer.Ordinal),
+            SettingsCatalog.All.Where(d => d.Area == SettingAreas.Reports).Select(d => d.Key).Order(StringComparer.Ordinal));
+
+    [Fact]
+    public async Task An_agency_that_set_nothing_gets_the_recommended_defaults()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+
+        var settings = await ReportSettings.ReadAsync(db, Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(DayOfWeek.Sunday, settings.WeekStartsOn);
+        Assert.Equal(10, settings.FiscalYearStartMonth);
+        Assert.Equal(new DateOnly(2026, 1, 4), settings.PeriodAnchorDate);
+        Assert.Equal(DayOfWeek.Sunday, settings.PeriodAnchorDate.DayOfWeek);
+        Assert.Equal(5, settings.PublicMinimumCellCount);
+        Assert.Equal(ReportSettingValues.HundredBlock, settings.PublicLocationPrecision);
+        Assert.Empty(settings.PublicSensitiveOffensesExtra);
+        Assert.Equal(ReportSettingValues.ToTheHour, settings.BlotterTimePrecision);
+        Assert.True(settings.RequiresAnotherIssuer);
+        Assert.Equal("Preliminary information from reports received. It may change as cases are investigated.", settings.BlotterMarking);
+    }
+
+    [Theory]
+    [InlineData("TX", 10)]
+    [InlineData("CO", 1)]
+    [InlineData("NY", 1)]
+    public async Task The_fiscal_year_starts_in_October_in_Texas_and_January_elsewhere_by_default(string state, int month)
+    {
+        Assert.Equal(month.ToString(), SettingsCatalog.Get(ConfigurationKeys.ReportFiscalYearStartMonth).Default(new StateProfile(state)));
+
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, state));
+        await db.SaveChangesAsync();
+
+        Assert.Equal(month, (await ReportSettings.ReadAsync(db, agencyId, CancellationToken.None)).FiscalYearStartMonth);
+    }
+
+    [Fact]
+    public void The_fiscal_year_is_offered_by_month_name()
+    {
+        var choices = SettingsCatalog.Get(ConfigurationKeys.ReportFiscalYearStartMonth).AllowedValues;
+        Assert.Equal(("1", "January"), (choices[0].Code, choices[0].Label));
+        Assert.Equal(("10", "October"), (choices[9].Code, choices[9].Label));
+    }
+
+    // --- Sensitive offenses: additions only (D39(b)) ---------------------------------------------------------------
+
+    [Fact]
+    public void Only_codes_not_already_sensitive_are_offered_and_each_is_a_local_Group_A_offense()
+    {
+        var offered = SettingsCatalog.Get(ConfigurationKeys.PublicSensitiveOffensesExtra).AllowedValues.Select(c => c.Code).ToList();
+
+        Assert.DoesNotContain(offered, ReportSettingValues.FixedSensitiveOffenses.Contains);
+        Assert.Equal(NibrsOffenseFields.IncidentOffenses.Select(o => o.Code).Except(ReportSettingValues.FixedSensitiveOffenses), offered);
+        Assert.All(ReportSettingValues.FixedSensitiveOffenses, code => Assert.Contains(NibrsOffenseFields.IncidentOffenses, o => o.Code == code));
+    }
+
+    [Theory]
+    [InlineData("11A")]
+    [InlineData("13B,64A")]
+    [InlineData("90Z")]
+    [InlineData("13B, Rape")]
+    public void A_fixed_or_unknown_code_is_refused(string value)
+    {
+        var refusal = SettingsCatalog.Get(ConfigurationKeys.PublicSensitiveOffensesExtra).Validate(value);
+        Assert.NotNull(refusal);
+        Assert.Contains("always treated as sensitive", refusal);
+    }
+
+    [Fact]
+    public void The_agencys_additions_join_the_fixed_codes_and_never_replace_them()
+    {
+        var definition = SettingsCatalog.Get(ConfigurationKeys.PublicSensitiveOffensesExtra);
+        Assert.Equal("09A,13B", definition.Canonical(" 13b,09A, 13B "));
+
+        var settings = new ReportSettings(StateProfile.Texas, DayOfWeek.Sunday, 10, new DateOnly(2026, 1, 4), 5,
+            ReportSettingValues.HundredBlock, ReportSettingValues.ExtraSensitiveOffenses("13B"), ReportSettingValues.ToTheHour,
+            ReportSettingValues.AnotherUser, "");
+        Assert.Equal(ReportSettingValues.FixedSensitiveOffenses.Append("13B").Order(StringComparer.Ordinal),
+            settings.SensitiveOffenses.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("4", false)]
+    [InlineData("5", true)]
+    [InlineData("20", true)]
+    [InlineData("21", false)]
+    public void Public_statistics_never_print_a_count_below_five(string value, bool accepted)
+        => Assert.Equal(accepted, SettingsCatalog.Get(ConfigurationKeys.PublicMinimumCellCount).Validate(value) is null);
+
+    [Theory]
+    [InlineData("2026-01-04", true)]
+    [InlineData("2025-12-28", true)]
+    [InlineData("04/01/2026", false)]
+    [InlineData("2026-02-30", false)]
+    [InlineData("1999-12-26", false)]
+    public void The_28_day_anchor_is_a_date(string value, bool accepted)
+        => Assert.Equal(accepted, SettingsCatalog.Get(ConfigurationKeys.ReportPeriodAnchorDate).Validate(value) is null);
+
+    // --- Who may lift the two-person rule (D40) ---------------------------------------------------------------------
+
+    [Fact]
+    public void Only_the_public_output_rule_needs_more_than_admin_config()
+    {
+        Assert.Equal(Permissions.ReportsPublic, SettingsCatalog.Get(ConfigurationKeys.PublicOutputIssueSeparation).Permission);
+        Assert.All(Keys.Where(k => k != ConfigurationKeys.PublicOutputIssueSeparation),
+            k => Assert.Equal(Permissions.AdminConfig, SettingsCatalog.Get(k).Permission));
+    }
+
+    [Fact]
+    public async Task The_administrator_alone_cannot_let_a_preparer_issue_and_neither_can_a_preparer_alone()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var tenant = new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid());
+        var command = new SetAgencyConfigurationCommand(ConfigurationKeys.PublicOutputIssueSeparation, ReportSettingValues.PreparerMayIssue);
+
+        // The Admin role does not hold reports.public (restricted access), so it cannot lift the rule.
+        var admin = new Holding([.. RolePermissions.For(RoleNames.Admin)]);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles(), admin).Handle(command, CancellationToken.None));
+        Assert.Contains(Permissions.ReportsPublic, refused.Message);
+
+        // Command prepares and issues, but does not hold admin.config: the set command's own guard keeps it out.
+        Assert.DoesNotContain(Permissions.AdminConfig, RolePermissions.For(RoleNames.Command));
+        Assert.Equal(Permissions.AdminConfig, SetCommandPermission());
+
+        Assert.True((await ReportSettings.ReadAsync(db, agencyId, CancellationToken.None)).RequiresAnotherIssuer);
+
+        // Someone who holds both lifts it.
+        await new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles(), new Holding(Permissions.AdminConfig, Permissions.ReportsPublic))
+            .Handle(command, CancellationToken.None);
+        Assert.False((await ReportSettings.ReadAsync(db, agencyId, CancellationToken.None)).RequiresAnotherIssuer);
+    }
+
+    [Fact]
+    public async Task The_settings_page_offers_the_rule_only_to_someone_who_holds_both()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var tenant = new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        async Task<AgencySettingDto> Seen(ICurrentUserContext user) =>
+            (await new GetAgencySettingsHandler(db, tenant, new DefaultAgencyRoles(), user).Handle(new GetAgencySettingsQuery(), CancellationToken.None))
+                .Areas.Single(a => a.Name == SettingAreas.Reports).Settings.Single(s => s.Key == ConfigurationKeys.PublicOutputIssueSeparation);
+
+        Assert.False((await Seen(new Holding([.. RolePermissions.For(RoleNames.Admin)]))).CanChange);
+        Assert.False((await Seen(new Holding([.. RolePermissions.For(RoleNames.Command)]))).CanChange);
+        Assert.True((await Seen(new Holding(Permissions.AdminConfig, Permissions.ReportsPublic))).CanChange);
+    }
+
+    /// <summary>The permission the set command itself requires, read from its attribute.</summary>
+    private static string? SetCommandPermission() =>
+        Modules.Records.Application.Tests.Authorization.CommandAuthorizationCoverageTests.PermissionOf(typeof(SetAgencyConfigurationCommand));
+
+    private sealed class Holding(params string[] permissions) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => false;
+        public bool HasPermission(string permission) => permissions.Contains(permission);
+        public bool IsDemoUser => false;
+    }
+}
