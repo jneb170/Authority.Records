@@ -159,3 +159,50 @@ link's name says where it goes.
 
 **Owns:** `web/src/features/nibrs/*`, `web/src/main.tsx`'s bridge, and the `NavEntry` permission
 rule. Brief U edits only `web/src/features/home/`.
+
+## Owner decisions on "My recent work" (#439), 30 November
+
+- **A returned report shows in both places**, under "Returned to me" and under "My drafts". Keep
+  both. No change.
+- **A record the user recently changed stays in their "recently changed",** even after a colleague
+  changes it later: Brief Z.
+
+## Brief Z: "recently changed" keeps what I changed (Opus 5.5, `xhigh`)
+
+**Goal.** "My recent work" (#439, `GET /api/v1/me/recent-work`) lists the records the user recently
+created or changed by each record's own stamps: who created it, and who made its last change. So a
+record drops out of the user's list as soon as a colleague changes it after them. The owner wants it
+to stay: if I changed it recently, it is in my recently changed, whoever changed it since.
+
+**Do.**
+- **Find the source.** Read #439's PR body and code first. Incidents already keep a per-user change
+  history; arrests, citations and the other types on the list don't. Pick the source and say why in
+  the PR. Two candidates:
+  - **A small per-user "recent changes" store** (user, agency, record type, record id, when),
+    written when a command saves a change. One row per user and record, updated in place, and
+    pruned to a bounded number per user.
+  - **The audit trail's change rows.** Weigh what reading the audit trail for a home page means for
+    audit (`ARCHITECTURE.md`, "Access audit"), and its cost.
+- **Keep #439's rules unchanged:**
+  - the user and agency come from the principal;
+  - a record type shows only to holders of its read permission;
+  - restrictions apply, as on the lists;
+  - the rows shown are exactly the rows the audit names;
+  - nothing about a colleague appears: show only that I changed it and when, never who changed it
+    after me.
+- **Migrations.** A new table is additive, and it starts empty. Say what the list shows for changes
+  made before this ships; backfill only if it is cheap and safe, and if you do, it is a data step the
+  owner must approve, so stop and ask.
+- **Tests:**
+  - a record I changed stays after a colleague's change, for each record type;
+  - a record I only viewed is never listed;
+  - restrictions and permissions;
+  - the audit names exactly the returned rows;
+  - pruning.
+- **Review.** It is an audited read with stored data: up to three review rounds and
+  `security-review`.
+- **Timing.** Code freeze is Wednesday night UTC. If it can't be merged by then, push it as a draft
+  and say so: it waits until after the showing.
+
+**Owns:** the recent-work query and its source, any new table and migration, and their tests.
+`web/src/features/home/` only if the response shape changes.
