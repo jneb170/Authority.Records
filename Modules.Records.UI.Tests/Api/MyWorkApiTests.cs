@@ -9,7 +9,8 @@ namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
 /// The home page's own work (<c>GET /api/v1/me/recent-work</c>, roadmap 2.2) over the real host: the signed-in user's
-/// drafts, the reports returned to them and the other records they created or last changed. Never a colleague's, and
+/// drafts, the reports returned to them and the other records they created or changed, also after a colleague changed
+/// them later. Never a colleague's, and
 /// never the agency's latest records in their place; each record type only for holders of its read permission, its module
 /// switched on; restricted records as on the lists; and an audit row that names exactly the records returned. Each test
 /// uses an agency of its own.

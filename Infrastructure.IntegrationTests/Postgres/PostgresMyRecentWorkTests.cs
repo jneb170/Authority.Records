@@ -106,6 +106,23 @@ public sealed class PostgresMyRecentWorkTests : IDisposable
             Assert.DoesNotContain(rows, r => r.Id == seeded[^1].Id);
         }
 
+        // A second save moves the row forward with its set-based update, in place.
+        DateTime firstNoted;
+        await using (var check = Database.CreateAppContext())
+            firstNoted = (await check.Set<UserRecordChange>().IgnoreQueryFilters().SingleAsync(r => r.UserId == me && r.RecordId == theirs)).LastChangedAtUtc;
+        await using (var save = CreateAppContextAs(me))
+        {
+            var incident = await save.Incidents.SingleAsync(i => i.Id == theirs);
+            save.Entry(incident).Property(i => i.Status).CurrentValue = RecordStatus.Open;
+            await save.SaveChangesAsync();
+        }
+        await using (var check = Database.CreateAppContext())
+        {
+            var row = await check.Set<UserRecordChange>().IgnoreQueryFilters().SingleAsync(r => r.UserId == me && r.RecordId == theirs);
+            Assert.True(row.LastChangedAtUtc > firstNoted);
+            Assert.Equal(UserRecordChange.KeptPerUser, await check.Set<UserRecordChange>().IgnoreQueryFilters().CountAsync(r => r.UserId == me));
+        }
+
         await using var read = Database.CreateAppContext();
         var work = await new GetMyRecentWorkHandler(read, new TestTenantProvider(Database.TenantId, Database.AgencyId), new User(me))
             .Handle(new GetMyRecentWorkQuery(), CancellationToken.None);

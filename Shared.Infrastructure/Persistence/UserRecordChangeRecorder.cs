@@ -56,25 +56,43 @@ internal static class UserRecordChangeRecorder
             return;
 
         var set = db.Set<UserRecordChange>();
-        var ids = changed.Keys.ToList();
-        var existing = await set.IgnoreQueryFilters()
-            .Where(c => c.UserId == actor && c.AgencyId == agencyId && ids.Contains(c.RecordId))
-            .ToDictionaryAsync(c => c.RecordId, cancellationToken);
-
         var now = DateTime.UtcNow;
+        // A row this context is still adding (an earlier save of it failed) is the record's row: reused, so a retry adds
+        // no second one.
+        var pending = db.ChangeTracker.Entries<UserRecordChange>()
+            .Where(e => e.State == EntityState.Added && e.Entity.UserId == actor && e.Entity.AgencyId == agencyId)
+            .ToDictionary(e => e.Entity.RecordId, e => e.Entity);
+        var ids = changed.Keys.ToList();
+        var stored = await set.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.UserId == actor && c.AgencyId == agencyId && ids.Contains(c.RecordId))
+            .Select(c => c.RecordId)
+            .ToListAsync(cancellationToken);
+
         foreach (var (recordId, (recordType, jurisdictionId)) in changed)
         {
-            if (existing.TryGetValue(recordId, out var row))
+            if (pending.TryGetValue(recordId, out var row))
                 row.Touch(now);
-            else
+            else if (!stored.Contains(recordId))
                 set.Add(new UserRecordChange(jurisdictionId, agencyId, actor, recordType, recordId, now));
         }
 
+        // A stored row is moved forward by one statement, never as a tracked update: the same user's other save may prune
+        // it meanwhile, and a tracked update of a row that is gone would fail this save as a concurrency conflict (here it
+        // only leaves the record out of the user's rows). Like the prune below, it runs before the save, so a save that
+        // then fails has moved forward the time of a record the user had changed before.
+        if (stored.Count > 0)
+        {
+            await set.IgnoreQueryFilters()
+                .Where(c => c.UserId == actor && c.AgencyId == agencyId && stored.Contains(c.RecordId) && c.LastChangedAtUtc < now)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.LastChangedAtUtc, now), cancellationToken);
+        }
+
         // Only an added row can take the user past the limit. The rows of this save are the newest, so the user's other
-        // rows keep only the room they leave (none, when this save changes more records than the limit). One statement, before the save: a concurrent save by the same user deletes
-        // the same rows without either failing, and a save that then fails has only pruned a little early. Two saves that
-        // both add a row for the same record cannot both commit anyway: each changes the record under its row version.
-        if (existing.Count == changed.Count)
+        // rows keep only the room they leave (none, when this save changes more records than the limit). One statement,
+        // before the save: a concurrent save by the same user deletes the same rows without either failing, and a save
+        // that then fails has only pruned a little early. Two saves that both add a row for the same record cannot both
+        // commit anyway: each changes the record under its row version.
+        if (stored.Count == changed.Count)
             return;
         await set.IgnoreQueryFilters()
             .Where(c => c.UserId == actor && c.AgencyId == agencyId && !ids.Contains(c.RecordId))
