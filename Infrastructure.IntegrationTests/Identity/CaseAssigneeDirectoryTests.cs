@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
@@ -28,6 +29,7 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
@@ -111,6 +113,18 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
     }
 
     [Fact]
+    public async Task The_shared_demo_account_can_hold_cases_but_is_not_listed_while_a_real_user_with_its_role_is()
+    {
+        var real = await CreateUserAsync("Pat", "Lee", AgencyA, RoleNames.Supervisor);
+        var shared = await CreateUserAsync("Demo", "User", AgencyA, RoleNames.Supervisor, email: DemoUserMatching.DefaultDemoEmail);
+
+        using var s = _provider.CreateScope();
+        var directory = s.ServiceProvider.GetRequiredService<ICaseAssigneeDirectory>();
+        Assert.True(await directory.CanHoldCasesAsync(shared, AgencyA));
+        Assert.Equal([real], (await directory.GetAssigneesAsync(AgencyA)).Select(a => a.UserId));
+    }
+
+    [Fact]
     public async Task A_role_the_agency_took_case_work_from_is_not_offered()
     {
         var officer = await CreateUserAsync("Alex", "Moreno", AgencyA, RoleNames.Officer);
@@ -142,7 +156,7 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
         public void Invalidate(Guid agencyId) { }
     }
 
-    private async Task<Guid> CreateUserAsync(string first, string last, Guid agencyId, string role, bool isActive = true)
+    private async Task<Guid> CreateUserAsync(string first, string last, Guid agencyId, string role, bool isActive = true, string? email = null)
     {
         using var scope = _provider.CreateScope();
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
@@ -151,7 +165,7 @@ public sealed class CaseAssigneeDirectoryTests : IDisposable
         if (!await roles.RoleExistsAsync(role))
             await roles.CreateAsync(new IdentityRole(role));
 
-        var email = $"{first}.{last.Replace(" ", "")}.{Guid.NewGuid():N}@example.com".ToLowerInvariant();
+        email ??= $"{first}.{last.Replace(" ", "")}.{Guid.NewGuid():N}@example.com".ToLowerInvariant();
         var user = new ApplicationUser
         {
             UserName = email,
