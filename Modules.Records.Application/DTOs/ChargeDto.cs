@@ -35,6 +35,12 @@ public sealed record ChargeDto(
     public string? StatuteLabel => ChargeLabels.Statute(StatuteCode, StatuteCitation);
 
     /// <summary>
+    /// False for a generic row, which cites no statute: an agency-defined row without one, or a DPS generic Class C
+    /// code (statute "X CLASS C"). Pickers list such rows last and say "no statute".
+    /// </summary>
+    public bool CitesStatute => Charges.ChargeStatutes.Cites(StatuteCode, StatuteCitation, DpsOffenseCode);
+
+    /// <summary>
     /// "13B", "13A or 13B", "not reportable (999)", "not reportable" for an agency-defined row with no
     /// NIBRS code (traffic offenses), or null when a DPS row has not been mapped.
     /// </summary>

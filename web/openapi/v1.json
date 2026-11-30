@@ -2716,6 +2716,9 @@
           "chargeLevel": {
             "type": "string"
           },
+          "citesStatute": {
+            "type": "boolean"
+          },
           "crimeAgainst": {
             "type": "string"
           },

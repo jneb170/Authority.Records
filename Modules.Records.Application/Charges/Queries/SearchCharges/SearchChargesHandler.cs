@@ -70,7 +70,7 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
             var byStatute = query.Where(c => c.StatuteCode == code &&
                                              EF.Functions.Like(c.StatuteCitation!.ToLower(), section, "\\"));
             if (await byStatute.AnyAsync(cancellationToken))
-                return await ToListAsync(byStatute, cancellationToken);
+                return await ToListAsync(byStatute, request.StatuteFirst, cancellationToken);
         }
 
         foreach (var word in term.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -86,13 +86,20 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
                 (c.NibrsCandidateCodes != null && EF.Functions.Like(c.NibrsCandidateCodes.ToLower(), pattern, "\\")));
         }
 
-        return await ToListAsync(query, cancellationToken);
+        return await ToListAsync(query, request.StatuteFirst, cancellationToken);
     }
 
-    private static async Task<IReadOnlyList<ChargeDto>> ToListAsync(IQueryable<Domain.Entities.Charge> query, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<ChargeDto>> ToListAsync(
+        IQueryable<Domain.Entities.Charge> query, bool statuteFirst, CancellationToken cancellationToken)
     {
-        var charges = await query
-            .OrderBy(c => c.OffenseName)
+        // For a picker, rows that cite a statute first, so "burglary" offers Burglary of Habitation (PC 30.02) above the
+        // generic Burglary row a report would carry with no statute (ChargeStatutes). Ordered before the cap, so a broad
+        // term that matches more than MaxResults rows keeps the ones that cite a statute. The admin catalog keeps the
+        // order by name (SearchChargesQuery.StatuteFirst).
+        var ordered = statuteFirst
+            ? query.OrderByDescending(ChargeStatutes.Cited).ThenBy(c => c.OffenseName)
+            : query.OrderBy(c => c.OffenseName);
+        var charges = await ordered
             .ThenBy(c => c.UcrCode)
             .ThenBy(c => c.DpsOffenseCode)
             .ThenByDescending(c => c.EffectiveFrom)

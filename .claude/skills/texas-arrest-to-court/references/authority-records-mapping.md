@@ -85,7 +85,15 @@ catalog row needs"). Migration approach:
   rows, one of them retired. It runs once on an empty catalog in the demo; an agency seeded
   earlier gets the change only when the seed is run again (Admin > Test Data).
 - **Pickers search by literal, statute citation and code,** show the level, and hide
-  rows not effective on the offense date.
+  rows not effective on the offense date. For a picker the search lists the rows that cite
+  a statute first (Admin > Charges keeps the order by name: `SearchChargesQuery.StatuteFirst`),
+  and the pickers (React `ChargePicker`, classic `ChargeSearchModal`) say "no statute"
+  on a generic row: an agency-defined row with none, such as the seed's "Burglary" (Felony,
+  degree per statute), or a DPS generic Class C code, whose statute is the list's `X` and
+  citation `CLASS C` (`ChargeStatutes`, `ChargeDto.CitesStatute`; write-flow audit item 6,
+  2026-11-30). Generic rows stay offered: a Class C offense has no DPS code of its own, and
+  the demo stories link the seed rows. Only the order and the label change; the catalog's
+  data, a record's charge list and the prints are as before.
 - `IsCitationEligible` becomes derived from fine-only plus the agency's cite-and-release
   policy list, with an override.
 - The charges admin page is gated to `Admin` and `Supervisor` today. Imported state rows
