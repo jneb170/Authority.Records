@@ -37,4 +37,13 @@ public enum AuditKind
     /// person data, so only refused and failed attempts are recorded.
     /// </summary>
     Reference,
+
+    /// <summary>
+    /// Tabulates records without showing them: a standard report, a custom report's run, the analytics summary (roadmap
+    /// 1.21, D30). One row per run, success or failure, coalesced like a <see cref="List"/>. It keeps the request's
+    /// parameters and what the response says about the run (<see cref="IAuditReportSummary"/>: the definition and its
+    /// version, the audience, the as-of time, the records counted and the cells shown and suppressed), and names no
+    /// record: a drill-down, which shows records, is a <see cref="List"/>.
+    /// </summary>
+    Report,
 }

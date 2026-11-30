@@ -3,6 +3,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Reports;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Warrants;
 
@@ -1136,6 +1137,147 @@ public static class SettingsCatalog
             DefaultFor = _ => ConfigurationKeys.DefaultCourtOrderTargetDays.ToString(),
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(1, 365, "CourtOrderTargetDays must be a whole number of days between 1 and 365."),
+        },
+
+        // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----
+        new()
+        {
+            Key = ConfigurationKeys.ReportWeekStartsOn,
+            Area = SettingAreas.Reports,
+            Title = "Report weeks start on",
+            Description = "The first day of a week in reports grouped by week, as the agency runs its weekly crime meetings.",
+            Kind = SettingKind.Choice,
+            AllowedValues = ReportSettingValues.Weekdays.Select(d => new SettingChoice(d, d)).ToList(),
+            DefaultFor = _ => ConfigurationKeys.DefaultReportWeekStartsOn,
+            ToCanonical = v => ReportSettingValues.CanonicalWeekday(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.ReportWeekStartsOn, ReportSettingValues.Weekdays),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReportFiscalYearStartMonth,
+            Area = SettingAreas.Reports,
+            Title = "Fiscal year starts in",
+            Description = "The month the city's or county's budget year starts in, for reports grouped by fiscal year.",
+            Kind = SettingKind.Choice,
+            AllowedValues = ReportSettingValues.Months.Select(m => new SettingChoice(m, ReportSettingValues.MonthName(m))).ToList(),
+            DefaultFor = s => s.DefaultFiscalYearStartMonth.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = ReportSettingValues.CanonicalMonth,
+            Check = v => ReportSettingValues.Months.Contains(v.Trim()) ? null
+                : "ReportFiscalYearStartMonth must be a month from 1 (January) to 12 (December).",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.ReportPeriodAnchorDate,
+            Area = SettingAreas.Reports,
+            Title = "First day of a 28-day period",
+            Description = "The first day of any one of the agency's 28-day crime meeting periods, as a yyyy-MM-dd date; the other " +
+                          "periods run 28 days apart from it, before and after.",
+            Kind = SettingKind.Structured,
+            DefaultFor = _ => ConfigurationKeys.DefaultReportPeriodAnchorDate,
+            ToCanonical = v => ReportSettingValues.TryParseAnchorDate(v) is { } date
+                ? date.ToString(ReportSettingValues.DateFormat, System.Globalization.CultureInfo.InvariantCulture)
+                : v.Trim(),
+            Check = v => ReportSettingValues.TryParseAnchorDate(v) is null
+                ? "ReportPeriodAnchorDate must be a date written yyyy-MM-dd, from 2000 to 2100, for example 2026-01-04."
+                : null,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PublicMinimumCellCount,
+            Area = SettingAreas.Reports,
+            Title = "Smallest count in public statistics",
+            Description = "In public statistics, a count of people by age, sex, race or ethnicity, or of juvenile arrests, that is " +
+                          "above zero but below this number prints as \"fewer than\" it, so that a person cannot be picked out.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinPublicMinimumCellCount,
+            Maximum = ConfigurationKeys.MaxPublicMinimumCellCount,
+            DefaultFor = _ => ConfigurationKeys.DefaultPublicMinimumCellCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinPublicMinimumCellCount, ConfigurationKeys.MaxPublicMinimumCellCount,
+                $"PublicMinimumCellCount must be a whole number between {ConfigurationKeys.MinPublicMinimumCellCount} and {ConfigurationKeys.MaxPublicMinimumCellCount}."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PublicLocationPrecision,
+            Area = SettingAreas.Reports,
+            Title = "Locations in public outputs",
+            Description = "HundredBlock gives a location on the media blotter and in public statistics as its hundred block (\"1200 block " +
+                          "of N Main St\"). Area gives only its area (its ZIP code, until beats are set up), for an agency where a " +
+                          "block may hold a single house.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportSettingValues.HundredBlock, "The hundred block"), (ReportSettingValues.Area, "The area only")),
+            DefaultFor = _ => ReportSettingValues.HundredBlock,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.PublicLocationPrecision, ReportSettingValues.LocationPrecisions),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PublicSensitiveOffensesExtra,
+            Area = SettingAreas.Reports,
+            Title = "More offenses kept off public outputs",
+            Description = "Offenses the media blotter reduces to the kind of crime and the date, and public statistics give only " +
+                          "agency-wide, besides those always treated so: rape, sodomy, sexual assault with an object, criminal sexual " +
+                          "contact, incest, statutory rape and human trafficking. An agency can add to them, never remove one.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = ReportSettingValues.ExtraSensitiveOffenseChoices.Select(o => new SettingChoice(o.Code, $"{o.Code} {o.Name}")).ToList(),
+            DefaultFor = _ => ReportSettingValues.None,
+            ToCanonical = ReportSettingValues.CanonicalExtraSensitiveOffenses,
+            Check = v => ReportSettingValues.TryParseExtraSensitiveOffenses(v) is null
+                ? $"PublicSensitiveOffensesExtra must be \"{ReportSettingValues.None}\" or NIBRS Group A offense codes separated by commas, " +
+                  $"for example 13B,09A. {string.Join(", ", ReportSettingValues.FixedSensitiveOffenses)} are always treated as sensitive, so they cannot be added."
+                : null,
+            // ReportSettingValues.ExtraSensitiveOffenses: a stored code no longer accepted is left out and the others kept.
+            ResolveWith = (stored, _state) =>
+                stored is null ? ReportSettingValues.None
+                : ReportSettingValues.ExtraSensitiveOffenses(stored) is { Count: > 0 } codes ? string.Join(",", codes)
+                : ReportSettingValues.None,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.BlotterTimePrecision,
+            Area = SettingAreas.Reports,
+            Title = "Times on the media blotter",
+            Description = "How precisely the media blotter gives when an offense occurred: to the hour, within a four-hour block, or " +
+                          "the date alone, as local press practice expects.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportSettingValues.ToTheHour, "To the hour"),
+                                    (ReportSettingValues.ToFourHours, "Within a four-hour block"),
+                                    (ReportSettingValues.DateWithoutTime, "The date only")),
+            DefaultFor = _ => ReportSettingValues.ToTheHour,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.BlotterTimePrecision, ReportSettingValues.TimePrecisions),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PublicOutputIssueSeparation,
+            Area = SettingAreas.Reports,
+            Title = "Who may issue a media blotter or public statistics",
+            Description = "AnotherUser: nobody who prepared a media blotter or a public statistics table, or confirmed a row held on " +
+                          "it, may issue it, so a second person reads it before it leaves the agency. PreparerMayIssue: for a unit of one.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportSettingValues.AnotherUser, "Someone who did not prepare it"),
+                                    (ReportSettingValues.PreparerMayIssue, "The person who prepared it may issue it")),
+            DefaultFor = _ => ReportSettingValues.AnotherUser,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.PublicOutputIssueSeparation, ReportSettingValues.Separations),
+            // This switches off a two-person rule over outputs the administrator is kept out of (reports.public is restricted
+            // access), so admin.config alone does not change it: it also takes reports.public, as the court order register's
+            // confirmation takes court-order.confirm. Neither does reports.public alone: the set command needs admin.config.
+            Permission = Modules.Records.Application.Abstractions.Permissions.ReportsPublic,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.BlotterMarking,
+            Area = SettingAreas.Reports,
+            Title = "Media blotter and public statistics marking",
+            Description = $"The agency's line on every page of the media blotter and of public statistics. At most {ConfigurationKeys.MaxBlotterMarkingLength} " +
+                          "characters; blank prints none.",
+            Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxBlotterMarkingLength,
+            DefaultFor = _ => ConfigurationKeys.DefaultBlotterMarking,
+            ToCanonical = Trim,
+            Check = v => v.Trim().Length <= ConfigurationKeys.MaxBlotterMarkingLength ? null
+                : $"BlotterMarking is at most {ConfigurationKeys.MaxBlotterMarkingLength} characters.",
         },
 
         // ---- Maps ----

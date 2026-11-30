@@ -496,6 +496,136 @@ public sealed class AuditBehaviorTests
         Assert.Equal(AuditOutcomes.Failed, Assert.Single(_writer.Entries).Outcome);
     }
 
+    // --- Reports (1.21, D30) ------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_report_keeps_its_parameters_and_its_run_and_names_no_record()
+    {
+        // Even a response that carried records would not name them: a report counts records and shows none.
+        var response = new ReportThing(1234, [new Item(Guid.NewGuid(), 7)]);
+
+        await Run(new RunThingQuery("offenses-by-period-and-area", new DateOnly(2026, 1, 1), new DateOnly(2026, 11, 30), ["13A", "120"]), response);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal("Report", entry.Category);
+        Assert.Equal("Report", entry.ActionType);
+        Assert.Equal(AuditOutcomes.Succeeded, entry.Outcome);
+        Assert.Empty(entry.Subjects);
+        Assert.Equal(1234, entry.ResultCount);
+        Assert.Equal("Ran a report (RunThing): 1234 records counted.", entry.Message);
+
+        using var payload = JsonDocument.Parse(entry.Payload);
+        var criteria = payload.RootElement.GetProperty("Criteria");
+        Assert.Equal("offenses-by-period-and-area", criteria.GetProperty("Key").GetString());
+        Assert.Equal("2026-01-01", criteria.GetProperty("From").GetString());
+        Assert.Equal(["13A", "120"], criteria.GetProperty("Codes").EnumerateArray().Select(c => c.GetString()));
+        var run = payload.RootElement.GetProperty("Report");
+        Assert.Equal("offenses-by-period-and-area", run.GetProperty("DefinitionKey").GetString());
+        Assert.Equal(3, run.GetProperty("DefinitionVersion").GetInt32());
+        Assert.Equal("Internal", run.GetProperty("Audience").GetString());
+        Assert.Equal(ReportThing.AsOf, run.GetProperty("AsOfUtc").GetDateTime().ToUniversalTime());
+        Assert.Equal(1234, run.GetProperty("RecordsCounted").GetInt32());
+        Assert.Equal(48, run.GetProperty("Cells").GetInt32());
+        Assert.Equal(2, run.GetProperty("CellsSuppressed").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_refused_report_keeps_its_parameters()
+    {
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Behavior<RunThingQuery, ReportThing>().Handle(
+            new RunThingQuery("citations-by-officer", new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31), []),
+            _ => throw new UnauthorizedAccessException("This report needs reports.officer."), default));
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal("Report", entry.Category);
+        Assert.Equal(AuditOutcomes.Denied, entry.Outcome);
+        Assert.Null(entry.ResultCount);
+        Assert.Equal("Refused (no permission): ran a report (RunThing).", entry.Message);
+        using var payload = JsonDocument.Parse(entry.Payload);
+        Assert.Equal("citations-by-officer", payload.RootElement.GetProperty("Criteria").GetProperty("Key").GetString());
+    }
+
+    [Fact]
+    public async Task A_report_is_refused_when_its_row_cannot_be_written()
+    {
+        _writer.FailWith = new InvalidOperationException("audit store down");
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+            Run(new RunThingQuery("daily", new DateOnly(2026, 11, 29), new DateOnly(2026, 11, 29), []), new ReportThing(3, [])));
+    }
+
+    [Fact]
+    public async Task An_identical_report_moments_later_is_coalesced_but_other_parameters_or_other_figures_are_not()
+    {
+        var request = new RunThingQuery("offenses-by-period-and-area", new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31), []);
+
+        await Run(request, new ReportThing(10, []));
+        await Run(request, new ReportThing(10, []));                                            // the same run again
+        await Run(request with { To = new DateOnly(2026, 2, 28) }, new ReportThing(10, []));    // another period
+        await Run(request, new ReportThing(11, []));                                            // a record saved since
+
+        Assert.Equal([10, 10, 11], _writer.Entries.Select(e => e.ResultCount));
+    }
+
+    [Fact]
+    public async Task A_report_whose_summary_cannot_be_read_still_writes_its_row()
+    {
+        var logger = new ListLogger<AuditBehavior<RunThingQuery, ReportThing>>();
+
+        await Behavior<RunThingQuery, ReportThing>(logger: logger).Handle(
+            new RunThingQuery("daily", new DateOnly(2026, 11, 29), new DateOnly(2026, 11, 29), []),
+            _ => Task.FromResult(new ReportThing(5, [], Broken: true)), default);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal(AuditOutcomes.Succeeded, entry.Outcome);
+        Assert.Null(entry.ResultCount);
+        using var payload = JsonDocument.Parse(entry.Payload);
+        Assert.Equal(JsonValueKind.Null, payload.RootElement.GetProperty("Report").ValueKind);
+        Assert.Equal("daily", payload.RootElement.GetProperty("Criteria").GetProperty("Key").GetString());
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("report summary"));
+    }
+
+    [Fact]
+    public void A_report_is_a_read_that_keeps_its_criteria_under_its_own_category()
+    {
+        var rule = AuditRequestRule.For(typeof(RunThingQuery));
+        Assert.True(rule.IsRead);
+        Assert.True(rule.KeepsCriteria);
+        Assert.Equal("Report", AuditCategories.Of(AuditKind.Report));
+    }
+
+    [Fact]
+    public async Task A_command_audited_as_a_report_is_not_refused_after_its_save_nor_coalesced()
+    {
+        // A public statistics table is prepared and stored as a Report (D40): its change is saved before its row is
+        // written, so a row that cannot be written must not refuse it, and two prepares are two acts.
+        var rule = AuditRequestRule.For(typeof(PrepareThingCommand));
+        Assert.False(rule.IsRead);
+        Assert.True(rule.KeepsCriteria);
+
+        await Run(new PrepareThingCommand("offenses-by-category"), new ReportThing(10, []));
+        await Run(new PrepareThingCommand("offenses-by-category"), new ReportThing(10, []));
+        Assert.Equal(2, _writer.Entries.Count);
+        Assert.All(_writer.Entries, e => Assert.Equal(("Report", 10), (e.Category, e.ResultCount!.Value)));
+
+        _writer.FailWith = new InvalidOperationException("audit store down");
+        var response = await Run(new PrepareThingCommand("offenses-by-category"), new ReportThing(11, []));
+        Assert.Equal(11, response.Counted);
+    }
+
+    [Fact]
+    public async Task Two_runs_of_a_relative_period_either_side_of_midnight_are_two_rows()
+    {
+        var request = new RunThingQuery("daily", new DateOnly(2026, 11, 29), new DateOnly(2026, 11, 29), []);
+
+        await Run(request, new ReportThing(4, []));
+        await Run(request, new ReportThing(4, []) { AppliedTo = ReportThing.To.AddDays(1) });
+
+        Assert.Equal(2, _writer.Entries.Count);
+        using var payload = JsonDocument.Parse(_writer.Entries[1].Payload);
+        Assert.Equal("2026-12-01", payload.RootElement.GetProperty("Report").GetProperty("To").GetString());
+    }
+
     // --- Coalescing (D18) ---------------------------------------------------------------------------------------
 
     [Fact]
@@ -872,6 +1002,28 @@ public sealed record ReferenceThing : IRequest<int>;
 
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
 public sealed record ChangeThing(Guid Id) : IRequest<Unit>;
+
+[Audited(AuditKind.Report)]
+public sealed record RunThingQuery(
+    [property: AuditKeep] string Key, DateOnly From, DateOnly To, [property: AuditKeep] IReadOnlyList<string> Codes) : IRequest<ReportThing>;
+
+[Audited(AuditKind.Report)]
+public sealed record PrepareThingCommand([property: AuditKeep] string Table) : IRequest<ReportThing>;
+
+/// <summary>A report's response. <see cref="Items"/> stands for anything a response might carry; a report names none.</summary>
+public sealed record ReportThing(int Counted, IReadOnlyList<Item> Items, bool Broken = false) : IAuditReportSummary
+{
+    /// <summary>The last day of the period as applied: another for a relative period run after midnight.</summary>
+    public DateOnly AppliedTo { get; init; } = To;
+
+    public static readonly DateTime AsOf = new(2026, 11, 30, 12, 0, 0, DateTimeKind.Utc);
+    public static readonly DateOnly From = new(2026, 1, 1);
+    public static readonly DateOnly To = new(2026, 11, 30);
+
+    public AuditReportSummary GetAuditReportSummary() => Broken
+        ? throw new InvalidOperationException("broken")
+        : new("offenses-by-period-and-area", null, 3, ReportAudience.Internal, From, AppliedTo, AsOf, Counted, 48, 2);
+}
 
 /// <summary>Throws as a handler does when its record is gone or in another agency.</summary>
 internal static class RequestExceptionClassifierProbe

@@ -48,6 +48,7 @@ public static class AuditMessages
             AuditKind.AuditRead => $"Read the audit log ({request}){count}",
             AuditKind.Admin => subject is null ? $"Administration ({request})" : $"Administration of {subject} ({request})",
             AuditKind.Reference => $"Reference lookup ({request})",
+            AuditKind.Report => $"Ran a report ({request}){(resultCount is { } counted ? $": {counted} record{(counted == 1 ? "" : "s")} counted" : "")}",
             _ => subject is null ? $"Change ({request})" : $"Change to {subject} ({request})",
         };
     }

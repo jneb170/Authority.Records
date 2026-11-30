@@ -72,21 +72,36 @@ public sealed class AuditRequestRule
 
     public string? Subject { get; }
 
-    /// <summary>True for a query (<see cref="ReadsOnly"/>): how an <see cref="AuditKind.Admin"/> read is told from a write.</summary>
+    /// <summary>
+    /// True for a query (<see cref="ReadsOnly"/>): how an <see cref="AuditKind.Admin"/> or <see cref="AuditKind.Report"/>
+    /// read is told from a write.
+    /// </summary>
     public bool IsQuery { get; }
 
     /// <summary>True when the request only reads, so a failed audit write refuses it (D9).</summary>
     public bool IsRead => Kind switch
     {
         AuditKind.View or AuditKind.Search or AuditKind.List or AuditKind.Print or AuditKind.Export or AuditKind.AuditRead => true,
-        AuditKind.Admin => IsQuery,
+        // A run is a read; a command audited as a Report (a public statistics table prepared and stored, 1.21 D40) has saved
+        // its change by the time its row is written, so a failed row cannot refuse it.
+        AuditKind.Admin or AuditKind.Report => IsQuery,
         AuditKind.Reference => true,
         _ => false,
     };
 
-    /// <summary>True when the request's typed criteria are kept on its row.</summary>
-    public bool KeepsCriteria => Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead
+    /// <summary>
+    /// True when the request's typed criteria are kept on its row. A report keeps its parameters, precisely enough to run
+    /// it again (1.21, D30).
+    /// </summary>
+    public bool KeepsCriteria => Kind is AuditKind.Search or AuditKind.List or AuditKind.AuditRead or AuditKind.Report
         || (Kind == AuditKind.Admin && IsQuery);
+
+    /// <summary>
+    /// What a <see cref="AuditKind.Report"/> response says about its run (D30); null for any other response. It throws
+    /// what the response throws: <c>AuditBehavior</c> catches it, so the row is still written.
+    /// </summary>
+    public static AuditReportSummary? ReportSummary(object? response) =>
+        response is IAuditReportSummary report ? report.GetAuditReportSummary() : null;
 
     /// <summary>The records the request names: its subject key, or what it says it is about.</summary>
     public IReadOnlyList<AuditSubject> RequestSubjects(object request)

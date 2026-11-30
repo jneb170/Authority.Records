@@ -1,4 +1,5 @@
 using Modules.Records.Application.Release;
+using Modules.Records.Application.Reports;
 using Modules.Records.Application.Vehicles;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -129,6 +130,11 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
     [InlineData(ConfigurationKeys.ReportAmendmentMode)]
     [InlineData(ConfigurationKeys.CitationCorrectionReason)]
+    [InlineData(ConfigurationKeys.ReportWeekStartsOn)]
+    [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth)]
+    [InlineData(ConfigurationKeys.PublicLocationPrecision)]
+    [InlineData(ConfigurationKeys.BlotterTimePrecision)]
+    [InlineData(ConfigurationKeys.PublicOutputIssueSeparation)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -149,6 +155,11 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
             ConfigurationKeys.ReportAmendmentMode => ReportAmendmentModes.All,
             ConfigurationKeys.CitationCorrectionReason => CitationCorrectionReasonModes.All,
+            ConfigurationKeys.ReportWeekStartsOn => ReportSettingValues.Weekdays,
+            ConfigurationKeys.ReportFiscalYearStartMonth => ReportSettingValues.Months,
+            ConfigurationKeys.PublicLocationPrecision => ReportSettingValues.LocationPrecisions,
+            ConfigurationKeys.BlotterTimePrecision => ReportSettingValues.TimePrecisions,
+            ConfigurationKeys.PublicOutputIssueSeparation => ReportSettingValues.Separations,
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -256,6 +267,22 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NibrsArrestTypeMap, null }, { ConfigurationKeys.NibrsArrestTypeMap, " OnView = o , Custodial=T " }, { ConfigurationKeys.NibrsArrestTypeMap, "OnView=Q" },
         { ConfigurationKeys.CourtOrderConfirmation, null }, { ConfigurationKeys.CourtOrderConfirmation, " SameUserMayConfirm " }, { ConfigurationKeys.CourtOrderConfirmation, "Nobody" },
         { ConfigurationKeys.CourtOrderTargetDays, null }, { ConfigurationKeys.CourtOrderTargetDays, " 014 " }, { ConfigurationKeys.CourtOrderTargetDays, "0" }, { ConfigurationKeys.CourtOrderTargetDays, "366" },
+        { ConfigurationKeys.ReportWeekStartsOn, null }, { ConfigurationKeys.ReportWeekStartsOn, " monday " }, { ConfigurationKeys.ReportWeekStartsOn, "Funday" },
+        { ConfigurationKeys.ReportFiscalYearStartMonth, null }, { ConfigurationKeys.ReportFiscalYearStartMonth, "07" },
+        { ConfigurationKeys.ReportFiscalYearStartMonth, "13" }, { ConfigurationKeys.ReportFiscalYearStartMonth, "October" },
+        { ConfigurationKeys.ReportPeriodAnchorDate, null }, { ConfigurationKeys.ReportPeriodAnchorDate, " 2025-12-28 " },
+        { ConfigurationKeys.ReportPeriodAnchorDate, "2026-13-01" }, { ConfigurationKeys.ReportPeriodAnchorDate, "1999-12-26" },
+        { ConfigurationKeys.PublicMinimumCellCount, null }, { ConfigurationKeys.PublicMinimumCellCount, " 010 " },
+        { ConfigurationKeys.PublicMinimumCellCount, "4" }, { ConfigurationKeys.PublicMinimumCellCount, "21" },
+        { ConfigurationKeys.PublicLocationPrecision, null }, { ConfigurationKeys.PublicLocationPrecision, " Area " }, { ConfigurationKeys.PublicLocationPrecision, "Street" },
+        { ConfigurationKeys.PublicSensitiveOffensesExtra, null }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "13b, 09a" },
+        { ConfigurationKeys.PublicSensitiveOffensesExtra, "none" }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "11A" },
+        { ConfigurationKeys.PublicSensitiveOffensesExtra, "13B,99Z" },
+        { ConfigurationKeys.BlotterTimePrecision, null }, { ConfigurationKeys.BlotterTimePrecision, "FourHours" }, { ConfigurationKeys.BlotterTimePrecision, "Minute" },
+        { ConfigurationKeys.PublicOutputIssueSeparation, null }, { ConfigurationKeys.PublicOutputIssueSeparation, " PreparerMayIssue " },
+        { ConfigurationKeys.PublicOutputIssueSeparation, "Anyone" },
+        { ConfigurationKeys.BlotterMarking, null }, { ConfigurationKeys.BlotterMarking, "" }, { ConfigurationKeys.BlotterMarking, " For the press. " },
+        { ConfigurationKeys.BlotterMarking, new string('B', ConfigurationKeys.MaxBlotterMarkingLength + 1) },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -419,6 +446,17 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).Confirmation;
             case ConfigurationKeys.CourtOrderTargetDays:
                 return (await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct)).TargetDays.ToString();
+            case ConfigurationKeys.ReportWeekStartsOn: return (await ReportSettings.ReadAsync(db, agencyId, ct)).WeekStartsOn.ToString();
+            case ConfigurationKeys.ReportFiscalYearStartMonth: return (await ReportSettings.ReadAsync(db, agencyId, ct)).FiscalYearStartMonth.ToString();
+            case ConfigurationKeys.ReportPeriodAnchorDate:
+                return (await ReportSettings.ReadAsync(db, agencyId, ct)).PeriodAnchorDate.ToString(ReportSettingValues.DateFormat, System.Globalization.CultureInfo.InvariantCulture);
+            case ConfigurationKeys.PublicMinimumCellCount: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicMinimumCellCount.ToString();
+            case ConfigurationKeys.PublicLocationPrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicLocationPrecision;
+            case ConfigurationKeys.PublicSensitiveOffensesExtra:
+                return List((await ReportSettings.ReadAsync(db, agencyId, ct)).PublicSensitiveOffensesExtra, ReportSettingValues.None);
+            case ConfigurationKeys.BlotterTimePrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterTimePrecision;
+            case ConfigurationKeys.PublicOutputIssueSeparation: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicOutputIssueSeparation;
+            case ConfigurationKeys.BlotterMarking: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterMarking;
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
     }
@@ -616,6 +654,10 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "officeridentifier;violationstatute")]
     [InlineData(ConfigurationKeys.MapStartCoordinates, " 39.82830, -98.5795 ")]
     [InlineData(ConfigurationKeys.IncidentFormat, " yyyy-xxxxxx ")]
+    [InlineData(ConfigurationKeys.ReportWeekStartsOn, "sunday")]
+    [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth, "010")]
+    [InlineData(ConfigurationKeys.ReportPeriodAnchorDate, " 2026-01-04 ")]
+    [InlineData(ConfigurationKeys.PublicSensitiveOffensesExtra, "none")]
     public void The_default_written_another_way_counts_as_the_default(string key, string stored)
         => Assert.True(SettingsCatalog.Get(key).IsDefault(stored, StateProfile.Texas));
 
@@ -627,6 +669,8 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate")]
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "61")]
     [InlineData(ConfigurationKeys.MapStartCoordinates, "39.8283,-98.5796")]
+    [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth, "1")]
+    [InlineData(ConfigurationKeys.PublicSensitiveOffensesExtra, "13B")]
     public void A_different_value_is_not_the_default(string key, string stored)
         => Assert.False(SettingsCatalog.Get(key).IsDefault(stored, StateProfile.Texas));
 
