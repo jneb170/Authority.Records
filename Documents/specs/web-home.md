@@ -28,7 +28,7 @@ drafts and recently changed records, never a colleague's (PR 3, below).
 | The counts: new incidents, arrests and citations of the past 7 days, "N open in total", "N issued need correction" | Dropped by decision (agency counts go to a future analytics page) | none |
 | A tile per area (incidents, arrests, citations, names) with View all and New | The same, each only where the user can read the area and New only where they may write; a new citation goes to `/app/citations/new` (it was left on the classic page only because the React create screen, PR 6 of `web-citations.md`, came later) | the React routes |
 | Report review queues: awaiting my review, returned to me (10 rows each, with the total) | The same, each only for a role its route admits (incident.approve, incident.write), the section only when one holds a report | `GET /incidents/reviews/awaiting`, `GET /incidents/reviews/returned` |
-| Recent activity (the user's last 20 records, else the agency's) | Dropped by decision; in its place **My recent work**: only the user's own drafts, the reports returned to them and the records they created or last changed, never the agency's (below) | `GET /me/recent-work` |
+| Recent activity (the user's last 20 records, else the agency's) | Dropped by decision; in its place **My recent work**: only the user's own drafts, the reports returned to them and the records they created or changed, never the agency's (below) | `GET /me/recent-work` |
 | Activity map with its window and layer filters, and "mapped events" | Dropped by decision (the map goes to a future analytics page) | none |
 | (none) | **Work waiting**, for `case.read`: the user's own counts (my cases, my open and overdue tasks, my returned requests) and, only for `case.supervise`, the agency queues a supervisor works (awaiting approval, to screen, unassigned, overdue cases, to file, no recent activity), each a link to its Cases tab, a zero left out, the section absent when all are zero (the task count links to the Cases My tasks tab). No task rows: `GET /cases/my-tasks` is audited as a list naming up to 500 cases, which home would log as viewed though it shows a few | `GET /cases/counts` (the Cases screens' own query; a reference read that names no records) |
 
@@ -54,15 +54,32 @@ user, agency and jurisdiction come from the session.
   they started that are still drafts (an unissued citation is one), the one they worked on last first. A report
   waiting for review says "Awaiting review", a returned one "Returned for changes". When there are more than ten, the
   block says "The first 10 of your N drafts".
-- **Recently created or changed**: the other records (incidents, arrests, citations and names) the user created or made
-  the last change to, the one they worked on last first. A record is in one list only: a draft the user started or a
-  report returned to them is under My drafts.
+- **Recently created or changed**: the other records (incidents, arrests, citations and names) the user created or
+  changed, the one they worked on last first. A record the user changed stays theirs after a colleague changes it later
+  (the owner's decision of 30 November, Brief Z). A record is in one list only: a draft the user started or a report
+  returned to them is under My drafts.
 - **Each row** links to its record's React screen and shows its number (or `#` and its record number), type, status,
   description (incidents and citations) and the user's last action with its time in the agency's zone: Created,
   Changed, or Submitted for a returned report whose returned submission was theirs and is the latest thing they did to
-  it. An unissued citation's status is Pending, as on the citation screens. It is what the record's stamps can say: the user
-  created it or made its last change. A record a colleague changed after the user is listed only if the user created
-  it, with the time they created it, so no row and no order says what a colleague did, and no row names anyone.
+  it. An unissued citation's status is Pending, as on the citation screens. The time and the order are the user's own
+  last change, else their creation, so no row and no order says what a colleague did, and no row names anyone.
+- **Where "changed" comes from.** A record's own stamps name only its creator and its last modifier, so they forget the
+  user's change once a colleague changes the record after them. The persistence layer therefore keeps, per user, agency
+  and record, when the user last changed it (`UserRecordChanges`, `UserRecordChangeRecorder`), written in the save that
+  changes the record: an edit that makes the user its "modified by" (status changes included), but not its creation (the
+  record keeps its creator), a lock taken or released, a read, a step of a report's review (a submission shows as
+  Submitted from the review itself, and a reviewer has not changed what the report says), or a record of another agency
+  (a name merge relinks every agency's records). One row per user, agency and record: a new one is written in the
+  save that changes the record, and once that save has succeeded the user's existing rows move forward in place and,
+  whenever a new one was added, their rows in the agency are pruned to the newest 100 (a single save that changes more
+  than 100 records keeps them all until the user's next such save). A save that fails changes none of them. The list reads the store and the
+  creator stamp only, never "modified by", so a reviewer who approved or returned a report is not shown it as changed.
+  The audit trail was the other candidate: it holds the same changes, but reading it for a home page would make every
+  home page an audit read, and the trail is the largest table there is, while the store is a few rows per user.
+- **Changes from before the store.** The store begins empty when it ships and is not backfilled, so a record the user
+  changed before then is listed only if they created it. On the demo this lasts until the next reset: the Nightly run
+  that deploys it resets the demo data straight after, rebuilding every record, but a deploy run by hand between nights
+  is not followed by one.
 - **Never the agency's records instead.** A user with no work of their own sees "Nothing yet", not the agency's latest
   records as the classic feed shows (`GetRecentActivityQuery`, which stays on the classic page).
 - **Who sees what.** Each record type only for its read permission with its module switched on, and a restricted
@@ -80,3 +97,5 @@ user, agency and jurisdiction come from the session.
 - [x] PR 1. The home page as above.
 - [x] PR 2. The classic-only sections dropped by decision, the work-waiting block, the New citation card on React, and the classic-view markers (sidebar entries that open a classic page, and "Related records" on the arrest and citation screens).
 - [x] PR 3. My recent work: `GET /api/v1/me/recent-work` and the home block (Brief U of the demo preparation, 30 November 2026).
+- [x] PR 4. "Recently changed" keeps what the user changed after a colleague's later change: the per-user store of recent
+  changes (Brief Z of the demo preparation, 30 November 2026).
