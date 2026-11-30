@@ -15,7 +15,8 @@ public sealed class UserRecordChange : IMultiTenant, IAgencyOwned
     /// <summary>
     /// The most rows a user keeps in an agency. The home page shows 10 records a section, but some of a user's rows are
     /// for records it leaves out (their drafts, which have a section of their own, and records they can no longer see),
-    /// so it keeps more than it shows.
+    /// so it keeps more than it shows. A single save that changes more records than this (a name merge relinking a
+    /// person's many records) keeps a row for each of them until the user's next save that adds a row.
     /// </summary>
     public const int KeptPerUser = 100;
 

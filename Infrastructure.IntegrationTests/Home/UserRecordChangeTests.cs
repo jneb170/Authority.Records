@@ -1,6 +1,7 @@
 using Infrastructure.IntegrationTests.Organization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Domain.Common;
@@ -59,6 +60,20 @@ public sealed class UserRecordChangeTests : OrganizationHarness
 
         var row = Assert.Single(await RowsAsync(OfficerA));
         Assert.Equal((mine, AgencyA, UserRecordChangeTypes.Incident), (row.RecordId, row.AgencyId, row.RecordType));
+    }
+
+    [Fact]
+    public async Task A_change_made_in_one_agency_is_on_that_agencys_home_page_only()
+    {
+        // A user who works in two agencies changes a name of the jurisdiction's index while working in agency B.
+        ActAs(OfficerB, AgencyB, RoleNames.Officer);
+        var name = await CreateNameAsync();
+        ActAs(OfficerA, AgencyB, RoleNames.Officer);
+        await EditNameAsync(name, "Changed in B");
+
+        Assert.Contains(name, (await Send(new GetMyRecentWorkQuery())).Recent.Select(i => i.RecordId));
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.DoesNotContain(name, (await Send(new GetMyRecentWorkQuery())).Recent.Select(i => i.RecordId));
     }
 
     [Fact]

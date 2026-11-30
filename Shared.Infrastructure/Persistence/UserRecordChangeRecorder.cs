@@ -71,7 +71,7 @@ internal static class UserRecordChangeRecorder
         }
 
         // Only an added row can take the user past the limit. The rows of this save are the newest, so the user's other
-        // rows keep only the room they leave. One statement, before the save: a concurrent save by the same user deletes
+        // rows keep only the room they leave (none, when this save changes more records than the limit). One statement, before the save: a concurrent save by the same user deletes
         // the same rows without either failing, and a save that then fails has only pruned a little early. Two saves that
         // both add a row for the same record cannot both commit anyway: each changes the record under its row version.
         if (existing.Count == changed.Count)
