@@ -23,9 +23,9 @@ export type ChosenItem = Pick<
 >;
 
 const findBy = [
-  { id: 'number', label: 'Serial or owner-applied number' },
-  { id: 'make', label: 'Make or brand' },
-  { id: 'description', label: 'Description' },
+  { id: 'number', label: 'Serial or owner-applied number', noun: 'serial number' },
+  { id: 'make', label: 'Make or brand', noun: 'make' },
+  { id: 'description', label: 'Description', noun: 'description' },
 ] as const;
 type FindBy = (typeof findBy)[number]['id'];
 
@@ -96,6 +96,16 @@ export function ItemPicker({
   const loading = byNumber
     ? isMatchable(current) && numberAnswer === undefined
     : !heldBack && (listed.isFetching || listTerm !== current);
+  // The search finished and found nothing: say which field it searched and offer the others.
+  const foundNothing = byNumber
+    ? numberAnswer !== undefined && numberAnswer.error === undefined && items.length === 0
+    : !heldBack && listTerm === current && listTerm.length >= 2 && !loading && !listed.error && items.length === 0;
+  const searched = findBy.find((f) => f.id === by) ?? findBy[0];
+  // Text that looks like a number stays out of the list searches (see the top of this file), so it is not carried over.
+  const switchTo = (to: FindBy) => {
+    setText(to !== 'number' && looksLikeNumber(current) ? '' : text);
+    setBy(to);
+  };
   return (
     <div className={styles.stack}>
       <div className={styles.fieldGrid}>
@@ -139,10 +149,26 @@ export function ItemPicker({
             setText('');
           }}
           isLoading={loading}
-          emptyText="No item in the index matches."
+          emptyText={`No item with that ${searched.noun}.`}
           minLength={heldBack ? Number.POSITIVE_INFINITY : byNumber ? 4 : 2}
         />
       </div>
+      {foundNothing && (
+        <p className={styles.muted} role="status">
+          Searched by {searched.noun}. Search by{' '}
+          {findBy
+            .filter((f) => f.id !== by)
+            .map((f, i) => (
+              <span key={f.id}>
+                {i > 0 && ' or by '}
+                <button type="button" className={styles.linkButton} onClick={() => switchTo(f.id)}>
+                  {f.noun}
+                </button>
+              </span>
+            ))}{' '}
+          instead?
+        </p>
+      )}
       {numberAnswer?.error !== undefined && (
         <ProblemMessage error={numberAnswer.error} action="Could not search the numbers" />
       )}

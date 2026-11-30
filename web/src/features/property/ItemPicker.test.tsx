@@ -92,6 +92,33 @@ describe('the item picker on an incident', () => {
     await waitFor(() => expect(sent.filter((r) => r.method === 'POST')).toHaveLength(2));
   });
 
+  it('says which field found nothing and offers the others, carrying plain text over', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.type(screen.getByRole('combobox', { name: /Item in the property index/ }), 'laptop');
+    const status = await screen.findByRole('status', { hidden: true });
+    expect(status).toHaveTextContent('Searched by serial number. Search by make or by description instead?');
+    await user.click(screen.getByRole('button', { name: 'description', hidden: true }));
+    // Now searched by description with the same words; it finds nothing too, and offers the other fields.
+    await waitFor(() =>
+      expect(gets().some((url) => new URL(url).searchParams.get('DescriptionContains') === 'laptop')).toBe(true),
+    );
+    expect(await screen.findByRole('status', { hidden: true })).toHaveTextContent(
+      'Searched by description. Search by serial number or by make instead?',
+    );
+    expect(screen.getByRole('combobox', { name: /Item in the property index/ })).toHaveValue('laptop');
+  });
+
+  it('does not carry number-like text into a list search', async () => {
+    const user = userEvent.setup();
+    show();
+    await user.type(screen.getByRole('combobox', { name: /Item in the property index/ }), serial);
+    await user.click(await screen.findByRole('button', { name: 'make', hidden: true }));
+    expect(screen.getByRole('combobox', { name: /Item in the property index/ })).toHaveValue('');
+    await settle();
+    expect(gets().filter((url) => url.toUpperCase().includes(serial))).toEqual([]);
+  });
+
   it('works out the list search’s term from what is safe to send', () => {
     expect(listSearchTerm(true, 'Dell')).toBe('');
     expect(listSearchTerm(false, ` ${serial} `)).toBe('');
