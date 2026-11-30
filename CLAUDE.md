@@ -2,17 +2,6 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Sprint paused since 2026-11-27 06:30 UTC
-
-The multi-session sprint of 2026-11-26 (`Documents/sprint-2026-11.md`) stopped early, when
-the owner's usage ran out. Until the owner restarts it, this file and the `ship` skill apply
-unchanged: `master` must build and pass its tests, it deploys nightly (see "Deployment"), and no PR merges itself.
-Two things from the sprint stand: new modules get React screens only, and the rules the
-tracks agreed in the rule book's later sections still describe the code. To pick the work
-up, read "Paused" at the end of `Documents/sprint-2026-11-state.md`: it lists every open
-draft PR, and each of those carries a "Resume here" note at the top of its body. Remove
-this section when the sprint is closed for good.
-
 ## Build and test commands
 
 Use the solution root as the working directory.
@@ -96,6 +85,7 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 - **Soft delete and tenant isolation** are enforced via EF Core global query filters. Use `IgnoreQueryFilters()` only when a test or admin flow truly needs deleted or cross-tenant data.
 - **Pessimistic record locking** is a first-class feature. Check aggregate methods before bypassing lock ownership or lifecycle rules in handlers or UI flows.
 - **Configurable, with defaults.** Agencies differ, so any agency-specific choice a feature makes (routing, numbering, required fields, deadlines, templates, which roles can do what) is a per-agency setting or picklist with a recommended default, not a hard-coded rule. A setting's key goes in `ConfigurationKeys` and the setting is declared once in `SettingsCatalog` (`Modules.Records.Application/Configurations/Settings/`) with its type, default, range or allowed values and legal floor, not as a `RuleFor` in `AgencyConfigurationValidators.cs`; values are stored in `AgencyConfiguration`, and new code reads them through `AgencySettings` (roadmap 1.26). Only what law or the CJIS Security Policy fixes stays fixed, and configuration may be stricter than the law but never looser. See "Configurable, with defaults" in `Documents/rms-feature-roadmap.md`.
+- **Sprint rules that stand.** New modules get React screens only (`frontend-conventions` skill), and the rules the tracks agreed in the later sections of `Documents/sprint-2026-11.md` ("Rules added during the sprint") still describe the code. The sprint itself is closed: `Documents/sprint-2026-11-state.md`, "Closed".
 - **Texas first, any state.** Texas is the first state supported and the default (`ConfigurationKeys.AgencyState` = `TX`), but the product must work in any state. Bake in state-specific logic only where it can't conflict with another state's law (a Texas form, the DPS code list, a Texas statute cited on a Texas document), and switch it on through `StateProfile` (`Modules.Records.Domain/Common/AgencyStates.cs`) rather than checking for Texas where it's used. Anything that differs between states, such as an age, deadline, statute citation or offense classification, is a per-agency setting whose default comes from the state profile. Agencies outside Texas must never see a Texas form or have a Texas statute cited for them. Server-side handlers enforce the gate, not just the UI (see `DpsListAvailability`).
 - **EF Core migrations:** to add one, follow the "Migrations" section of `.claude/skills/production-operations/references/runbook.md` (one PostgreSQL set per context, and how to regenerate one without an empty migration).
 - **PostgreSQL is the database (roadmap 1.6D).** `Build & Test` builds the schema on PostgreSQL, and the tests run on in-memory SQLite as well. A new `DateTime` property, in either context, needs a name ending in `Utc` (a UTC instant) or an entry in `DateTimeKindConvention.LocalNames` (a wall-clock time or calendar date), and no value conversion of its own; a new index filter needs its PostgreSQL form in `AppDbContext.PostgresIndexFilters`; a number shown to users follows the existing `RecordNumber` configurations. A search that should ignore case lower-cases both sides in the query. See `.claude/skills/production-operations/references/postgresql.md`. A model change adds one PostgreSQL migration per context it changes, nothing else (the runbook's "Migrations" section has the command).
