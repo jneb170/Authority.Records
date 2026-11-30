@@ -1,0 +1,157 @@
+# Before the showing on Friday 4 December: plan and session briefs (30 November 2026)
+
+The showing moved to Friday. Everything in `Documents/ui-demo-plan-2026-11.md` has merged and was
+deployed on 30 November at 04:17 UTC. This plan uses the extra days.
+
+**How it runs.**
+- At most two Opus sessions run at once, so the owner can watch token use. Sonnet sessions may run up
+  to five at once.
+- The conductor (`session_01NCKqUhRkRHSNfCwNso6U4M`) merges, one PR at a time.
+- **Code freeze is Wednesday night (UTC).** The Nightly run deploys at 09:07 UTC Thursday, and a
+  dress rehearsal follows on the live site.
+
+| Brief | What | Model, effort | Starts |
+|---|---|---|---|
+| U | "My recent work" on the React home page | Opus 5.5, `xhigh` | now |
+| V | Print sections stored as exclusions | Opus 5.5, `xhigh` | now |
+| W | Plan reports: standard reports and a custom report builder (spec only) | Opus 5.5, `xhigh` | when U or V finishes |
+| X | The shared demo account off the unit rosters | Sonnet 5.5, `medium` | now |
+| Y | NIBRS queue polish: whole-row links, and the menu entry only for record readers | Sonnet 5.5, `medium` | now |
+
+## Rules for every brief
+
+These are as in `Documents/ui-demo-plan-2026-11.md`:
+1. **Start right.** Begin from current `master`, read `CLAUDE.md` and the skills the brief names, and
+   use the `ship` skill. Your session names your branch.
+2. **Stay in scope.** One PR, only this brief, and touch other briefs' files only as the brief says.
+3. **Save as you go.** Push to a draft PR after each step; drafts cost about a minute of CI. Run the
+   review rounds the `ship` skill sets for your diff, and the full suite once.
+4. **Finish.** Take current `master`, mark the PR ready, and wait for the `ready_for_review` runs.
+   Then send the conductor one line with `send_message`: the PR number, the full head SHA, and
+   anything the owner must decide. **The conductor merges.** Start nothing else.
+5. **Never lose work.** If you stop for any reason, push first.
+
+## Brief U: "My recent work" on the React home page (Opus 5.5, `xhigh`)
+
+**Goal.** The home page should show the person signed in their own unfinished and recent work. On
+29 November a specialist review dropped the agency-wide activity feed from home in favour of this:
+`Documents/specs/web-home.md`, and `Documents/ui-demo-plan-2026-11.md` under "Phase 2 briefs".
+
+**Do.**
+- **A new read under `/api/v1`**, for example `GET /api/v1/me/recent-work`, following the
+  `http-api-conventions` skill. The user and agency come from the principal only. It returns:
+  - **my drafts:** incidents, arrests and citations I started that are still drafts, plus reports
+    returned to me;
+  - **my recent records:** the last few records I created or changed, and nothing about colleagues.
+    The existing `GetRecentActivityQuery`
+    (`Modules.Records.Application/Common/Queries/GetRecentActivity/`) falls back to the agency's
+    latest records when the user has none; this read must never do that.
+- **Its audit.** It is audited as a list (`IAuditSubject` items). It returns exactly the rows the
+  page shows, with a real row limit (for example 10 a section), so the audit names only what the user
+  saw. Read "Access audit" in `ARCHITECTURE.md`.
+- **Permissions.** Each record type appears only to holders of its read permission. Record
+  restrictions (juvenile, sensitive, sealed; `RecordAccess`) apply as they do on the lists.
+- **The React home** (`web/src/features/home/`): a "My recent work" block, each row linking to its
+  record, with an empty state. Keep the "Work waiting" block. Update `Documents/specs/web-home.md`.
+- **Tests:**
+  - API tests: what each permission sees; a restricted record is left out; no fallback to colleagues'
+    records; the audit row names exactly the returned records.
+  - Vitest for the block.
+- It's a new audited read, so it gets up to three review rounds and `security-review`.
+
+**Owns:** the new query, endpoint and contracts, the OpenAPI snapshot and web types, and
+`web/src/features/home/`.
+
+## Brief V: print sections stored as exclusions (Opus 5.5, `xhigh`)
+
+**Goal.** The owner chose option 3 on #424.
+- **Today.** An agency's "Incident report sections" setting (and the arrest and case ones:
+  `ConfigurationKeys.IncidentPrintSections`, `ArrestPrintSections`, `CasePrintSections`; declared by
+  `PrintSectionsSetting` in `Modules.Records.Application/Configurations/Settings/SettingsCatalog.cs`)
+  stores the sections it *kept*. So a section added later, such as Property (#424), never reaches an
+  agency that saved its own list.
+- **Wanted.** Store the sections an agency *turned off*. New sections then reach everyone by default.
+
+**Do.**
+- **Change what is stored**, following `CLAUDE.md`'s "Configurable, with defaults". A new key per
+  report (for example `IncidentPrintSectionsOff`) is clearer than changing the meaning of the old
+  one. Decide, and say why in the PR.
+- **The screens don't change.** The settings screens (classic and React) still show "sections to
+  print" as ticks; only the storage inverts.
+- **Migrate the stored lists** with a data step: excluded = every section known before #424, minus
+  the sections the agency kept.
+  - Count Property as new, so it reaches agencies with saved lists. That is the owner's intent.
+  - Write an audit row for each agency changed, as `RestrictedJuvenileGrant` does for roles.
+  - It must be safe to run twice, a fresh database writes nothing, and the previous image must still
+    run after it: if it reads the old key and finds none, it falls back to the default, which is
+    acceptable.
+- **Read the rules first.** Read `.claude/skills/production-operations/references/runbook.md`,
+  "Migrations". A migration that changes stored data is the owner's to approve, and the owner
+  approved this one.
+- **Tests:**
+  - the migration on stored lists (kept to excluded, Property included);
+  - idempotence, and a fresh database;
+  - prints with a saved exclusion;
+  - the settings screens.
+- It changes stored settings data, so: up to three review rounds and `security-review`.
+
+**Owns:** the print-section settings, their reading in the print composition, the migration and data
+step, and the settings screens' print-section field.
+
+## Brief W: plan reports (Opus 5.5, `xhigh`; specification only)
+
+**Goal.** Reports, and building custom reports, are a large concern for agencies, and the owner put
+them first after the showing. This brief writes the plan; nothing is built yet.
+
+**Do.**
+- **Write `Documents/specs/1.21-reports.md`**, following the other specs in `Documents/specs/`
+  (decisions numbered, open questions, a Progress list of PRs with model and effort per the
+  `next-steps` skill). Cover:
+  - **Standard reports (roadmap 1.21):** the daily activity and media blotter, offenses by period
+    and area, arrests by charge, citations by officer, case workload and aging, and clearance rates.
+    Every number drills down to its records and states its counting rule (the `police-analytics`
+    skill).
+  - **An analytics page** holding the agency-wide counts and the activity map that left the home
+    page, with defined measures, and hundred-block masking and small-number rules for anything
+    shown outside the agency.
+  - **A custom report builder:** fields, filters, grouping, sorting, saved reports, sharing, and
+    output to screen, print and CSV through 1.7's pipeline.
+  - **Who may build, run and share a report.** Permissions and record restrictions (juvenile,
+    sensitive, sealed); read the `agency-structure-and-permissions` skill.
+  - **How each run is audited:** it reads records in bulk.
+  - **Performance and limits:** row caps, timeouts, and read models versus queries.
+  - **Texas first, any state** (`StateProfile`).
+- **Add a roadmap item** for the custom report builder to `Documents/rms-feature-roadmap.md`, and
+  update 1.21's status line.
+- **Review.** Have a fresh agent attack the spec, as the repo's specs have been, and record the
+  findings and what changed.
+- One docs PR.
+
+**Owns:** the new spec and the roadmap lines for 1.21 and the new item.
+
+## Brief X: the shared demo account off the unit rosters (Sonnet 5.5, `medium`)
+
+**Goal.** #427 left the shared "Demo User" sign-in account out of the case assignee list. The unit
+personnel and members lists (`Shared.Infrastructure/Identity/UserDirectory.cs`,
+`Modules.Records.Application/Abstractions/IUserDirectory.cs`) still show it.
+
+**Do.**
+- Leave it out of those lists the same way, using `DemoUserMatching` as #427 did.
+- Add a test that a real user with the same role still appears.
+
+**Owns:** `UserDirectory` and its tests.
+
+## Brief Y: NIBRS queue polish (Sonnet 5.5, `medium`)
+
+**Goal.** Two follow-ups Brief D (#420) declined:
+1. **Whole-row links.** Make each queue row link to its record's classic page; the router bridge is
+   in `web/src/main.tsx`.
+2. **The menu entry.** Show the NIBRS queue only to holders of `nibrs.report` who can also read at
+   least one of incidents, arrests and citations. `NavEntry` needs an any-of or all-of permission
+   rule (`web/src/layout/navigation.tsx`).
+
+**Do.** Vitest for both. Keep the keyboard behaviour accessible: one tab stop per row, and the row
+link's name says where it goes.
+
+**Owns:** `web/src/features/nibrs/*`, `web/src/main.tsx`'s bridge, and the `NavEntry` permission
+rule. Brief U edits only `web/src/features/home/`.
