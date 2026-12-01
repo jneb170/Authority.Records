@@ -278,8 +278,11 @@ export function WarrantFields({
                     label: [ch.offenseName, chargeSummary(ch)].filter(Boolean).join(', '),
                     level: ch.chargeLevel,
                   });
-                  if (index < form.getValues('charges').length) charges.update(index, line);
-                  else charges.append(line);
+                  if (index < form.getValues('charges').length) {
+                    charges.update(index, line);
+                    // Its "write out the offense" error goes with the field it named.
+                    form.clearErrors(`charges.${index}.offenseText`);
+                  } else charges.append(line);
                   followLevel();
                   onActivity?.();
                 }}

@@ -92,6 +92,9 @@ describe('what each role may record', () => {
     const editing = aWarrant({ isLocked: true, lockedByUserId: 'someone-else' });
     expect(availableActions(editing, everything, 'me')).not.toEqual(expect.arrayContaining(['links']));
     expect(availableActions(editing, everything, 'me')).not.toContain('seal');
+    const fresh = aWarrant({ isLocked: true, lockedByUserId: 'someone-else' });
+    fresh.history = { ...fresh.history, confirmations: [], attempts: [] };
+    expect(availableActions(fresh, may(['warrant.read', 'warrant.delete']), 'me')).not.toContain('delete');
     expect(availableActions(aWarrant({ isLocked: true, lockedByUserId: 'me' }), everything, 'me')).toEqual(
       expect.arrayContaining(['links', 'seal']),
     );

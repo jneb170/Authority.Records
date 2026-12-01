@@ -150,7 +150,7 @@ describe('the warrant page', () => {
     expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
   });
 
-  it('keeps the warrant, and any correction, on screen when a read again fails, and says so', async () => {
+  it('keeps the warrant on screen when a read again fails, and says so', async () => {
     permissions = ['warrant.read'];
     warrant = aWarrant();
     readFails = new ApiProblem(500, { code: 'server-error', title: 'Server error' });
@@ -165,6 +165,22 @@ describe('the warrant page', () => {
     expect(await screen.findByText(/Could not read the warrant again/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Warrant #60012' })).toBeInTheDocument();
     expect(screen.getByText(sentence)).toBeInTheDocument();
+  });
+
+  it('withdraws the warrant when a read again is refused: the server decides who may see it', async () => {
+    permissions = ['warrant.read'];
+    warrant = aWarrant();
+    readFails = new ApiProblem(403, { code: 'forbidden', title: 'Forbidden', detail: 'You may not read warrants.' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['warrants', 'detail', 'w1'], warrant);
+    render(
+      <QueryClientProvider client={client}>
+        <WarrantScreen id="w1" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('You may not read warrants.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Warrant #60012' })).toBeNull();
+    expect(screen.queryByText(sentence)).toBeNull();
   });
 
   it('orders the history by the instant, not by the local clock, across the hour the clocks repeat', () => {

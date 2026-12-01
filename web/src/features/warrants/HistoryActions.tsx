@@ -148,7 +148,7 @@ export function availableActions(
   has: (permission: string) => boolean,
   userId: string | undefined = undefined,
 ): ActionKind[] {
-  // Another user editing the facts holds the lock the links and the seal need (EnsureCanModify).
+  // Another user editing the facts holds the lock the links, the seal and the delete need (EnsureCanModify).
   const lockedByOther = w.isLocked && w.lockedByUserId !== null && w.lockedByUserId !== userId;
   // One closing stands; on a served warrant a late recall is the only closing, and one already standing ends that (D5).
   const lateRecallStands = w.attention.includes('served-after-recall');
@@ -176,7 +176,8 @@ export function availableActions(
     ...(write && has(Permissions.warrantConfidential) && !lockedByOther
       ? ([w.isSealed ? 'unseal' : 'seal'] as const)
       : []),
-    ...(has(Permissions.warrantDelete) && !hasHistory(w) ? (['delete'] as const) : []),
+    // The delete, too, is refused while another user holds the lock (SoftDeleteWarrantHandler).
+    ...(has(Permissions.warrantDelete) && !hasHistory(w) && !lockedByOther ? (['delete'] as const) : []),
   ];
 }
 

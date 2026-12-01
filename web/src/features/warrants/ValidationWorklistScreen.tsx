@@ -47,8 +47,8 @@ export function ValidationWorklistScreen({ search }: { search: WorklistSearch })
 
   /**
    * The dialog needs the warrant as it stands: read it (a View in the access audit, as opening it would be). One warrant
-   * opens at a time: every Validate waits while one is opening or open, and an answer that comes after another warrant
-   * was asked for is dropped, so a dialog never shows, nor records against, a warrant other than the one it opened on.
+   * opens at a time: every Validate waits while one is opening or open (the guard below, and the disabled buttons), so
+   * a dialog never shows, nor records against, a warrant other than the one it opened on.
    */
   const asked = useRef<string | undefined>(undefined);
   const validate = async (row: WarrantListItem) => {

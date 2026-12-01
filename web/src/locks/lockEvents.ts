@@ -2,7 +2,8 @@
 //  - Lock refusals: every failed request is reported here, so the lock learns that it is gone whichever request found
 //    out (the screen's save, a lifecycle action) and the banner says who took it over, when and why.
 //  - Writes under a lock: while a screen edits a record (useRecordLock), any other write about that record waits for
-//    the lock to be confirmed (renewed) and is not sent if that is refused or gets no answer. Names, locations and Draft incidents may be
+//    the lock to be confirmed (renewed) and is not sent if that is refused or gets no answer, except a sub-path the area
+//    says the server writes without the lock (a warrant's history, `writesWithoutLock`). Names, locations and Draft incidents may be
 //    saved without the lock while nobody holds it, so once a user who took the lock over has saved and released it,
 //    the server would accept the former holder's save and put their stale values over the new ones.
 import type { ApiProblem } from '../api/problems';

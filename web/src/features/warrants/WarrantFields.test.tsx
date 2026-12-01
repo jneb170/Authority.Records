@@ -2,14 +2,23 @@
 // Warrant.Update allows (D5); every other fact is read only. The level's hint is for entry only.
 import { useEffect, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useForm } from 'react-hook-form';
+import { useForm, type UseFormReturn } from 'react-hook-form';
 import { vi } from 'vitest';
 
 vi.mock('../../auth/session', () => ({
-  useCurrentUser: () => ({ userId: 'me', permissions: ['warrant.write', 'name.read'] }),
+  useCurrentUser: () => ({ userId: 'me', permissions: ['warrant.write', 'name.read', 'charge.read'] }),
   hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
+}));
+// The catalog picker, as a button that chooses one felony charge.
+vi.mock('../../components/ChargePicker', () => ({
+  chargeSummary: () => 'Felony 2 · PC 30.02',
+  ChargePicker: ({ onChoose }: { onChoose: (c: object) => void }) => (
+    <button type="button" onClick={() => onChoose({ id: 'c9', offenseName: 'Burglary', chargeLevel: 'Felony' })}>
+      Choose burglary
+    </button>
+  ),
 }));
 
 const { WarrantFields } = await import('./WarrantFields');
@@ -18,6 +27,7 @@ const { emptyCharge, warrantValues } = await import('./warrantForm');
 type WarrantFormValues = import('./warrantForm').WarrantFormValues;
 
 let lastValues: (() => WarrantFormValues) | undefined;
+let lastForm: UseFormReturn<WarrantFormValues> | undefined;
 function Fields({
   closed,
   isCreate = false,
@@ -30,6 +40,7 @@ function Fields({
   const form = useForm({ defaultValues: values });
   useEffect(() => {
     lastValues = () => form.getValues();
+    lastForm = form;
   }, [form]);
   return (
     <WarrantFields form={form} formId="f" options={options} isReadOnly={false} closed={closed} isCreate={isCreate} />
@@ -66,5 +77,16 @@ describe('the fields of a closed warrant', () => {
     mount(<Fields closed={false} isCreate values={values} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Remove charge 1' }));
     expect(lastValues?.().level).toBe('');
+  });
+
+  it('fills a blank line with a catalog charge, keeping what was typed there and dropping its offense error', async () => {
+    const typed = { ...emptyCharge(), counts: '3', ncicOffenseCode: '1314', originalCaseNumber: 'CR-1' };
+    mount(<Fields closed={false} isCreate values={{ ...warrantValues(aWarrant()), level: '', charges: [typed] }} />);
+    act(() => lastForm?.setError('charges.0.offenseText', { message: 'Write out the offense.' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Choose burglary' }));
+    const [line] = lastValues?.().charges ?? [];
+    expect(line).toMatchObject({ chargeId: 'c9', counts: '3', ncicOffenseCode: '1314', originalCaseNumber: 'CR-1' });
+    expect(lastForm?.getFieldState('charges.0.offenseText').error).toBeUndefined();
+    expect(lastValues?.().level).toBe('Felony');
   });
 });

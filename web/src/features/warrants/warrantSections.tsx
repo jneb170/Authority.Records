@@ -312,10 +312,10 @@ interface Line {
   withdrawn: boolean;
 }
 
-/** Every entry but the state file's, in date order: when it happened, as the agency's clock tells it. */
+/** Every entry but the state file's, in the order it happened: by its instant, or a date's start in the agency's zone. */
 export function timeline(warrant: Warrant, names: Names, clock: Clock): Line[] {
   const h = warrant.history;
-  const local = (utc: string) => utcInstant(utc);
+  const local = utcInstant;
   const day = (date: string) => dayStart(date, clock.timeZoneId);
   const lines: Line[] = [
     ...h.confirmations.map((c) => ({
