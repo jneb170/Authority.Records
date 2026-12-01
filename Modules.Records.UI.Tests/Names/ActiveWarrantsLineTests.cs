@@ -52,6 +52,7 @@ public sealed class ActiveWarrantsLineTests : IDisposable
 
         Assert.Contains("This record was merged away", line.Find("p[role=note]").TextContent);
         Assert.Equal($"/app/names/{survivor}", line.Find("a").GetAttribute("href"));
+        Assert.DoesNotContain("bi-shield-check", line.Markup);
         Assert.DoesNotContain(ActiveWarrantsLine.NoWarrantShown, line.Markup);
         Assert.Empty(_sender.Sent);
     }
@@ -180,6 +181,22 @@ public sealed class ActiveWarrantsLineTests : IDisposable
         _sender.Failure = new UnauthorizedAccessException("You don't have permission to do this.");
         var refused = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, Guid.NewGuid()));
         Assert.Equal(string.Empty, refused.Markup.Trim());
+    }
+
+    [Fact]
+    public void A_name_merged_away_while_shown_stops_asking_and_links_to_the_name_kept()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.WarrantRead];
+        _sender.Answer = [Active(60014, "Bench warrant", "Active warrant. Per this agency's records: confirm before acting.")];
+        var line = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, NameId));
+        Assert.Contains("Warrant #60014", line.Find("p[role=note]").TextContent);
+
+        var survivor = Guid.NewGuid();
+        line.Render(p => p.Add(c => c.NameId, NameId).Add(c => c.MergedIntoNameId, survivor));
+
+        Assert.Contains("This record was merged away", line.Find("p[role=note]").TextContent);
+        Assert.DoesNotContain("60014", line.Markup);
+        Assert.Single(_sender.Sent);
     }
 
     [Fact]

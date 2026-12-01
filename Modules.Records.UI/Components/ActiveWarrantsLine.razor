@@ -14,7 +14,8 @@
 @if (_line is not null)
 {
     <p class="person-warrants alert @(_alert ? "alert-danger" : "alert-secondary") py-2" role="note" aria-label="Warrants">
-        <i class="bi @(_alert ? "bi-exclamation-octagon-fill" : "bi-shield-check") me-1" aria-hidden="true"></i>
+        @* A neutral icon when no warrant is shown: never a "checked, clear" cue, since the line says to confirm. *@
+        <i class="bi @(_alert ? "bi-exclamation-octagon-fill" : "bi-info-circle") me-1" aria-hidden="true"></i>
         @if (_lead is not null)
         {
             <strong class="me-1">@_lead</strong>
@@ -49,13 +50,15 @@
     private bool _alert;
     private bool _loaded;
     private Guid? _loadedFor;
+    private Guid? _loadedMergedInto;
 
     protected override async Task OnParametersSetAsync()
     {
-        if (!RendererInfo.IsInteractive || (_loaded && _loadedFor == NameId))
+        if (!RendererInfo.IsInteractive || (_loaded && _loadedFor == NameId && _loadedMergedInto == MergedIntoNameId))
             return;
         _loaded = true;
         _loadedFor = NameId;
+        _loadedMergedInto = MergedIntoNameId;
         (_lead, _line, _alert) = (null, null, false);
         if (NameId is not { } nameId
             || !CurrentUser.HasPermission(Permissions.WarrantRead)

@@ -23,6 +23,8 @@ const listCalls: unknown[] = [];
 let listItems: unknown[] = [];
 /** The warrant marker requests: the name ids each asked about. */
 const markerCalls: string[][] = [];
+/** When set, the marker request fails with it. */
+let markerFailure: unknown;
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/names">{children}</a>,
@@ -58,6 +60,7 @@ vi.mock('../warrants/api', async (original) => ({
     queryKey: ['warrants', 'markers', ids],
     queryFn: () => {
       markerCalls.push([...ids]);
+      if (markerFailure) return Promise.reject(markerFailure);
       return Promise.resolve([{ nameId: 'n2', activeCount: 1, restricted: false }]);
     },
   }),
@@ -96,6 +99,7 @@ beforeEach(() => {
   navigate.mockReset();
   listCalls.length = 0;
   markerCalls.length = 0;
+  markerFailure = undefined;
   listItems = [];
   settingsState = {
     data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h', lockTimeoutSeconds: 600, hotkeys: {} },
@@ -208,6 +212,15 @@ describe('NameListScreen', () => {
     expect(screen.getByRole('rowheader', { name: 'Doe' })).toBeInTheDocument();
     expect(markerCalls).toEqual([['n1', 'n2']]);
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('says the names were not checked for warrants when the markers cannot be read, never leaving rows to read as none', async () => {
+    listItems = [{ id: 'n1', lastOrBusinessName: 'Doe', nameType: 'Person', recordNumber: 7, isLocked: false }];
+    permissions = ['name.read', 'warrant.read'];
+    markerFailure = new Error('offline');
+    show({});
+    expect(await screen.findByText('Warrants not checked')).toBeInTheDocument();
+    expect(screen.getByText(/These names could not be checked for warrants/)).toBeInTheDocument();
   });
 
   it('asks nothing about warrants of a user who may not read them', async () => {
