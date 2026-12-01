@@ -130,6 +130,33 @@ public interface IApplicationDbContext
     DbSet<PicklistItem> PicklistItems { get; }
     DbSet<PicklistSetting> PicklistSettings { get; }
 
+    // ---- Report facts (roadmap 1.21, D33 and D34) ----
+    // Written only by ReportFactBuilder and ReportFactsWork; read only through ReportFactVisibility. The defaults are
+    // for the application tests' contexts, which have none of them.
+
+    DbSet<Reports.Facts.IncidentFact> IncidentFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.OffenseFact> OffenseFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.VictimFact> VictimFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.ArrestFact> ArrestFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.ArrestChargeFact> ArrestChargeFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.CitationFact> CitationFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.ViolationFact> ViolationFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.ClearanceFact> ClearanceFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.CaseFact> CaseFacts => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.ReportFactsQueueEntry> ReportFactsQueue => throw new NotSupportedException("This context has no report facts.");
+    DbSet<Reports.Facts.ReportFactsState> ReportFactsStates => throw new NotSupportedException("This context has no report facts.");
+
+    /// <summary>
+    /// Copies every column of <paramref name="source"/> (an untracked row) onto <paramref name="target"/> (a tracked row
+    /// with the same key), so the save updates only the columns that differ. The report facts replace a record's rows
+    /// this way, in place, in the save that writes them.
+    /// </summary>
+    void CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class =>
+        throw new NotSupportedException("This context cannot copy values.");
+
+    /// <summary>Stops tracking every entity this context holds: a long-running worker's context between its steps.</summary>
+    void DetachAllTracked() => throw new NotSupportedException("This context cannot detach everything.");
+
     /// <summary>Detaches an entity from the change tracker (used for concurrency retry scenarios).</summary>
     void Detach<TEntity>(TEntity entity) where TEntity : class;
 

@@ -1189,6 +1189,12 @@ internal static partial class DemoDataset
                 };
                 var id = Incidents[s.Key].Id;
                 await Stamp(db.Incidents, id, created, modified);
+                // The approval opened the report at the start-up time; the reports' approved date (roadmap 1.21, D3)
+                // reads it, so it moves with the report, before its later edits.
+                var opened = Earliest(created + Hours(1));
+                await db.Incidents.IgnoreQueryFilters()
+                    .Where(i => i.Id == id && i.FirstOpenedAtUtc != null)
+                    .ExecuteUpdateAsync(u => u.SetProperty(i => i.FirstOpenedAtUtc, opened));
                 await StampNarratives(NarrativeOwnerTypes.Incident, id, created + TimeSpan.FromMinutes(10));
             }
 

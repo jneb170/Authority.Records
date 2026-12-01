@@ -85,6 +85,16 @@ public sealed partial class Incident
     /// <summary>Who last reopened the incident.</summary>
     public Guid? ReopenedByUserId { get; private set; }
 
+    /// <summary>
+    /// When the incident first left Draft (UTC), by <see cref="Open"/> or by an approval that opened it: the day it
+    /// became part of the record, which the daily activity report and the media blotter date it by (roadmap 1.21, D3).
+    /// Set once and never moved by a later reopen or approval. Null for an incident still in Draft, and for one opened
+    /// before the column existed (no backfill: readers fall back to its first approval, else its creation).
+    /// </summary>
+    public DateTime? FirstOpenedAtUtc { get; private set; }
+
+    private void NoteFirstOpened() => FirstOpenedAtUtc ??= Clock.UtcNow;
+
     // Flat EF-mapped columns— kept separate so no migration is needed
     public string IncidentNum { get; private set; } = string.Empty;
     public string LocalNum { get; private set; } = string.Empty;
@@ -144,7 +154,10 @@ public sealed partial class Incident
         var wasDraft = Status == RecordStatus.Draft;
         ChangeStatus(RecordStatus.Open, context, lifecyclePolicy);
         if (wasDraft)
+        {
             ReviewStatus = ReviewStatuses.NotRequired;
+            NoteFirstOpened();
+        }
     }
 
     /// <param name="lockTimeout">As for <see cref="Open"/>: not closed while another user holds a live lock on it.</param>

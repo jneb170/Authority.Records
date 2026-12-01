@@ -101,6 +101,9 @@ public abstract class MasterIndexHarness : IDisposable
         TestReportApproval.OpenReportsWithoutReview(db, JurisdictionId, AgencyA, AgencyB);
     }
 
+    /// <summary>Who the harness acts as now, to put back after acting as someone else.</summary>
+    protected (Guid UserId, Guid AgencyId, IReadOnlySet<string>? Permissions) Acting => (_actor.UserId, _actor.AgencyId, _actor.Permissions);
+
     protected void ActAs(Guid userId, Guid agencyId)
     {
         _actor.UserId = userId;
