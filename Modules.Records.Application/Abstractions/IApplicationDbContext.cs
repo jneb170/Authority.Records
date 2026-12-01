@@ -175,6 +175,13 @@ public interface IApplicationDbContext
     Task<bool> AddedRowIsInDatabaseAsync(object row, CancellationToken cancellationToken) => Task.FromResult(false);
 
     /// <summary>
+    /// Limits how long each command of this context may run (roadmap 1.21, D34: a report's reads stop after 30 seconds
+    /// and the report is refused rather than left running). The context is transient, so the limit holds only for the
+    /// handler that set it. The default does nothing, for the in-memory test contexts.
+    /// </summary>
+    void SetCommandTimeout(TimeSpan timeout) { }
+
+    /// <summary>
     /// Lets the next save change children of an incident that is waiting for review (roadmap 1.1), without
     /// counting as a change to the report. Only for the exemptions listed in <see cref="ReviewFreezeExemptions"/>,
     /// such as a name merge moving a report's links to the surviving record.

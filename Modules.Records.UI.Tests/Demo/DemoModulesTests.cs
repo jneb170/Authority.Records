@@ -35,6 +35,8 @@ public sealed class DemoModulesTests
     {
         var disabled = DemoModules.Disabled(value);
         Assert.All(DemoModules.WithoutScreens, key => Assert.Contains(key, disabled));
+        // Reports serve from 1.21 PR 4, with no screen until PR 6.
+        Assert.Contains(ModuleCatalog.Reports, disabled);
         Assert.Equal(disabled.Count, disabled.Distinct().Count());
         Assert.All(DemoModules.Parse(value), key => Assert.Contains(key, disabled));
     }

@@ -34,6 +34,12 @@ public sealed class ReportParametersValidator : AbstractValidator<ReportParamete
             .When(p => p.From is not null && p.To is not null && p.To >= p.From)
             .WithMessage($"A report covers at most {ReportLimits.MaxPeriodYears} years. Narrow the period.");
 
+        // Room for the comparisons before the period and for its last grouping period after it, far from the calendar's ends.
+        RuleFor(p => p.From).InclusiveBetween(ReportLimits.EarliestDate, ReportLimits.LatestDate).When(p => p.From is not null)
+            .WithMessage($"Give dates from {ReportLimits.EarliestDate:yyyy-MM-dd} to {ReportLimits.LatestDate:yyyy-MM-dd}.");
+        RuleFor(p => p.To).InclusiveBetween(ReportLimits.EarliestDate, ReportLimits.LatestDate).When(p => p.To is not null)
+            .WithMessage($"Give dates from {ReportLimits.EarliestDate:yyyy-MM-dd} to {ReportLimits.LatestDate:yyyy-MM-dd}.");
+
         RuleFor(p => p.Grouping).IsInEnum().When(p => p.Grouping is not null);
         RuleFor(p => p.Comparison).IsInEnum();
         RuleFor(p => p.DateBasis).IsInEnum().When(p => p.DateBasis is not null);
@@ -51,6 +57,12 @@ public sealed class ReportParametersValidator : AbstractValidator<ReportParamete
         RuleForEach(p => p.Codes)
             .NotEmpty().WithMessage("A code cannot be blank.")
             .MaximumLength(ReportLimits.MaxCodeLength);
+
+        // A report's own validator checks each against its choices; this keeps an unknown value short in the audit row.
+        RuleFor(p => p.Rows).MaximumLength(ReportLimits.MaxChoiceLength);
+        RuleFor(p => p.Columns).MaximumLength(ReportLimits.MaxChoiceLength);
+        RuleFor(p => p.Measure).MaximumLength(ReportLimits.MaxChoiceLength);
+        RuleFor(p => p.Split).MaximumLength(ReportLimits.MaxChoiceLength);
 
         RuleFor(p => p.OwningUnitIds).Cascade(CascadeMode.Stop)
             .NotNull()

@@ -64,6 +64,8 @@ public sealed class MigrationSetModelTests
         ["AddRecordRestrictions"] = "FROM \"AgencyRoles\"",
         // The audit row for each stored print-section list moved to its key of sections left out (#424, PrintSectionsAsExclusionsStep).
         ["PrintSectionsAsExclusions"] = "FROM \"AgencyConfigurations\"",
+        // The audit row for each edited Admin or Command role given what its default gained (roadmap 1.21 PR 4, EditedRoleGrant).
+        ["GrantNewPermissionsToEditedRoles"] = "FROM \"AgencyRoles\"",
     };
 
     private static bool CopiesStoredRowsOnly(string migrationId, string sql) =>

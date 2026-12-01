@@ -118,17 +118,6 @@ public sealed class GetMapMarkersHandler
         return markers;
     }
 
-    private static bool TryParseCoords(string? coords, out double lat, out double lng)
-    {
-        lat = 0; lng = 0;
-        if (string.IsNullOrWhiteSpace(coords)) return false;
-
-        var parts = coords.Split(',', 2);
-        if (parts.Length != 2) return false;
-
-        return double.TryParse(parts[0].Trim(), System.Globalization.NumberStyles.Float,
-                   System.Globalization.CultureInfo.InvariantCulture, out lat)
-            && double.TryParse(parts[1].Trim(), System.Globalization.NumberStyles.Float,
-                   System.Globalization.CultureInfo.InvariantCulture, out lng);
-    }
+    private static bool TryParseCoords(string? coords, out double lat, out double lng) =>
+        MarkerCoordinates.TryParse(coords, out lat, out lng);
 }

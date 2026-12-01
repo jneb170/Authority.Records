@@ -33,6 +33,12 @@ public sealed record ReportSettings(
     string PublicOutputIssueSeparation,
     string BlotterMarking)
 {
+    /// <summary>The agency's time zone: the calendar a run's dates and "today" are read in (D3).</summary>
+    public TimeZoneInfo TimeZone { get; init; } = AgencyTimeZone.FromConfigValue(null);
+
+    /// <summary>The Cases setting a case's "no recent activity" is measured against when a report runs (D9).</summary>
+    public int CaseStalledAfterDays { get; init; } = ConfigurationKeys.DefaultCaseStalledAfterDays;
+
     /// <summary>True when nobody who prepared a public output, or confirmed one of its held rows, may issue it (D40).</summary>
     public bool RequiresAnotherIssuer => PublicOutputIssueSeparation != ReportSettingValues.PreparerMayIssue;
 
@@ -53,7 +59,13 @@ public sealed record ReportSettings(
             ReportSettingValues.ExtraSensitiveOffenses(settings.Effective(ConfigurationKeys.PublicSensitiveOffensesExtra)),
             settings.Effective(ConfigurationKeys.BlotterTimePrecision) ?? ReportSettingValues.ToTheHour,
             settings.Effective(ConfigurationKeys.PublicOutputIssueSeparation) ?? ReportSettingValues.AnotherUser,
-            settings.Effective(ConfigurationKeys.BlotterMarking) ?? ConfigurationKeys.DefaultBlotterMarking);
+            settings.Effective(ConfigurationKeys.BlotterMarking) ?? ConfigurationKeys.DefaultBlotterMarking)
+        {
+            TimeZone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)),
+            CaseStalledAfterDays = int.TryParse(settings.Effective(ConfigurationKeys.CaseStalledAfterDays), out var stalled) && stalled is >= 1 and <= 365
+                ? stalled
+                : ConfigurationKeys.DefaultCaseStalledAfterDays,
+        };
     }
 }
 

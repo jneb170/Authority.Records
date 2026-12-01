@@ -25,4 +25,26 @@ public static class ReportLimits
 
     /// <summary>The longest code: a NIBRS offense code, a charge's code, or a DPS offense code (D44).</summary>
     public const int MaxCodeLength = 20;
+
+    /// <summary>The earliest day a period may start on: room before it for its comparisons.</summary>
+    public static readonly DateOnly EarliestDate = new(1900, 1, 1);
+
+    /// <summary>The latest day a period may end on: room after it for its last grouping period (a fiscal year included).</summary>
+    public static readonly DateOnly LatestDate = new(2199, 12, 31);
+
+    /// <summary>The longest choice of rows, columns, measure or split (<see cref="ReportParameters.Rows"/>).</summary>
+    public const int MaxChoiceLength = 40;
+
+    /// <summary>The most cells one result may hold (D34); more is refused with <c>report-too-large</c>.</summary>
+    public const int MaxCells = 5_000;
+
+    /// <summary>
+    /// The most fact rows one run reads (D34's limit for a median or percentile). Every figure of a standard report is
+    /// tallied in the application over the rows its filters select, so its drill-down applies the very same rule (D1,
+    /// D19); a run whose filters select more is refused with <c>report-too-large</c>, never cut short.
+    /// </summary>
+    public const int MaxRowsRead = 100_000;
+
+    /// <summary>The command timeout of a report's reads, in seconds (D34); a timeout is refused with <c>report-too-large</c>.</summary>
+    public const int TimeoutSeconds = 30;
 }

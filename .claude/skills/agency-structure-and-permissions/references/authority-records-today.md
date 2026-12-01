@@ -62,7 +62,11 @@ exactly the access the old role lists gave (migration step 2); `Command` (the re
 goes to Admin, Command, Supervisor, Records and Analyst. The 1.7 migration `AddRecordOutputLog` added
 `records.print` to every role an agency had already edited that held `incident.read`, `arrest.read`,
 `case.read` or `name.read` (`RecordsPrintGrant`): a migration may grant a new permission to stored roles only
-where it keeps what they could already do. `records.export` was not added to edited roles. From 1.7 PR 4 the
+where it keeps what they could already do. `records.export` was not added to edited roles. The 1.21 PR 4 migration
+`GrantNewPermissionsToEditedRoles` (`EditedRoleGrant`, approved by the owner on 1 December 2026) gave every edited Admin
+role the permissions its default gained since roles became editable (`reports.run`, `records.export` and 26 others), but
+none the agency's audit trail shows it removed from that role, so an edited Admin can still give every default role; and
+every edited Command role `reports.public`. From 1.7 PR 4 the
 name print page (`/names/{n}/print`) needs `records.print` as well as `name.read`; the citation form prints
 with `citation.read` alone (printing it is part of issuing it), and is logged all the same. A record print
 checks the record's read permission in its handler and each section's own permission, leaving out and naming a
@@ -93,7 +97,7 @@ a module switched off, or one its module depends on (cases needs incidents), tak
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
 demo agency on each start, and a bad key stops the start; `DemoModules.WithoutScreens` (server-built modules whose screens
-have not merged; none since warrants' React screens) are off whatever it says. A new permission area must join a module:
+have not merged: reports for now; warrants left with their screens) are off whatever it says. A new permission area must join a module:
 `ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
@@ -102,11 +106,13 @@ listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` name
 `reports.run` (every default role but Dispatcher), `reports.build` (Admin, Command, Supervisor, Records, Analyst),
 `reports.officer` (figures per officer or investigator; Command and Supervisor) and `reports.public` (the media blotter
 and public statistics; Command). The last two are restricted access. None of them widens what a user can open: a run
-counts only the records its reader may open, through the lists' `WhereVisibleTo` (D10). Roles an agency edited get none
-of them (D28), and that has a cost: an edited Admin role, lacking `reports.run`, can no longer give the default roles
-that hold it, nor reset their users' sign-in (`UserRoleAssignmentRule`), as with every permission added to a default
-role since roles became editable. The spec's Review ("PR 2", point 9) puts the remedy to the owner. No request uses them
-yet: the reports themselves come with the spec's later PRs.
+counts only the records its reader may open, through the lists' `WhereVisibleTo` (D10). Roles an agency edited got
+none of them when they were added (D28), so an edited Admin role, lacking `reports.run`, could no longer give the default
+roles that hold it, nor reset their users' sign-in (`UserRoleAssignmentRule`). PR 4's data step
+(`GrantNewPermissionsToEditedRoles`, above) gave edited Admin roles `reports.run` and `reports.build` with the other
+permissions their default gained, and edited Command roles `reports.public`. The standard reports, drill-down, daily
+activity and the analytics tiles and map (PR 4) need `reports.run`; officer and investigator figures also need
+`reports.officer`. The builder (`reports.build`) and public outputs (`reports.public`) come with the spec's later PRs.
 
 **Agency structure (1.3).** Units form a tree per agency (`OrgUnit`, kinds `Division` and `Unit`, a materialised
 `Path`), with shifts (`Shift`) and dated assignments (`Personnel` with owned `UnitAssignment`: member or supervisor,
