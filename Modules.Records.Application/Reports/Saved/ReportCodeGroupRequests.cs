@@ -75,12 +75,12 @@ public sealed class SaveReportCodeGroupCommandValidator : AbstractValidator<Save
                 .Where(c => string.IsNullOrWhiteSpace(c) || c.Trim().Length > ReportCodeGroupKinds.CodeMaxLength
                     || !(kind == ReportCodeGroupKind.Nibrs
                         ? NibrsOffenses.IsKnown(c.Trim().ToUpperInvariant())
-                        : c.Trim().All(char.IsAsciiDigit)))
+                        : ReportFieldDefinition.IsDpsOffenseCode(c.Trim())))
                 .ToList();
             if (bad.Count > 0)
                 context.AddFailure(nameof(SaveReportCodeGroupCommand.Codes), kind == ReportCodeGroupKind.Nibrs
                     ? $"Not NIBRS offense codes: {string.Join(", ", bad)}."
-                    : $"Not DPS offense codes (digits only): {string.Join(", ", bad)}.");
+                    : $"Not DPS offense codes (eight digits): {string.Join(", ", bad)}.");
         });
     }
 }

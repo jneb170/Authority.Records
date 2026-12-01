@@ -376,7 +376,7 @@ public sealed class ReportBuilderRulesTests
     [Theory]
     [InlineData(C.Zip, "78701", true)]
     [InlineData(C.Zip, "78701-1234", true)]
-    [InlineData(C.Zip, "787011234", true)]
+    [InlineData(C.Zip, "787011234", false)]
     [InlineData(C.Zip, "123-45-6789", false)]
     [InlineData(C.Zip, "AUSTIN", false)]
     [InlineData(C.City, "St. Louis", true)]
@@ -385,6 +385,29 @@ public sealed class ReportBuilderRulesTests
     [InlineData(C.City, "512-555-0147", false)]
     public void An_area_value_has_the_shape_of_a_zip_code_or_a_city_name(string field, string value, bool accepted) =>
         Assert.Equal(accepted, C.Find(C.Offenses)!.Field(field)!.Accepts(value));
+
+    // No value a filter takes has an SSN's (nine digits) or a phone number's (ten) shape, so a saved report's change row,
+    // whose payload keeps its definition, holds none.
+    [Theory]
+    [InlineData(C.ArrestCharges, C.DpsCode, "13990001", true)]
+    [InlineData(C.ArrestCharges, C.DpsCode, "123456789", false)]
+    [InlineData(C.ArrestCharges, C.ChargeLevel, ReportFieldDefinition.None, true)]
+    [InlineData(C.Arrests, C.MostSeriousLevel, ReportFieldDefinition.None, true)]
+    [InlineData(C.Cases, C.Solvability, "4", true)]
+    [InlineData(C.Cases, C.Solvability, "123456789", false)]
+    [InlineData(C.Violations, C.ViolationCount, "2125550147", false)]
+    public void A_coded_or_numeric_value_has_its_own_shape(string source, string field, string value, bool accepted) =>
+        Assert.Equal(accepted, C.Find(source)!.Field(field)!.Accepts(value));
+
+    [Fact]
+    public void A_dps_code_group_holds_eight_digit_codes()
+    {
+        var validator = new Modules.Records.Application.Reports.Saved.SaveReportCodeGroupCommandValidator();
+        var group = new Modules.Records.Application.Reports.Saved.SaveReportCodeGroupCommand(
+            null, null, "Thefts", Modules.Records.Application.Reports.Saved.ReportCodeGroupKind.DpsOffense, ["13990001"]);
+        Assert.True(validator.Validate(group).IsValid);
+        Assert.False(validator.Validate(group with { Codes = ["123456789"] }).IsValid);
+    }
 
     [Fact]
     public void A_container_costs_the_criteria_no_level_and_nothing_else_changes()

@@ -5,6 +5,7 @@ using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
 using M = Modules.Records.Application.Reports.Measures.ReportMeasures;
 
 namespace Modules.Records.Application.Reports.Builder;
@@ -91,12 +92,23 @@ public sealed record ReportFieldDefinition
         return null;
     }
 
+    // A ZIP+4 only with its hyphen: nine digits in a row are an SSN's shape, which the audit row would mask.
     private static bool IsZip(string value) => value.Length switch
     {
-        5 or 9 => value.All(char.IsAsciiDigit),
+        5 => value.All(char.IsAsciiDigit),
         10 => value[5] == '-' && value.Remove(5, 1).All(char.IsAsciiDigit),
         _ => false,
     };
+
+    /// <summary>
+    /// A DPS offense code as the charge catalog holds it: eight digits (<see cref="Charge.DpsOffenseCodeLength"/>), never
+    /// the nine of an SSN or the ten of a phone number.
+    /// </summary>
+    internal static bool IsDpsOffenseCode(string value) =>
+        value.Length == Charge.DpsOffenseCodeLength && value.All(char.IsAsciiDigit);
+
+    /// <summary>The most digits a number a filter names takes (a solvability score, a count of violations).</summary>
+    private const int MaxNumberDigits = 3;
 
     /// <summary>The checks of an open field's values, by its key.</summary>
     private static bool OpenValue(string key, string value) => key switch
@@ -108,17 +120,19 @@ public sealed record ReportFieldDefinition
             or ReportFieldCatalog.Charge or ReportFieldCatalog.MostSeriousCharge or ReportFieldCatalog.Investigator =>
             value == None || Guid.TryParseExact(value, "D", out _),
         ReportFieldCatalog.CodeGroup => Guid.TryParseExact(value, "D", out _),
-        // D6: a ZIP code is read by its five digits (AreaKeys.Zip), so a value is five digits, a ZIP+4, or nine digits; a
-        // city is words of letters with the marks city names use. So neither holds an SSN- or phone-shaped run.
+        // D6: a ZIP code is read by its five digits (AreaKeys.Zip), so a value is five digits or a ZIP+4 with its hyphen; a
+        // city is words of letters with the marks city names use. So, with the DPS codes' eight digits and the numbers'
+        // three, no value a filter takes has an SSN's or a phone number's shape.
         ReportFieldCatalog.Zip => IsZip(value.Trim()),
         ReportFieldCatalog.City => value.Trim().Length > 0
             && value.All(c => char.IsLetter(c) || c is ' ' or '-' or '.' or '\'' or '\u2019'),
         ReportFieldCatalog.Officer => value == None
             || (value.StartsWith("name:", StringComparison.Ordinal) && Guid.TryParseExact(value[5..], "D", out _))
             || (value.StartsWith("badge:", StringComparison.Ordinal) && value.Length > 6),
-        ReportFieldCatalog.ChargeLevel or ReportFieldCatalog.MostSeriousLevel => ChargeLevelKey(value) is not null,
-        ReportFieldCatalog.DpsCode => value == None || (value.Length <= ReportCodeGroupKinds.CodeMaxLength && value.All(char.IsAsciiLetterOrDigit)),
-        ReportFieldCatalog.Solvability or ReportFieldCatalog.ViolationCount => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 0,
+        ReportFieldCatalog.ChargeLevel or ReportFieldCatalog.MostSeriousLevel => value == None || ChargeLevelKey(value) is not null,
+        ReportFieldCatalog.DpsCode => value == None || IsDpsOffenseCode(value),
+        ReportFieldCatalog.Solvability or ReportFieldCatalog.ViolationCount => value.Length <= MaxNumberDigits
+            && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 0,
         _ => false,
     };
 }
@@ -407,7 +421,9 @@ public static class ReportFieldCatalog
 
     private static IEnumerable<ReportFieldDefinition> PersonColumns(bool ageNeedsJuvenile) =>
     [
-        Field(AgeBand, ageNeedsJuvenile ? "Age band (bands under the adult age need restricted.juvenile)" : "Age band", DFR, AgeBands,
+        // D11 withholds the bands under the adult age without restricted.juvenile. The field needs it whole: adult bands
+        // shown beside withheld ones would let the rest read as none.
+        Field(AgeBand, ageNeedsJuvenile ? "Age band (needs restricted.juvenile, as its bands under the adult age do)" : "Age band", DFR, AgeBands,
             needs: ageNeedsJuvenile ? [Permissions.RestrictedJuvenile] : null, isPublic: true),
         Field(Sex, "Sex", DFR, Nibrs(NibrsCodes.Sex), isPublic: true),
         Field(Race, "Race", DFR, Nibrs(NibrsCodes.Race), isPublic: true),
@@ -442,7 +458,7 @@ public static class ReportFieldCatalog
                 Field(ChargeCategory, "FBI category", DFR, ChargeCategories, isPublic: true),
             }
             : [],
-        new ReportFieldDefinition { Key = DpsCode, Label = "DPS offense code (Texas)", Uses = DFR, TexasOnly = true, ValuesAre = "Texas DPS offense codes" },
+        new ReportFieldDefinition { Key = DpsCode, Label = "DPS offense code (Texas)", Uses = DFR, TexasOnly = true, ValuesAre = "Texas DPS offense codes of eight digits" },
         new ReportFieldDefinition
         {
             Key = CodeGroup, Label = "Agency code group", Uses = DF, MultiValued = true,
