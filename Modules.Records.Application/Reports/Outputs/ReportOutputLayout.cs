@@ -121,9 +121,19 @@ internal static class ReportOutputLayout
 
     /// <summary>
     /// The export's filter in words for the output log (D32): the report, its period, its choices and its filters. Built
-    /// here, never by the client, and never with an identifier's value (units are counted, not named).
+    /// here, never by the client, and never with an identifier's value (units are counted, not named). An export's access
+    /// row keeps no criteria, so this is the log's whole account of what made the file: when listing the areas and codes
+    /// would pass the log's column, they are counted instead, so the description is never cut.
     /// </summary>
     public static string Describe(ReportResult result, StandardReportDefinition report, ReportParameters parameters)
+    {
+        var listed = Describe(result, report, parameters, countLists: false);
+        return listed.Length <= Domain.Common.RecordOutputs.FilterDescriptionMaxLength
+            ? listed
+            : Describe(result, report, parameters, countLists: true);
+    }
+
+    private static string Describe(ReportResult result, StandardReportDefinition report, ReportParameters parameters, bool countLists)
     {
         var m = result.Metadata;
         var parts = new List<string> { $"{report.Title} v{m.DefinitionVersion}", $"{Day(m.From)} to {Day(m.To)}" };
@@ -139,12 +149,17 @@ internal static class ReportOutputLayout
             parts.Add($"dated by {DateBasisLabel(basis)}");
         if (m.Comparison != ReportComparison.None)
             parts.Add($"compared with {ComparisonLabel(m.Comparison, null, null)}");
+        static string Counted(int n, string one, string many) => $"{n.ToString(Invariant)} {(n == 1 ? one : many)}";
         if (parameters.Areas.Count > 0)
-            parts.Add($"areas {string.Join(", ", parameters.Areas.Select(a => a.Trim()))}");
+            parts.Add(countLists
+                ? Counted(parameters.Areas.Count, "area", "areas")
+                : $"areas {string.Join(", ", parameters.Areas.Select(a => a.Trim()))}");
         if (parameters.OwningUnitIds.Count > 0)
             parts.Add($"{parameters.OwningUnitIds.Distinct().Count()} {(parameters.OwningUnitIds.Distinct().Count() == 1 ? "unit" : "units")} and those beneath");
         if (parameters.Codes.Count > 0)
-            parts.Add($"codes {string.Join(", ", parameters.Codes.Select(c => c.Trim().ToUpperInvariant()))}");
+            parts.Add(countLists
+                ? Counted(parameters.Codes.Count, "code", "codes")
+                : $"codes {string.Join(", ", parameters.Codes.Select(c => c.Trim().ToUpperInvariant()))}");
         return string.Join("; ", parts);
     }
 

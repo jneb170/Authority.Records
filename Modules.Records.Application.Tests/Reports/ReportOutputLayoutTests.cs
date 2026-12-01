@@ -115,4 +115,33 @@ public sealed class ReportOutputLayoutTests
         Assert.DoesNotContain("Prior period", headers);
         Assert.DoesNotContain("Same period last year", headers);
     }
+
+    [Fact]
+    public void The_logs_filter_lists_areas_and_codes_while_they_fit_and_counts_them_rather_than_be_cut()
+    {
+        // An export's access row keeps no criteria, so the log's filter must say what made the file, whole (D32).
+        var report = StandardReports.Find(StandardReports.Offenses)!;
+        var result = new ReportResult
+        {
+            Metadata = new ReportMetadata
+            {
+                Title = report.Title, DefinitionVersion = 1, AsOfUtc = DateTime.UtcNow, From = new DateOnly(2026, 1, 1), To = new DateOnly(2026, 3, 31),
+                Rows = report.DefaultRows, Columns = report.DefaultColumns, Grouping = ReportPeriodGrouping.Month,
+            },
+        };
+        var few = new ReportParameters { Relative = ReportRelativePeriod.YearToDate, Areas = ["78701", "78702"], Codes = ["13A"] };
+        Assert.EndsWith("; areas 78701, 78702; codes 13A", ReportOutputLayout.Describe(result, report, few));
+
+        var many = few with
+        {
+            Areas = Enumerable.Range(0, 30).Select(i => (78700 + i).ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList(),
+            Codes = ["09A", "09B", "100", "11A", "11B", "11C", "11D", "120", "13A", "13B", "13C", "200", "210", "220", "23A", "23B", "23C",
+                "23D", "23E", "23F", "23G", "23H", "240", "250", "26A", "26B", "26C", "26D", "26E", "26F", "26G", "270", "280", "290",
+                "35A", "35B", "36A", "36B", "370", "39A", "39B", "39C", "39D", "40A", "40B", "40C", "510", "520", "64A", "64B"],
+        };
+        var counted = ReportOutputLayout.Describe(result, report, many);
+        Assert.True(counted.Length <= Modules.Records.Domain.Common.RecordOutputs.FilterDescriptionMaxLength, counted);
+        Assert.EndsWith("; 30 areas; 50 codes", counted);
+        Assert.DoesNotContain("\u2026", counted);
+    }
 }

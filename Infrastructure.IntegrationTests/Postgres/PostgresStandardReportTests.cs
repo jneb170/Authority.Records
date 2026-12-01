@@ -112,6 +112,20 @@ public sealed class PostgresStandardReportTests : IDisposable
             var arrest = Assert.Single(arrests.Arrests!);
             var decided = await DailyActivityJuveniles.DecideAsync(app, Database.AgencyId, arrests, zone, 17, default);
             Assert.False(decided.Arrest(arrest.ArrestId));
+
+            // The citation and case reads too (a citation's own copy of the person, a case's incident through its facts):
+            // records this agency does not hold fail closed, so both are withheld.
+            var unknownCitation = Guid.NewGuid();
+            var unknownCase = Guid.NewGuid();
+            var others = arrests with
+            {
+                Arrests = [],
+                Citations = [new DailyCitationRow(unknownCitation, 1, "CT-1", arrestDay, null, "Speeding")],
+                Cases = [new DailyCaseRow(unknownCase, 1, "26-1", "Opened", arrestDay, "Open", null)],
+            };
+            var failedClosed = await DailyActivityJuveniles.DecideAsync(app, Database.AgencyId, others, zone, 17, default);
+            Assert.True(failedClosed.Citation(unknownCitation));
+            Assert.True(failedClosed.Case(unknownCase));
         }
         foreach (var period in Enum.GetValues<ReportRelativePeriod>())
         {

@@ -12,7 +12,7 @@ public static class RecordOutputs
     /// <summary>One record, printed or opened for printing.</summary>
     public const string Print = "Print";
 
-    /// <summary>A list, exported as a file.</summary>
+    /// <summary>A list, or a report's result (roadmap 1.21), exported as a file: a CSV, or a PDF of many records or figures.</summary>
     public const string Export = "Export";
 
     /// <summary>A public release copy of a record, issued under a records request (roadmap 1.19).</summary>

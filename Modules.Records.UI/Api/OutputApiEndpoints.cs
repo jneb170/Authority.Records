@@ -20,8 +20,8 @@ using QuestPDF.Fluent;
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// Prints and exports over HTTP (roadmap 1.7): a record's report as a PDF, a list as CSV, and a case filing's packet
-/// as a PDF. Each endpoint sends the print or export command the pages send, so the permissions and rules are the
+/// Prints and exports over HTTP (roadmap 1.7): a record's report as a PDF, a list as CSV, a case filing's packet
+/// as a PDF, and a report's result or the daily activity report as a PDF or CSV (roadmap 1.21, D32). Each endpoint sends the print or export command the pages send, so the permissions and rules are the
 /// server's: for a report or a list, <c>records.print</c> or <c>records.export</c>, the record's or list's own read
 /// permission, each section's permission, the juvenile rules and the agency's row cap, with every file first recorded
 /// in the output log under its output number; for a packet, <c>case.work</c> as the case's investigator or a

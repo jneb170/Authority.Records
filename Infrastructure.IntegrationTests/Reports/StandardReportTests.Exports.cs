@@ -393,6 +393,15 @@ public sealed partial class StandardReportTests
         Assert.Contains(new ReportDocumentField("Date", "03/16/2026"), document.About);
         Assert.Contains(document.Notes, n => n.StartsWith("Drafts not yet submitted: ", StringComparison.Ordinal));
         Assert.Equal(ReportMeasures.Get(ReportMeasures.IncidentsApproved).Title, Assert.Single(document.HowCounted).Measure);
+
+        // The CSV leaves the address column out too, and names it, as it names the arrests it cannot hold.
+        ActWith(new HashSet<string>(Without(Without(Officer, Permissions.ArrestRead), Permissions.LocationRead)) { Permissions.RecordsExport });
+        var csv = Lines(await Send(ExportDay(new DateOnly(2026, 3, 16), ReportFileFormat.Csv)));
+        Assert.DoesNotContain("Address", csv[0]);
+        Assert.Single(csv, l => l.StartsWith("Incident,", StringComparison.Ordinal));
+        Assert.DoesNotContain(csv, l => l.StartsWith("Arrest,", StringComparison.Ordinal));
+        Assert.Contains(csv, l => l.Contains("Arrests (needs arrest.read)", StringComparison.Ordinal)
+            && l.Contains($"Addresses (needs {Permissions.LocationRead})", StringComparison.Ordinal));
     }
 
     [Fact]
