@@ -155,9 +155,9 @@ function Tile({ tile }: { tile: AnalyticsTile }) {
           params={{ key: tile.report.key }}
           search={reportSearchOf(tile.report.parameters)}
           className={styles.tileLink}
+          aria-label={`See the report for ${tile.title.toLowerCase()}`}
         >
           See the report
-          <span className="sr-only"> for {tile.title.toLowerCase()}</span>
           <ArrowRight aria-hidden="true" />
         </Link>
       )}

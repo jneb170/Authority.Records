@@ -38,6 +38,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `CommandPalette` (Ctrl+K), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
 | `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
+| `web/src/maps/` | Google's Maps script loader (`loadGoogleMaps.ts`) and the map settings query (`mapSettings.ts`), shared by the location map and the analytics page's activity map |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
 | `web/src/features/<area>/` | One area's screens |
 | `web/e2e/` | Playwright tests against the published host |

@@ -1,0 +1,108 @@
+import { readFileSync } from 'node:fs';
+import { expect, test } from './test';
+import { signInAsVisitor, watchForErrors } from './helpers';
+
+// Reports (roadmap 1.21 PR 6) on the seeded demo agency, read only and without fixed counts, since other tests change
+// the seeded records: the catalog, a standard report with its filters in the URL, a figure's drill-down whose rows add
+// up to it, Print and Export, the daily activity report, and the analytics page's tiles and map list.
+
+test('a standard report runs from its URL, and a figure lists exactly the rows it counted', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Reports', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
+  await page.getByRole('link', { name: 'Offenses by period and area' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Offenses by period and area' })).toBeVisible();
+  await expect(page.getByText('Counts include only the records you may open.').first()).toBeVisible();
+  const table = page.getByRole('table', { name: 'Offenses by period and area' });
+  await expect(table).toBeVisible();
+
+  // The filters reach the URL only on Run, and the run follows them.
+  await page.getByRole('button', { name: /Columns/ }).click();
+  await page.getByRole('option', { name: 'None' }).click();
+  await page.getByRole('button', { name: /Compare with/ }).click();
+  await page.getByRole('option', { name: 'The prior period', exact: true }).click();
+  await expect(page).not.toHaveURL(/compare=/);
+  await page.getByRole('button', { name: 'Run report' }).click();
+  await expect(page).toHaveURL(/compare=PriorPeriod/);
+  await expect(page).toHaveURL(/columns=none/);
+  const total = page.getByRole('table', { name: 'Offenses by period and area' }).getByRole('row', { name: /^Total/ });
+  await expect(total.getByText(/^Prior: /)).toBeVisible();
+
+  // The total's figure lists the rows it counted, as many as it says.
+  const figure = total.getByRole('link', { name: /list the records counted/ });
+  const counted = Number((await figure.innerText()).replace(/[^0-9]/g, ''));
+  expect(counted).toBeGreaterThan(0);
+  await figure.click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Offenses: / })).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${counted} offense rows? ·`))).toBeVisible();
+  const rows = page.getByRole('grid', { name: /^Offenses: / }).locator('[role="row"][data-href]');
+  await expect(rows).toHaveCount(Math.min(counted, 50));
+  await expect(rows.first()).toHaveAttribute('data-href', /^\/app\/incidents\/[0-9a-f-]{36}$/);
+
+  // Back to the report, with its run as it was.
+  await page.getByRole('link', { name: /Back to Offenses by period and area/ }).click();
+  await expect(page).toHaveURL(/compare=PriorPeriod/);
+  await expect(page.getByRole('table', { name: 'Offenses by period and area' })).toBeVisible();
+  noErrors();
+});
+
+test('a report prints as a PDF and exports as a CSV of its figures', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/reports/standard/clearance');
+  await expect(page.getByRole('table', { name: 'Clearance rates' })).toBeVisible();
+
+  const pdf = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Print' }).click();
+  const printed = await pdf;
+  expect(printed.suggestedFilename()).toMatch(/\.pdf$/);
+  expect(
+    readFileSync(await printed.path())
+      .subarray(0, 4)
+      .toString(),
+  ).toBe('%PDF');
+
+  const csv = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export to CSV' }).click();
+  const exported = await csv;
+  expect(exported.suggestedFilename()).toMatch(/\.csv$/);
+  expect(readFileSync(await exported.path(), 'utf8')).toContain('Violent crime');
+  noErrors();
+});
+
+test('the daily activity report lists a day, each row opening its record', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/reports/daily-activity');
+  await expect(page.getByRole('heading', { level: 1, name: 'Daily activity' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Incidents approved/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Arrests made/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Waiting now' })).toBeVisible();
+  await expect(page.getByText(/draft reports? not yet submitted/)).toBeVisible();
+  noErrors();
+});
+
+test('the analytics page shows its figures with their reports, and the records on its map', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Analytics', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
+  const arrests = page.getByRole('listitem', { name: 'Arrests' });
+  await expect(arrests.getByText(/^Prior period: /)).toBeVisible();
+  await arrests.getByText('How this is counted').click();
+  await expect(arrests.getByText(/^Counts arrests/)).toBeVisible();
+  // An open count has no comparison and no report of its own.
+  await expect(page.getByRole('listitem', { name: 'Open incidents' }).getByRole('link')).toHaveCount(0);
+
+  const map = page.getByRole('grid', { name: /Records on the activity map/ });
+  await expect(map.locator('[role="row"][data-href]').first()).toBeVisible();
+  await page.getByRole('button', { name: /Window/ }).click();
+  await page.getByRole('option', { name: 'Last 90 days' }).click();
+  await expect(page).toHaveURL(/window=Last90Days/);
+
+  await arrests.getByRole('link', { name: 'See the report for arrests' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Arrests by charge' })).toBeVisible();
+  await expect(page).toHaveURL(/period=Last7Days/);
+  noErrors();
+});

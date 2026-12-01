@@ -170,7 +170,13 @@ function DailySections({ data, settings }: { data: DailyActivity; settings: Agen
         : '—';
 
   const incidentColumns: DataColumn<Incident>[] = [
-    { id: 'number', header: 'Incident', isRowHeader: true, phone: 'title', cell: (i) => i.number },
+    {
+      id: 'number',
+      header: 'Incident',
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => <span className={styles.recordLink}>{i.number}</span>,
+    },
     {
       id: 'offenses',
       header: 'NIBRS offenses',
@@ -197,7 +203,7 @@ function DailySections({ data, settings }: { data: DailyActivity; settings: Agen
       phone: 'title',
       cell: (a) => (
         <>
-          {a.number}
+          <span className={styles.recordLink}>{a.number}</span>
           {a.juvenile && <span className={styles.juvenile}>Juvenile</span>}
         </>
       ),
@@ -208,7 +214,13 @@ function DailySections({ data, settings }: { data: DailyActivity; settings: Agen
     { id: 'status', header: 'Status', phone: 'badge', cell: (a) => a.status },
   ];
   const citationColumns: DataColumn<Citation>[] = [
-    { id: 'number', header: 'Citation', isRowHeader: true, phone: 'title', cell: (c) => c.number },
+    {
+      id: 'number',
+      header: 'Citation',
+      isRowHeader: true,
+      phone: 'title',
+      cell: (c) => <span className={styles.recordLink}>{c.number}</span>,
+    },
     { id: 'time', header: 'Issued', cell: (c) => at(c.issuedAtUtc, c.issueDate) },
     { id: 'description', header: 'Description', cell: (c) => c.description },
   ];

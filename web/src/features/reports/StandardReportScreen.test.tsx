@@ -1,0 +1,239 @@
+// A standard report with the router and the API replaced: the run's figures in a chart and tables, a link to the rows of
+// each count (none for a rate or a zero), comparisons, "n/a" never 0, a part withheld named, the notes, Print and Export
+// only to holders of records.print and records.export, the filters put in the URL only on Run, and a refusal shown as
+// the server words it.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
+import type { ReportCatalog, ReportParameters, ReportResult } from './api';
+import type { ReportSearch } from './reportSearch';
+
+type Nav = { search: ReportSearch };
+const navigate = vi.fn<(nav: Nav) => void>();
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, search, className }: { children: ReactNode; search?: object; className?: string }) => (
+    <a href={`/app/x?${new URLSearchParams(JSON.parse(JSON.stringify(search ?? {}))).toString()}`} className={className}>
+      {children}
+    </a>
+  ),
+  useNavigate: () => navigate,
+}));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' }, error: null }),
+}));
+let permissions: string[] = [];
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => ({ userId: 'me', permissions }),
+  hasPermission: (u: { permissions: string[] } | null | undefined, p: string) => !!u?.permissions.includes(p),
+}));
+
+const catalog: ReportCatalog = {
+  standard: [
+    {
+      key: 'clearance',
+      version: 1,
+      title: 'Clearance rates',
+      question: 'What share of offenses do we clear, and how?',
+      route: 'standard',
+      rows: [
+        { key: 'category', label: 'FBI category' },
+        { key: 'code', label: 'Offense' },
+      ],
+      columns: [
+        { key: 'none', label: 'None' },
+        { key: 'period', label: 'Period' },
+      ],
+      measures: [{ key: 'clearances.rate', label: 'Offenses, clearances and rates' }],
+      splits: [],
+      dateBases: [],
+      defaultGrouping: 'Year',
+      takesAreas: true,
+      codesAre: 'NIBRS Group A offense codes',
+    },
+  ],
+  measures: [
+    { key: 'offenses', title: 'Offenses', unit: 'Offense', kind: 'Count', atRunTime: false, howCounted: 'Counts offenses.' },
+    { key: 'clearances.rate', title: 'Clearance rate', unit: 'Offense', kind: 'Rate', atRunTime: false, howCounted: 'A rate.' },
+  ],
+};
+
+const result: ReportResult = {
+  metadata: {
+    title: 'Clearance rates',
+    asOfUtc: '2026-12-01T12:00:00',
+    from: '2026-01-01',
+    to: '2026-12-01',
+    comparison: 'PriorPeriod',
+    howCounted: [{ measure: 'offenses', text: 'Counts offenses, Group A only.' }],
+    provisional: true,
+    refreshing: false,
+    recordsCounted: 14,
+    dateEstimated: 2,
+    waitingForReview: 1,
+    notIncluded: [{ what: 'Clearances by arrest', reason: 'needs arrest.read' }],
+    captions: ['Counts include only the records you may open.'],
+    rows: 'category',
+    columns: null,
+    grouping: null,
+    dateBasis: null,
+    rowsOverlap: false,
+  },
+  columns: [],
+  measures: [
+    { key: 'offenses', title: 'Offenses', unit: 'Offense' },
+    { key: 'clearances.rate', title: 'Clearance rate', unit: 'Offense' },
+  ],
+  rows: [
+    {
+      key: 'Violent',
+      label: 'Violent crime',
+      cells: [
+        { measure: 'offenses', column: null, value: 12, priorPeriod: { value: 10, percentChange: 20 } },
+        { measure: 'clearances.rate', column: null, value: 0.25 },
+      ],
+    },
+    {
+      key: 'Property',
+      label: 'Property crime',
+      cells: [
+        { measure: 'offenses', column: null, value: 0, priorPeriod: { value: 3, percentChange: null } },
+        { measure: 'clearances.rate', column: null, value: null },
+      ],
+    },
+  ],
+  total: {
+    key: 'total',
+    label: 'Total',
+    cells: [
+      { measure: 'offenses', column: null, value: 12 },
+      { measure: 'clearances.rate', column: null, value: 0.25 },
+    ],
+  },
+};
+
+let failure: unknown;
+const runs: ReportParameters[] = [];
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  reportCatalogQuery: { queryKey: ['reports', 'catalog'], queryFn: () => Promise.resolve(catalog) },
+  reportRunQuery: (key: string, parameters: ReportParameters) => ({
+    queryKey: ['reports', 'run', key, parameters],
+    queryFn: () => {
+      runs.push(parameters);
+      return failure ? Promise.reject(failure) : Promise.resolve(result);
+    },
+  }),
+}));
+
+const { StandardReportScreen } = await import('./StandardReportScreen');
+
+function mount(search: ReportSearch = {}, key = 'clearance') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <StandardReportScreen reportKey={key} search={search} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  permissions = ['reports.run', 'location.read'];
+  failure = undefined;
+  runs.length = 0;
+  navigate.mockClear();
+});
+
+it('shows the figures, links a count to its rows, and a rate or a zero to none', async () => {
+  const { container } = mount();
+  const table = await screen.findByRole('table', { name: 'Clearance rates' });
+  const violent = within(table).getByRole('row', { name: /Violent crime/ });
+  const link = within(violent).getByRole('link', { name: '12, list the records counted' });
+  expect(link.getAttribute('href')).toContain('cellMeasure=offenses');
+  expect(link.getAttribute('href')).toContain('cellRow=Violent');
+  expect(within(violent).getByText('25.0%')).toBeInTheDocument();
+  expect(within(violent).getByText('Prior: 10 (+20.0%)')).toBeInTheDocument();
+  const property = within(table).getByRole('row', { name: /Property crime/ });
+  expect(within(property).queryByRole('link')).toBeNull();
+  expect(within(property).getByText('n/a')).toBeInTheDocument();
+  expect(within(property).getByText('Prior: 3')).toBeInTheDocument();
+  // The total row's figure lists every row's records.
+  const total = within(table).getByRole('row', { name: /Total/ });
+  expect(within(total).getByRole('link').getAttribute('href')).not.toContain('cellRow');
+  expect((await axe(container)).violations).toEqual([]);
+});
+
+it('says what it leaves out and how it counts', async () => {
+  mount();
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  expect(screen.getByText('Clearances by arrest: needs arrest.read')).toBeInTheDocument();
+  expect(screen.getByText('Counts include only the records you may open.')).toBeInTheDocument();
+  expect(screen.getByText(/Provisional/)).toBeInTheDocument();
+  expect(screen.getByText(/1 counted report is waiting for review again/)).toBeInTheDocument();
+  expect(screen.getByText(/2 counted records are dated by when entered/)).toBeInTheDocument();
+  const notes = screen.getByRole('region', { name: 'How this is counted' });
+  expect(within(notes).getByText('Counts offenses, Group A only.')).toBeInTheDocument();
+  // The chart is of the first measure by row, with the drill-down on its bars.
+  expect(screen.getByText('Offenses by FBI category')).toBeInTheDocument();
+});
+
+it('offers Print and Export only to their holders', async () => {
+  mount();
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  expect(screen.queryByRole('button', { name: /Print/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Export/ })).toBeNull();
+});
+
+it('offers Print and Export to holders of records.print and records.export', async () => {
+  permissions = ['reports.run', 'records.print', 'records.export'];
+  mount();
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  expect(screen.getByRole('button', { name: /Print/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Export to CSV/ })).toBeInTheDocument();
+  // Without location.read, no area filter: the server would refuse one.
+  expect(screen.queryByRole('textbox', { name: /Areas/ })).toBeNull();
+});
+
+it('runs with the URL as it is, and puts the filters in the URL only on Run', async () => {
+  const user = userEvent.setup();
+  mount({ period: 'Last28Days', rows: 'code' });
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  expect(runs).toEqual([expect.objectContaining({ relative: 'Last28Days', rows: 'code', comparison: 'None' })]);
+  await user.type(screen.getByRole('textbox', { name: /Codes/ }), '13a, 220');
+  expect(navigate).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Run report' }));
+  expect(navigate).toHaveBeenCalledWith({
+    search: expect.objectContaining({ period: 'Last28Days', rows: 'code', codes: ['13A', '220'] }) as ReportSearch,
+  });
+});
+
+it('asks for both chosen dates before running', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  await user.click(screen.getByRole('button', { name: /Period/ }));
+  await user.click(await screen.findByRole('option', { name: 'Dates I choose' }));
+  await user.click(screen.getByRole('button', { name: 'Run report' }));
+  expect(navigate).not.toHaveBeenCalled();
+  expect(screen.getByText('Enter the first day.')).toBeInTheDocument();
+});
+
+it("shows a refusal as the server words it", async () => {
+  failure = new ApiProblem(503, {
+    code: 'report-facts-building',
+    title: 'Not ready',
+    detail: "The agency's figures are being built for the first time.",
+  });
+  mount();
+  expect(await screen.findByText("The agency's figures are being built for the first time.")).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+});
+
+it('says so for a report the reader may not run', async () => {
+  mount({}, 'citations-by-officer');
+  expect(await screen.findByRole('heading', { name: 'Report not found' })).toBeInTheDocument();
+  expect(runs).toEqual([]);
+});

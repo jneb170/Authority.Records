@@ -93,8 +93,8 @@
 }
 
 .howCounted summary {
-  display: flex;
-  align-items: center;
+  display: list-item;
+  padding: var(--space-2) 0;
   min-height: var(--touch-target);
   cursor: pointer;
 }

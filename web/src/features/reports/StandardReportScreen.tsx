@@ -226,7 +226,7 @@ function ReportOutcome({
         <p className={styles.period}>
           <strong>{period}</strong>
           {columnsLabel && meta.columns !== 'none'
-            ? ` · ${rowsLabel} by ${columnsLabel.toLowerCase()}`
+            ? ` · ${rowsLabel} by ${lowerFirst(columnsLabel)}`
             : ` · ${rowsLabel}`}
         </p>
         <p className={styles.note}>
@@ -252,7 +252,7 @@ function ReportOutcome({
       </section>
       {measure && byRow.length > 0 && (
         <BarChart
-          title={`${measure.title} by ${rowsLabel.toLowerCase()}`}
+          title={`${measure.title} by ${lowerFirst(rowsLabel)}`}
           subtitle={`${period}. The table below holds every figure.`}
           items={byRow}
         />
@@ -328,6 +328,9 @@ export function ReportStatus({
     </>
   );
 }
+
+/** "FBI category" stays as it is, "Most serious charge" reads "most serious charge" inside a sentence. */
+const lowerFirst = (text: string) => (/^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 
 /** The run's as-of instant in the agency's zone and clock. */
 export const formatAsOf = (utc: string, timeZone: string, clock: string) =>
