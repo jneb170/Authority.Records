@@ -7,7 +7,6 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Paging;
-using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Application.ProtectionOrders.Queries;
@@ -66,12 +65,14 @@ public static class ProtectionOrderApiEndpoints
                 + "both lists are required (send [] to clear one; a list left out is a 400, so a misspelt body clears nothing). Each contact names a protected party of the order, each description a place of the order. "
                 + "Not checked against the order's version: the details are kept apart from the order's facts.");
 
+        // One 201 schema: a second .Produces for the same status would replace it in the document, and the React types
+        // would lack the new order's id.
         orders.MapPost("/", CreateAsync).Produces<CreateProtectionOrderResult>(StatusCodes.Status201Created)
-            .Produces<CreatedRecordResponse>(StatusCodes.Status201Created)
             .WithSummary("Enter a protection order (201 with its id, record number and the state rule's advisories)")
             .WithDescription("details.typeId is an item of the agency's ProtectionOrderType picklist offered for its state; the parties' "
                 + "nameIds are names in the jurisdiction. The confidential details are saved afterwards with PUT .../confidential. "
-                + "Advisories are things to check, never a refusal. A role that may enter orders but not read them gets the record number only.");
+                + "Advisories are things to check, never a refusal. A role that may enter orders but not read them gets { recordNumber } "
+                + "only, with no id or advisories.");
         orders.MapPut("/{id:guid}", SaveAsync).Produces<ProtectionOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Correct the order's facts, parties, conditions and places (requires the lock while someone else may hold it); 200 with the order")
             .WithDescription("Replaces every field in details; a field left out is cleared. Keeps the expiry (POST .../expiry changes it) and "
@@ -136,12 +137,15 @@ public static class ProtectionOrderApiEndpoints
         orders.MapPut("/{id:guid}/links", LinkRecordsAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Set the incident and the arrest the order arose from, either one or neither")
             .WithDescription("Replaces both links; one left out is cleared. Each is a record of the agency you may read; one that is not "
-                + "there is a 422. Naming one of a kind your roles may not read is a 403, and its link, if any, is kept.");
+                + "there is a 422. Naming one of a kind your roles may not read is a 403. A link the order does not show you (linkedIncident "
+                + "or linkedArrest null: a kind you may not read, a record restricted from you, or a deleted one) is kept whatever you send "
+                + "for it, and naming another record in its place is a 422.");
 
         var onName = api.MapGroup("/names/{id:guid}/protection-orders").WithTags("Protection orders");
         onName.MapGet("/", ListForNameAsync).Produces<IReadOnlyList<ProtectionOrderOnNameDto>>()
             .WithSummary("The agency's orders naming the person, for their name record: in force first, with their side of each")
-            .WithDescription("Needs protection-order.read and name.read. Follows the person's merges. Nothing confidential.");
+            .WithDescription("Needs protection-order.read and name.read. Follows the person's merges. Nothing confidential. A name not in "
+                + "your jurisdiction, or deleted, is a 404.");
 
         return orders;
     }
@@ -307,17 +311,15 @@ public static class ProtectionOrderApiEndpoints
         WithoutAnswerAsync(id, () => sender.Send(new LinkProtectionOrderRecordsCommand(id, request.IncidentId, request.ArrestId), ct),
             sender, users, user, ct);
 
-    private static async Task<IResult> ListForNameAsync(Guid id, ISender sender, CancellationToken ct)
-    {
-        // The section first, so a caller without its permissions is refused before anything else is read. It answers an
-        // empty list for a name the caller cannot see; only then is the name read, and the API says 404 for one that is
-        // not there, as for an incident's narratives. Both need name.read.
-        var orders = await sender.Send(new GetProtectionOrdersForNameQuery(id), ct);
-        if (orders.Count == 0 && await sender.Send(new GetNameByIdQuery(id), ct) is null)
-            return ApiProblems.NotFound("name", "jurisdiction");
-
-        return TypedResults.Ok(orders);
-    }
+    /// <summary>
+    /// The agency's orders naming that person (and the names merged into them). When there are none, the query itself
+    /// tells a name that is not there (another jurisdiction's, deleted, or none) apart, null and a 404, without reading the
+    /// name: a read here would add a View of the person to the access trail for every empty section (as for warrants).
+    /// </summary>
+    private static async Task<IResult> ListForNameAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetProtectionOrdersForNameQuery(id), ct) is { } orders
+            ? TypedResults.Ok(orders)
+            : ApiProblems.NotFound("name", "jurisdiction");
 
     /// <summary>
     /// The order read back after a write, or null when the caller's roles may write orders but not read them

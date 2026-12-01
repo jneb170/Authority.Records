@@ -36,6 +36,10 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
     private static DateOnly AgencyToday() =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)));
 
+    /// <summary>The name section for a name that is there (null only for a name not in the jurisdiction or deleted).</summary>
+    private async Task<IReadOnlyList<ProtectionOrderOnNameDto>> OnNameAsync(Guid nameId) =>
+        await Send(new GetProtectionOrdersForNameQuery(nameId)) ?? throw new InvalidOperationException("Name record not found.");
+
     private async Task<long> NameNumberAsync(Guid nameId)
     {
         await using var db = CreateDb();
@@ -165,7 +169,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         ActWith(RecordsClerk);
         Assert.Null(await Send(new GetProtectionOrderByIdQuery(created.Id)));
         Assert.Empty((await Send(new GetProtectionOrdersPageQuery())).Items);
-        Assert.Empty(await Send(new GetProtectionOrdersForNameQuery(victim)));
+        Assert.Empty(await OnNameAsync(victim));
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new UpdateProtectionOrderConfidentialDetailsCommand(created.Id, [], [])));
 
         ActAs(UserA, AgencyA);
@@ -194,11 +198,30 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         await Send(new Modules.Records.Application.Names.Commands.SoftDeleteName.SoftDeleteNameCommand(victim));
 
         ActWith(Officer);
-        Assert.Empty(await Send(new GetProtectionOrdersForNameQuery(victim)));
-        Assert.Single(await Send(new GetProtectionOrdersForNameQuery(restrained)));
+        // Not found: null (a 404 over HTTP), told apart without reading the name.
+        Assert.Null(await Send(new GetProtectionOrdersForNameQuery(victim)));
+        Assert.Single(await OnNameAsync(restrained));
 
         ActWith(deleter);
-        Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victim)));
+        Assert.Single(await OnNameAsync(victim));
+    }
+
+    [Fact]
+    public async Task The_name_section_says_null_only_for_a_name_that_is_not_there()
+    {
+        var withNone = await CreateNameAsync("Doe", "Nothing");
+        var deletedWithNone = await CreateNameAsync("Doe", "Gone");
+        var deleter = new HashSet<string>(Officer) { Permissions.NameDelete };
+        ActWith(deleter);
+        await Send(new Modules.Records.Application.Names.Commands.SoftDeleteName.SoftDeleteNameCommand(deletedWithNone));
+
+        ActWith(Officer);
+        Assert.Empty(await OnNameAsync(withNone));
+        Assert.Null(await Send(new GetProtectionOrdersForNameQuery(Guid.NewGuid())));
+        Assert.Null(await Send(new GetProtectionOrdersForNameQuery(deletedWithNone)));
+        // Even for a reader who may see deleted names: with no order on it, a deleted name is not there, as its read says.
+        ActWith(deleter);
+        Assert.Null(await Send(new GetProtectionOrdersForNameQuery(deletedWithNone)));
     }
 
     [Fact]
@@ -209,8 +232,8 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var created = await CreateOrderAsync(restrained, victim);
         ActWith(Officer);
 
-        var onVictim = Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victim)));
-        var onRestrained = Assert.Single(await Send(new GetProtectionOrdersForNameQuery(restrained)));
+        var onVictim = Assert.Single(await OnNameAsync(victim));
+        var onRestrained = Assert.Single(await OnNameAsync(restrained));
 
         Assert.Equal(created.Id, onVictim.Id);
         Assert.Equal(ProtectionOrderPartyRole.Protected, onVictim.Role);
@@ -339,7 +362,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
 
         ActAs(UserB, AgencyB);
         ActWith(Officer);
-        Assert.Equal(created.Id, Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victimDuplicate))).Id);
+        Assert.Equal(created.Id, Assert.Single(await OnNameAsync(victimDuplicate)).Id);
 
         // A merge of the two sides of agency B's order is not refused, and tells the reviewer in agency A exactly what a
         // merge of two names with no order tells them.
@@ -355,7 +378,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         // Agency B still finds the order on the survivor, is told to check it, and can still edit it.
         ActAs(UserB, AgencyB);
         ActWith(RecordsClerk);
-        var onName = Assert.Single(await Send(new GetProtectionOrdersForNameQuery(restrained)), o => o.Id == created.Id);
+        var onName = Assert.Single(await OnNameAsync(restrained), o => o.Id == created.Id);
         Assert.Equal(ProtectionOrderPartyRole.Restrained, onName.Role);
         Assert.Empty(onName.OtherParties);
         Assert.Contains(onName.Advisories, a => a.Code == "parties-are-one-person");
@@ -596,7 +619,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
             await Send(new GetProtectionOrderByIdQuery(created.Id)),
             await Send(new GetProtectionOrderByRecordNumberQuery(created.RecordNumber)),
             await Send(new GetProtectionOrdersPageQuery()),
-            await Send(new GetProtectionOrdersForNameQuery(victim)),
+            await OnNameAsync(victim),
         };
         foreach (var json in reads.Select(r => System.Text.Json.JsonSerializer.Serialize(r)))
         {
@@ -640,7 +663,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         ActWith(Supervisor);
         await Send(new SoftDeleteProtectionOrderCommand(created.Id, "Entered on the wrong person"));
         Assert.Null(await Send(new GetProtectionOrderByIdQuery(created.Id)));
-        Assert.Empty(await Send(new GetProtectionOrdersForNameQuery(victim)));
+        Assert.Empty(await OnNameAsync(victim));
 
         await Send(new RestoreProtectionOrderCommand(created.Id));
         Assert.NotNull(await Send(new GetProtectionOrderByIdQuery(created.Id)));
@@ -747,7 +770,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         Assert.Equal(ProtectionOrderServiceState.Served, order.ServiceState);
         var entry = Assert.Single(order.History.Service);
         Assert.Equal("In person", entry.MethodLabel);
-        Assert.Equal(ProtectionOrderServiceState.Served, Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victim))).ServiceState);
+        Assert.Equal(ProtectionOrderServiceState.Served, Assert.Single(await OnNameAsync(victim)).ServiceState);
 
         // Another agency's user is not a user of this agency.
         await Assert.ThrowsAsync<DomainException>(() => Send(new RecordProtectionOrderServiceCommand(created.Id,
@@ -785,7 +808,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         Assert.Contains("vacated from", order.StatusSentence);
         Assert.Contains((await Send(new GetProtectionOrdersPageQuery(Statuses: [ProtectionOrderStatusFilter.Terminated]))).Items, i => i.Id == created.Id);
         Assert.DoesNotContain((await Send(new GetProtectionOrdersPageQuery(Statuses: [ProtectionOrderStatusFilter.InForce]))).Items, i => i.Id == created.Id);
-        Assert.False(Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victim))).InForce);
+        Assert.False(Assert.Single(await OnNameAsync(victim)).InForce);
 
         await Send(new WithdrawProtectionOrderTerminationCommand(created.Id, termination, "The notice was for another case"));
         order = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
@@ -826,7 +849,7 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         await Send(new RecordProtectionOrderCustodyNoticeCommand(created.Id,
             new(ProtectionOrderCustodyKind.Confined, today.AddDays(-1), today, ProtectionOrderSource.OtherAgency)));
 
-        var onName = Assert.Single(await Send(new GetProtectionOrdersForNameQuery(victim)));
+        var onName = Assert.Single(await OnNameAsync(victim));
         Assert.Equal(ProtectionOrderServiceState.ModificationNotServed, onName.ServiceState);
         Assert.Equal(ProtectionOrderCustodyKind.Confined, onName.Custody!.Kind);
         Assert.Single((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.History.Modifications);

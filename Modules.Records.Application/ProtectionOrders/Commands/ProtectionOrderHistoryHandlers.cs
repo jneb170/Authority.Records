@@ -171,21 +171,44 @@ public sealed class LinkProtectionOrderRecordsHandler(IApplicationDbContext db, 
         var order = await ProtectionOrderRules.FindAsync(db, request.ProtectionOrderId, cancellationToken);
         var access = db.Access;
 
-        // A link to a type the caller cannot read is kept, never cleared or replaced by them ("visibility is in the
-        // query": a write that links a record needs that record's read permission), and naming one is refused.
+        // Naming a record of a type the caller cannot read is refused ("visibility is in the query": a write that links
+        // a record needs that record's read permission).
         if ((!access.CanReadIncidents && request.IncidentId is not null) || (!access.CanReadArrests && request.ArrestId is not null))
             throw new UnauthorizedAccessException("You don't have permission to do this.");
-        var incidentId = access.CanReadIncidents ? request.IncidentId : order.IncidentId;
-        if (access.CanReadIncidents && incidentId is { } incident
-            && !await db.Incidents.WhereVisibleTo(access).AnyAsync(i => i.Id == incident, cancellationToken))
-            throw new InvalidOperationException("The incident to link was not found.");
 
-        var arrestId = access.CanReadArrests ? request.ArrestId : order.ArrestId;
-        if (access.CanReadArrests && arrestId is { } arrest
+        // A link the caller cannot see is kept as it is, so it can be neither cleared nor replaced from a view that does
+        // not show it: a type they may not read, or a record restricted from them or deleted, which the order's read shows
+        // as null. Judged as the read judges it (LinkedRecords), so what a screen sends back never erases what it was not
+        // shown, as a warrant's links are (#449).
+        var (incidents, arrests) = await LinkedRecords.LoadRecordLinksAsync(db, [order], cancellationToken);
+        const string incidentNotFound = "The incident to link was not found.";
+        const string arrestNotFound = "The arrest to link was not found.";
+        var incidentId = Kept(order.IncidentId, incidents, request.IncidentId, incidentNotFound);
+        var arrestId = Kept(order.ArrestId, arrests, request.ArrestId, arrestNotFound);
+
+        // A record named anew must be one the caller may read; one already linked is not read again.
+        if (incidentId is { } incident && incident != order.IncidentId
+            && !await db.Incidents.WhereVisibleTo(access).AnyAsync(i => i.Id == incident, cancellationToken))
+            throw new InvalidOperationException(incidentNotFound);
+        if (arrestId is { } arrest && arrest != order.ArrestId
             && !await db.Arrests.WhereVisibleTo(access).AnyAsync(a => a.Id == arrest, cancellationToken))
-            throw new InvalidOperationException("The arrest to link was not found.");
+            throw new InvalidOperationException(arrestNotFound);
 
         if (order.LinkRecords(incidentId, arrestId, modification))
             await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The link to save: the requested one, unless the current link is hidden from the caller, which is kept (sending
+    /// null, or its id, keeps it). Naming another record while a hidden one stands is refused with the answer naming a
+    /// record that cannot be read gets, so the refusal says nothing of the hidden record.
+    /// </summary>
+    private static Guid? Kept(Guid? current, IReadOnlyDictionary<Guid, long> shown, Guid? requested, string notFound)
+    {
+        if (current is not { } id || shown.ContainsKey(id))
+            return requested;
+        if (requested is not null && requested != id)
+            throw new InvalidOperationException(notFound);
+        return id;
     }
 }

@@ -104,15 +104,19 @@ export const protectionOrderOptionsQuery = () =>
     staleTime: 5 * 60_000,
   });
 
+/**
+ * The 201 of an order entered: its id, record number and advisories. A role that may enter orders but not read them gets
+ * { recordNumber } only, so the id may be missing however the document types it.
+ */
+export type CreatedProtectionOrder = Partial<components['schemas']['CreateProtectionOrderResult']> &
+  Pick<components['schemas']['CreateProtectionOrderResult'], 'recordNumber'>;
+
 /** Enters an order: 201 with its id, record number and advisories, or the record number only (a role that may not read it). */
-export const createProtectionOrder = (body: CreateOrderBody) =>
+export const createProtectionOrder = (body: CreateOrderBody): Promise<CreatedProtectionOrder> =>
   unwrap(() => api.POST('/api/v1/protection-orders', { body }));
 
 /** The new order's id, when the answer carries it (a role that may not read orders gets the record number only). */
-export const createdOrderId = (result: unknown): string | undefined =>
-  typeof result === 'object' && result !== null && 'id' in result && typeof result.id === 'string'
-    ? result.id
-    : undefined;
+export const createdOrderId = (result: CreatedProtectionOrder): string | undefined => result.id || undefined;
 
 /** Corrects an order under the lock: the order read back (its advisories and new version), or nothing (may not read it). */
 export const saveProtectionOrder = (id: string, details: OrderDetails, expectedVersion: string | undefined) =>
