@@ -424,6 +424,8 @@ The owner asked at 03:05 UTC for two things.
 
 **To fix:** a sharee without `reports.officer` can read a shared definition's officer and investigator filter values (#471). This goes in Brief F1.
 
+**Kept as built (19:50 UTC):** the audit log keeps a shared report's officer and investigator filter values (#480, spec 1.21 Review item 14). Audit readers see exactly what was asked, even without `reports.officer`.
+
 **Also decided:** the declined review threads on #449, #451, #462, #466, #469 and #472 are resolved, and #455 is closed.
 
 **Deploy:** once #472 merges, the conductor runs "Build & Deploy (AWS Lightsail)" by hand, then "Demo reset". The Nightly run stays off.
