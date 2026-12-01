@@ -2,6 +2,7 @@
 // server's own rules are tested in WarrantApiTests and the application tests.
 import { aWarrant, options } from './testWarrant';
 import {
+  chargeLineErrors,
   emptyCharge,
   emptyWarrant,
   levelFromCharges,
@@ -108,6 +109,15 @@ describe('the warrant form', () => {
     expect(levelFromCharges([classA, stateJail])).toBe('Felony');
     expect(levelFromCharges([classA])).toBe('Misdemeanor');
     expect(levelFromCharges([{ ...emptyCharge(), chargeId: 'u' }])).toBeUndefined();
+  });
+
+  it('lists a charge line’s errors for the summary, which shows only top-level fields', () => {
+    expect(
+      chargeLineErrors({
+        charges: [undefined, { offenseText: { message: 'Write out the offense.' }, counts: { message: 'Too many.' } }],
+      }),
+    ).toEqual(['Charge 2, offense: Write out the offense.', 'Charge 2, counts: Too many.']);
+    expect(chargeLineErrors({ charges: { message: 'A warrant needs at least one charge.' } })).toEqual([]);
   });
 
   it('puts the server’s field errors on their fields', () => {

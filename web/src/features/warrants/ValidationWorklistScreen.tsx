@@ -159,6 +159,7 @@ export function ValidationWorklistScreen({ search }: { search: WorklistSearch })
           warrant={validating}
           options={options}
           timeZoneId={settings.timeZoneId}
+          timeModes={settings}
           userId={user.userId}
           canValidate={canValidate}
           recallOnly

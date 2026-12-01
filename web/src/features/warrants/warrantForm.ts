@@ -405,6 +405,28 @@ export function serverField(serverName: string): string | undefined {
   return undefined;
 }
 
+/**
+ * The charge lines' errors, for the error summary, which lists only a form's top-level fields: without them a refused
+ * line far below Save would leave the summary empty and the focus where it was ("Charge 2, counts: …").
+ */
+export function chargeLineErrors(errors: { charges?: unknown }): string[] {
+  const lines = errors.charges;
+  if (!Array.isArray(lines)) return [];
+  const words: Record<string, string> = {
+    offenseText: 'offense',
+    counts: 'counts',
+    ncicOffenseCode: 'NCIC offense code',
+    originalCaseNumber: 'original case number',
+  };
+  return lines.flatMap((line: unknown, i) =>
+    line && typeof line === 'object'
+      ? Object.entries(line as Record<string, { message?: string } | undefined>)
+          .filter(([, e]) => e?.message)
+          .map(([field, e]) => `Charge ${i + 1}, ${words[field] ?? field}: ${e?.message}`)
+      : [],
+  );
+}
+
 /** The error summary's link text for each field of the warrant form (ErrorSummary, components/form.tsx). */
 export const warrantLabels: Record<string, string> = {
   typeId: 'Type',

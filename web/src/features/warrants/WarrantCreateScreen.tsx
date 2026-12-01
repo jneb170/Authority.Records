@@ -27,6 +27,7 @@ import {
 } from './api';
 import { WarrantFields } from './WarrantFields';
 import {
+  chargeLineErrors,
   emptyWarrant,
   serverField,
   toDetails,
@@ -140,7 +141,7 @@ function CreateForm({ timeZoneId, options }: { timeZoneId: string; options: Warr
         formId={formId}
         errors={formState.errors}
         labels={warrantLabels}
-        other={unplaced}
+        other={[...unplaced, ...chargeLineErrors(formState.errors)]}
         submitCount={failedSubmits}
       />
       <Form
@@ -151,7 +152,7 @@ function CreateForm({ timeZoneId, options }: { timeZoneId: string; options: Warr
           void submit();
         }}
       >
-        <WarrantFields form={form} formId={formId} options={options} isReadOnly={false} />
+        <WarrantFields form={form} formId={formId} options={options} isReadOnly={false} isCreate />
         <div className={styles.actions}>
           <Button type="submit" variant="primary" isDisabled={formState.isSubmitting}>
             <Save aria-hidden="true" />

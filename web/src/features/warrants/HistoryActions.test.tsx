@@ -76,7 +76,27 @@ describe('what each role may record', () => {
 
   it('offers only a late recall on a served warrant, and nothing to serve', () => {
     const served = aWarrant({ status: 'Served', attention: [] });
-    expect(availableActions(served, may([...officer, ...dispatcher]))).toEqual(['status']);
+    expect(availableActions(served, may([...officer, ...dispatcher]))).toEqual(['confirmation', 'status']);
+  });
+
+  it('offers no second locate while one stands (D33)', () => {
+    const located = aWarrant();
+    located.history = {
+      ...located.history,
+      locates: [
+        {
+          id: 'l1',
+          holdingAgency: 'County jail',
+          heldSince: '2026-11-29',
+          holdingReference: null,
+          pickup: null,
+          recordedByUserId: 'u2',
+          recordedAtUtc: '2026-11-29T10:00:00',
+          withdrawal: null,
+        },
+      ],
+    };
+    expect(availableActions(located, may(officer))).toEqual(['confirmation', 'attempt', 'service']);
   });
 
   it('offers a delete only before anything is recorded (D25)', () => {
@@ -152,9 +172,27 @@ describe('the dialogs', () => {
 });
 
 describe('instants typed in the agency’s zone', () => {
-  it('sends the offset of the zone at that date, and refuses an hour the clocks skipped', () => {
-    expect(forTests.instantOf('2026-07-01T09:30', 'America/Chicago', 'x')).toBe('2026-07-01T09:30:00-05:00');
-    expect(forTests.instantOf('2026-12-01T09:30', 'America/Chicago', 'x')).toBe('2026-12-01T09:30:00-06:00');
-    expect(() => forTests.instantOf('2026-03-08T02:30', 'America/Chicago', 'x')).toThrow(/clocks went forward/);
+  const zone = 'America/Chicago';
+  it('sends the offset of the zone at that date', () => {
+    expect(forTests.instantOf('2026-07-01T09:30', zone, 'x')).toBe('2026-07-01T09:30:00-05:00');
+    expect(forTests.instantOf('2026-12-01T09:30', zone, 'x')).toBe('2026-12-01T09:30:00-06:00');
+  });
+
+  it('follows the agency’s setting for the hour the clocks skip: refused by default, or moved past the gap', () => {
+    expect(() => forTests.instantOf('2026-03-08T02:30', zone, 'x')).toThrow(/clocks went forward/);
+    expect(forTests.instantOf('2026-03-08T02:30', zone, 'x', { nonexistentLocalTime: 'ShiftForward' })).toBe(
+      '2026-03-08T03:30:00-05:00',
+    );
+  });
+
+  it('follows the agency’s setting for the hour the clocks repeat: asked by default, or the one it assumes', () => {
+    expect(() => forTests.instantOf('2026-11-01T01:30', zone, 'x')).toThrow(/which of the two/);
+    expect(forTests.instantOf('2026-11-01T01:30', zone, 'x', {}, 'later')).toBe('2026-11-01T01:30:00-06:00');
+    expect(forTests.instantOf('2026-11-01T01:30', zone, 'x', { ambiguousLocalTime: 'AssumeStandard' })).toBe(
+      '2026-11-01T01:30:00-06:00',
+    );
+    expect(forTests.instantOf('2026-11-01T01:30', zone, 'x', { ambiguousLocalTime: 'AssumeDaylight' })).toBe(
+      '2026-11-01T01:30:00-05:00',
+    );
   });
 });

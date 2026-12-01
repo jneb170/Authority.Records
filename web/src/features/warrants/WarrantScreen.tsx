@@ -86,7 +86,7 @@ export function WarrantScreen({ id }: { id: string }) {
         <Links warrant={warrant} />
         <History warrant={warrant} names={names} clock={clock} />
         <StateFile warrant={warrant} names={names} />
-        <HistoryActions warrant={warrant} options={options} timeZoneId={settings.timeZoneId} />
+        <HistoryActions warrant={warrant} options={options} timeZoneId={settings.timeZoneId} timeModes={settings} />
       </div>
     </>
   );

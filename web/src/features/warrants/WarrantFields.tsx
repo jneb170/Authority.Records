@@ -65,10 +65,24 @@ export interface WarrantFieldsProps {
   formId: string;
   options: WarrantOptions;
   isReadOnly: boolean;
+  /** Entry: the level follows the catalog charges until the clerk sets it (D10). A correction never changes it unasked. */
+  isCreate?: boolean;
+  /** A closed warrant: only its notes and the paper's location can change (Warrant.Update, D5). */
+  closed?: boolean;
   onActivity?: () => void;
 }
 
-export function WarrantFields({ form, formId, options, isReadOnly, onActivity }: WarrantFieldsProps) {
+export function WarrantFields({
+  form,
+  formId,
+  options,
+  isReadOnly,
+  isCreate = false,
+  closed = false,
+  onActivity,
+}: WarrantFieldsProps) {
+  // The facts a closed warrant keeps as they are; its notes and the paper's location stay editable.
+  const frozen = isReadOnly || closed;
   const user = useCurrentUser();
   const { control, watch, setValue, getFieldState, formState } = form;
   const charges = useFieldArray({ control, name: 'charges' });
@@ -79,7 +93,14 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
   const issuedOn = watch('issuedOn');
   const errors = formState.errors;
   const field = (name: FieldPath<WarrantFormValues>, label: string, extra: Record<string, unknown> = {}) => (
-    <FormTextField formId={formId} name={name} control={control} label={label} isReadOnly={isReadOnly} {...extra} />
+    <FormTextField
+      formId={formId}
+      name={name}
+      control={control}
+      label={label}
+      isReadOnly={name === 'notes' || name === 'paperLocation' ? isReadOnly : frozen}
+      {...extra}
+    />
   );
   // The catalog picker searches charge.read's catalog; without it, charges are written out.
   const canSearchCharges = hasPermission(user, Permissions.chargeRead);
@@ -95,7 +116,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
 
   /** After a catalog charge is added or removed, the level follows the charges until the clerk sets it (D10). */
   const followLevel = () => {
-    if (getFieldState('level').isDirty) return;
+    if (!isCreate || getFieldState('level').isDirty) return;
     const level = levelFromCharges(form.getValues('charges'));
     if (level) setValue('level', level, { shouldValidate: formState.isSubmitted });
   };
@@ -108,6 +129,12 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
 
   return (
     <div className={styles.stack}>
+      {closed && !isReadOnly && (
+        <p className={styles.warningBox}>
+          This warrant is closed: only its notes and where the paper is can change. To correct its facts, withdraw the
+          closing entry first.
+        </p>
+      )}
       <section className={styles.card} aria-labelledby={`${formId}-facts`}>
         <h2 id={`${formId}-facts`} className={styles.cardTitle}>
           The warrant
@@ -119,7 +146,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
             control={control}
             label="Type (required)"
             options={typeOptions}
-            isReadOnly={isReadOnly}
+            isReadOnly={frozen}
           />
           {field('warrantNumber', 'Warrant #', { isRequired: true, maxLength: Limits.warrantNumber, mono: true })}
           {field('courtCaseNumber', 'Court case #', { maxLength: Limits.courtCaseNumber, mono: true })}
@@ -144,7 +171,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
               { id: 'Felony', label: levelLabel('Felony') },
               { id: 'Misdemeanor', label: levelLabel('Misdemeanor') },
             ]}
-            isReadOnly={isReadOnly}
+            isReadOnly={frozen}
           />
         </div>
       </section>
@@ -159,14 +186,14 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
         {subject ? (
           <p className={styles.order}>
             <strong>{subject.nameLabel}</strong>
-            {!isReadOnly && (
+            {!frozen && (
               <Button variant="quiet" onPress={() => setValue('subject', null, { shouldDirty: true })}>
                 Choose another person
               </Button>
             )}
           </p>
         ) : (
-          !isReadOnly && (
+          !frozen && (
             <NameSearch
               id={fieldId(formId, 'subject')}
               label="Find the wanted person in the name index"
@@ -202,7 +229,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
               <p className={styles.order}>
                 <strong>Charge {i + 1}</strong>
                 {c.chargeId && <span>{c.chargeLabel}</span>}
-                {!isReadOnly && charges.fields.length > 1 && (
+                {!frozen && charges.fields.length > 1 && (
                   <Button
                     variant="quiet"
                     onPress={() => {
@@ -236,7 +263,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
             </li>
           ))}
         </ul>
-        {!isReadOnly && charges.fields.length < Limits.maxCharges && (
+        {!frozen && charges.fields.length < Limits.maxCharges && (
           <div className={styles.actions}>
             {canSearchCharges && (
               <ChargePicker
@@ -280,7 +307,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
             control={control}
             label="Bond"
             options={(['NotStated', 'NoBond', 'Amount'] as const).map((k) => ({ id: k, label: bondKindLabel(k) }))}
-            isReadOnly={isReadOnly}
+            isReadOnly={frozen}
           />
           {bondKind === 'Amount' && field('bondAmount', 'Amount in dollars', { isRequired: true, maxLength: 14 })}
           {bondKind === 'Amount' && (
@@ -293,7 +320,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
                 { id: '', label: 'Not recorded' },
                 ...options.bondTypes.map((b) => ({ id: b.id, label: b.label })),
               ]}
-              isReadOnly={isReadOnly}
+              isReadOnly={frozen}
             />
           )}
           {field('bondNote', 'Bond note', { maxLength: Limits.bondNote })}
@@ -309,7 +336,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
               label={c.value && /^\d\d$/.test(c.value) ? `${c.label} (CMC ${c.value})` : c.label}
               isSelected={cautionIds.includes(c.id)}
               onChange={(on) => toggleCaution(c.id, on)}
-              isReadOnly={isReadOnly}
+              isReadOnly={frozen}
             />
           ))}
         </div>
@@ -327,7 +354,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
             control={control}
             label="Extradition (required)"
             options={extraditionOptions}
-            isReadOnly={isReadOnly}
+            isReadOnly={frozen}
           />
           {field('extraditionLimits', 'Extradition limits', {
             maxLength: Limits.extraditionLimits,
@@ -347,7 +374,7 @@ export function WarrantFields({ form, formId, options, isReadOnly, onActivity }:
             control={control}
             label="Entered in the state file by"
             options={owners.map((o) => ({ id: o, label: ownerLabel(o) }))}
-            isReadOnly={isReadOnly}
+            isReadOnly={frozen}
           />
           {owner === 'OtherAgency' &&
             field('ownerAgencyName', 'Entering agency', { isRequired: true, maxLength: Limits.ownerAgencyName })}

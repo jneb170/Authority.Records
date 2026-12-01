@@ -26,6 +26,7 @@ import { displayNamesQuery } from '../locations/api';
 import { saveWarrant, warrantKeys, warrantLockRoutes, type Warrant, type WarrantOptions } from './api';
 import { WarrantFields } from './WarrantFields';
 import {
+  chargeLineErrors,
   serverField,
   toDetails,
   warrantLabels,
@@ -97,13 +98,11 @@ export function WarrantEditor({
     return () => subscription.unsubscribe();
   }, [watch, lock]);
 
-  // Mirrors [RequiresPermission(warrant.write)] on the lock and the save, the save's need of name.read for the subject,
-  // and the domain's rule that a closed warrant's facts are frozen (D5); the server decides.
+  // Mirrors [RequiresPermission(warrant.write)] on the lock and the save, and the save's need of name.read for the
+  // subject; a closed warrant opens with only its notes and the paper's location editable (Warrant.Update). The server
+  // decides.
   const canEdit =
-    hasPermission(user, Permissions.warrantWrite) &&
-    hasPermission(user, Permissions.nameRead) &&
-    warrant.status === 'Active' &&
-    !outdated;
+    hasPermission(user, Permissions.warrantWrite) && hasPermission(user, Permissions.nameRead) && !outdated;
   const { data: names } = useQuery({
     ...displayNamesQuery([warrant.lockedByUserId]),
     enabled: hasPermission(user, Permissions.recordsRead) && Boolean(warrant.lockedByUserId),
@@ -235,7 +234,7 @@ export function WarrantEditor({
             formId={formId}
             errors={formState.errors}
             labels={warrantLabels}
-            other={unplaced}
+            other={[...unplaced, ...chargeLineErrors(formState.errors)]}
             submitCount={failedSubmits}
           />
           <Form
@@ -251,6 +250,7 @@ export function WarrantEditor({
               formId={formId}
               options={options}
               isReadOnly={!editing}
+              closed={warrant.status !== 'Active'}
               onActivity={() => lock.noteActivity()}
             />
           </Form>

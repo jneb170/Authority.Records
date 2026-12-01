@@ -151,8 +151,12 @@ export function availableActions(w: Warrant, has: (permission: string) => boolea
   const ours = w.stateFileOwner === 'ThisAgency';
   const reads = has(Permissions.incidentRead) || has(Permissions.citationRead) || has(Permissions.caseRead);
   return [
-    ...(active && (serve || recall) ? (['confirmation'] as const) : []),
-    ...(active && serve ? (['attempt', 'locate', 'service'] as const) : []),
+    // A confirmation is recorded whatever the status (the court may say a closed warrant stands, or not).
+    ...(serve || recall ? (['confirmation'] as const) : []),
+    ...(active && serve ? (['attempt'] as const) : []),
+    // One locate stands at a time: a second is refused until the first is withdrawn (D33).
+    ...(active && serve && !w.history.locates.some((l) => !l.withdrawal) ? (['locate'] as const) : []),
+    ...(active && serve ? (['service'] as const) : []),
     // A recall may still be recorded on a served warrant, as a late recall (D5).
     ...((active || w.status === 'Served') && (recall || write) ? (['status'] as const) : []),
     ...(active && ours && validate && w.attention.includes('check-pending') ? (['check'] as const) : []),
@@ -169,10 +173,13 @@ export function HistoryActions({
   warrant,
   options,
   timeZoneId,
+  timeModes,
 }: {
   warrant: Warrant;
   options: WarrantOptions;
   timeZoneId: string;
+  /** The agency's clock-change settings for the times typed in the dialogs. */
+  timeModes?: TimeModes;
 }) {
   const user = useCurrentUser();
   const [open, setOpen] = useState<ActionKind>();
@@ -203,6 +210,7 @@ export function HistoryActions({
           warrant={warrant}
           options={options}
           timeZoneId={timeZoneId}
+          timeModes={timeModes}
           userId={user.userId}
           canValidate={hasPermission(user, Permissions.warrantValidate)}
           recallOnly={!hasPermission(user, Permissions.warrantWrite)}
@@ -376,14 +384,45 @@ async function idOf(found: Found, type: ByNumber, n: string, field: string, what
   }
 }
 
-/** A local date and time typed in the agency's zone, as an instant with its offset (the API reads an offset or Z). */
-function instantOf(local: string | undefined, timeZoneId: string, field: string): string {
-  const resolved = resolveLocal(local ?? '', timeZoneId);
-  if (!resolved) throw new NotFound(field, 'Enter a date and time.');
-  if (resolved.kind === 'nonexistent')
-    throw new NotFound(field, "That time does not exist in the agency's zone: the clocks went forward. Enter another.");
-  // A repeated hour (the clocks went back) is read as its first occurrence.
-  const at = resolved.kind === 'exact' ? resolved : resolved.earlier;
+/** The agency's clock-change settings (ClientSettingsDto): how a time in a skipped or repeated hour is read. */
+export interface TimeModes {
+  ambiguousLocalTime?: string | null | undefined;
+  nonexistentLocalTime?: string | null | undefined;
+}
+
+/** Whether the time typed falls in a repeated hour the agency asks about (its `ambiguousLocalTime` is Ask). */
+export const needsOccurrence = (local: string | undefined, zone: string, modes: TimeModes) =>
+  resolveLocal(local ?? '', zone)?.kind === 'ambiguous' && (modes.ambiguousLocalTime ?? 'Ask') === 'Ask';
+
+/**
+ * A local date and time typed in the agency's zone, as an instant with its offset (the API reads an offset or Z). A time
+ * in the hour the clocks skip, or the hour they repeat, follows the agency's settings, as the incident and case forms
+ * do: refused (the default) or moved past the gap; asked which one (the default, `${field}Choice`), the earlier
+ * (AssumeDaylight) or the later (AssumeStandard).
+ */
+function instantOf(
+  local: string | undefined,
+  zone: string,
+  field: string,
+  modes: TimeModes = {},
+  choice: string | undefined = undefined,
+): string {
+  const r = resolveLocal(local ?? '', zone);
+  if (!r) throw new NotFound(field, 'Enter a date and time.');
+  if (r.kind === 'exact') return toOffsetIso(r.instant, r.offset);
+  if (r.kind === 'nonexistent') {
+    if ((modes.nonexistentLocalTime ?? 'Reject') === 'Reject')
+      throw new NotFound(
+        field,
+        `That time does not exist in ${zone}: the clocks went forward. Did you mean ${toLocalInput(r.shifted.instant, zone).replace('T', ' ')}?`,
+      );
+    return toOffsetIso(r.shifted.instant, r.shifted.offset);
+  }
+  const mode = modes.ambiguousLocalTime ?? 'Ask';
+  const pick = mode === 'Ask' ? choice : mode === 'AssumeStandard' ? 'later' : 'earlier';
+  if (pick !== 'earlier' && pick !== 'later')
+    throw new NotFound(`${field}Choice`, 'Choose which of the two times you mean.');
+  const at = pick === 'later' ? r.later : r.earlier;
   return toOffsetIso(at.instant, at.offset);
 }
 
@@ -397,6 +436,7 @@ async function send(
   userId: string,
   timeZoneId: string,
   found: Found,
+  modes: TimeModes = {},
 ): Promise<Sent> {
   const id = w.id;
   const byUser = v.byMe === 'true' ? userId : null;
@@ -404,7 +444,7 @@ async function send(
   switch (kind) {
     case 'confirmation':
       return historyCalls.confirmation(id, {
-        confirmedAt: instantOf(v.confirmedAt, timeZoneId, 'confirmedAt'),
+        confirmedAt: instantOf(v.confirmedAt, timeZoneId, 'confirmedAt', modes, v.confirmedAtChoice),
         with: v.with as never,
         withWhom: blank(v.withWhom),
         outcome: v.outcome as never,
@@ -412,7 +452,7 @@ async function send(
       });
     case 'attempt':
       return historyCalls.attempt(id, {
-        attemptedAt: instantOf(v.attemptedAt, timeZoneId, 'attemptedAt'),
+        attemptedAt: instantOf(v.attemptedAt, timeZoneId, 'attemptedAt', modes, v.attemptedAtChoice),
         resultId: v.resultId ?? '',
         byUserId: byUser,
         byText,
@@ -429,7 +469,7 @@ async function send(
     case 'service':
       return historyCalls.service(id, {
         method: v.method as never,
-        servedAt: instantOf(v.servedAt, timeZoneId, 'servedAt'),
+        servedAt: instantOf(v.servedAt, timeZoneId, 'servedAt', modes, v.servedAtChoice),
         arrestId: v.method === 'Arrested' ? await idOf(found, 'arrests', v.arrest ?? '', 'arrest', 'arrest') : null,
         byUserId: byUser,
         byText,
@@ -506,6 +546,7 @@ export function EntryDialog({
   warrant,
   options,
   timeZoneId,
+  timeModes = {},
   userId,
   canValidate,
   recallOnly,
@@ -516,6 +557,7 @@ export function EntryDialog({
   warrant: Warrant;
   options: WarrantOptions;
   timeZoneId: string;
+  timeModes?: TimeModes | undefined;
   userId: string;
   canValidate: boolean;
   /** Without warrant.write, a closing is a recall or a quash only (D23). */
@@ -545,7 +587,7 @@ export function EntryDialog({
     if (Object.keys(missing).length > 0 || busy) return;
     setBusy(true);
     try {
-      const result = await send(kind, warrant, v, userId, timeZoneId, found.current);
+      const result = await send(kind, warrant, v, userId, timeZoneId, found.current, timeModes);
       if (kind === 'delete') {
         queryClient.removeQueries({ queryKey: warrantKeys.detail(warrant.id) });
         await queryClient.invalidateQueries({ queryKey: warrantKeys.all });
@@ -603,16 +645,33 @@ export function EntryDialog({
     />
   );
   const instant = (name: string, label: string) => (
-    <TextField
-      id={`${formId}-${name}`}
-      label={label}
-      type="datetime-local"
-      isRequired
-      description={`In the agency's time zone (${timeZoneId}).`}
-      value={v[name] ?? ''}
-      onChange={set(name)}
-      error={errors[name]}
-    />
+    <>
+      <TextField
+        id={`${formId}-${name}`}
+        label={label}
+        type="datetime-local"
+        isRequired
+        description={`In the agency's time zone (${timeZoneId}).`}
+        value={v[name] ?? ''}
+        onChange={set(name)}
+        error={errors[name]}
+      />
+      {needsOccurrence(v[name], timeZoneId, timeModes) && (
+        <SelectField
+          id={`${formId}-${name}Choice`}
+          label="The clocks went back: which one?"
+          isRequired
+          options={[
+            { id: '', label: 'Choose one' },
+            { id: 'earlier', label: 'The first (before the clocks went back)' },
+            { id: 'later', label: 'The second (after the clocks went back)' },
+          ]}
+          selectedKey={v[`${name}Choice`] ?? ''}
+          onSelectionChange={set(`${name}Choice`)}
+          error={errors[`${name}Choice`]}
+        />
+      )}
+    </>
   );
   const select = (name: string, label: string, choices: { id: string; label: string }[], isRequired = true) => (
     <SelectField
@@ -674,7 +733,7 @@ export function EntryDialog({
                     confirmationOutcomes.map((o) => ({ id: o, label: confirmationOutcomeLabel(o) })),
                   )}
                 </div>
-                {note()}
+                {note(500)}
               </>
             )}
             {kind === 'attempt' && (

@@ -128,6 +128,17 @@ describe('the warrant page', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('offers a writer Modify on an active warrant and on a closed one (whose notes and paper location still change)', async () => {
+    permissions = ['warrant.read', 'warrant.write', 'name.read'];
+    warrant = aWarrant();
+    const active = mount(<WarrantScreen id="w1" />);
+    expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+    active.unmount();
+    warrant = aWarrant({ status: 'Served', attention: [], statusSentence: 'Served: no longer active.' });
+    mount(<WarrantScreen id="w1" />);
+    expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+  });
+
   it('says not to act in the alert style when validation found the warrant no longer valid', async () => {
     permissions = ['warrant.read'];
     warrant = aWarrant({
