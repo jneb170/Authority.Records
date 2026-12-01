@@ -80,19 +80,15 @@ public sealed class LinkWarrantRecordsHandler : IRequestHandler<LinkWarrantRecor
     public async Task Handle(LinkWarrantRecordsCommand request, CancellationToken cancellationToken)
     {
         var warrant = await WarrantRules.FindAsync(_db, request.WarrantId, cancellationToken);
-        var access = _db.Access;
 
-        // D14: a link to a type the caller cannot read is kept as it is, so it can be neither cleared nor replaced from
-        // a view that does not show it; a record named must be one the caller can read.
-        var incidentId = access.CanReadIncidents ? request.IncidentId : warrant.IncidentId;
-        var citationId = access.CanReadCitations ? request.CitationId : warrant.CitationId;
-        var caseId = access.CanReadCases ? request.CaseId : warrant.CaseId;
-        if (!access.CanReadIncidents && request.IncidentId is not null && request.IncidentId != warrant.IncidentId)
-            throw new InvalidOperationException("Incident not found.");
-        if (!access.CanReadCitations && request.CitationId is not null && request.CitationId != warrant.CitationId)
-            throw new InvalidOperationException("Citation not found.");
-        if (!access.CanReadCases && request.CaseId is not null && request.CaseId != warrant.CaseId)
-            throw new InvalidOperationException("Case not found.");
+        // D14: a link the caller cannot see is kept as it is, so it can be neither cleared nor replaced from a view that
+        // does not show it: a type they may not read, or a record restricted from them or deleted, which a read shows as
+        // null. Judged as the warrant's read judges it (WarrantLinks), so what a screen sends back never erases what it
+        // was not shown. A record named anew must be one the caller may read.
+        var shown = await WarrantLinks.LoadAsync(_db, [warrant], cancellationToken);
+        var incidentId = Kept(warrant.IncidentId, shown.Incidents, request.IncidentId, "Incident");
+        var citationId = Kept(warrant.CitationId, shown.Citations, request.CitationId, "Citation");
+        var caseId = Kept(warrant.CaseId, shown.Cases, request.CaseId, "Case");
 
         await WarrantRules.EnsureLinkableAsync(_db,
             incidentId != warrant.IncidentId ? incidentId : null,
@@ -102,6 +98,20 @@ public sealed class LinkWarrantRecordsHandler : IRequestHandler<LinkWarrantRecor
 
         if (warrant.LinkRecords(incidentId, citationId, caseId, _modification))
             await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The link to save: the requested one, unless the current link is hidden from the caller, which is kept. Naming
+    /// another record while a hidden one stands is refused as not found, as naming one the caller cannot read is, so the
+    /// answer says nothing of the hidden record.
+    /// </summary>
+    private static Guid? Kept(Guid? current, IReadOnlyDictionary<Guid, long> shown, Guid? requested, string what)
+    {
+        if (current is not { } id || shown.ContainsKey(id))
+            return requested;
+        if (requested is not null && requested != id)
+            throw new InvalidOperationException($"{what} not found.");
+        return id;
     }
 }
 
@@ -216,6 +226,9 @@ public sealed class WarrantLockHandlers :
     IRequestHandler<ReleaseWarrantLockCommand>,
     IRequestHandler<TakeOverWarrantLockCommand>
 {
+    /// <summary>What a takeover of a sealed warrant's lock records as its reason (D21): the reason typed is not kept.</summary>
+    public const string SealedTakeoverReason = "Reason withheld: the warrant is sealed.";
+
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenant;
     private readonly IModificationContext _modification;
@@ -264,7 +277,10 @@ public sealed class WarrantLockHandlers :
         // holder the caller was shown (1.25 PR 7): a takeover offered for one holder never takes the lock from another.
         var grant = await LockTakeover.EnsureAllowedAsync(
             warrant, new LockTakeoverServices(_db, _tenant, _modification, _user, _users), request.ExpectedHolderUserId, cancellationToken);
-        warrant.TakeOverLock(grant.Context, request.Reason, grant.LockTimeout);
+        // D21: a sealed warrant's audit trail carries ids and field names only, never typed text. The lock event carries
+        // its reason into the audit row (and the former holder's notice), so a sealed warrant's is a fixed sentence, as a
+        // sealed warrant's relink carries no reason.
+        warrant.TakeOverLock(grant.Context, warrant.IsSealed ? SealedTakeoverReason : request.Reason, grant.LockTimeout);
         await LockTakeover.SaveAsync(_db, cancellationToken);
     }
 }

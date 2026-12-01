@@ -58,6 +58,10 @@ using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Warrants;
+using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
+using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
+using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Api;
@@ -559,6 +563,127 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     /// people across both contexts, each person's assignments, and each unit's members today, on a date before and after
     /// it, with and without the units beneath. A <see cref="DateOnly"/> is a <c>date</c> column on PostgreSQL.
     /// </summary>
+    /// <summary>
+    /// Warrants (roadmap 1.16, PR 4): the list with every sort both ways, each filter and each date window, the number
+    /// search in a body in mixed case, every seeded warrant read by id and number with its name section and the warrants
+    /// its arrest served, the name list's markers, and a warrant entered, corrected and given a history through the API.
+    /// The demo agency has warrants switched off until their screens merge (<see cref="DemoModules.WithoutScreens"/>), so
+    /// the module is switched on for this test and off again after it.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheWarrantQueries_RunEverySortBothWays_AndEachFilter_AndTheWrites_ThroughTheApi()
+    {
+        var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
+        await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, true, module.Version));
+        try
+        {
+            using var client = await SignedInAsync(DemoEmail);
+            var runs = 0;
+            var max = $"pageSize={ListPaging.MaxPageSize}";
+
+            foreach (var sort in ConstantsOf(typeof(WarrantSortFields)))
+            {
+                foreach (var descending in BothWays)
+                {
+                    var items = PageItems(await GetOkAsync(client, $"/api/v1/warrants?sort={sort}&descending={Bool(descending)}&{max}"));
+                    Assert.NotEmpty(items);
+                    if (WarrantSortKeys.TryGetValue(sort, out var key))
+                        AssertOrdered(items.Select(key), descending, $"warrants sorted by {sort}");
+                    runs++;
+                }
+            }
+
+            var filters = Enum.GetNames<WarrantStatus>().Select(v => $"status={v}")
+                .Concat(Enum.GetNames<WarrantStateFileOwner>().Select(v => $"stateFileOwner={v}"))
+                .Concat(["status=Active&status=Served", "pastStatedExpiry=true", "validationDueWithinDays=0", "validationDueWithinDays=365",
+                    "checkPending=true", "stateClearPending=true", "needsAttention=true"]);
+            foreach (var filter in filters)
+            {
+                await GetOkAsync(client, $"/api/v1/warrants?{filter}&{max}");
+                runs++;
+            }
+            Assert.NotEmpty(PageItems(await GetOkAsync(client, $"/api/v1/warrants?needsAttention=true&{max}")));
+            foreach (var (from, to) in new[] { ("receivedFrom", "receivedTo"), ("issuedFrom", "issuedTo") })
+            {
+                foreach (var (label, query, expectRows) in ApiDateWindows(from, to, dateOnly: true))
+                {
+                    AssertRows(PageItems(await GetOkAsync(client, $"/api/v1/warrants?{query}&{max}")).Count, expectRows, $"warrants {from} {label}");
+                    runs++;
+                }
+            }
+
+            // Each seeded warrant the demo supervisor may read (not the sealed one): found by its number in mixed case, read,
+            // and its person's name section; the arrests that served them; the markers for all their people.
+            var all = PageItems(await GetOkAsync(client, $"/api/v1/warrants?{max}"));
+            foreach (var item in all)
+            {
+                var id = item.GetProperty("id").GetGuid();
+                var found = PageItems(await ReadOkAsync(await client.PostAsync("/api/v1/warrants/search",
+                    new { search = MixCase(item.GetProperty("warrantNumber").GetString()!) }), "POST /api/v1/warrants/search"));
+                Assert.Contains(found, f => f.GetProperty("id").GetGuid() == id);
+                var warrant = await GetOkAsync(client, $"/api/v1/warrants/{id}");
+                Assert.Equal(id, (await GetOkAsync(client, $"/api/v1/warrants/by-number/{item.GetProperty("recordNumber").GetInt64()}")).GetProperty("id").GetGuid());
+                Assert.Contains(Elements(await GetOkAsync(client, $"/api/v1/names/{item.GetProperty("subjectNameId").GetGuid()}/warrants")),
+                    w => w.GetProperty("id").ValueKind != JsonValueKind.Null && w.GetProperty("id").GetGuid() == id);
+                foreach (var service in warrant.GetProperty("history").GetProperty("services").EnumerateArray())
+                    if (service.GetProperty("arrest").ValueKind == JsonValueKind.Object)
+                        Assert.Contains(Elements(await GetOkAsync(client, $"/api/v1/arrests/{service.GetProperty("arrest").GetProperty("id").GetGuid()}/warrants")),
+                            w => w.GetProperty("id").GetGuid() == id);
+                runs += 4;
+            }
+            var people = all.Select(i => i.GetProperty("subjectNameId").GetGuid()).Distinct().ToArray();
+            Assert.NotEmpty(Elements(await ReadOkAsync(await client.PostAsync("/api/v1/warrants/active-for-names", new { nameIds = people }),
+                "POST /api/v1/warrants/active-for-names")));
+
+            // The writes, as a supervisor who is not a demo account (no create quota).
+            using var writer = await SignedInAsync(OfficerEmail);
+            var options = await GetOkAsync(writer, "/api/v1/warrants/options");
+            Guid Option(string list, string? value = null) => Elements(options.GetProperty(list))
+                .First(o => value is null || o.GetProperty("value").GetString() == value).GetProperty("id").GetGuid();
+            var today = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+            object Details(string judge) => new
+            {
+                typeId = Option("types", TexasWarrantTypes.CapiasProFine), warrantNumber = $"SWEEP-{Guid.NewGuid():N}"[..20],
+                issuingCourtName = "Sample City Municipal Court", judgeName = judge, issuedOn = today.AddDays(-12), receivedOn = today.AddDays(-10),
+                subjectNameId = people[0], subjectNameAsOnWarrant = "SWEEP, PAT", level = "Misdemeanor",
+                charges = new[] { new { offenseText = "Failure to appear", counts = 1 } },
+                bondKind = "Amount", bondAmount = 250.50m, bondTypeId = Option("bondTypes"),
+                cautionIds = new[] { Option("cautions") }, extradition = "Full",
+            };
+            var created = await ReadOkAsync(await writer.PostAsync("/api/v1/warrants", new { details = Details("Hon. A") }), "POST /api/v1/warrants",
+                HttpStatusCode.Created);
+            var newId = created.GetProperty("id").GetGuid();
+            var version = (await GetOkAsync(writer, $"/api/v1/warrants/{newId}")).GetProperty("version").GetGuid();
+            Assert.Equal(HttpStatusCode.NoContent, (await writer.PostAsync($"/api/v1/warrants/{newId}/lock")).StatusCode);
+            await ReadOkAsync(await writer.PutAsync($"/api/v1/warrants/{newId}", new { details = Details("Hon. B"), expectedVersion = version }),
+                "PUT /api/v1/warrants/{id}");
+            Assert.Equal(HttpStatusCode.NoContent, (await writer.DeleteAsync($"/api/v1/warrants/{newId}/lock")).StatusCode);
+            var attempt = (await ReadOkAsync(await writer.PostAsync($"/api/v1/warrants/{newId}/attempts", new
+            {
+                attemptedAt = DateTimeOffset.UtcNow.AddMinutes(-30), resultId = Option("attemptResults"), byText = "Deputy Sweep",
+            }), "POST attempts", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.NoContent, (await writer.PostAsync($"/api/v1/warrants/{newId}/attempts/{attempt}/withdraw",
+                new { reason = "Sweep" })).StatusCode);
+            await ReadOkAsync(await writer.PostAsync($"/api/v1/warrants/{newId}/state-file",
+                new { kind = "Entered", on = today, byText = "TCIC operator", number = "T1234" }), "POST state-file", HttpStatusCode.Created);
+            var closing = await ReadOkAsync(await writer.PostAsync($"/api/v1/warrants/{newId}/status",
+                new { kind = "Recalled", effectiveOn = today, learnedOn = today, learnedFrom = "Court" }), "POST status", HttpStatusCode.Created);
+            Assert.True(closing.GetProperty("stateFileClearPending").GetBoolean());
+            Assert.Contains(PageItems(await GetOkAsync(writer, $"/api/v1/warrants?stateClearPending=true&{max}")), w => w.GetProperty("id").GetGuid() == newId);
+            Assert.Equal(HttpStatusCode.NoContent, (await writer.PostAsync($"/api/v1/warrants/{newId}/status/{closing.GetProperty("entryId").GetGuid()}/withdraw",
+                new { reason = "Sweep" })).StatusCode);
+            Assert.Equal("Active", (await GetOkAsync(writer, $"/api/v1/warrants/{newId}")).GetProperty("status").GetString());
+            runs += 10;
+
+            output.WriteLine($"Warrants: {runs} requests.");
+        }
+        finally
+        {
+            var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, false, now.Version));
+        }
+    }
+
     [PostgresFact]
     public async Task TheOrganizationQueries_Run_ForEachUnit_AndEachPerson()
     {
@@ -1148,6 +1273,13 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             yield return ($"in an empty window ({format})", $"{fromName}={F(EmptyFrom)}&{toName}={F(EmptyTo)}", false);
         }
     }
+
+    private static readonly Dictionary<string, Func<JsonElement, object?>> WarrantSortKeys = new()
+    {
+        [WarrantSortFields.Received] = w => DateOnly.Parse(w.GetProperty("receivedOn").GetString()!, CultureInfo.InvariantCulture),
+        [WarrantSortFields.Issued] = w => DateOnly.Parse(w.GetProperty("issuedOn").GetString()!, CultureInfo.InvariantCulture),
+        [WarrantSortFields.RecordNumber] = w => w.GetProperty("recordNumber").GetInt64(),
+    };
 
     // What each sort column orders by, where the response carries it. A column not listed here is still run.
     private static readonly Dictionary<string, Func<JsonElement, object?>> IncidentSortKeys = new()

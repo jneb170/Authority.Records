@@ -2,6 +2,7 @@ using System.Net;
 using System.Reflection;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Warrants.Commands;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Warrants;
@@ -262,7 +263,7 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
 
         using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, ApiTestHost.AgencyB));
         using var otherSupervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, ApiTestHost.AgencyB));
-        await AssertNotFoundEverywhereAsync(other, otherSupervisor, id, recordNumber, attempt, number, subject);
+        await AssertNotFoundEverywhereAsync(other, otherSupervisor, id, recordNumber, attempt, number, subject, sealer: other);
 
         // The other agency's lists, the person's section and the marker leave the warrant out.
         Assert.Empty((await JsonAsync(await other.PostAsync("/api/v1/warrants/search", new { search = number }))).GetProperty("items").EnumerateArray());
@@ -296,6 +297,15 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         await AssertNotFoundEverywhereAsync(officer, supervisor, id, recordNumber, attempt, number, subject);
         Assert.Empty((await JsonAsync(await supervisor.PostAsync("/api/v1/warrants/search", new { search = number }))).GetProperty("items").EnumerateArray());
         Assert.Empty((await JsonAsync(await supervisor.GetAsync($"/api/v1/warrants?subjectNameId={subject}"))).GetProperty("items").EnumerateArray());
+
+        // Naming the sealed warrant as the one that supersedes another reads exactly as naming none.
+        var other = await CreateWarrantAsync(clerk, await PersonAsync());
+        object Superseded(Guid later) => new { kind = "Superseded", effectiveOn = Today(), learnedOn = Today(), learnedFrom = "Court", supersededByWarrantId = later };
+        var bySealed = await Problem.ReadAsync(await supervisor.PostAsync($"/api/v1/warrants/{other}/status", Superseded(id)), HttpStatusCode.UnprocessableEntity);
+        var byNone = await Problem.ReadAsync(await supervisor.PostAsync($"/api/v1/warrants/{other}/status", Superseded(Guid.NewGuid())), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(Problem.Code(byNone), Problem.Code(bySealed));
+        Assert.Equal(byNone.GetProperty("detail").GetString(), bySealed.GetProperty("detail").GetString());
+        Assert.DoesNotContain(number, bySealed.GetRawText());
 
         // Under the default RestrictedNotice: the name section says only that one is on file, and the marker that it is restricted.
         var section = await officer.GetAsync($"/api/v1/names/{subject}/warrants");
@@ -335,6 +345,9 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.WarrantRead).ToArray());
+        // And dispatchers who read warrants but not names or arrests.
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Dispatcher,
+            RolePermissions.For(RoleNames.Dispatcher).Where(p => p is not (Permissions.NameRead or Permissions.ArrestRead)).ToArray());
         using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         var subject = await PersonAsync();
         var number = Unique("CPF");
@@ -350,8 +363,25 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         })
             Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(answer, HttpStatusCode.Forbidden)));
 
+        // The name section and the marker need name.read too, and an arrest's warrants arrest.read.
+        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
+        Assert.Equal(HttpStatusCode.OK, (await dispatcher.GetAsync($"/api/v1/warrants/{id}")).StatusCode);
+        foreach (var answer in new[]
+        {
+            await dispatcher.GetAsync($"/api/v1/names/{subject}/warrants"),
+            await dispatcher.PostAsync("/api/v1/warrants/active-for-names", new { nameIds = new[] { subject } }),
+            await dispatcher.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/warrants"),
+        })
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(answer, HttpStatusCode.Forbidden)));
+
         // The module switched off: 403 module-switched-off on every route, with nothing of the warrant in the body.
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+
+        // Arrests switched off: the warrants an arrest served say so (module-switched-off), as every arrest route does.
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Arrests}", new { enabled = false, expectedVersion = 0 })).StatusCode);
+        Assert.Equal("module-switched-off", Problem.Code(await Problem.ReadAsync(
+            await clerk.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/warrants"), HttpStatusCode.Forbidden)));
+
         Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Warrants}", new { enabled = false, expectedVersion = 0 })).StatusCode);
         foreach (var answer in new[]
         {
@@ -389,6 +419,8 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal(holder.DisplayName, refused.GetProperty("lockedBy").GetProperty("displayName").GetString());
         Assert.False(refused.GetProperty("canTakeOver").GetBoolean());
         Assert.Contains("warrant", refused.GetProperty("detail").GetString());
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/warrants/{id}/lock/take-over",
+            new { reason = "Court called with a correction", expectedHolderUserId = holder.UserId }), HttpStatusCode.Forbidden)));
 
         // What happens to the warrant never waits on the lock (D26): an officer records a locate while the clerk types.
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
@@ -476,8 +508,10 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
 
         // Links to the records the warrant came from.
         var incident = await CreateIncidentAsync(clerk);
-        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PutAsync($"/api/v1/warrants/{id}/links", new { incidentId = incident })).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await clerk.PutAsync($"/api/v1/warrants/{id}/links", new { incidentId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PutAsync($"/api/v1/warrants/{id}/links",
+            new { incidentId = incident, citationId = (Guid?)null, caseId = (Guid?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await clerk.PutAsync($"/api/v1/warrants/{id}/links",
+            new { incidentId = Guid.NewGuid(), citationId = (Guid?)null, caseId = (Guid?)null })).StatusCode);
 
         var read = await JsonAsync(await clerk.GetAsync($"/api/v1/warrants/{id}"));
         Assert.Equal("Active", read.GetProperty("status").GetString());
@@ -505,7 +539,15 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
 
         Assert.Equal(HttpStatusCode.NoContent,
             (await supervisor.SendAsync(HttpMethod.Delete, $"/api/v1/warrants/{id}", new { reason = "Entered twice" })).StatusCode);
-        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await supervisor.GetAsync($"/api/v1/warrants/{id}"), HttpStatusCode.NotFound)));
+        foreach (var answer in new[]
+        {
+            await supervisor.GetAsync($"/api/v1/warrants/{id}"),
+            await supervisor.PostAsync($"/api/v1/warrants/{id}/lock"),
+            await supervisor.PutAsync($"/api/v1/warrants/{id}", new { details = await DetailsAsync(supervisor, subject, Unique("CPF")) }),
+            await supervisor.PostAsync($"/api/v1/warrants/{id}/status", Recall()),
+            await clerk.PostAsync($"/api/v1/warrants/{id}/attempts", new { attemptedAt = DateTimeOffset.UtcNow, resultId = Guid.NewGuid(), byText = "Deputy" }),
+        })
+            Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(answer, HttpStatusCode.NotFound)));
         Assert.Empty((await JsonAsync(await clerk.GetAsync($"/api/v1/names/{subject}/warrants"))).EnumerateArray());
 
         var restored = await JsonAsync(await supervisor.PostAsync($"/api/v1/warrants/{id}/restore"));
@@ -527,18 +569,75 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var asWritten = $"AUDITED-{Guid.NewGuid():N}"[..30];
         var body = await DetailsAsync(clerk, subject, number, courtCaseNumber: caseNumber, nameAsWritten: asWritten);
         var id = (await JsonAsync(await clerk.PostAsync("/api/v1/warrants", new { details = body }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
-        await clerk.PostAsync("/api/v1/warrants/search", new { search = number });
-        await clerk.PostAsync($"/api/v1/warrants/{id}/attempts", new
+        // Each request goes through (one refused before the pipeline would write no row, and prove nothing).
+        Assert.Equal(id, Assert.Single((await JsonAsync(await clerk.PostAsync("/api/v1/warrants/search", new { search = number })))
+            .GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.Created, (await clerk.PostAsync($"/api/v1/warrants/{id}/attempts", new
         {
             attemptedAt = DateTimeOffset.UtcNow, resultId = Option(await JsonAsync(await clerk.GetAsync("/api/v1/warrants/options")), "attemptResults"),
             byText = asWritten, note = $"Spoke to a neighbour about {number}",
-        });
-        await clerk.PostAsync($"/api/v1/warrants/{id}/seal", new { reason = $"Sealed: {caseNumber}" });
+        })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync($"/api/v1/warrants/{id}/seal", new { reason = $"Sealed: {caseNumber}" })).StatusCode);
 
         var rows = await host.AuditRowsForAsync(clerkAccount.UserId);
         Assert.Contains(rows, r => r.AggregateId == id);
         foreach (var text in new[] { number, caseNumber, asWritten })
             Assert.Equal(0, await host.AuditRowsContainingAsync(text));
+    }
+
+    [Fact]
+    public async Task ASealedWarrantsLockTakeover_KeepsNoTypedReason_InTheTrailOrTheNotice()
+    {
+        // An agency whose supervisors may read sealed warrants (set first: an agency's roles are cached on its first request),
+        // so one can take a sealed warrant's lock over.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            [.. RolePermissions.For(RoleNames.Supervisor), Permissions.WarrantConfidential]);
+        var holder = await host.CreateUserAsync(RoleNames.Records, agency);
+        using var holding = await host.SignedInAsync(holder);
+        var number = Unique("SEAL");
+        var id = await CreateWarrantAsync(holding, await PersonAsync(), number);
+        Assert.Equal(HttpStatusCode.NoContent, (await holding.PostAsync($"/api/v1/warrants/{id}/seal", new { reason = "Sealed indictment" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await holding.PostAsync($"/api/v1/warrants/{id}/lock")).StatusCode);
+
+        var supervisor = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervising = await host.SignedInAsync(supervisor);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervising.PostAsync($"/api/v1/warrants/{id}/lock/take-over",
+            new { reason = $"Court called about warrant {number}", expectedHolderUserId = holder.UserId })).StatusCode);
+
+        // The trail and the former holder's notice say who took it and that the reason was withheld, never what was typed.
+        Assert.Equal(0, await host.AuditRowsContainingAsync(number));
+        Assert.True(await host.AuditRowsContainingAsync(WarrantLockHandlers.SealedTakeoverReason) > 0);
+        var lost = await Problem.ReadAsync(await holding.PostAsync($"/api/v1/warrants/{id}/lock/renew"), HttpStatusCode.Conflict);
+        Assert.Equal(supervisor.UserId, lost.GetProperty("takenOver").GetProperty("userId").GetGuid());
+        Assert.DoesNotContain(number, lost.GetRawText());
+    }
+
+    [Fact]
+    public async Task ALinkTheWriterCannotSee_IsKept_WhateverTheySendForIt()
+    {
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        var id = await CreateWarrantAsync(clerk, await PersonAsync());
+        var incident = await CreateIncidentAsync(clerk);
+        var other = await CreateIncidentAsync(clerk);
+        object Links(Guid? incidentId) => new { incidentId, citationId = (Guid?)null, caseId = (Guid?)null };
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PutAsync($"/api/v1/warrants/{id}/links", Links(incident))).StatusCode);
+
+        // Deleted, the incident is hidden from every reader: the warrant shows no link, and sending back what it shows
+        // (none) keeps the link, while naming another incident is refused as about the body.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{incident}")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await clerk.GetAsync($"/api/v1/warrants/{id}"))).GetProperty("linkedIncident").ValueKind);
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PutAsync($"/api/v1/warrants/{id}/links", Links(null))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await clerk.PutAsync($"/api/v1/warrants/{id}/links", Links(other))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.PostAsync($"/api/v1/incidents/{incident}/restore")).StatusCode);
+        Assert.Equal(incident, (await JsonAsync(await clerk.GetAsync($"/api/v1/warrants/{id}"))).GetProperty("linkedIncident").GetProperty("id").GetGuid());
+
+        // All three links are required in the body: a misspelt one is refused, never a link cleared.
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(
+            await clerk.PutAsync($"/api/v1/warrants/{id}/links", new { incident = other }), HttpStatusCode.BadRequest)));
+        Assert.Equal(incident, (await JsonAsync(await clerk.GetAsync($"/api/v1/warrants/{id}"))).GetProperty("linkedIncident").GetProperty("id").GetGuid());
     }
 
     [Fact]
@@ -564,6 +663,12 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
             .Select(p => p.GetProperty("name").GetString()!.ToLowerInvariant()).ToList();
         Assert.Contains("subjectnameid", list);
         Assert.DoesNotContain("search", list);
+
+        // The create's 201 is the full result (id, record number, advisories), which a screen needs to open the new warrant.
+        var created = paths.GetProperty("/api/v1/warrants").GetProperty("post").GetProperty("responses").GetProperty("201")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString();
+        Assert.EndsWith("/CreateWarrantResult", created);
+        Assert.True(document.GetProperty("components").GetProperty("schemas").TryGetProperty("CreateWarrantResult", out _));
 
         var status = document.GetProperty("components").GetProperty("schemas").GetProperty("WarrantStatus");
         Assert.Contains(status.GetProperty("enum").EnumerateArray(), v => v.GetString() == "ReturnedUnserved");
@@ -642,9 +747,9 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
 
     /// <summary>Every route of a warrant the caller cannot see answers 404 with nothing of it in the body.</summary>
     private static async Task AssertNotFoundEverywhereAsync(
-        ApiClient reader, ApiClient supervisor, Guid id, long recordNumber, Guid attempt, string number, Guid subject)
+        ApiClient reader, ApiClient supervisor, Guid id, long recordNumber, Guid attempt, string number, Guid subject, ApiClient? sealer = null)
     {
-        var answers = new[]
+        var answers = new List<HttpResponseMessage>
         {
             await reader.GetAsync($"/api/v1/warrants/{id}"),
             await reader.GetAsync($"/api/v1/warrants/by-number/{recordNumber}"),
@@ -655,16 +760,29 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
             await reader.PostAsync($"/api/v1/warrants/{id}/locate", new { holdingAgency = "Sample County", heldSince = Today() }),
             await supervisor.PostAsync($"/api/v1/warrants/{id}/lock"),
             await supervisor.PutAsync($"/api/v1/warrants/{id}", new { details = await DetailsAsync(supervisor, subject, number) }),
-            await supervisor.PutAsync($"/api/v1/warrants/{id}/links", new { }),
+            await supervisor.PutAsync($"/api/v1/warrants/{id}/links", new { incidentId = (Guid?)null, citationId = (Guid?)null, caseId = (Guid?)null }),
             await supervisor.PostAsync($"/api/v1/warrants/{id}/status", Recall()),
             await supervisor.PostAsync($"/api/v1/warrants/{id}/checks", new { }),
             await supervisor.PostAsync($"/api/v1/warrants/{id}/validations", new { validatedOn = Today(), contactKind = "Clerk", outcome = "StillValid" }),
             await supervisor.PostAsync($"/api/v1/warrants/{id}/state-file", new { kind = "Entered", on = Today(), byText = "Operator" }),
             await supervisor.PostAsync($"/api/v1/warrants/{id}/attempts/{attempt}/withdraw", new { reason = "Error" }),
+            await supervisor.PostAsync($"/api/v1/warrants/{id}/confirmations/{attempt}/withdraw", new { reason = "Error" }),
+            await supervisor.PostAsync($"/api/v1/warrants/{id}/locate/{attempt}/withdraw", new { reason = "Error" }),
+            await supervisor.PostAsync($"/api/v1/warrants/{id}/service/{attempt}/withdraw", new { reason = "Error" }),
+            await supervisor.PostAsync($"/api/v1/warrants/{id}/status/{attempt}/withdraw", new { reason = "Error" }),
+            await supervisor.PostAsync($"/api/v1/warrants/{id}/validations/{attempt}/withdraw", new { reason = "Error" }),
+            await supervisor.PostAsync($"/api/v1/warrants/{id}/state-file/{attempt}/withdraw", new { reason = "Error" }),
+            await supervisor.PostAsync($"/api/v1/warrants/{id}/lock/renew"),
+            await supervisor.DeleteAsync($"/api/v1/warrants/{id}/lock"),
             await supervisor.PostAsync($"/api/v1/warrants/{id}/lock/take-over", new { reason = "Court called" }),
             await supervisor.SendAsync(HttpMethod.Delete, $"/api/v1/warrants/{id}", new { reason = "Entered twice" }),
             await supervisor.PostAsync($"/api/v1/warrants/{id}/restore"),
         };
+        if (sealer is not null)
+        {
+            answers.Add(await sealer.PostAsync($"/api/v1/warrants/{id}/seal", new { reason = "Court order" }));
+            answers.Add(await sealer.PostAsync($"/api/v1/warrants/{id}/unseal"));
+        }
         foreach (var answer in answers)
         {
             var problem = await Problem.ReadAsync(answer, HttpStatusCode.NotFound);

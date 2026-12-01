@@ -556,7 +556,9 @@ treat as an unknown 4xx is not breaking.
   change affects (`.claude/skills/frontend-conventions/SKILL.md`).
 - **Declare what a route returns.** A handler that returns `IResult` has no response schema unless the route says
   `.Produces<T>()` (and a route that answers 204 says `.Produces(StatusCodes.Status204NoContent)`); without it the
-  client's type is `never`. `OpenApiContractTests` fails when an operation has no success response, or a 200 or
+  client's type is `never`. One schema per status: a second `.Produces` for the same status replaces the first in the
+  document, so a create that may answer less (the record number alone, for a writer who cannot read) declares its full
+  answer and says so in its description (`WarrantApiEndpoints`, 1.16 PR 4). `OpenApiContractTests` fails when an operation has no success response, or a 200 or
   201 with no schema. Numbers are described as numbers only (the schema transformer in `RecordsApi.AddRecordsApi`), although
   the server still reads a number sent as a string.
 - **Who a record names.** `GET /api/v1/users/display-names?ids=` (`GetUserDisplayNamesQuery`, `records.read`)

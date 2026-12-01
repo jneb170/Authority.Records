@@ -60,6 +60,8 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
             (await handler.Handle(query with { PageSize = 100 }, CancellationToken.None)).Items.Select(i => i.Id).ToHashSet();
 
         Assert.Equal(w.All, await Ids(new GetWarrantsPageQuery()));
+        Assert.Empty(await Ids(new GetWarrantsPageQuery(Search: "CPF-ELSEWHERE")));
+        Assert.Empty(await Ids(new GetWarrantsPageQuery(Search: "CPF-DELETED")));
         Assert.Equal(new HashSet<Guid> { w.Overdue, w.Located, w.Sealed, w.Deceased, w.OtherAgency },
             await Ids(new GetWarrantsPageQuery(Statuses: [WarrantStatus.Active])));
         Assert.Equal(new HashSet<Guid> { w.LateRecall, w.Recalled },
@@ -151,7 +153,7 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
         var byNumber = await reads.Handle(new GetWarrantByRecordNumberQuery(byId.RecordNumber), CancellationToken.None);
         Assert.Equal(w.Overdue, byNumber!.Id);
 
-        var served = await new GetWarrantsServedByArrestHandler(db, Tenant(), new Holding(Permissions.ArrestRead))
+        var served = await new GetWarrantsServedByArrestHandler(db, Tenant(), new Holding(Permissions.ArrestRead), new EveryModule())
             .Handle(new GetWarrantsServedByArrestQuery(w.Arrest), CancellationToken.None);
         Assert.Equal(w.LateRecall, Assert.Single(served).Id);
         Assert.Contains(WarrantAttention.ServedAfterRecall, served[0].Attention);
@@ -171,7 +173,8 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
     /// state file 200 days ago); located, on a name since merged into the subject; served by an arrest, then recalled with
     /// an effective date before the service (a late recall); recalled while still recorded as entered in the state file;
     /// sealed; on a name recorded as deceased, its entry checked by a second clerk; and entered by another agency, past the
-    /// expiry written on it, on the subject too.
+    /// expiry written on it, on the subject too. Beside them, on the subject, another agency's warrant and a deleted one,
+    /// which no answer carries.
     /// </summary>
     private async Task<Seeded> SeedAsync()
     {
@@ -195,7 +198,11 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
         var onDeceased = Add(db, typeId, deceased.Id, "CPF-DECEASED", issued: _today.AddDays(-6), received: _today.AddDays(-5));
         var other = Add(db, typeId, subject.Id, "CPF-OTHER", issued: _today.AddDays(-40), received: _today.AddDays(-39),
             owner: WarrantStateFileOwner.OtherAgency, expires: _today.AddDays(-10));
+        // Two that no answer may carry: another agency's, on the same person, and a deleted one.
+        Add(db, typeId, subject.Id, "CPF-ELSEWHERE", issued: _today.AddDays(-30), received: _today.AddDays(-29), agencyId: Guid.NewGuid());
+        var deleted = Add(db, typeId, subject.Id, "CPF-DELETED", issued: _today.AddDays(-30), received: _today.AddDays(-29));
         await db.SaveChangesAsync();
+        deleted.Warrant.SoftDelete(_clerk, "Entered twice");
 
         overdue.Warrant.RecordStateFileEntry(new WarrantStateFileEntryInput(WarrantStateFileEntryKind.Entered, _today.AddDays(-200), ByText: "TCIC operator"),
             _clerk, _today);
@@ -222,9 +229,9 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
 
     private Added Add(
         AppDbContext db, Guid typeId, Guid subject, string number, DateOnly issued, DateOnly received, string? courtCase = null,
-        WarrantStateFileOwner owner = WarrantStateFileOwner.ThisAgency, DateOnly? expires = null)
+        WarrantStateFileOwner owner = WarrantStateFileOwner.ThisAgency, DateOnly? expires = null, Guid? agencyId = null)
     {
-        var warrant = new WarrantFactory().Create(Database.TenantId, Database.AgencyId, new WarrantDetails
+        var warrant = new WarrantFactory().Create(Database.TenantId, agencyId ?? Database.AgencyId, new WarrantDetails
         {
             TypeId = typeId,
             WarrantNumber = number,
@@ -268,6 +275,16 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
         public bool IsInRole(string roleName) => false;
         public bool HasPermission(string permission) => held.Contains(permission);
         public bool IsDemoUser => false;
+    }
+
+    private sealed class EveryModule : IAgencyModules
+    {
+        public bool IsSwitchedOn(Guid agencyId, string moduleKey) => true;
+        public bool IsEnabled(Guid agencyId, string moduleKey) => true;
+        public bool Allows(Guid agencyId, string permission) => true;
+        public bool Allows(Guid agencyId, Guid userId, string permission) => true;
+        public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey) => null;
+        public void Invalidate(Guid agencyId) { }
     }
 
     private sealed class Editor(Guid userId) : IModificationContext

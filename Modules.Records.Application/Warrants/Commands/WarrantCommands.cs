@@ -40,7 +40,8 @@ public sealed record UpdateWarrantCommand(
 
 /// <summary>
 /// Records the incident, citation and case the warrant came from (D14), under the lock. Each named record must be one the
-/// caller may read; a link to a type the caller cannot read is kept as it is (send null to keep it).
+/// caller may read; a link the caller cannot see (a type they may not read, or a record restricted from them or deleted)
+/// is kept as it is (send null, or its id, to keep it).
 /// </summary>
 [RequiresPermission(Permissions.WarrantWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Warrant, SubjectKey = nameof(WarrantId))]

@@ -27,12 +27,14 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 /// <remarks>
 /// <para>A warrant is its agency's only: another agency's warrant, a deleted one and a sealed one the caller may not read
-/// (D21) are a 404 on every route, writes included (a deleted one except on restore). With the module switched off its
+/// (D21) are a 404 on every route, writes included (a deleted one except on restore). Every route but the create finds the
+/// warrant as a reader does, so a role without <c>warrant.read</c> meets the same 404. With the module switched off its
 /// permissions are gone, so every route answers 403 (<c>module-switched-off</c>).</para>
 /// <para>No warrant, court or state file number travels in a URL: the list's number search is <c>POST /warrants/search</c>
 /// (#342), and the marker query is a POST so the page's name ids stay out of access logs.</para>
-/// <para>Instants (when a confirmation, attempt or service happened) are taken with their offset and kept in UTC; dates
-/// (issued, received, effective, validated) are calendar dates. The choices that change what an entry means (a closing's
+/// <para>Instants (when a confirmation, attempt or service happened) are <see cref="DateTimeOffset"/>s, kept in UTC: a
+/// client sends the offset or Z, since a time with neither is read in the server's zone, as every instant of the API is.
+/// Dates (issued, received, effective, validated) are calendar dates. The choices that change what an entry means (a closing's
 /// kind, a service's method, a confirmation's or validation's outcome, the warrant's level and extradition) are required in
 /// the body: one left out is a 400 rather than the enumeration's first value.</para>
 /// <para>The warrant's enumerations are strings (<see cref="AddJsonConverters"/>). The request bodies live here, not in
@@ -70,23 +72,26 @@ public static class WarrantApiEndpoints
         warrants.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<WarrantDto>()
             .WithSummary("One warrant, by its record number");
 
+        // One 201 schema: a second .Produces for the same status would replace it in the document.
         warrants.MapPost("/", CreateAsync).Produces<CreateWarrantResult>(StatusCodes.Status201Created)
-            .Produces<CreatedRecordResponse>(StatusCodes.Status201Created)
             .WithSummary("Enter a warrant (201 with its id, record number and advisories)")
             .WithDescription("Needs warrant.write and name.read. details.typeId is an item of the agency's WarrantType picklist offered for its "
                 + "state; details.subjectNameId a person in the jurisdiction's name index; cautionIds items of WarrantCaution; charges chosen "
                 + "from the charge list (chargeId) or written out (offenseText), one of them each. level and extradition are required. "
                 + "Advisories (a possible duplicate, a deceased subject) are things to check, never a refusal. A role that may enter "
-                + "warrants but not read them gets the record number only.");
-        warrants.MapPut("/{id:guid}", SaveAsync).Produces<WarrantDto>().Produces(StatusCodes.Status204NoContent)
+                + "warrants but not read them gets { recordNumber } only, with no id or advisories.");
+        warrants.MapPut("/{id:guid}", SaveAsync).Produces<WarrantDto>()
             .WithSummary("Correct the warrant's facts (requires the lock while someone else may hold it); 200 with the warrant and its advisories")
             .WithDescription("Replaces every field in details; a field left out is cleared. Once the warrant is closed only its notes and the "
                 + "paper's location change. A change to what an NCIC entry carries clears the second-party check. expectedVersion is the "
-                + "version you read; a save over a newer one is a 409 (concurrency). A role that may correct warrants but not read them gets a 204.");
+                + "version you read; a save over a newer one is a 409 (concurrency). Every route but the create finds the warrant as a "
+                + "reader does, so it needs warrant.read too.");
         warrants.MapPut("/{id:guid}/links", LinkRecordsAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Set the incident, citation and case the warrant came from (requires the lock while someone else may hold it)")
-            .WithDescription("Replaces the links; one left out is cleared, except a link to a kind of record your roles may not read, which "
-                + "is kept as it is. Each named record must be one of the agency's you may read; one that is not there is a 422.");
+            .WithDescription("Replaces the links: all three are required in the body (null for none), so a misspelt one is a 400 rather "
+                + "than a link cleared. A link you cannot see (a kind of record your roles may not read, or a record restricted from "
+                + "you or deleted, which the warrant shows as null) is kept as it is. Each record named anew must be one of the "
+                + "agency's you may read; one that is not there is a 422.");
         warrants.MapPost("/{id:guid}/seal", SealAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Seal the warrant, with the reason (requires the lock while someone else may hold it)")
             .WithDescription("Needs warrant.confidential and warrant.write. A sealed warrant's facts are seen only by holders of "
@@ -98,7 +103,7 @@ public static class WarrantApiEndpoints
             .WithSummary("Delete a warrant entered in error, with the reason (it can be restored)")
             .WithDescription("Needs warrant.delete. Only while nothing has been recorded on it; after that, close it as cancelled "
                 + "(POST .../status). Refused while another user is editing it.");
-        warrants.MapPost("/{id:guid}/restore", RestoreAsync).Produces<WarrantDto>().Produces(StatusCodes.Status204NoContent)
+        warrants.MapPost("/{id:guid}/restore", RestoreAsync).Produces<WarrantDto>()
             .WithSummary("Restore a deleted warrant; 200 with the warrant")
             .WithDescription("Needs warrant.delete. Refused while the subject's name record is deleted.");
 
@@ -116,13 +121,14 @@ public static class WarrantApiEndpoints
         warrants.MapPost("/{id:guid}/lock/take-over", TakeOverLockAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take over another user's live lock on the warrant, with the reason")
             .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you may correct warrants. "
-                + "expectedHolderUserId is the holder you were shown; someone else holding it by now is a 409.");
+                + "expectedHolderUserId is the holder you were shown; someone else holding it by now is a 409. On a sealed warrant the "
+                + "reason is not kept: the trail and the former holder's notice say only that it was withheld.");
 
         // The history. None of it waits on the edit lock (D26); each entry is withdrawn, with a reason, by its own route.
         warrants.MapPost("/{id:guid}/confirmations", RecordConfirmationAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Record a confirmation of the warrant before acting on it; 201 with the entry's id")
-            .WithDescription("Needs warrant.serve or warrant.recall. confirmedAt is an instant with its offset (or Z). A 400 names the "
-                + "field as Input.<field>.");
+            .WithDescription("Needs warrant.serve or warrant.recall. confirmedAt is an instant: send it with its offset or Z (a time with "
+                + "neither is read in the server's zone). A 400 names the field as Input.<field>.");
         warrants.MapPost("/{id:guid}/confirmations/{entryId:guid}/withdraw", (Guid id, Guid entryId, ReasonRequest request, ISender sender,
                 IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
                 WithdrawAsync(id, WarrantHistoryKind.Confirmation, entryId, request, sender, users, user, ct))
@@ -150,7 +156,7 @@ public static class WarrantApiEndpoints
             .WithSummary("Record that the warrant was served; 201 with the entry's id. The warrant is then Served")
             .WithDescription("Needs warrant.serve. method Arrested names arrestId: a finalized arrest of the agency, of the warrant's subject, "
                 + "that you may read (one that is not there or not readable is a 422; another person's is refused). servedAt is an "
-                + "instant with its offset (or Z); byUserId a user of the agency or byText a name, one of them; confirmationId the "
+                + "instant: send it with its offset or Z; byUserId a user of the agency or byText a name, one of them; confirmationId the "
                 + "confirmation relied on. Refused once the warrant is closed.");
         warrants.MapPost("/{id:guid}/service/{entryId:guid}/withdraw", (Guid id, Guid entryId, ReasonRequest request, ISender sender,
                 IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
@@ -424,7 +430,8 @@ public static class WarrantApiEndpoints
 
     /// <summary>
     /// Sends a write to the warrant: a lock refusal is the 409 naming the holder (<see cref="ApiRecordWrites.LockConflictAsync"/>),
-    /// an entry id in the route that is not on the warrant as that kind (<see cref="Warrant.EntryNotFoundCode"/>) is a 404, as
+    /// an entry id in the route that is not on the warrant as that kind (the domain's <see cref="Warrant.EntryNotFoundCode"/>) is
+    /// a 404 <c>not-found</c>, as
     /// a child the route names under its parent is, and a record the body names that is not there a 422
     /// (<see cref="ReferencedRecord"/>). Any other refusal is mapped by <see cref="ApiProblems"/>.
     /// </summary>
@@ -628,8 +635,14 @@ public sealed record UpdateWarrantRequest(WarrantDetailsRequest? Details, Guid? 
     public UpdateWarrantCommand ToCommand(Guid id) => new(id, Details?.ToDetails()!, ExpectedVersion);
 }
 
-/// <summary>The incident, citation and case the warrant came from: all three are replaced, and one left out is cleared.</summary>
-public sealed record LinkWarrantRecordsRequest(Guid? IncidentId, Guid? CitationId, Guid? CaseId);
+/// <summary>
+/// The incident, citation and case the warrant came from: all three are required (null for none), so a misspelt key is a
+/// 400 rather than a link cleared. A link the caller cannot see is kept whatever is sent for it.
+/// </summary>
+public sealed record LinkWarrantRecordsRequest(
+    [property: JsonRequired] Guid? IncidentId,
+    [property: JsonRequired] Guid? CitationId,
+    [property: JsonRequired] Guid? CaseId);
 
 /// <summary>A confirmation before service (D31). <paramref name="ConfirmedAt"/> is an instant with its offset.</summary>
 public sealed record WarrantConfirmationRequest(

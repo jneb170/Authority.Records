@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Warrants;
+using Modules.Records.Application.Warrants.Commands;
 using FluentValidation;
 using MediatR;
 using Microsoft.Data.Sqlite;
@@ -382,6 +384,49 @@ public sealed class LockTakeoverFlowTests : IDisposable
         Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Incident, Guid.NewGuid())));
     }
 
+    /// <summary>
+    /// 1.16 PR 4: a warrant's lock is taken over and audited like every other record's, by a supervisor from a records
+    /// clerk (an officer cannot hold it: only writers edit a warrant's facts), and the former holder is told. A sealed
+    /// warrant's lock is offered only to a reader of sealed warrants, and its takeover keeps no typed reason (D21).
+    /// </summary>
+    [Fact]
+    public async Task AWarrantsLock_IsTakenOverAndAudited_AndASealedOnesOnlyByAReaderOfSealedWarrants()
+    {
+        var id = await SeedAsync("warrant");
+        As(_officer, RoleNames.Records);
+        await Send(new AcquireWarrantLockCommand(id));
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Warrant, id)));
+
+        AsSupervisor();
+        Assert.True(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Warrant, id)));
+        await Send(new TakeOverWarrantLockCommand(id, Reason, ExpectedHolderUserId: _officer));
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var row = await db.AuditLogReadModels.SingleAsync(a => a.AggregateId == id && a.ActionType == "LockOverridden");
+            Assert.Equal(_supervisor, row.UserId);
+            Assert.Contains("taken over from Officer Riley", row.Message);
+            Assert.Equal(_supervisor, await db.Warrants.Where(w => w.Id == id).Select(w => w.LockedByUserId).SingleAsync());
+        }
+        As(_officer, RoleNames.Records);
+        var notice = await Send(new GetLockTakeoverNoticeQuery(id));
+        Assert.Equal(_supervisor, notice!.TakenByUserId);
+        Assert.Equal(Reason, notice.Reason);
+
+        var sealedId = await SeedAsync("sealed-warrant");
+        As(_officer, RoleNames.Records);
+        await Send(new AcquireWarrantLockCommand(sealedId));
+        AsSupervisor(); // reads warrants, not sealed ones: the warrant is not there for them
+        Assert.False(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Warrant, sealedId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new TakeOverWarrantLockCommand(sealedId, Reason)));
+
+        As(_supervisor, RoleNames.Supervisor, RoleNames.Records); // and now may read them
+        Assert.True(await Send(new CanTakeOverRecordLockQuery(LockableRecord.Warrant, sealedId)));
+        await Send(new TakeOverWarrantLockCommand(sealedId, Reason));
+        As(_officer, RoleNames.Records);
+        Assert.Equal(WarrantLockHandlers.SealedTakeoverReason, (await Send(new GetLockTakeoverNoticeQuery(sealedId)))!.Reason);
+    }
+
     private static LockableRecord Record(string type) => type switch
     {
         "arrest" => LockableRecord.Arrest,
@@ -518,6 +563,26 @@ public sealed class LockTakeoverFlowTests : IDisposable
                 }, new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, issued.AddDays(60)), issued.AddDays(2), _officer);
                 db.ProtectionOrders.Add(order);
                 id = order.Id;
+                break;
+            case "warrant" or "sealed-warrant":
+                var today = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+                var warrant = new WarrantFactory().Create(_jurisdictionId, _agencyId, new WarrantDetails
+                {
+                    TypeId = Guid.NewGuid(),
+                    WarrantNumber = "W-TAKEOVER-1",
+                    IssuingCourtName = "Sample County Court at Law No. 1",
+                    IssuedOn = today.AddDays(-3),
+                    ReceivedOn = today.AddDays(-2),
+                    SubjectNameId = Guid.NewGuid(),
+                    SubjectNameAsOnWarrant = "SAMPLE, PAT",
+                    Level = WarrantLevel.Misdemeanor,
+                    Charges = [new(null, "Theft")],
+                    Extradition = ExtraditionLimit.Full,
+                }, today, _supervisor);
+                if (type == "sealed-warrant")
+                    warrant.Seal("Sealed indictment", new UserModificationContext(_supervisor));
+                db.Warrants.Add(warrant);
+                id = warrant.Id;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(type), type, null);
