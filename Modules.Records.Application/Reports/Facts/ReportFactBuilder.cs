@@ -919,7 +919,10 @@ internal static class ReportableRecords
     public static bool IsReportable(Incident incident) =>
         !incident.IsDeleted && incident.Status is not (RecordStatus.Draft or RecordStatus.Voided);
 
-    /// <summary>An arrest past Draft that is not deleted.</summary>
+    /// <summary>
+    /// An arrest past Draft that is neither voided nor deleted: as an incident, a voided arrest counts nowhere (no command
+    /// voids one today; spec 1.21, Review, PR 3, item 18).
+    /// </summary>
     public static bool IsReportable(Arrest arrest) =>
         !arrest.IsDeleted && arrest.Status is not (RecordStatus.Draft or RecordStatus.Voided);
 

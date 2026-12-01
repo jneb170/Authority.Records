@@ -754,6 +754,42 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         Assert.DoesNotContain(theirs, seen);
     }
 
+    [Fact]
+    public async Task Every_fact_table_and_the_state_show_another_agency_nothing()
+    {
+        await AgencyWithEverythingAsync();
+        await RunWorkerAsync();
+
+        async Task<Dictionary<string, List<Guid>>> AgenciesSeenAsync()
+        {
+            await using var db = CreateDb();
+            return new()
+            {
+                ["incident"] = await db.IncidentFacts.Select(f => f.AgencyId).ToListAsync(),
+                ["offense"] = await db.OffenseFacts.Select(f => f.AgencyId).ToListAsync(),
+                ["victim"] = await db.VictimFacts.Select(f => f.AgencyId).ToListAsync(),
+                ["arrest"] = await db.ArrestFacts.Select(f => f.AgencyId).ToListAsync(),
+                ["arrest charge"] = await db.ArrestChargeFacts.Select(f => f.AgencyId).ToListAsync(),
+                ["citation"] = await db.CitationFacts.Select(f => f.AgencyId).ToListAsync(),
+                ["violation"] = await db.ViolationFacts.Select(f => f.AgencyId).ToListAsync(),
+                ["clearance"] = await db.ClearanceFacts.Select(f => f.AgencyId).ToListAsync(),
+                ["case"] = await db.CaseFacts.Select(f => f.AgencyId).ToListAsync(),
+                ["state"] = await db.ReportFactsStates.Select(s => s.AgencyId).ToListAsync(),
+            };
+        }
+
+        foreach (var (table, agencies) in await AgenciesSeenAsync())
+        {
+            Assert.True(agencies.Count > 0, $"The fixture wrote no {table} row.");
+            Assert.All(agencies, a => Assert.Equal(AgencyA, a));
+        }
+
+        ActAs(UserB, AgencyB);
+        foreach (var (table, agencies) in await AgenciesSeenAsync())
+            Assert.True(agencies.All(a => a == AgencyB), $"Agency B sees agency A's {table} rows.");
+        ActAs(UserA, AgencyA);
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Fixture
     // ---------------------------------------------------------------------------------------------

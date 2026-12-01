@@ -56,6 +56,27 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
     }
 
     [Fact]
+    public void Seeded_reports_were_opened_when_they_were_written_not_at_start_up()
+    {
+        // The reports' approved date (roadmap 1.21, D3) is the first opening: backdated with the reports (issue #99),
+        // so the demo's daily activity and blotter are spread over the dataset's weeks, not all on the seed day.
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var incidents = db.Incidents.IgnoreQueryFilters().AsNoTracking().ToList();
+
+        var opened = incidents.Where(i => i.Status is RecordStatus.Open or RecordStatus.Closed).ToList();
+        Assert.All(opened, i =>
+        {
+            Assert.NotNull(i.FirstOpenedAtUtc);
+            Assert.True(i.FirstOpenedAtUtc >= i.CreatedAt, $"Incident {i.RecordNumber} opened before it was written.");
+            Assert.True(i.ModifiedAt is null || i.FirstOpenedAtUtc <= i.ModifiedAt, $"Incident {i.RecordNumber} opened after its last edit.");
+        });
+        Assert.True(opened.Select(i => i.FirstOpenedAtUtc!.Value.Date).Distinct().Count() > 1,
+            "Every seeded report was opened on the same day.");
+        Assert.All(incidents.Where(i => i.Status == RecordStatus.Draft), i => Assert.Null(i.FirstOpenedAtUtc));
+    }
+
+    [Fact]
     public async Task Seeded_arrests_carry_their_nibrs_arrestee_fields()
     {
         using var scope = _host.Services.CreateScope();
