@@ -224,6 +224,15 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
         // An officer may run but not build: saving is refused.
         var save = await officer.PostAsync("/api/v1/reports/saved", new { name = "Mine", definition = Definition() });
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(save, HttpStatusCode.Forbidden)));
+
+        // A builder report's PDF and CSV are not built yet: the export refuses its reference rather than reading a
+        // missing standard key.
+        var export = await Problem.ReadAsync(await analyst.PostAsync("/api/v1/reports/export", new
+        {
+            report = new { definition = Definition() }, format = "Csv", parameters = ThisYear,
+        }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(export));
+        Assert.True(export.GetProperty("errors").TryGetProperty("Report", out _));
     }
 
     [Fact]

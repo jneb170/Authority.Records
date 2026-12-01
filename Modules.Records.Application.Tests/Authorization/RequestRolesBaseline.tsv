@@ -378,6 +378,7 @@ Modules.Records.Application.Release.Requests.LogReleaseRequestCommand	Admin,Reco
 Modules.Records.Application.Release.Requests.RecordReleaseRequestStepCommand	Admin,Records,Supervisor	release
 Modules.Records.Application.Release.Requests.ReopenReleaseRequestCommand	Admin,Records,Supervisor	release
 Modules.Records.Application.Release.Requests.UpdateReleaseRequestCommand	Admin,Records,Supervisor	release
+Modules.Records.Application.Reports.Outputs.ExportReportResultCommand	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetAnalyticsMapQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetAnalyticsSummaryQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetDailyActivityQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports

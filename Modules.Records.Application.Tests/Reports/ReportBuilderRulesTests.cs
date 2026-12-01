@@ -5,8 +5,10 @@ using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
+using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Running;
+using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using C = Modules.Records.Application.Reports.Builder.ReportFieldCatalog;
@@ -241,6 +243,20 @@ public sealed class ReportBuilderRulesTests
         Assert.False(validator.Validate(period with { Codes = ["120"] }).IsValid);
         Assert.False(validator.Validate(period with { OwningUnitIds = [Guid.NewGuid()] }).IsValid);
         Assert.False(validator.Validate(new ReportParameters()).IsValid);
+    }
+
+    [Fact]
+    public void A_builder_report_is_refused_by_the_export_until_its_files_are_built()
+    {
+        var validator = new ExportReportResultCommandValidator();
+        var period = new ReportParameters { Relative = ReportRelativePeriod.YearToDate };
+        Assert.DoesNotContain(validator.Validate(new ExportReportResultCommand(new ReportReference(StandardReports.Offenses), ReportFileFormat.Csv, period)).Errors,
+            e => e.PropertyName.StartsWith("Report", StringComparison.Ordinal));
+        foreach (var builder in new[] { new ReportReference(SavedReportId: Guid.NewGuid()), new ReportReference(Definition: Burglaries) })
+        {
+            var errors = validator.Validate(new ExportReportResultCommand(builder, ReportFileFormat.Pdf, period)).Errors;
+            Assert.Equal(["Report"], errors.Select(e => e.PropertyName).Distinct());
+        }
     }
 
     [Fact]

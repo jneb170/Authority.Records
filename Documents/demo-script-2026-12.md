@@ -1,16 +1,17 @@
 # Demo script for the showing
 
-About 15 minutes, as a demo visitor, in the React app at desktop width. Brief DS of
+About 15 minutes (the optional parts add a few), as a demo visitor, in the React app at desktop width. Brief DS of
 `Documents/demo-prep-2026-12.md`.
 
 **Basis.** Everything here was walked on a fresh local demo (`scripts/run-local-demo.sh --fresh`) built
-from `master` at `5a8549c1659923629bf658cdacb3159aa576b920` (PR #462, warrants screens), at desktop width as a demo
-visitor. It holds the warrants screens switched on for the demo (#449, #462), the case card on the incident page
+from `master` at `0e2a09cca667842fe480f3ef1091594e2ba19f7a` (PR #469, warrants where an officer meets the person), at
+desktop width as a demo visitor. It holds the warrants screens switched on for the demo (#449, #462), the warrant
+marker, section and arrest-form warning (#469), the case card on the incident page
 (#459), the command palette (#457), the licence scan on the new-name screen (#458) and "My recent work" keeping what
 you changed (#446). Reports are still switched off on the demo. The live site gets what is on `master` with the
 Nightly run at 09:07 UTC, which then resets the demo data, so the record numbers below are the seeded ones. Nothing
 was run on the live site (cloud sessions cannot reach it): run through the checklist the day before. Later PRs are
-not covered.
+not covered. The warrant lines on the classic name, arrest and citation pages (#469) were not walked.
 
 `#10000` is a record number; `26-004512` is an incident number. The visitor is a Supervisor at a
 fictional agency, "Demo Police Department".
@@ -51,7 +52,7 @@ Q&A cheat sheet (six likely questions):
    fills as you work, see step 4.4) and **Work waiting** (case counts, each a link).
    *Why:* home shows the signed-in person's own work, not an agency-wide feed.
 
-### 2. An incident (3 min)
+### 2. An incident (2.5 min)
 1. Incidents → **26-004512** (burglary of a business, `10000`). Show the offense, narrative, **Property** (a
    duffel bag, as evidence), **People** (the arrestee comes from the linked arrest) and the linked arrest.
 2. Press **Print report**: a PDF downloads with persons, the charge and statute (PC 30.02(c)(1)), a
@@ -64,18 +65,34 @@ Q&A cheat sheet (six likely questions):
 4. Open **26-004593** (`10013`, found property, waiting for review). Press **Approve**, then **Confirm
    approval** in the dialog. (A Supervisor may approve their own report: an agency setting, shown as
    "self-approved" on other records.)
-5. Optional: open **26-004571** (`10006`, approved) and press **Modify**. Changing an approved report
+5. Optional, if time allows: open **26-004571** (`10006`, approved) and press **Modify**. Changing an approved report
    asks for a reason. Press Cancel.
 
-### 3. Names (1.5 min)
+### 3. Names (3.5 min)
 1. Names → **Carter, Marcus James** (`10000`). Show the **Photos** card: two pictures, the primary one large,
-   each marked "DEMO - NOT A PHOTO". Others with photos: Reyes `10006`, Doyle `10008`, Simmons `10009`,
-   Foster `10010`.
-2. Show the **Protection orders** card: order #50003, terminated, with the line to confirm in TCIC or
-   NCIC before acting.
+   each marked "DEMO - NOT A PHOTO". Show the **Protection orders** card: order #50003, terminated, with the line
+   to confirm in TCIC or NCIC before acting.
    *Why:* one master index serves every record.
+2. Back on the **Names** list. Five rows carry an **ACTIVE WARRANT** marker beside the last name: Morales `10012`,
+   Foster `10010`, Simmons `10009`, Doyle `10008` and Nguyen `10002`; Kim `10011` reads **RESTRICTED WARRANT ON
+   FILE**. The marker is words, not only colour. Hollis (served), Reyes (recalled) and Carter (served) have none.
+   *Why:* an officer looking someone up sees the warrant before opening anything.
+3. Open **Doyle, Kevin Patrick** (`10008`). A red **Warrants** section sits above the rest of the profile:
+   **ACTIVE WARRANT**, "Caution: Armed and dangerous (CMC 00); Violent tendencies (CMC 05)", the line "Entry not yet
+   checked against the warrant. Per this agency's records: confirm before acting.", and the warrant (#60000, the
+   offense, the $75,000 surety bond, full extradition, issued 2026-10-22 by Demo County District Court, Division 1).
+   The warrant number links to the warrant. Below it, an in-effect protection order (#50000) on the same profile.
+   *Why:* the officer meets the warrant where they meet the person.
+4. Starting an arrest: Arrests → **New arrest**, type "Doyle" in the arrestee search and choose **Doyle, Kevin
+   Patrick**. **Warrants on the arrestee** appears under the arrestee with the same warrant and caution, and "An
+   active warrant on file for the arrestee." It says each warrant can be served with the arrest from the arrest's
+   page after the arrest is created. Do not create the arrest; leave with Cancel or the sidebar.
+   *Why:* the warning arrives before the arrest is written, not after.
+5. Optional, if time allows: the restricted notice. As a Supervisor, Kim (`10011`) shows only **RESTRICTED WARRANT
+   ON FILE**, "do not release; contact the warrants unit", with no warrant details. The same notice shows under
+   the arrestee in a new arrest for Kim. It shows the person is flagged without saying why.
 
-### 4. A citation (3 min)
+### 4. A citation (2.5 min)
 1. Citations → **New citation**. Type "Doyle" in Defendant, choose **Doyle, Kevin Patrick**, and press
    **Create the citation**.
 2. The citation (`10006` on a fresh demo) is **pending**, with a checklist of what it needs before it can
@@ -87,20 +104,20 @@ Q&A cheat sheet (six likely questions):
 4. Return to Home: **My recent work** lists the citation you created, under **My drafts**; records you change
    (for example, a name you edit and save) appear under **Recently created or changed**, marked "Changed".
 
-### 5. Reports and exports (2 min)
+### 5. Reports and exports (1.5 min)
 1. Arrests → **Carter, Marcus James** (`10000`) → **Print report** (an arrest report PDF).
 2. Incidents, Arrests, Citations, Names and Locations each have **Export to CSV**. Press it on Incidents: a
    CSV downloads (with a byte-order mark, so Excel opens it).
    *Why:* the agency's data leaves in a form it can use.
 
-### 6. NIBRS (2 min)
+### 6. NIBRS (1.5 min)
 1. **NIBRS work queue** in the sidebar: three rows. Incidents `10005` and `10000` are "changed since
    acceptance" (Resubmit); `10002` is "deletion needed".
 2. Click a row. It opens the incident's classic page at its **NIBRS reporting** section: the segments and
    the check, and **ORI (DE 1): TXDEMO000**. This is a classic page: say so, and use Back.
    *Why:* the agency learns which accepted reports are out of step with the state.
 
-### 7. Cases (2 min)
+### 7. Cases (1.5 min)
 1. Incidents → **26-004512** (`10000`) again and scroll to the **Case** card at the bottom: "Pending: prosecution",
    investigator Dana Whitfield · Property Crimes, "Task due ... · 2 open tasks", "3 of 10 solvability factors
    present". Press **Open case file**.
@@ -111,7 +128,7 @@ Q&A cheat sheet (six likely questions):
    decision", one log entry not yet disclosed to the prosecutor).
    *Why:* follow-up is managed on the case, not buried in the report.
 
-### 8. Warrants (2.5 min)
+### 8. Warrants (1.5 min)
 1. **Warrants** in the sidebar. The list shows the five active warrants (the Status filter, then **Search**,
    adds the others): `60000` W-25-03318 (Doyle, Kevin Patrick; badges ARMED AND DANGEROUS and VIOLENT TENDENCIES),
    `60001` CPF-26-01142 (Simmons, a capias pro fine), `60005` MTR-25-00222 (Morales, VALIDATION OVERDUE),
@@ -125,14 +142,14 @@ Q&A cheat sheet (six likely questions):
    on <today>, with the court", with the next validation due a year on.
    *Why:* the agency proves to the state that it checked its entries with the court. This is shared data on the
    live site: do it once after the reset.
-3. Back on the list, open `60000` (W-25-03318). Show the **Caution** panel, the charge (aggravated assault with a
-   deadly weapon, NCIC 1314), **Bond and extradition** ($75,000 surety bond, full extradition), and **State file** ("Entered ... W123456789, by TCIC operator,
-   dispatch"). The note under it says recording an entry here sends nothing to the state file or NCIC.
+3. Back on the list, open `60000` (W-25-03318), the warrant Doyle's profile showed in step 3. Show the **Caution**
+   panel, the charge (aggravated assault with a deadly weapon, NCIC 1314), **Bond and extradition** and **State file**
+   ("Entered ... W123456789, by TCIC operator, dispatch"). The note under it says recording an entry here sends
+   nothing to the state file or NCIC.
    *Why:* the page is honest about what it does and does not do.
-4. Validation of a form: **New warrant** (Alt N), then press **Enter the warrant** with nothing filled in. An error
-   summary reads "9 fields need attention" and each field names what is missing. Press Cancel; do not enter a
-   warrant in front of an audience, the form has about twenty fields.
-   *Why:* the server decides what a warrant needs, and says so by field.
+4. Skip, unless asked: **New warrant** (Alt N) then **Enter the warrant** with nothing filled in gives an error
+   summary, "9 fields need attention". Do not enter a warrant in front of an audience: the form has about twenty
+   fields.
 
 ### Quick tips (30 seconds)
 - **Ctrl+K** (Cmd+K on a Mac) opens the command palette ("Go to"), from any screen. Type part of a screen name
@@ -174,7 +191,7 @@ Q&A cheat sheet (six likely questions):
   Picklist items, Charges and Test data. Back returns you.
 - **Links labelled "classic view"** inside records: Relationships, Related records, Add citation, and on a name
   the aliases, identifiers and photo upload.
-- **Warrants**: the sealed warrant (`60004`) shows "Warrant not found" to a visitor if you type its number into the
+- **Warrants**: the sealed warrant (`60004`) is Kim's; his marker and profile say only "restricted" (step 3.5). It shows "Warrant not found" to a visitor if you type its number into the
   palette. Don't enter a new warrant live (about twenty fields). Validating `60005` (step 8.2) empties the
   worklist until the reset; if it is already empty, say it was done, and show the history on `60005`.
 - **Recording a NIBRS acceptance or deletion** removes a row from the queue until the nightly reset.

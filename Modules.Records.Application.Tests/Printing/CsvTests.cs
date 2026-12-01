@@ -42,6 +42,15 @@ public sealed class CsvTests
     }
 
     [Fact]
+    public void A_numeric_column_keeps_a_negative_figure_a_number_and_still_neutralises_anything_else()
+    {
+        // A report's percent change is often negative (roadmap 1.21, D32): it must stay a number an analyst can pivot.
+        var text = Body(Csv.Write(["Label", "Change"], [["-5", "-20.0"], ["x", "-1+2"], ["y", "=SUM(A1)"], ["z", "n/a"]],
+            numericColumns: new HashSet<int> { 1 }));
+        Assert.Equal("Label,Change\r\n'-5,-20.0\r\nx,'-1+2\r\ny,'=SUM(A1)\r\nz,n/a\r\n", text);
+    }
+
+    [Fact]
     public void Notes_follow_the_rows_in_the_first_column()
     {
         var text = Body(Csv.Write(["A", "B"], [["1", "2"]], ["2 rows withheld, for review"]));

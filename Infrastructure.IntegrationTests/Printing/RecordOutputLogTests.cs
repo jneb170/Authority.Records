@@ -148,6 +148,29 @@ public sealed class RecordOutputLogTests : IDisposable
     }
 
     [Fact]
+    public async Task A_reports_files_are_audited_as_figures_or_as_the_days_records()
+    {
+        // Roadmap 1.21, D32: a report's result is figures and names no record; the daily activity report is records.
+        await using (var db = CreateContext())
+        {
+            var log = Log(db);
+            log.AddExport(await log.ReserveAsync(CancellationToken.None), RecordOutputs.ReportResult, RecordOutputs.Pdf,
+                "Offenses by period and area v1; 2026-03-01 to 2026-04-30", 4, 0);
+            log.AddExport(await log.ReserveAsync(CancellationToken.None), RecordOutputs.DailyActivity, RecordOutputs.Csv,
+                "Daily activity v1; 2026-03-10", 12, 1);
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = CreateContext();
+        var audit = await read.AuditLogReadModels.IgnoreQueryFilters().Where(a => a.RecordType == "Export").ToListAsync();
+        Assert.Contains(audit, a => a.Message.Contains(
+            "Report result exported (PDF, 4 rows of figures, naming no record; Offenses by period and area v1; 2026-03-01 to 2026-04-30).",
+            StringComparison.Ordinal));
+        Assert.Contains(audit, a => a.Message.Contains(
+            "Daily activity report exported (CSV, 12 rows, 1 juvenile row withheld; Daily activity v1; 2026-03-10).", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task The_migration_grants_records_print_only_to_edited_roles_that_read_records()
     {
         AgencyRole Edited(string role, params string[] permissions)
