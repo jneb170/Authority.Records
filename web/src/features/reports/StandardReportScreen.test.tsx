@@ -261,6 +261,31 @@ it('runs again, without a new URL, when Run is pressed with the filters as they 
   expect(navigate).not.toHaveBeenCalled();
 });
 
+it('keeps the filter form, and the focus, after its own Run; a change from outside it shows the new filters', async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = (search: ReportSearch) => (
+    <QueryClientProvider client={client}>
+      <StandardReportScreen reportKey="clearance" search={search} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view({ period: 'Last28Days' }));
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  await user.type(screen.getByRole('textbox', { name: /Codes/ }), '13a');
+  const run = screen.getByRole('button', { name: 'Run report' });
+  await user.click(run);
+  const sent = navigate.mock.calls[0]?.[0].search;
+  expect(sent).toMatchObject({ period: 'Last28Days', codes: ['13A'] });
+  // The router answers with the URL the form asked for: the form is the same one, and the Run button keeps the focus.
+  rerender(view(sent ?? {}));
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  expect(screen.getByRole('button', { name: 'Run report' })).toBe(run);
+  expect(run).toHaveFocus();
+  // Back to the first URL: the form shows its filters, not what was typed since.
+  rerender(view({ period: 'Last28Days' }));
+  await vi.waitFor(() => expect(screen.getByRole('textbox', { name: /Codes/ })).toHaveValue(''));
+});
+
 it('asks for both chosen dates before running', async () => {
   const user = userEvent.setup();
   mount();

@@ -37,6 +37,7 @@ export function BarChart({ title, subtitle, items }: BarChartProps) {
           const body = (
             <>
               <span className={styles.barLabel}>{item.label}</span>
+              {/* A space between label and figure in the link's name; a grid lays no box for it. */}{' '}
               <span className={styles.barTrack}>
                 {/* The bar's length is the one computed value (frontend-conventions: no inline style but a computed value). */}
                 <span className={styles.barSpace}>

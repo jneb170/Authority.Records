@@ -52,9 +52,13 @@ export function StandardReportScreen({ reportKey, search }: { reportKey: string;
   // link has no period; Run writes the year to date) are the same run.
   const runKey = JSON.stringify(parameters);
   const submitted = useRef<string | null>(null);
-  const [formKey, setFormKey] = useState(runKey);
+  // A counter, not the URL's key: Back to the URL the form started on must remount it too.
+  const [formKey, setFormKey] = useState(0);
+  const seen = useRef(runKey);
   useEffect(() => {
-    if (runKey !== submitted.current) setFormKey(runKey);
+    if (runKey === seen.current) return;
+    seen.current = runKey;
+    if (runKey !== submitted.current) setFormKey((k) => k + 1);
     submitted.current = null;
   }, [runKey]);
 
