@@ -17069,7 +17069,58 @@
         "enum": [
           "Occurred",
           "Entered",
-          "Approved"
+          "Approved",
+          null
+        ]
+      },
+      "ReportExportRequest": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/ReportFileFormat"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parameters": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportParameters"
+              }
+            ]
+          },
+          "report": {
+            "$ref": "#/components/schemas/ReportReference"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "report",
+          "format"
+        ],
+        "type": "object"
+      },
+      "ReportFileFormat": {
+        "enum": [
+          "Csv",
+          "Pdf"
         ]
       },
       "ReportHeading": {
@@ -17363,7 +17414,8 @@
           "TwentyEightDays",
           "Quarter",
           "Year",
-          "FiscalYear"
+          "FiscalYear",
+          null
         ]
       },
       "ReportPersonDto": {
@@ -35784,6 +35836,42 @@
         "summary": "The daily activity report: a day's or a shift's incidents approved, arrests, citations and cases",
         "tags": [
           "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/export": {
+      "post": {
+        "description": "`report` names the report (`standardKey`: a standard report's key, or `daily-activity`); `format` is Csv or Pdf. A standard report takes `parameters`, as its run does; the daily activity report takes `date` (an agency-local date) or `from` and `to` (a window of up to 24 hours, as wall-clock times in the agency's zone, 2026-11-30T22:00), else yesterday. Needs reports.run and the report's reads, and records.print for a PDF or records.export for a CSV (403 report-needs-permission). The report runs again for you, so the file counts and lists only what you may open. A standard report's file is figures only and names no record. The daily activity CSV withholds every row of a juvenile's record (a record restricted as juvenile, a case whose incident is, or an arrest or citation of a person under the agency's adult criminal age at the time), whatever you may open, and counts them; its PDF marks them JUVENILE. A file over the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. Every PDF page carries the output number it is logged under and the agency's marking, and the PDF ends with how the report counts; the CSV ends with all three. 503 report-facts-building and 422 report-too-large as the run.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              },
+              "text/csv; charset=utf-8": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print or export a report: a standard report's figures, or the daily activity report (PDF or CSV)",
+        "tags": [
+          "Prints and exports"
         ]
       }
     },

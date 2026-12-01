@@ -116,6 +116,20 @@ public sealed class RecordOutputTests
             RecordOutputs.Csv, "", -1, 0, User, At));
     }
 
+    [Theory]
+    [InlineData(RecordOutputs.ReportResult, RecordOutputs.Pdf, "Report result")]
+    [InlineData(RecordOutputs.DailyActivity, RecordOutputs.Csv, "Daily activity report")]
+    public void A_reports_file_is_an_export_with_a_name_of_its_own(string outputType, string format, string label)
+    {
+        // Roadmap 1.21, D32: a report's result and the daily activity report are exports in 1.7's vocabulary.
+        var output = RecordOutput.Export(Jurisdiction, Agency, 2026, 3, outputType, format, "Daily activity v1; 2026-03-10", 12, 1, User, At);
+
+        Assert.Equal((RecordOutputs.Export, outputType, format, 12, 1), (output.Kind, output.OutputType, output.Format, output.RowCount, output.WithheldCount));
+        Assert.Null(output.SubjectId);
+        Assert.Equal(label, RecordOutputs.Label(outputType));
+        Assert.Throws<ArgumentException>(() => RecordOutput.Print(Jurisdiction, Agency, 2026, 4, outputType, format, "Incident", Guid.NewGuid(), 1, [], null, User, At));
+    }
+
     [Fact]
     public void An_output_belongs_to_an_agency_and_is_numbered_from_one()
     {

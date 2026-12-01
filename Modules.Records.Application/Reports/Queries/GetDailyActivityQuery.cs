@@ -74,7 +74,8 @@ public sealed record DailyIncidentRow(
 /// <summary>An arrest made in the window, under its most serious charge (D8).</summary>
 /// <param name="ArrestedAtUtc">When the arrest was made; null when no time was entered (its date is <c>ArrestDate</c>).</param>
 /// <param name="Arrestee">The person as the arrest list shows them: the name index's name for a reader of names, else the arrest's own record of the person.</param>
-/// <param name="Juvenile">The arrest carries the juvenile restriction (1.7 marks it <c>JUVENILE</c> on a print).</param>
+/// <param name="Juvenile">The arrest carries the juvenile restriction. The report's files go further (D12, D15): its CSV withholds, and
+/// its PDF marks <c>JUVENILE</c>, an arrest of a person under the adult age by 1.7's test as well (<c>DailyActivityJuveniles</c>).</param>
 public sealed record DailyArrestRow(
     Guid ArrestId, long RecordNumber, string Number, DateOnly ArrestDate, DateTime? ArrestedAtUtc, string? Arrestee,
     string? MostSeriousCharge, string Status, bool Juvenile);

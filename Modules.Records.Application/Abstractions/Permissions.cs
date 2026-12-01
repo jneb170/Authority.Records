@@ -114,10 +114,14 @@ public static class Permissions
     public const string RecordsDelete = "records.delete";
     /// <summary>
     /// Print a record (incident, arrest or case report) or open the name print: a dissemination of criminal justice
-    /// information, recorded in the output log (1.7). The record's own read permission is needed as well.
+    /// information, recorded in the output log (1.7). The record's own read permission is needed as well. A report's PDF
+    /// (roadmap 1.21, D32) needs it too, beside <see cref="ReportsRun"/>.
     /// </summary>
     public const string RecordsPrint = "records.print";
-    /// <summary>Export a records list to a file (1.7), recorded in the output log. The list's read permission is needed as well.</summary>
+    /// <summary>
+    /// Export a records list to a file (1.7), recorded in the output log. The list's read permission is needed as well. A
+    /// report's CSV (roadmap 1.21, D32) needs it too, beside <see cref="ReportsRun"/>.
+    /// </summary>
     public const string RecordsExport = "records.export";
     /// <summary>
     /// Record or withdraw a victim's pseudonym on an incident (roadmap 1.19; Texas: Code of Criminal Procedure ch. 58).

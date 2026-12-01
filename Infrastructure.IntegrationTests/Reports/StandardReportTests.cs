@@ -27,7 +27,7 @@ namespace Infrastructure.IntegrationTests.Reports;
 /// hand: the records are real (visibility is the lists' own rule, D10), and their fact rows are written here so each
 /// figure is known. Every figure is checked with its drill-down, which lists exactly the rows it counted (D19).
 /// </summary>
-public sealed class StandardReportTests : MasterIndexHarness
+public sealed partial class StandardReportTests : MasterIndexHarness
 {
     private static readonly IReadOnlySet<string> Officer = RolePermissions.For(RoleNames.Officer);
     private static readonly IReadOnlySet<string> Supervisor = RolePermissions.For(RoleNames.Supervisor);

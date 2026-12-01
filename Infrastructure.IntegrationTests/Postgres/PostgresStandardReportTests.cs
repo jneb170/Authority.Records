@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
+using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Standard;
@@ -100,6 +101,31 @@ public sealed class PostgresStandardReportTests : IDisposable
             var window = await new GetDailyActivityHandler(app, Tenant, Reader, new AllModules(), Users)
                 .Handle(new GetDailyActivityQuery(null, today.ToDateTime(TimeOnly.MinValue), today.ToDateTime(new TimeOnly(23, 0))), default);
             Assert.NotNull(window.Drafts);
+
+            // An export's juvenile test (1.21 PR 5, D12): the restrictions, the case facts and the arrest's dates, read to
+            // decide, translate on the real server. Nobody here has a known date of birth or a restriction.
+            var zone = AgencyTimeZone.FromConfigValue(null);
+            Assert.False((await DailyActivityJuveniles.DecideAsync(app, Database.AgencyId, daily, zone, 17, default)).Any);
+            var arrestDay = await app.ArrestFacts.Select(f => f.ArrestDate).SingleAsync();
+            var arrests = await new GetDailyActivityHandler(app, Tenant, Reader, new AllModules(), Users)
+                .Handle(new GetDailyActivityQuery(arrestDay), default);
+            var arrest = Assert.Single(arrests.Arrests!);
+            var decided = await DailyActivityJuveniles.DecideAsync(app, Database.AgencyId, arrests, zone, 17, default);
+            Assert.False(decided.Arrest(arrest.ArrestId));
+
+            // The citation and case reads too (a citation's own copy of the person, a case's incident through its facts):
+            // records this agency does not hold fail closed, so both are withheld.
+            var unknownCitation = Guid.NewGuid();
+            var unknownCase = Guid.NewGuid();
+            var others = arrests with
+            {
+                Arrests = [],
+                Citations = [new DailyCitationRow(unknownCitation, 1, "CT-1", arrestDay, null, "Speeding")],
+                Cases = [new DailyCaseRow(unknownCase, 1, "26-1", "Opened", arrestDay, "Open", null)],
+            };
+            var failedClosed = await DailyActivityJuveniles.DecideAsync(app, Database.AgencyId, others, zone, 17, default);
+            Assert.True(failedClosed.Citation(unknownCitation));
+            Assert.True(failedClosed.Case(unknownCase));
         }
         foreach (var period in Enum.GetValues<ReportRelativePeriod>())
         {

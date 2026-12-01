@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -183,6 +185,102 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
+    public async Task A_report_prints_and_exports_through_the_output_log_and_each_file_is_audited_as_an_export()
+    {
+        var agency = await NewAgencyAsync();
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(account);
+        var incident = await CreateCompleteIncidentAsync(supervisor);
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{incident}/open"));
+        await host.BuildReportFactsAsync();
+
+        // A standard report's figures as a PDF (1.21, D32): a file, logged as figures (its output row, written with the
+        // file, says it was prepared; the access row confirms it was handed over), the access row naming no record.
+        var pdf = await supervisor.PostAsync("/api/v1/reports/export", new
+        {
+            report = new { standardKey = "offenses-by-period-and-area" },
+            format = "pdf",
+            parameters = new { relative = "YearToDate", comparison = "Both" },
+        });
+        var bytes = await FileAsync(pdf, "application/pdf");
+        Assert.Equal("%PDF", Encoding.ASCII.GetString(bytes, 0, 4));
+        Assert.StartsWith("offenses-by-period-and-area-P-", pdf.Content.Headers.ContentDisposition?.FileNameStar ?? pdf.Content.Headers.ContentDisposition?.FileName);
+        var rows = await host.AuditRowsForAsync(account.UserId);
+        var printed = Assert.Single(rows, r => r.RequestName == "ExportReportResultCommand");
+        Assert.Equal((AuditOutcomes.Succeeded, AuditKind.Export.ToString()), (printed.Outcome, printed.Category));
+        Assert.Empty(await NamedAsync(printed));
+        Assert.Contains(rows, r => r.Message.StartsWith("Report result export prepared (PDF, ", StringComparison.Ordinal)
+            && r.Message.Contains("of figures, naming no record; Offenses by period and area v1;", StringComparison.Ordinal));
+
+        // The daily activity report for a shift as a CSV: the incident opened just now is on it, and its access row names it.
+        var zone = AgencyTimeZone.FromConfigValue(null);
+        var now = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone);
+        var from = now.AddHours(-23);
+        var csv = await supervisor.PostAsync("/api/v1/reports/export", new
+        {
+            report = new { standardKey = "daily-activity" },
+            format = "csv",
+            from = from.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture),
+            to = from.AddHours(24).ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture),
+        });
+        var text = Encoding.UTF8.GetString(await FileAsync(csv, "text/csv"));
+        Assert.Contains("\r\nIncident,", text);
+        Assert.Contains("Counts include only the records you may open.", text);
+        var exported = (await host.AuditRowsForAsync(account.UserId))
+            .Where(r => r.RequestName == "ExportReportResultCommand").OrderBy(r => r.OccurredOnUtc).Last();
+        Assert.Contains((await NamedAsync(exported)), s => s.Type == "Incident" && s.Id == incident);
+    }
+
+    [Fact]
+    public async Task A_report_file_is_refused_without_its_permission_its_token_or_a_window_on_the_agencys_clock()
+    {
+        var agency = await NewAgencyAsync();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        await host.BuildReportFactsAsync();
+        var figures = new
+        {
+            report = new { standardKey = "offenses-by-period-and-area" },
+            format = "Csv",
+            parameters = new { relative = "YearToDate" },
+        };
+
+        // An officer prints but does not export records in bulk: the CSV names the permission it needs.
+        var refused = await Problem.ReadAsync(await officer.PostAsync("/api/v1/reports/export", figures), HttpStatusCode.Forbidden);
+        Assert.Equal("report-needs-permission", Problem.Code(refused));
+        Assert.Equal(Permissions.RecordsExport, refused.GetProperty("permission").GetString());
+
+        var withoutToken = await supervisor.SendAsync(HttpMethod.Post, "/api/v1/reports/export", figures, withToken: false);
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(withoutToken, HttpStatusCode.BadRequest)));
+
+        // Every refusal of a window names the body's own field, whichever check refuses it.
+        async Task<string[]> RefusedFieldsAsync(object body)
+        {
+            var problem = await Problem.ReadAsync(await supervisor.PostAsync("/api/v1/reports/export", body), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            return problem.GetProperty("errors").EnumerateObject().Select(e => e.Name).ToArray();
+        }
+        var daily = new { standardKey = "daily-activity" };
+        Assert.Equal(["From"], await RefusedFieldsAsync(new { report = daily, format = "pdf", from = "2026-11-30T22:00Z", to = "2026-12-01T06:00" }));
+        Assert.Equal(["To"], await RefusedFieldsAsync(new { report = daily, format = "pdf", from = "2026-11-30T06:00", to = "2026-12-01T07:00" }));
+        Assert.Equal(["Date"], await RefusedFieldsAsync(new { report = daily, format = "pdf", date = "2026-11-30", from = "2026-11-30T06:00", to = "2026-11-30T07:00" }));
+        Assert.Equal(["Parameters"], await RefusedFieldsAsync(new { report = daily, format = "pdf", date = "2026-11-30", parameters = new { relative = "YearToDate" } }));
+        Assert.Equal(["Date"], await RefusedFieldsAsync(new { report = figures.report, format = "pdf", parameters = figures.parameters, date = "2026-11-30" }));
+        // A format left out is refused, never taken for a CSV.
+        var noFormat = await supervisor.PostAsync("/api/v1/reports/export", new { report = figures.report, parameters = figures.parameters });
+        Assert.Equal(HttpStatusCode.BadRequest, noFormat.StatusCode);
+    }
+
+    private static async Task<byte[]> FileAsync(HttpResponseMessage response, string mediaType)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        Assert.Equal(mediaType, response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Contains("no-store", response.Headers.CacheControl?.ToString() ?? "");
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
+    [Fact]
     public async Task The_routes_are_in_the_openapi_document()
     {
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, await NewAgencyAsync()));
@@ -192,6 +290,7 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
                  {
                      "/api/v1/reports/catalog", "/api/v1/reports/standard/{key}/run", "/api/v1/reports/cell-rows",
                      "/api/v1/reports/daily-activity", "/api/v1/analytics/summary", "/api/v1/analytics/map",
+                     "/api/v1/reports/export",
                  })
             Assert.True(paths.TryGetProperty(path, out _), path);
 
