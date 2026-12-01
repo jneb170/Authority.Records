@@ -300,3 +300,41 @@ test('leaving a new name with something typed asks first', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('textbox', { name: /Last name/ })).toHaveValue('Unsaved');
 });
+
+// An invented Texas licence (no real person), as a wedge scanner types it; the same card the API tests use.
+const lf = '\n';
+const card = (number: string) =>
+  `@${lf}\u001e\rANSI 636015100001DL00310240DLDAQ${number}${lf}DCSSAMPLE${lf}DACJOHN${lf}DADQUINCY${lf}` +
+  `DBB01311990${lf}DBA04152030${lf}DBD04152022${lf}DBC1${lf}DAYBRO${lf}DAZBLK${lf}DAU070 IN${lf}` +
+  `DAG123 MAIN ST${lf}DAIAUSTIN${lf}DAJTX${lf}DAK787011234  ${lf}DCGUSA${lf}DDEN${lf}DDFN${lf}DDGN\r`;
+
+test('scanning a licence fills the new-name form, says why an unreadable card failed, and the name is created', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/names/new');
+  await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
+  const box = page.getByRole('textbox', { name: /Scanned barcode/ });
+
+  // An unreadable card: the server's reason, and nothing filled.
+  await box.fill('not a barcode');
+  await page.getByRole('button', { name: 'Read scan' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: /barcode|licen[cs]e|card|read/i })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /Last name/ })).toHaveValue('');
+
+  await box.fill(card(String(Math.floor(10_000_000 + Math.random() * 89_999_999))));
+  await page.getByRole('button', { name: 'Read scan' }).click();
+  await expect(page.getByTestId('licence-scan-review')).toBeVisible();
+  await expect(box).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: /Last name/ })).toHaveValue('Sample');
+  await expect(page.getByRole('textbox', { name: 'First name' })).toHaveValue('John');
+  await expect(page.getByLabel(/Date of birth/)).toHaveValue('1990-01-31');
+
+  // A last name of the test's own, so no other test's name is touched.
+  const unique = `Zyl${Date.now().toString(36)}`;
+  await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
+  await page.getByRole('button', { name: /Create name/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, John`) })).toBeVisible();
+  noErrors();
+});
