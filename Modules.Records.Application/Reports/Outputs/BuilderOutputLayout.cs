@@ -122,16 +122,33 @@ internal static class BuilderOutputLayout
     /// The export's filter in words for the output log (D32; 1.7): the report, its period, the source, the dimensions, the
     /// measures or columns, the date, the filters and the sort, by their catalog keys so it says precisely what ran. A
     /// saved report is named by its name and version. A filter on identifiers (units, users, charges, courts, code groups,
-    /// officers) says how many it names, never which; when listing the other filters' values would pass the log's column,
-    /// they are counted too, so the description is never cut.
+    /// officers) says how many it names, never which. When listing every filter's values would pass the log's column, they
+    /// are counted; when that still passes it, the columns, measures and filters are counted too. Only a description longer
+    /// still (a long name with two dimensions, a sort and both comparisons) is cut by the log, marked with an ellipsis.
     /// </summary>
     public static string Describe(BuilderPlan plan, DateOnly from, DateOnly to, ReportComparison comparison)
     {
-        var listed = Describe(plan, from, to, comparison, countValues: false);
-        return listed.Length <= RecordOutputs.FilterDescriptionMaxLength ? listed : Describe(plan, from, to, comparison, countValues: true);
+        var text = "";
+        foreach (var detail in new[] { Detail.Listed, Detail.ValuesCounted, Detail.Counted })
+        {
+            text = Describe(plan, from, to, comparison, detail);
+            if (text.Length <= RecordOutputs.FilterDescriptionMaxLength)
+                break;
+        }
+        return text;
     }
 
-    private static string Describe(BuilderPlan plan, DateOnly from, DateOnly to, ReportComparison comparison, bool countValues)
+    /// <summary>How much of a definition the log's filter in words lists, from the most to the least.</summary>
+    private enum Detail
+    {
+        Listed,
+        ValuesCounted,
+        Counted,
+    }
+
+    private static string Counted(int n, string one, string many) => $"{n.ToString(Invariant)} {(n == 1 ? one : many)}";
+
+    private static string Describe(BuilderPlan plan, DateOnly from, DateOnly to, ReportComparison comparison, Detail detail)
     {
         var definition = plan.Definition;
         var parts = new List<string>
@@ -144,7 +161,9 @@ internal static class BuilderOutputLayout
         };
         if (definition.Output == ReportOutput.Rows)
         {
-            parts.Add($"list of {string.Join(",", definition.RowFields)}");
+            parts.Add(detail == Detail.Counted
+                ? $"list of {Counted(definition.RowFields.Count, "column", "columns")}"
+                : $"list of {string.Join(",", definition.RowFields)}");
         }
         else
         {
@@ -154,15 +173,22 @@ internal static class BuilderOutputLayout
                 parts.Add(columns == SavedReports.PeriodDimension
                     ? $"columns period {ReportOutputLayout.GroupingLabel(definition.Grouping ?? ReportPeriodGrouping.Month)}"
                     : $"columns {columns}");
-            parts.Add($"measures {string.Join(",", definition.Measures)}");
+            parts.Add(detail == Detail.Counted
+                ? Counted(definition.Measures.Count, "measure", "measures")
+                : $"measures {string.Join(",", definition.Measures)}");
         }
         parts.Add($"dated by {plan.DateField.Key}");
-        foreach (var filter in definition.Filters)
+        if (detail == Detail.Counted && definition.Filters.Count > 0)
+            parts.Add(Counted(definition.Filters.Count, "filter", "filters"));
+        else
         {
-            var values = filter.Values ?? [];
-            parts.Add(countValues || IdentifierFields.Contains(filter.Field) || values.Any(v => Guid.TryParse(v, out _))
-                ? $"{filter.Field} {values.Count.ToString(Invariant)} {(values.Count == 1 ? "value" : "values")}"
-                : $"{filter.Field} {string.Join(",", values.Select(v => v.Trim()))}");
+            foreach (var filter in definition.Filters)
+            {
+                var values = filter.Values ?? [];
+                parts.Add(detail != Detail.Listed || IdentifierFields.Contains(filter.Field) || values.Any(v => Guid.TryParse(v, out _))
+                    ? $"{filter.Field} {Counted(values.Count, "value", "values")}"
+                    : $"{filter.Field} {string.Join(",", values.Select(v => v.Trim()))}");
+            }
         }
         if (definition.SortBy is { } sortBy)
             parts.Add($"sorted by {sortBy}{(definition.SortDescending ? " desc" : "")}");

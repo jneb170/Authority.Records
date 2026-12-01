@@ -308,6 +308,118 @@ public sealed partial class ReportBuilderTests
     }
 
     [Fact]
+    public async Task A_list_of_citations_or_violations_withholds_a_juveniles_by_date_of_birth_and_a_restricted_one()
+    {
+        var f = await FixtureAsync();
+        var child = await CreateNameAsync("CITED", "CHILD", DateTime.UtcNow.Date.AddYears(-14));
+        var adult = await CreateNameAsync("CITED", "ADULT", new DateTime(1980, 1, 1));
+        var childs = await IssuedCitationAsync(child, "CT-J", f.I1);
+        var restricted = await IssuedCitationAsync(adult, "CT-R", f.I1);
+        var adults = await IssuedCitationAsync(adult, "CT-A", f.I1);
+        await using (var db = CreateDb())
+        {
+            Guid[] ours = [childs, restricted, adults];
+            // The child's citation was restricted by 1.3 when it was issued; lifted here, only the date of birth withholds it.
+            await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => ours.Contains(r.RecordId)).ExecuteDeleteAsync();
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(restricted, JurisdictionId, AgencyA, RestrictableRecordTypes.Citation, RecordRestrictions.Juvenile, DateTime.UtcNow));
+            await db.CitationFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
+            await db.ViolationFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
+            var numbers = await db.Citations.Where(c => ours.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.RecordNumber);
+            var march20 = new DateOnly(2026, 3, 20);
+            foreach (var id in ours)
+            {
+                db.CitationFacts.Add(CitationRow<CitationFact>(id, numbers[id], march20));
+                db.ViolationFacts.Add(CitationRow<ViolationFact>(id, numbers[id], march20) with { ChargeId = Guid.NewGuid(), Level = "MC" });
+            }
+            await db.SaveChangesAsync();
+        }
+        ActWith(Supervisor);
+        foreach (var source in new[] { C.Citations, C.Violations })
+        {
+            var list = new ReportDefinition { Source = source, Output = ReportOutput.Rows, RowFields = [C.Court] };
+            Assert.Equal(3, (await Send(new GetReportRowsQuery(new ReportReference(Definition: list), Spring))).TotalCount);
+
+            var csv = await Send(ExportOf(list, ReportFileFormat.Csv, Spring));
+            Assert.Equal((1, 2), (csv.RowCount, csv.WithheldCount));
+            Assert.Equal([adults], csv.Records.Select(r => r.RecordId));
+            var pdf = await Send(ExportOf(list, ReportFileFormat.Pdf, Spring));
+            Assert.Equal((1, 2), (pdf.RowCount, pdf.WithheldCount));
+            Assert.Equal("Citation", pdf.Document!.Tables.Single().Headers[0]);
+        }
+    }
+
+    [Fact]
+    public async Task The_juvenile_tests_withhold_a_row_whose_record_or_victim_they_cannot_read()
+    {
+        // A protective check fails closed (D12): a row whose record cannot be read to decide is withheld. The facts could
+        // name such a record only between a change and the worker's next pass (a victim removed from the incident).
+        var f = await FixtureAsync();
+        ActWith(Supervisor);
+        var zone = AgencyTimeZone.FromConfigValue(null);
+        var day = new DateOnly(2026, 3, 15);
+        await using (var db = CreateDb())
+        {
+            var unknownArrest = Guid.NewGuid();
+            var unknownCitation = Guid.NewGuid();
+            var removedVictim = Guid.NewGuid();
+            Assert.Equal([unknownArrest], await ExportJuveniles.ArrestsAsync(db, [(unknownArrest, day)], new HashSet<Guid>(), zone, 17, default));
+            Assert.Equal([unknownCitation], await ExportJuveniles.CitationsAsync(db, [(unknownCitation, day)], new HashSet<Guid>(), 17, default));
+            Assert.Equal([removedVictim], await ExportJuveniles.ChildVictimsAsync(db, [(removedVictim, f.I1, day)], zone, 18, default));
+        }
+
+        // Through a file: a victim row of an incident whose victim segment is gone is withheld and counted.
+        var number = await IncidentNumberAsync(f.I1);
+        await using (var db = CreateDb())
+        {
+            await db.VictimFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
+            db.VictimFacts.Add(new VictimFact
+            {
+                IncidentId = f.I1, JurisdictionId = JurisdictionId, AgencyId = AgencyA, RecordNumber = number, Status = nameof(RecordStatus.Open),
+                OccurredDate = day, OccurredYear = 2026, OccurredMonth = 3, OccurredDay = day.DayNumber, OccurredHour = 12,
+                EnteredDate = day, EnteredYear = 2026, EnteredMonth = 3, EnteredDay = day.DayNumber,
+                ApprovedDate = day, ApprovedYear = 2026, ApprovedMonth = 3, ApprovedDay = day.DayNumber,
+                VictimId = Guid.NewGuid(), OffenseCode = "120", FbiCategory = NibrsOffenseGroups.CategoryOf("120"), CrimeAgainst = "Property",
+                VictimType = "I", AgeBand = ReportAgeBands.From35To44, RelationshipCategory = "unknown",
+            });
+            await db.SaveChangesAsync();
+        }
+        var victims = new ReportDefinition { Source = C.Victims, Output = ReportOutput.Rows, RowFields = [C.OffenseCode] };
+        Assert.Equal(1, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
+        var csv = await Send(ExportOf(victims, ReportFileFormat.Csv, Spring));
+        Assert.Equal((0, 1), (csv.RowCount, csv.WithheldCount));
+        Assert.Empty(csv.Records);
+    }
+
+    private T CitationRow<T>(Guid id, long number, DateOnly date) where T : CitationFactColumns, new() => new()
+    {
+        CitationId = id, JurisdictionId = JurisdictionId, AgencyId = AgencyA, RecordNumber = number, Status = nameof(RecordStatus.Open),
+        IssueDate = date, IssueYear = date.Year, IssueMonth = date.Month, IssueDay = date.DayNumber, IssueHour = 9,
+        IssuedAtUtc = date.ToDateTime(new TimeOnly(15, 0), DateTimeKind.Utc), AgeBand = ReportAgeBands.From35To44,
+    };
+
+    private async Task<Guid> IssuedCitationAsync(Guid person, string number, Guid incidentId)
+    {
+        await using var db = CreateDb();
+        var issuedAt = new DateTime(2026, 3, 3, 9, 0, 0);
+        var citation = new Citation(JurisdictionId, AgencyA, "Speeding", issuedAt, number, null);
+        var context = new UserModificationContext(UserA);
+        citation.UpdateDetails("Speeding", issuedAt, Guid.NewGuid(), number, person, context, null);
+        citation.AcquireLock(context, TimeSpan.FromMinutes(15));
+        citation.Issue(context, new CitationIssueFacts(
+            HasDefendantName: true, HasDefendantAddress: true, HasOffense: true, HasOffenseLocation: true,
+            HasOfficerName: true, HasCourtAddress: true,
+            CourtAppearanceDateTime: issuedAt.Date.AddDays(30).AddHours(9),
+            HasViolationStatute: true, HasOfficerIdentifier: true, HasOfficerUnit: true,
+            HasDefendantDateOfBirth: true, HasDriversLicense: true, HasVehiclePlate: true,
+            HasDefendantSignature: true), CitationIssuePolicy.Default);
+        citation.ReleaseLock(context);
+        db.Citations.Add(citation);
+        db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incidentId, citation.Id, UserA));
+        await db.SaveChangesAsync();
+        return citation.Id;
+    }
+
+    [Fact]
     public async Task A_list_of_cases_withholds_a_case_whose_incident_is_restricted_as_juvenile()
     {
         var f = await FixtureAsync();

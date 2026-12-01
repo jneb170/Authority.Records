@@ -1,6 +1,7 @@
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Outputs;
+using Modules.Records.Application.Reports.Running;
 using Modules.Records.Domain.Common;
 using C = Modules.Records.Application.Reports.Builder.ReportFieldCatalog;
 using M = Modules.Records.Application.Reports.Measures.ReportMeasures;
@@ -74,6 +75,32 @@ public sealed class BuilderOutputLayoutTests
         Assert.StartsWith($"saved report \"{new string('N', BuilderOutputLayout.DescribedNameLength - 1)}…\" v1;", described);
         Assert.Contains("; list of offense-code,zip; dated by occurred; zip 50 values; offense-code 2 values", described);
         Assert.DoesNotContain("compared", described);
+    }
+
+    [Fact]
+    public void A_definition_too_long_to_list_counts_its_columns_measures_and_filters()
+    {
+        var plan = Plan(new ReportDefinition
+        {
+            Source = C.ArrestCharges, Output = ReportOutput.Rows,
+            RowFields = [C.MostSeriousNibrsCode, C.MostSeriousCategory, C.MostSeriousLevel, C.MostSeriousCharge, C.NibrsArrestOffense,
+                C.ChargeCategory, C.ChargeLevel, C.NibrsCode, C.Statute, C.ArrestType, C.HundredBlock, C.Charge],
+            Filters = [new ReportFilter(C.ChargeLevel, ["F1", "F2", "F3", "FS", "MA", "MB"]), new ReportFilter(C.NibrsArrestOffense, ["120", "13A", "13B"]),
+                new ReportFilter(C.MostSeriousCategory, ["violent", "property"]), new ReportFilter(C.ArrestType, ["O", "S", "T"])],
+            SortBy = C.MostSeriousNibrsCode, SortDescending = true,
+        }, new string('N', 60), 4);
+
+        var described = BuilderOutputLayout.Describe(plan, From, To, ReportComparison.None);
+
+        Assert.True(described.Length <= RecordOutputs.FilterDescriptionMaxLength, described);
+        Assert.Contains("; list of 12 columns; dated by arrest-date; 4 filters; sorted by most-serious-nibrs-code desc", described);
+    }
+
+    [Fact]
+    public void A_row_of_a_kind_the_juvenile_tests_do_not_know_is_withheld()
+    {
+        var row = new BuilderRecord { Fact = new object(), Record = new ReportRecordKey("Incident", Guid.NewGuid(), 1), Unit = "unknown", Date = From };
+        Assert.True(new BuilderJuveniles().Withholds(row));
     }
 
     [Theory]
