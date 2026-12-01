@@ -54,7 +54,9 @@ import { type IncidentRef, type StagedCharge } from './links';
 import { PicklistField } from './PicklistField';
 import { useAnnouncement } from './useAnnouncement';
 import { formatWallDate } from './wallClock';
+import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import styles from './arrests.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 const formId = 'new-arrest';
 const incidentLabel = (i: { incidentNum: string; recordNumber: number }) =>
@@ -244,7 +246,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       inFlight.current = false;
       setCreatedNote(`Arrest #${arrest.recordNumber} created.`);
       say(`Arrest #${arrest.recordNumber} created. Enter the next one.`);
-      requestAnimationFrame(() => document.getElementById(fieldId(formId, 'nameId'))?.focus());
+      focusWhenPresent(() => document.getElementById(fieldId(formId, 'nameId')));
     } else {
       void navigate({ to: '/arrests/$arrestId', params: { arrestId: arrest.id } });
     }
@@ -338,8 +340,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       say(`${incidentLabel(i)} will be linked.`);
     }
   };
-  const focusIncidents = () =>
-    requestAnimationFrame(() => document.getElementById(`${formId}-incident-search`)?.focus());
+  const focusIncidents = () => focusWhenPresent(() => document.getElementById(`${formId}-incident-search`));
 
   if (noId !== undefined)
     return (
@@ -443,6 +444,10 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             />
           )}
         </section>
+
+        {/* The arrestee's active warrants in this agency's file, once chosen (roadmap 1.16, D29); nothing for a role
+            that may not read warrants. */}
+        <ArrestWarrants nameId={arrestee?.id} />
 
         <section className={styles.card} aria-labelledby={`${formId}-sec-details`}>
           <h2 id={`${formId}-sec-details`} className={styles.cardTitle}>
@@ -622,7 +627,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                         onPress={() => {
                           setCharges((cs) => cs.filter((x) => x.id !== c.id));
                           say(`${c.offenseName} will not be added.`);
-                          requestAnimationFrame(() => document.getElementById(`${formId}-charge-search`)?.focus());
+                          focusWhenPresent(() => document.getElementById(`${formId}-charge-search`));
                         }}
                       >
                         <Trash2 aria-hidden="true" />

@@ -27,6 +27,7 @@ import { useDoneMessage } from './CaseWorkItems';
 import { afterFilingChange, FilingForm, type FilingFormKind } from './FilingForms';
 import { ageText } from './caseCodes';
 import { formatInstantDate } from './caseTime';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { Section } from './CaseSections';
 import styles from './caseScreen.module.css';
 
@@ -110,9 +111,7 @@ export function FilingsSection({
   const cancelForm = () => {
     setOpen(undefined);
     const id = opener.current;
-    requestAnimationFrame(() => {
-      if (id) document.getElementById(id)?.focus();
-    });
+    if (id) focusWhenPresent(() => document.getElementById(id));
   };
   const form = (filing?: CaseFiling) =>
     open && data && (open.filingId ?? undefined) === filing?.id ? (

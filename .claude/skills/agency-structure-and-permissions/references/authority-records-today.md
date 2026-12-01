@@ -97,7 +97,7 @@ a module switched off, or one its module depends on (cases needs incidents), tak
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
 demo agency on each start, and a bad key stops the start; `DemoModules.WithoutScreens` (server-built modules whose screens
-have not merged: warrants and reports for now) are off whatever it says. A new permission area must join a module:
+have not merged: reports for now; warrants left with their screens) are off whatever it says. A new permission area must join a module:
 `ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
@@ -160,8 +160,13 @@ and `CitationCount` and the dashboard counts are null for such a reader; the inc
 (on screen and in the export); the incident page leaves out its Arrests or Citations section, an arrest or citation
 page its Linked Incidents section (and an arrest its Primary Incident field); `GetIncidentsByArrestQuery` and
 `GetIncidentsByCitationQuery` refuse a reader who cannot read incidents (403 on `/api/v1/arrests/{id}/incidents`);
-the name links panel and the relationships page name only the types the user can read when they find none; and a
-record print leaves out and names the section (`NotIncluded`) rather than print "none". Record restrictions and scopes extend
+the name links panel and the relationships page name only the types the user can read when they find none; a
+record print leaves out and names the section (`NotIncluded`) rather than print "none"; and the warrants on a person
+(1.16 PR 6: the React name profile's section, the name list's marker, the arrest screens' warning and the classic
+pages' line) render nothing and ask nothing without both `warrant.read` and `name.read` (only the arrest page's list
+of the warrants a finalized arrest served needs `warrant.read` alone, as its route does), while a reader
+with it who meets no active warrant is told D21's sentence ("No warrant shown from this agency's file…"), the same
+whatever is sealed. Record restrictions and scopes extend
 `RecordAccess` in later slices.
 
 **Deleted records and cross-agency hygiene (1.3 PR 4a).** A deleted record is visible only to a holder of its type's

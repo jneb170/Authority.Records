@@ -62,6 +62,7 @@ import { IncidentLinks } from './IncidentLinks';
 import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
 import { ArrestActions } from './ArrestActions';
+import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
 import { NarrativesSection } from '../../components/NarrativesSection';
@@ -70,6 +71,7 @@ import { arrestNarrativeOwner } from './arrestNarratives';
 import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 /**
  * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
@@ -451,7 +453,7 @@ function ArrestEditor({
         // Releasing reads the record again, so "Show the newest version" shows the newest.
         void lock.stopEditing();
         void queryClient.invalidateQueries({ queryKey: arrestKeys.all });
-        requestAnimationFrame(() => document.getElementById('arrest-version-conflict')?.focus());
+        focusWhenPresent(() => document.getElementById('arrest-version-conflict'));
         return;
       }
       // An incident waiting for supervisor review refuses link changes (#250), and so may a voided or archived one:
@@ -570,7 +572,7 @@ function ArrestEditor({
   // form starts again, never to the page body.
   const showNewestHere = () => {
     showNewest();
-    requestAnimationFrame(() => document.getElementById('arrest-sec-details')?.focus());
+    focusWhenPresent(() => document.getElementById('arrest-sec-details'));
   };
   const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
 
@@ -781,6 +783,20 @@ function ArrestEditor({
 
       <div className={styles.layout}>
         <div className={styles.column}>
+          {/* The arrestee's warrants first (roadmap 1.16, D29): the one on screen, a staged one included; serving one
+              with this arrest once it is finalized. Outside the arrest's form: a service is saved by itself. */}
+          <ArrestWarrants
+            nameId={links.arrestee?.id ?? arrest.nameId}
+            arrest={{
+              id: arrest.id,
+              recordNumber: arrest.recordNumber,
+              isFinalized: arrest.isFinalized,
+              nameId: arrest.nameId,
+              arrestedAtUtc: arrest.arrestedAtUtc,
+              arrestedAt: arrest.arrestedAt,
+              arrestedAtTimeUnknown: arrest.arrestedAtTimeUnknown,
+            }}
+          />
           <Form id={formId} label="Arrest" onSubmit={(e) => void submit(e)} className={styles.column}>
             <section className={styles.card} aria-labelledby="arrest-sec-details">
               <h2 id="arrest-sec-details" className={styles.cardTitle} tabIndex={-1}>

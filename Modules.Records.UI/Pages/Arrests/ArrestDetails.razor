@@ -79,6 +79,8 @@ else if (_arrest is not null)
     <RecordDetailsTabs DetailsUrl="@DetailsTabUrl"
                        RelationshipsUrl="@RelationshipsTabUrl"
                        ActiveTab="Details" />
+    @* The arrestee's active warrants in this agency's file (roadmap 1.16, D29); nothing without warrant.read and name.read. *@
+    <ActiveWarrantsLine NameId="_arrest.NameId" />
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
     <StatusMessage Kind="success" Message="@_saveSuccessMessage" OnDismiss="() => _saveSuccessMessage = null" />

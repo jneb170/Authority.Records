@@ -33,7 +33,7 @@ import { serverFieldKey } from './form';
 import { matchesBinding } from '../layout/shortcuts';
 import { NewestReadNotSeen, TakeOverDialog } from '../locks/TakeOverDialog';
 import { useRecordLock } from '../locks/useRecordLock';
-import { focusAfterDialog } from './focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from './focusAfterDialog';
 import { formatInstant, utcInstant } from '../time/zonedTime';
 import styles from './NarrativesSection.module.css';
 
@@ -674,7 +674,7 @@ function NarrativeEditor({
       // Deleted meanwhile: said, and focused (Save was pressed). Otherwise the refusal is shown as it came.
       if (e instanceof NarrativeGone) {
         setDeletedHere(true);
-        requestAnimationFrame(() => document.getElementById(messageId('gone'))?.focus());
+        focusWhenPresent(() => document.getElementById(messageId('gone')));
       } else setProblem(refusal);
       return;
     }
@@ -685,7 +685,7 @@ function NarrativeEditor({
     if (read !== 'newer' && newerOnOffer.current) {
       // A newer version is already on offer and this read is older than it (a copy not caught up): the offer stands,
       // with its version, and says again why the save was refused.
-      requestAnimationFrame(() => document.getElementById(messageId('newer'))?.focus());
+      focusWhenPresent(() => document.getElementById(messageId('newer')));
       return;
     }
     if (read !== 'newer') {
@@ -696,13 +696,13 @@ function NarrativeEditor({
       // version", which would throw the typed text away for older text.
       if (read === 'same') baseVersion.current = fresh.version;
       setNotYetSaved(true);
-      requestAnimationFrame(() => document.getElementById(messageId('not-saved'))?.focus());
+      focusWhenPresent(() => document.getElementById(messageId('not-saved')));
       return;
     }
     setNotYetSaved(false);
     setNewer({ ...latest, version: fresh.version });
     setSaved(latest);
-    requestAnimationFrame(() => document.getElementById(messageId('newer'))?.focus());
+    focusWhenPresent(() => document.getElementById(messageId('newer')));
   };
 
   const cancel = async () => {
@@ -827,7 +827,7 @@ function NarrativeEditor({
               onDismiss={() => {
                 setNotYetSaved(false);
                 // The message had the focus: it goes back to the text, which is still to be saved.
-                requestAnimationFrame(() => document.getElementById(`narrative-${narrative.id}-content`)?.focus());
+                focusWhenPresent(() => document.getElementById(`narrative-${narrative.id}-content`));
               }}
             >
               The save was refused because the narrative's version moved on, but the narrative read back still has the

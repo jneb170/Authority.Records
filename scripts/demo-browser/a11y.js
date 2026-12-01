@@ -144,6 +144,15 @@ const DEFAULT_PAGES = [
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]'], as: 'protection order' },
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'protection order editing' },
     { route: '/app/protection-orders/new' },
+    { route: '/app/warrants' },
+    { route: '/app/warrants', clicks: ['[role="row"][data-href]'], as: 'warrant' },
+    { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'warrant editing' },
+    { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'button:has-text("Record service")'], as: 'warrant service dialog' },
+    // Where an officer meets the person (1.16 PR 6): the profile of an active warrant's subject, its Warrants section
+    // first (the list's newest active warrant, then its wanted person's link).
+    { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'a[href^="/app/names/"]'], waitFor: 'h3:has-text("Active warrant")', as: 'name profile with a warrant' },
+    { route: '/app/warrants/new' },
+    { route: '/app/warrants/validation?within=0' },
     { route: '/app/nibrs/queue' },
   ].map((p) => ({ ...p, bothThemes: true })),
 ];

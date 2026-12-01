@@ -57,6 +57,9 @@ const text: [string, string][] = [
   ['--color-danger', '--color-row-hover'],
   ['--color-danger', '--color-surface-sunken'],
   ['--color-text', '--color-danger-subtle'],
+  // An active warrant's facts and its link, on the alert box (web/src/features/warrants/warrants.module.css).
+  ['--color-text-muted', '--color-danger-subtle'],
+  ['--color-accent-text', '--color-danger-subtle'],
   ['--color-text', '--color-warning-subtle'],
   ['--color-nav-text', '--color-nav-bg'],
   ['--color-nav-active-text', '--color-nav-active-bg'],

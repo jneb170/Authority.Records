@@ -655,7 +655,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// </summary>
     public async Task ExpireLockAsync(string table, Guid recordId)
     {
-        Assert.Contains(table, new[] { "Incidents", "Arrests", "Citations", "Names", "Locations", "Narratives" });
+        Assert.Contains(table, new[] { "Incidents", "Arrests", "Citations", "Names", "Locations", "Narratives", "ProtectionOrders", "Warrants" });
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();

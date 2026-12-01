@@ -16,6 +16,7 @@ describe('take-over routes', () => {
       'narratives',
       'property',
       'protection-orders',
+      'warrants',
     ])
       expect(takeOverRouteFor(`/api/v1/${area}/a1/lock`), area).toBeTypeOf('function');
     expect(takeOverRouteFor('/api/v1/cases/a1/lock')).toBeUndefined();

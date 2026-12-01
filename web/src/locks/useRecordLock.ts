@@ -30,6 +30,11 @@ export interface LockRoutes {
    */
   takeOver?: TakeOverRoute;
   /**
+   * The record's sub-paths (`/confirmations`, `/status/{id}/withdraw`) the server writes without the edit lock, such as
+   * a warrant's history (D26): while this user edits, a write there goes out without first renewing the lock.
+   */
+  writesWithoutLock?: (subPath: string) => boolean;
+  /**
    * Takes the free lock with the reason the user gave, where taking it needs one (an approved incident report opens an
    * amendment, roadmap 1.1). Optional: when set, a take-over that finds the lock free takes it this way, not plainly, so
    * the reason the user typed is not dropped. Refused while someone holds the lock, it must answer as `acquire` does: the
@@ -449,13 +454,18 @@ export function useRecordLock(
   }, [recordPath, lose]);
 
   // While editing, another write about this record goes out only once the lock is confirmed (lockEvents.ts).
+  const writesWithoutLock = routes.writesWithoutLock;
   useEffect(() => {
     if (mode !== 'editing' || !recordPath) return;
-    return lockEvents.holdWhileEditing(recordPath, async () => {
-      const { refused, failed } = await renew();
-      return refused ?? failed;
-    });
-  }, [mode, recordPath, renew]);
+    return lockEvents.holdWhileEditing(
+      recordPath,
+      async () => {
+        const { refused, failed } = await renew();
+        return refused ?? failed;
+      },
+      writesWithoutLock,
+    );
+  }, [mode, recordPath, renew, writesWithoutLock]);
 
   // The countdown, while editing. At zero the server has let the lock go: leave edit mode, keep the values.
   useEffect(() => {
