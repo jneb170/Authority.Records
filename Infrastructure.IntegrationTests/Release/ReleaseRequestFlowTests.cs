@@ -6,6 +6,8 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
 namespace Infrastructure.IntegrationTests.Release;
@@ -31,6 +33,19 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         Send(new LogReleaseRequestCommand(RequesterName, "Example Gazette", RequesterContact, ReleaseRequests.Media,
             ReleaseRequests.Email, "The offense report for the burglary on Elm Street.", receivedAt ?? MondayBeforeVeteransDay,
             IncidentIds: incidents, DueOn: dueOn));
+
+    /// <summary>
+    /// The first instant of today on the agency's calendar, in UTC: never in the future, and on the same agency day as the
+    /// queries that count from today however close to the agency's midnight the test runs (a few minutes before "now" is
+    /// the previous agency day for the first minutes after midnight).
+    /// </summary>
+    private DateTime StartOfAgencyToday()
+    {
+        using var scope = Provider.CreateScope();
+        var zone = scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(Acting.AgencyId);
+        var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).Date;
+        return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(today, DateTimeKind.Unspecified), zone);
+    }
 
     [Fact]
     public async Task A_logged_request_is_numbered_and_due_on_the_tenth_business_day_and_its_audit_holds_no_requester_detail()
@@ -121,7 +136,7 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
     [Fact]
     public async Task The_queue_puts_the_earliest_date_first_and_marks_overdue_requests_and_leaves_out_closed_ones()
     {
-        var recent = await LogAsync(receivedAt: DateTime.UtcNow.AddMinutes(-5));
+        var recent = await LogAsync(receivedAt: StartOfAgencyToday());
         var old = await LogAsync(receivedAt: new DateTime(2026, 10, 1, 15, 0, 0, DateTimeKind.Utc));
         var closed = await LogAsync();
         await Send(new CloseReleaseRequestCommand(closed.Id, null, ReleaseRequests.NoResponsiveRecords, "No such report."));
@@ -236,8 +251,8 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
     [Fact]
     public async Task A_production_date_certified_early_leaves_the_last_day_to_ask_for_a_ruling_in_the_queue()
     {
-        // Received now, so its 10th business day is ahead whenever the test runs.
-        var logged = await LogAsync(DateTime.UtcNow.AddMinutes(-1));
+        // Received today on the agency's calendar, so its 10th business day is ahead whenever the test runs.
+        var logged = await LogAsync(StartOfAgencyToday());
         var statutory = (await Send(new GetReleaseRequestQuery(logged.Id)))!.Dates.StatutoryDueOn;
         await Send(new RecordReleaseRequestStepCommand(logged.Id, null, ReleaseRequests.ProductionDateCertified,
             statutory!.Value.AddDays(30), "10 a.m. at the records counter."));
