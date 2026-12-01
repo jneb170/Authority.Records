@@ -19,6 +19,10 @@ let settingsState: { data: unknown; error: unknown } = {
   error: null,
 };
 const listCalls: unknown[] = [];
+/** The names the list answers with (none by default). */
+let listItems: unknown[] = [];
+/** The warrant marker requests: the name ids each asked about. */
+const markerCalls: string[][] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/names">{children}</a>,
@@ -37,7 +41,7 @@ vi.mock('./api', async (original) => ({
     queryKey: ['names', 'list', params, from, to],
     queryFn: () => {
       listCalls.push({ params, from, to });
-      return Promise.resolve({ items: [], pageNumber: 1, pageSize: 50, totalCount: 0 });
+      return Promise.resolve({ items: listItems, pageNumber: 1, pageSize: 50, totalCount: listItems.length });
     },
   }),
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
@@ -45,6 +49,17 @@ vi.mock('./api', async (original) => ({
     queryKey: ['users', 'display-names', ids],
     queryFn: () => Promise.resolve(Object.fromEntries(ids.map((id) => [id, 'D. Reyes']))),
     enabled: ids.length > 0,
+  }),
+}));
+
+vi.mock('../warrants/api', async (original) => ({
+  ...(await original<typeof import('../warrants/api')>()),
+  warrantMarkersQuery: (ids: readonly string[]) => ({
+    queryKey: ['warrants', 'markers', ids],
+    queryFn: () => {
+      markerCalls.push([...ids]);
+      return Promise.resolve([{ nameId: 'n2', activeCount: 1, restricted: false }]);
+    },
   }),
 }));
 
@@ -80,6 +95,8 @@ const lastUrl = (prev: All = {}) => lastCall().search(nameListSearch.parse(prev)
 beforeEach(() => {
   navigate.mockReset();
   listCalls.length = 0;
+  markerCalls.length = 0;
+  listItems = [];
   settingsState = {
     data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h', lockTimeoutSeconds: 600, hotkeys: {} },
     error: null,
@@ -168,6 +185,36 @@ describe('NameListScreen', () => {
     expect(next.ageMin).toBeUndefined();
     // The age and the name went to the history entry's state, the sex to the URL.
     expect(lastUrl()).not.toHaveProperty('ageMin');
+  });
+
+  it('marks a row whose person has an active warrant, in words beside the name, for a reader of warrants', async () => {
+    const name = (id: string, last: string) => ({
+      id,
+      lastOrBusinessName: last,
+      firstName: 'Ray',
+      middleName: null,
+      nameType: 'Person',
+      dateOfBirth: null,
+      recordNumber: 7,
+      isLocked: false,
+      lockedByUserId: null,
+      primaryMugshotUrl: null,
+    });
+    listItems = [name('n1', 'Doe'), name('n2', 'Roe')];
+    permissions = ['name.read', 'warrant.read'];
+    const { container } = show({});
+    // The row header carries the marker, so the row's name says it too.
+    expect(await screen.findByRole('rowheader', { name: 'Roe Active warrant' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Doe' })).toBeInTheDocument();
+    expect(markerCalls).toEqual([['n1', 'n2']]);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('asks nothing about warrants of a user who may not read them', async () => {
+    listItems = [{ id: 'n1', lastOrBusinessName: 'Doe', nameType: 'Person', recordNumber: 7, isLocked: false }];
+    show({});
+    expect(await screen.findByRole('rowheader', { name: 'Doe' })).toBeInTheDocument();
+    expect(markerCalls).toEqual([]);
   });
 
   it('turns an age into dates in the agency zone, and waits for the settings to do it', async () => {

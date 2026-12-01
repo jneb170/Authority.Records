@@ -62,6 +62,7 @@ import { IncidentLinks } from './IncidentLinks';
 import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
 import { ArrestActions } from './ArrestActions';
+import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
 import { NarrativesSection } from '../../components/NarrativesSection';
@@ -781,6 +782,19 @@ function ArrestEditor({
 
       <div className={styles.layout}>
         <div className={styles.column}>
+          {/* The arrestee's warrants first (roadmap 1.16, D29): the one on screen, a staged one included; serving one
+              with this arrest once it is finalized. Outside the arrest's form: a service is saved by itself. */}
+          <ArrestWarrants
+            nameId={links.arrestee?.id ?? arrest.nameId}
+            arrest={{
+              id: arrest.id,
+              recordNumber: arrest.recordNumber,
+              isFinalized: arrest.isFinalized,
+              nameId: arrest.nameId,
+              arrestedAtUtc: arrest.arrestedAtUtc,
+              arrestedAtTimeUnknown: arrest.arrestedAtTimeUnknown,
+            }}
+          />
           <Form id={formId} label="Arrest" onSubmit={(e) => void submit(e)} className={styles.column}>
             <section className={styles.card} aria-labelledby="arrest-sec-details">
               <h2 id="arrest-sec-details" className={styles.cardTitle} tabIndex={-1}>

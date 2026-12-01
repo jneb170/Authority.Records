@@ -49,6 +49,7 @@ import {
   todayIn,
 } from './nameDisplay';
 import { usePicklistOptions } from './picklists';
+import { useWarrantMarkers, WarrantMarker } from '../warrants/WarrantMarker';
 import './notice';
 import styles from './names.module.css';
 
@@ -92,6 +93,8 @@ export function NameListScreen({
       ].sort()
     : [];
   const { data: holderNames } = useQuery(displayNamesQuery(holderIds));
+  // The warrant marker (roadmap 1.16, D29): one batch over the page's names, only for a reader of warrants and names.
+  const warrants = useWarrantMarkers((page?.items ?? []).map((n) => n.id));
   // A history entry kept by an older version may still carry an identifier: it is not searched, and the screen says so
   // rather than showing an earlier page or "no match" for a search that never ran.
   const identifierKept = looksLikeIdentifier(params.q ?? '');
@@ -171,7 +174,12 @@ export function NameListScreen({
       sortKey: NameSort.lastName,
       isRowHeader: true,
       phone: 'title',
-      cell: (n) => <span className={styles.name}>{n.lastOrBusinessName}</span>,
+      cell: (n) => (
+        <>
+          <span className={styles.name}>{n.lastOrBusinessName}</span>{' '}
+          <WarrantMarker marker={warrants.markers.get(n.id)} />
+        </>
+      ),
     },
     { id: 'first', header: 'First', sortKey: NameSort.firstName, cell: (n) => n.firstName || '—' },
     { id: 'middle', header: 'Middle', cell: (n) => n.middleName || '—' },
@@ -286,6 +294,12 @@ export function NameListScreen({
               </p>
             )}
           </div>
+          {warrants.error !== null && warrants.error !== undefined && (
+            // Never taken for none: without the markers a row says nothing about warrants either way.
+            <StatusMessage kind="warning" title="Warrants not checked">
+              These names could not be checked for warrants. Open a name to see its warrants.
+            </StatusMessage>
+          )}
           <DataTable
             label={searched ? 'Names found' : 'Recently added names'}
             columns={columns}

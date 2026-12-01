@@ -289,3 +289,90 @@
   width: 1.125em;
   height: 1.125em;
 }
+
+/* Where an officer meets the person (WarrantsOnName.tsx, ArrestWarrants.tsx, WarrantMarker.tsx): each active warrant in
+   the alert style of the cautions box, its heading in capitals by the label style (the text stays "Active warrant", so a
+   screen reader reads words, not letters). */
+.onNameList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onNameAlert {
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-danger);
+  border-inline-start-width: calc(var(--border-width) * 4);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-subtle);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.onNameTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-400);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
+
+.onNameCautions {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-400);
+}
+
+.onNameSentence {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+}
+
+.onNameFacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.onNameFacts dt {
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-text-muted);
+}
+
+.onNameFacts dd {
+  margin: 0;
+}
+
+.folded {
+  margin-top: var(--space-3);
+}
+
+.folded summary {
+  min-height: var(--touch-target);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* The name list's marker: beside the name, in the row's header cell, so the row's name carries it too. */
+.marker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-inline-start: var(--space-2);
+  vertical-align: middle;
+}
+
+.serveRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

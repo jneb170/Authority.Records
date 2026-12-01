@@ -50,7 +50,55 @@ export const warrantKeys = {
   detail: (id: string) => ['warrants', 'detail', id] as const,
   byNumber: (n: number) => ['warrants', 'by-number', n] as const,
   options: ['warrants', 'options'] as const,
+  // Where an officer meets the person (PR 6): under `all`, so a service or a closing recorded anywhere refreshes them.
+  onName: (nameId: string) => ['warrants', 'on-name', nameId] as const,
+  markers: (nameIds: readonly string[]) => ['warrants', 'markers', nameIds] as const,
+  servedBy: (arrestId: string) => ['warrants', 'served-by', arrestId] as const,
 };
+
+export type WarrantOnName = Schemas['WarrantOnNameDto'];
+export type WarrantMarker = Schemas['ActiveWarrantMarkerDto'];
+
+/**
+ * The agency's warrants on a person (D29), as their name record shows them: restricted notices first, then the active
+ * ones, cautions first on each, then the closed ones. Needs warrant.read and name.read; a screen asks only with both.
+ */
+export const warrantsOnNameQuery = (nameId: string) =>
+  queryOptions({
+    queryKey: warrantKeys.onName(nameId),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/names/{id}/warrants', { signal, params: { path: { id: nameId } } })),
+  });
+
+/** The most names one marker request takes (GetActiveWarrantsForNamesQueryValidator.MaxNames). */
+export const markerBatch = 100;
+
+/**
+ * Which of a list's names have an active warrant the reader can see, or a restricted one (D21, D29): one POST per
+ * hundred names, so the ids stay out of URLs and a page of 200 is still covered. Names with none are left out.
+ */
+export const warrantMarkersQuery = (nameIds: readonly string[]) =>
+  queryOptions({
+    queryKey: warrantKeys.markers(nameIds),
+    queryFn: async ({ signal }) => {
+      const batches: string[][] = [];
+      for (let i = 0; i < nameIds.length; i += markerBatch) batches.push(nameIds.slice(i, i + markerBatch));
+      const answers = await Promise.all(
+        batches.map((ids) =>
+          unwrap(() => api.POST('/api/v1/warrants/active-for-names', { signal, body: { nameIds: ids } })),
+        ),
+      );
+      return answers.flat();
+    },
+  });
+
+/** The warrants an arrest served (D15): the arrest page lists them once the service is recorded. */
+export const warrantsServedByQuery = (arrestId: string) =>
+  queryOptions({
+    queryKey: warrantKeys.servedBy(arrestId),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/warrants', { signal, params: { path: { id: arrestId } } })),
+  });
 
 /** The search body for the list's filters (WarrantSearchRequest). */
 export function searchBody(params: WarrantListParams): Schemas['WarrantSearchRequest'] {
