@@ -31,6 +31,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - property
 - persons on an incident
 - protection orders
+- warrants
 - picklists
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
@@ -516,6 +517,11 @@ between (1.25 PR 5).
   `ViolationFlagSource`, whose numbers are not stable (the key is stored by name). A domain enum is made a string
   for HTTP only, by a converter in the HTTP JSON options, so the audit trail and the outbox keep numbers: the
   protection orders' enumerations (`ProtectionOrderApiEndpoints.AddJsonConverters`, 1.18) are.
+- **A choice that changes what is recorded is required.** A non-nullable enumeration left out of a body binds as its first
+  value, so where that would record something else (a closing's kind, a service's method, an outcome, a warrant's level
+  and extradition) the request record marks it `[property: JsonRequired]`: left out, the body is a 400 `bad-request`
+  and nothing is recorded (`WarrantApiEndpoints`, 1.16 PR 4). A field the validator already refuses when empty (a GUID,
+  a date) needs no mark.
 - **Paging.** Lists answer `PagedResult<T>` (or `IncidentsPage`) from the list page's own
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's
@@ -550,7 +556,9 @@ treat as an unknown 4xx is not breaking.
   change affects (`.claude/skills/frontend-conventions/SKILL.md`).
 - **Declare what a route returns.** A handler that returns `IResult` has no response schema unless the route says
   `.Produces<T>()` (and a route that answers 204 says `.Produces(StatusCodes.Status204NoContent)`); without it the
-  client's type is `never`. `OpenApiContractTests` fails when an operation has no success response, or a 200 or
+  client's type is `never`. One schema per status: a second `.Produces` for the same status replaces the first in the
+  document, so a create that may answer less (the record number alone, for a writer who cannot read) declares its full
+  answer and says so in its description (`WarrantApiEndpoints`, 1.16 PR 4). `OpenApiContractTests` fails when an operation has no success response, or a 200 or
   201 with no schema. Numbers are described as numbers only (the schema transformer in `RecordsApi.AddRecordsApi`), although
   the server still reads a number sent as a string.
 - **Who a record names.** `GET /api/v1/users/display-names?ids=` (`GetUserDisplayNamesQuery`, `records.read`)

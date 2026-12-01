@@ -62,6 +62,7 @@ public static class RecordsApi
         services.ConfigureHttpJsonOptions(options =>
         {
             ProtectionOrderApiEndpoints.AddJsonConverters(options.SerializerOptions);
+            WarrantApiEndpoints.AddJsonConverters(options.SerializerOptions);
             NibrsApiEndpoints.AddJsonConverters(options.SerializerOptions);
         });
 
@@ -213,6 +214,7 @@ public static class RecordsApi
         api.MapPropertyApi();
         api.MapReportPersonApi();
         api.MapProtectionOrderApi();
+        api.MapWarrantApi();
         api.MapLookupApi();
         api.MapUserApi();
         api.MapModuleApi();

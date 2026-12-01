@@ -268,17 +268,22 @@ public sealed class GetWarrantsServedByArrestHandler : IRequestHandler<GetWarran
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenant;
     private readonly ICurrentUserContext _user;
+    private readonly IAgencyModules _modules;
 
-    public GetWarrantsServedByArrestHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user)
+    public GetWarrantsServedByArrestHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user, IAgencyModules modules)
     {
         _db = db;
         _tenant = tenant;
         _user = user;
+        _modules = modules;
     }
 
     public async Task<IReadOnlyList<WarrantListItemDto>> Handle(GetWarrantsServedByArrestQuery request, CancellationToken cancellationToken)
     {
-        WarrantRules.EnsurePermission(_user, Permissions.ArrestRead);
+        // Through PermissionRefusal, so an agency that switched Arrests off is told so (module-switched-off), as the pipeline
+        // would tell it.
+        if (!_user.HasPermission(Permissions.ArrestRead))
+            throw PermissionRefusal.For(_modules, _db.Access.AgencyId, Permissions.ArrestRead);
         if (!await _db.Arrests.WhereVisibleTo(_db.Access).AnyAsync(a => a.Id == request.ArrestId, cancellationToken))
             throw new InvalidOperationException("Arrest not found.");
 

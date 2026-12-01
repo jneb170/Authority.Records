@@ -14,6 +14,9 @@ namespace Modules.Records.Application.Warrants;
 internal static class WarrantRules
 {
     public const string NotFoundMessage = "Warrant not found.";
+
+    /// <summary>A superseding warrant the caller cannot see, or none: about the request's body, not the warrant it changes.</summary>
+    public const string LaterWarrantNotFoundMessage = "The later warrant was not found.";
     private const string ForbiddenMessage = "You don't have permission to do this.";
 
     /// <summary>

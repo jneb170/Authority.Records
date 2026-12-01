@@ -388,7 +388,9 @@ public sealed class WarrantHistoryHandlers :
                 .Where(w => w.Id == laterId)
                 .Select(w => (bool?)w.IsSealed)
                 .FirstOrDefaultAsync(cancellationToken)
-                ?? throw new InvalidOperationException(WarrantRules.NotFoundMessage);
+                // Not "Warrant not found.": that is the route's warrant (a 404 over HTTP), and this is one the body names.
+                // A sealed one the caller may not read reads the same as none (D21).
+                ?? throw new InvalidOperationException(WarrantRules.LaterWarrantNotFoundMessage);
             // D21: an unsealed warrant superseded by a sealed one would tell every reader a later warrant exists that
             // they cannot see. The caller can see the later warrant, so saying why tells them nothing new.
             if (laterIsSealed && !warrant.IsSealed)

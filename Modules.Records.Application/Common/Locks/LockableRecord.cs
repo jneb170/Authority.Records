@@ -11,4 +11,5 @@ public enum LockableRecord
     Narrative,
     PropertyItem,
     ProtectionOrder,
+    Warrant,
 }
