@@ -117,7 +117,9 @@ export function ReportCellRowsScreen({ reportKey, search }: { reportKey: string;
             label={title}
             columns={columns}
             rows={data?.items ?? []}
-            rowKey={(r) => `${r.recordType}:${r.recordId}:${r.detail ?? ''}:${r.date ?? ''}`}
+            // Two rows can name the same record, detail and date (two victims of one offense in an incident), so the
+            // row's place on the page keeps each id unique.
+            rowKey={(r) => `${(data?.items ?? []).indexOf(r)}:${r.recordType}:${r.recordId}`}
             rowHref={(r) => recordHref(r.recordType, r.recordId) ?? ''}
             isLoading={rows.isFetching}
             empty={data ? 'No records on this page.' : 'Listing the records counted…'}

@@ -48,9 +48,9 @@ describe('reportSearch', () => {
   });
 
   it('sends chosen dates only with both ends, in place of the relative period', () => {
-    expect(toParameters(reportSearch.parse({ from: '2026-01-01', to: '2026-03-31', period: 'Last7Days' }))).toMatchObject(
-      { from: '2026-01-01', to: '2026-03-31', relative: null },
-    );
+    expect(
+      toParameters(reportSearch.parse({ from: '2026-01-01', to: '2026-03-31', period: 'Last7Days' })),
+    ).toMatchObject({ from: '2026-01-01', to: '2026-03-31', relative: null });
     expect(toParameters(reportSearch.parse({ from: '2026-01-01' }))).toMatchObject({
       from: null,
       to: null,

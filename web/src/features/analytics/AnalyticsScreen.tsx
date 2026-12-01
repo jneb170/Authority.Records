@@ -4,7 +4,7 @@
 // counts it the same way; then the activity map of the records the reader may open, with type layers and a window, and
 // the list of those records, which is the map's data view. A tile or a layer of a type the reader cannot read is absent
 // and named (D11). Nothing refreshes on its own: each read is audited.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link as AriaLink } from 'react-aria-components';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -188,8 +188,13 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   const [hidden, setHidden] = useState<MappedType[]>([]);
   // The records at the marker last chosen on the map, listed with their links.
   const [chosen, setChosen] = useState<AnalyticsMapMarker[]>([]);
-  const all = map.data?.markers ?? [];
-  const shown = all.filter((m) => !hidden.includes(m.recordType as MappedType));
+  const all = useMemo(() => map.data?.markers ?? [], [map.data]);
+  // One array while the points and layers are the same, so the map redraws only when they change.
+  const shown = useMemo(() => all.filter((m) => !hidden.includes(m.recordType as MappedType)), [all, hidden]);
+  // A choice holds only records still shown: not one of a layer now hidden, or of another window.
+  const chosenShown = chosen.filter((c) =>
+    shown.some((m) => m.recordType === c.recordType && m.recordId === c.recordId),
+  );
   const page = search.page ?? 1;
   const size = search.size ?? 50;
   const pageRows = shown.slice((page - 1) * size, page * size);
@@ -288,7 +293,8 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               apiKey={mapSettings.mapsApiKey}
               start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
               markers={shown}
-              label={`Map of ${shown.length} records, ${windowLabels[window].toLowerCase()}`}
+              label={`Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[window].toLowerCase()}`}
+              fitKey={window}
               onSelect={setChosen}
             />
           ) : (
@@ -296,13 +302,15 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               <p className={styles.note}>This jurisdiction has no map key, so the records are listed without a map.</p>
             )
           )}
-          {chosen.length > 0 && (
+          {chosenShown.length > 0 && (
             <section className={styles.chosen} aria-labelledby="analytics-chosen">
               <h3 id="analytics-chosen">
-                {chosen.length === 1 ? 'The record chosen on the map' : `${chosen.length} records at the place chosen`}
+                {chosenShown.length === 1
+                  ? 'The record chosen on the map'
+                  : `${chosenShown.length} records at the place chosen`}
               </h3>
               <ul>
-                {chosen.map((m) => (
+                {chosenShown.map((m) => (
                   <li key={`${m.recordType}:${m.recordId}`}>
                     <AriaLink href={`/app/${recordPath(m.recordType)}/${m.recordId}`}>{markerTitle(m)}</AriaLink> ·{' '}
                     {when(m)}

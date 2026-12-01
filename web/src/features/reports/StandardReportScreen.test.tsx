@@ -16,7 +16,10 @@ type Nav = { search: ReportSearch };
 const navigate = vi.fn<(nav: Nav) => void>();
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, search, className }: { children: ReactNode; search?: object; className?: string }) => (
-    <a href={`/app/x?${new URLSearchParams(JSON.parse(JSON.stringify(search ?? {}))).toString()}`} className={className}>
+    <a
+      href={`/app/x?${new URLSearchParams(JSON.parse(JSON.stringify(search ?? {}))).toString()}`}
+      className={className}
+    >
       {children}
     </a>
   ),
@@ -56,8 +59,22 @@ const catalog: ReportCatalog = {
     },
   ],
   measures: [
-    { key: 'offenses', title: 'Offenses', unit: 'Offense', kind: 'Count', atRunTime: false, howCounted: 'Counts offenses.' },
-    { key: 'clearances.rate', title: 'Clearance rate', unit: 'Offense', kind: 'Rate', atRunTime: false, howCounted: 'A rate.' },
+    {
+      key: 'offenses',
+      title: 'Offenses',
+      unit: 'Offense',
+      kind: 'Count',
+      atRunTime: false,
+      howCounted: 'Counts offenses.',
+    },
+    {
+      key: 'clearances.rate',
+      title: 'Clearance rate',
+      unit: 'Offense',
+      kind: 'Rate',
+      atRunTime: false,
+      howCounted: 'A rate.',
+    },
   ],
 };
 
@@ -221,7 +238,7 @@ it('asks for both chosen dates before running', async () => {
   expect(screen.getByText('Enter the first day.')).toBeInTheDocument();
 });
 
-it("shows a refusal as the server words it", async () => {
+it('shows a refusal as the server words it', async () => {
   failure = new ApiProblem(503, {
     code: 'report-facts-building',
     title: 'Not ready',

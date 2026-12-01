@@ -47,8 +47,6 @@ export function StandardReportScreen({ reportKey, search }: { reportKey: string;
   }, [report?.title]);
 
   // The filter form keeps its focus: it remounts only when the URL changes from outside it (Back, Forward, a link),
-  // never after its own Run (frontend-conventions, "A filter form keeps its focus").
-  // The filter form keeps its focus: it remounts only when the URL changes from outside it (Back, Forward, a link),
   // never after its own Run (frontend-conventions, "A filter form keeps its focus"; IncidentListScreen).
   const searchKey = JSON.stringify(search);
   const submitted = useRef<string | null>(null);
@@ -211,7 +209,7 @@ function ReportOutcome({
               key: c.key,
               label: c.label,
               value,
-              text: formatFigure(value, kind),
+              text: cell?.suppressed ? 'Withheld' : formatFigure(value, kind),
               link:
                 drillsDown(kind) && (value ?? 0) > 0
                   ? ({ className, children }) => linkTo(target, className, children)

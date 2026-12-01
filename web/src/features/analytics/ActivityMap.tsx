@@ -20,6 +20,8 @@ export interface ActivityMapProps {
   markers: AnalyticsMapMarker[];
   /** "Map of 21 records, last 7 days". */
   label: string;
+  /** The map fits its points again when this changes (the window), not when a layer is hidden or shown. */
+  fitKey: string;
   /** The records at a marker the user chose (one, or several at one place): the page lists them with their links. */
   onSelect: (points: AnalyticsMapMarker[]) => void;
 }
@@ -36,13 +38,23 @@ export function ActivityMap(props: ActivityMapProps) {
   return <LoadedMap {...props} onClose={() => setOpen(false)} />;
 }
 
-function LoadedMap({ apiKey, start, markers, label, onSelect, onClose }: ActivityMapProps & { onClose: () => void }) {
+function LoadedMap({
+  apiKey,
+  start,
+  markers,
+  label,
+  fitKey,
+  onSelect,
+  onClose,
+}: ActivityMapProps & { onClose: () => void }) {
   const canvas = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | undefined>(undefined);
   const maps = useRef<typeof google.maps | undefined>(undefined);
   const drawn = useRef<google.maps.Marker[]>([]);
   const [failure, setFailure] = useState<string>();
   const [ready, setReady] = useState(0);
+  // The window the map was last fitted to, so a new window's points are brought into view.
+  const fitted = useRef<string | undefined>(undefined);
   const { lat: startLat, lng: startLng } = start;
   // The latest points and choice handler, for the listeners registered when the map loaded.
   const latest = useRef({ markers, onSelect });
@@ -66,8 +78,6 @@ function LoadedMap({ apiKey, start, markers, label, onSelect, onClose }: Activit
           clickableIcons: false,
         });
         map.current.addListener('idle', () => setReady((n) => n + 1));
-        const box = bounds(latest.current.markers);
-        if (box) map.current.fitBounds(box, 48);
       })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -83,6 +93,7 @@ function LoadedMap({ apiKey, start, markers, label, onSelect, onClose }: Activit
       for (const m of drawn.current) m.setMap(null);
       drawn.current = [];
       map.current = undefined;
+      fitted.current = undefined;
     };
   }, [apiKey, startLat, startLng]);
 
@@ -91,6 +102,12 @@ function LoadedMap({ apiKey, start, markers, label, onSelect, onClose }: Activit
     const g = maps.current;
     const m = map.current;
     if (!g || !m) return;
+    if (fitted.current !== fitKey) {
+      // Fitting moves the map, whose next idle draws the points again at the new zoom.
+      fitted.current = fitKey;
+      const box = bounds(markers);
+      if (box) m.fitBounds(box, 48);
+    }
     for (const d of drawn.current) d.setMap(null);
     drawn.current = clusterPoints(markers, m.getZoom() ?? 12).map((c) => {
       const single = c.points.length === 1 ? c.points[0] : undefined;
@@ -113,7 +130,7 @@ function LoadedMap({ apiKey, start, markers, label, onSelect, onClose }: Activit
       });
       return marker;
     });
-  }, [markers, ready]);
+  }, [markers, ready, fitKey]);
 
   return (
     <div className={styles.mapBlock}>

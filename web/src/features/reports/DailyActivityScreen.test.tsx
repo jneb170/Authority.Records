@@ -70,7 +70,10 @@ const report: DailyActivity = {
 const asked: DailyWindow[] = [];
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  reportCatalogQuery: { queryKey: ['reports', 'catalog'], queryFn: () => Promise.resolve({ standard: [], measures: [] }) },
+  reportCatalogQuery: {
+    queryKey: ['reports', 'catalog'],
+    queryFn: () => Promise.resolve({ standard: [], measures: [] }),
+  },
   dailyActivityQuery: (window: DailyWindow) => ({
     queryKey: ['reports', 'daily-activity', window],
     queryFn: () => {

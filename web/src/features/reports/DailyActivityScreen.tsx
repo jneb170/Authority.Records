@@ -18,7 +18,13 @@ import { SelectField, TextField } from '../../components/fields';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
-import { dailyActivityQuery, exportDailyActivity, reportCatalogQuery, type DailyActivity } from './api';
+import {
+  dailyActivityQuery,
+  exportDailyActivity,
+  reportCatalogQuery,
+  type DailyActivity,
+  type DailyWindow,
+} from './api';
 import type { DailySearch } from './dailySearch';
 import { toDailyWindow } from './dailySearch';
 import { formatDate } from './format';
@@ -56,6 +62,9 @@ export function DailyActivityScreen({ search }: { search: DailySearch }) {
   }, [searchKey]);
 
   const canPrint = hasPermission(user, Permissions.recordsPrint);
+  // A file is of the day on screen: with no date in the URL ("yesterday"), the date the run answered for, so a print
+  // after midnight is not of another day.
+  const fileWindow: DailyWindow = 'from' in window || window.date || !data?.date ? window : { date: data.date };
   return (
     <>
       <PageHeader
@@ -70,14 +79,14 @@ export function DailyActivityScreen({ search }: { search: DailySearch }) {
                   label="Print"
                   busyLabel="Preparing the PDF…"
                   failure="Could not print the report"
-                  send={exportDailyActivity('Pdf', window)}
+                  send={exportDailyActivity('Pdf', fileWindow)}
                   fallbackName="daily-activity.pdf"
                 />
               )}
               <ExportCsvButton
                 user={user}
                 readPermission={Permissions.reportsRun}
-                exportList={exportDailyActivity('Csv', window)}
+                exportList={exportDailyActivity('Csv', fileWindow)}
                 fallbackName="daily-activity.csv"
               />
             </>
