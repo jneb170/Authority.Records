@@ -498,8 +498,10 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
   // The same, as state, so the check below runs again when the send ends: a send that fails after the case changed
   // under it must not leave the form open on the old step or request.
   const [sendingNow, setSendingNow] = useState(false);
-  // The last send was refused as a 409: the form stays, with the server's words, over what the re-read shows.
-  const conflicted = useRef(false);
+  // The last send was refused as a 409, and the request and step the case showed then: the form stays, with the
+  // server's words, while the case still shows the same; a later read that differs closes it as any other.
+  const conflicted = useRef<{ pendingId: string; offered: boolean } | undefined>(undefined);
+  const latest = useRef({ pendingId: '', offered: true });
   const [switchTo, setSwitchTo] = useState<CaseStep | null>();
   const buttons = useRef(new Map<CaseStep, HTMLButtonElement | null>());
   const doneRef = useRef<HTMLDivElement>(null);
@@ -515,22 +517,29 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
     open !== undefined &&
     (!steps.includes(open.step) ||
       ((open.step === 'approve' || open.step === 'returnRequest') && pendingId !== open.requestId));
+  const offered = open ? steps.includes(open.step) : true;
   useEffect(() => {
-    if (!stale || sendingNow || sending.current || conflicted.current) return;
+    latest.current = { pendingId, offered };
+  });
+  useEffect(() => {
+    if (!stale || sendingNow || sending.current) return;
+    const kept = conflicted.current;
+    if (kept && kept.pendingId === pendingId && kept.offered === offered) return;
+    conflicted.current = undefined;
     setOpen(undefined);
     dirty.current = false;
     setNotice(
       pendingId
         ? 'The request changed while the form was open: another one is waiting now. Read it before you decide.'
-        : 'The case changed while the form was open, and that step is no longer offered. Nothing was sent.',
+        : 'The case changed while the form was open, and that step is no longer offered.',
     );
-  }, [stale, pendingId, sendingNow]);
+  }, [stale, pendingId, sendingNow, offered]);
 
   const start = (step: CaseStep | null) => {
     setDone(undefined);
     setNotice(undefined);
     dirty.current = false;
-    conflicted.current = false;
+    conflicted.current = undefined;
     if (step === 'withdraw') {
       setOpen(undefined);
       setWithdrawProblem(undefined);
@@ -626,10 +635,11 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
           }}
           onSendingChange={(b) => {
             sending.current = b;
+            if (b) conflicted.current = undefined;
             setSendingNow(b);
           }}
           onConflict={() => {
-            conflicted.current = true;
+            conflicted.current = { ...latest.current };
           }}
           onCancel={() => {
             const was = open.step;

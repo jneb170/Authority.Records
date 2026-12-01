@@ -280,6 +280,39 @@ describe('a step whose subject changes while its form is open', () => {
     expect(screen.queryByText(/The request changed while the form was open/)).toBeNull();
   });
 
+  it('closes the form when the re-read after a 409 shows another request', async () => {
+    answer = new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Another request is waiting now.' });
+    const { u, show } = mount(waitingOn(pending()), supervisor);
+    await u.click(screen.getByRole('button', { name: 'Approve closure' }));
+    await u.click(
+      within(screen.getByRole('form', { name: 'Approve closure' })).getByRole('button', { name: /^Approve/ }),
+    );
+    expect(await screen.findByText(/Another request is waiting now/)).toBeInTheDocument();
+    show(waitingOn(pending({ id: 'r2', dispositionLabel: 'Handled by patrol' })));
+    expect(await screen.findByText(/The request changed while the form was open/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Approve closure' })).toBeNull();
+  });
+
+  it('closes the form on a later change even after an earlier 409 that left it as it was', async () => {
+    answer = new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Another request is waiting now.' });
+    const { u, show } = mount(waitingOn(pending()), supervisor);
+    await u.click(screen.getByRole('button', { name: 'Approve closure' }));
+    const approve = () =>
+      within(screen.getByRole('form', { name: 'Approve closure' })).getByRole('button', { name: /^Approve/ });
+    await u.click(approve());
+    expect(await screen.findByText(/Another request is waiting now/)).toBeInTheDocument();
+    // The next send clears the 409's hold; it fails differently, and the case changed meanwhile.
+    let release!: () => void;
+    hold = new Promise<void>((r) => (release = r));
+    answer = new ApiProblem(500, { code: 'server-error', title: 'Failed', detail: 'It broke.' });
+    await u.click(approve());
+    await waitFor(() => expect(sent).toHaveLength(2));
+    show(waitingOn(pending({ id: 'r2', dispositionLabel: 'Handled by patrol' })));
+    release();
+    expect(await screen.findByText(/The request changed while the form was open/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Approve closure' })).toBeNull();
+  });
+
   it('asks before a form with typed text is dropped for another step', async () => {
     const { u } = mount(active('inv'), supervisor);
     await u.click(screen.getByRole('button', { name: 'Return to queue' }));
