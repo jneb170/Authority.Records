@@ -89,4 +89,30 @@ public sealed class ReportOutputLayoutTests
         Assert.Equal(["Violent crime", "12\nPrior: 10 (+20.0%)", "25.0%"], table.Rows[0].Cells);
         Assert.Equal(["Property crime", "2\nPrior: 1", "n/a"], table.Rows[1].Cells);
     }
+
+    [Fact]
+    public void A_result_whose_figures_carry_no_comparison_says_nothing_of_one_and_figures_at_the_run_print_no_period()
+    {
+        // Case workload by status, asked to compare: every figure is at the time of the run, so none carries one (D4, D9).
+        var report = StandardReports.Find(StandardReports.CaseWorkload)!;
+        var result = new ReportResult
+        {
+            Metadata = new ReportMetadata
+            {
+                Title = report.Title, DefinitionVersion = 1, AsOfUtc = DateTime.UtcNow, From = new DateOnly(2026, 1, 1), To = new DateOnly(2026, 12, 31),
+                Comparison = ReportComparison.Both, Rows = report.DefaultRows, Columns = report.DefaultColumns,
+            },
+            Measures = [new ReportMeasureColumn(ReportMeasures.CasesOpen, "Open cases", "Case")],
+            Rows = [new ReportRow("patrol", "Patrol", [new ReportCell(ReportMeasures.CasesOpen, null, 4m)])],
+        };
+
+        Assert.Equal(ReportComparison.None, ReportOutputLayout.Compared(result));
+        Assert.DoesNotContain(ReportOutputLayout.ChangeNote, ReportOutputLayout.Notes(result));
+        var about = ReportOutputLayout.About(result, report, new ReportParameters { Relative = ReportRelativePeriod.YearToDate }, [], "now");
+        Assert.DoesNotContain(about, f => f.Label == "Compared with");
+        Assert.Contains(new ReportDocumentField("Period", ReportOutputLayout.AtRunTimePeriod), about);
+        var (headers, _) = ReportOutputLayout.Csv(result, report);
+        Assert.DoesNotContain("Prior period", headers);
+        Assert.DoesNotContain("Same period last year", headers);
+    }
 }

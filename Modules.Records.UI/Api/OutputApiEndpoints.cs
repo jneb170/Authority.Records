@@ -123,8 +123,9 @@ public static class OutputApiEndpoints
                 "A standard report's file is figures only and names no record. The daily activity CSV withholds every row of a " +
                 "juvenile's record (a person under the agency's adult criminal age at the time, or a record restricted as juvenile), " +
                 "whatever you may open, and counts them; its PDF marks them JUVENILE. A file over the agency's ExportMaxRows is a " +
-                "422 `refused`, and the refusal is logged. Every PDF page, and the CSV's end, carries the output number it is logged " +
-                "under, the agency's marking and how the report counts. 503 report-facts-building and 422 report-too-large as the run.");
+                "422 `refused`, and the refusal is logged. Every PDF page carries the output number it is logged under and the agency's " +
+                "marking, and the PDF ends with how the report counts; the CSV ends with all three. 503 report-facts-building and 422 " +
+                "report-too-large as the run.");
 
         return api;
     }

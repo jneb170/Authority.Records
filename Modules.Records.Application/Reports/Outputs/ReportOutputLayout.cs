@@ -24,13 +24,15 @@ internal static class ReportOutputLayout
 
     public const string RefreshingNote = "Figures are being refreshed: changes made in the last few minutes may not show yet.";
     public const string ProvisionalNote = "Provisional: recent reports are still being written, reviewed and classified.";
-    public const string RateNote = "A rate is a fraction of its two counts (in the CSV, 0.25 is 25%); n/a where nothing was counted below the line.";
+    public const string RateNote = "A rate is its first count as a share of its second; n/a where nothing was counted below the line.";
+    public const string CsvRateNote = "In this file a rate is a fraction: 0.25 is 25%.";
+    public const string AtRunTimePeriod = "None: the figures are as at the time of the report";
     public static readonly string ChangeNote = string.Create(Invariant,
         $"A percent change is shown only against an earlier figure of {Running.ReportTable.MinimumForPercentChange} or more.");
     public const string OverlapNote = "A record can sit in more than one row, so the rows add up to more than the records counted.";
 
-    /// <summary>The notes a result's figures carry (D2, D3, D4, D34), in a fixed order.</summary>
-    public static IReadOnlyList<string> Notes(ReportResult result)
+    /// <summary>The notes a result's figures carry (D2, D3, D4, D34), in a fixed order; a CSV also says how a rate is written.</summary>
+    public static IReadOnlyList<string> Notes(ReportResult result, bool csv = false)
     {
         var m = result.Metadata;
         var notes = new List<string>();
@@ -39,17 +41,41 @@ internal static class ReportOutputLayout
         if (m.Provisional)
             notes.Add(ProvisionalNote);
         if (m.DateEstimated > 0)
-            notes.Add($"Date estimated: {Count(m.DateEstimated)} of the records counted have no known occurrence and are dated by when they were entered.");
+            notes.Add(m.DateEstimated == 1
+                ? "Date estimated: 1 of the records counted has no known occurrence and is dated by when it was entered."
+                : $"Date estimated: {Count(m.DateEstimated)} of the records counted have no known occurrence and are dated by when they were entered.");
         if (m.WaitingForReview > 0)
             notes.Add($"{Count(m.WaitingForReview)} of the records counted {(m.WaitingForReview == 1 ? "is" : "are")} waiting for review again.");
         if (m.RowsOverlap)
             notes.Add(OverlapNote);
         if (result.Measures.Any(c => ReportMeasures.Get(c.Key).Kind == MeasureKind.Rate))
-            notes.Add(RateNote);
-        if (m.Comparison != ReportComparison.None)
+            notes.Add(csv ? $"{RateNote} {CsvRateNote}" : RateNote);
+        if (Compared(result) != ReportComparison.None)
             notes.Add(ChangeNote);
         return notes;
     }
+
+    /// <summary>
+    /// The comparisons the result's figures carry, whatever the run asked for: a rate, a median and a figure at the time of
+    /// the run are never compared (D4), so a report of only those says nothing of a comparison.
+    /// </summary>
+    public static ReportComparison Compared(ReportResult result)
+    {
+        var cells = RowsWithTotal(result).SelectMany(r => r.Cells).ToList();
+        var prior = cells.Any(c => c.PriorPeriod is not null);
+        var lastYear = cells.Any(c => c.SamePeriodLastYear is not null);
+        return (prior, lastYear) switch
+        {
+            (true, true) => ReportComparison.Both,
+            (true, false) => ReportComparison.PriorPeriod,
+            (false, true) => ReportComparison.SamePeriodLastYear,
+            _ => ReportComparison.None,
+        };
+    }
+
+    /// <summary>Every figure shown is at the time of the run (D9, D20), so the period places none of them.</summary>
+    public static bool AtRunTime(ReportResult result) =>
+        result.Measures.Count > 0 && result.Measures.All(c => ReportMeasures.Get(c.Key).AtRunTime);
 
     public static IReadOnlyList<string> NotIncluded(IEnumerable<ReportWithheld> withheld) =>
         withheld.Select(w => $"{w.What} ({w.Reason})").ToList();
@@ -68,7 +94,7 @@ internal static class ReportOutputLayout
         var about = new List<ReportDocumentField>
         {
             new("Report", $"{report.Title} (version {m.DefinitionVersion})"),
-            new("Period", $"{PrintDate(m.From)} to {PrintDate(m.To)}"),
+            new("Period", AtRunTime(result) ? AtRunTimePeriod : $"{PrintDate(m.From)} to {PrintDate(m.To)}"),
         };
         if (Choice(report.Rows, m.Rows) is { } rows)
             about.Add(new("Rows", rows));
@@ -80,8 +106,8 @@ internal static class ReportOutputLayout
             about.Add(new("Split", split));
         if (m.DateBasis is { } basis && report.DateBases.Count > 1)
             about.Add(new("Dated by", DateBasisLabel(basis)));
-        if (m.Comparison != ReportComparison.None)
-            about.Add(new("Compared with", ComparisonLabel(m.Comparison, m.From, m.To)));
+        if (Compared(result) is var compared and not ReportComparison.None)
+            about.Add(new("Compared with", ComparisonLabel(compared, m.From, m.To)));
         if (parameters.Areas.Count > 0)
             about.Add(new("Areas", string.Join(", ", parameters.Areas.Select(a => a.Trim()))));
         if (unitNames.Count > 0)
@@ -132,7 +158,8 @@ internal static class ReportOutputLayout
     /// <summary>The CSV of a result: one line per figure (a tidy table an analyst can pivot), with its comparisons.</summary>
     public static (IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string?>> Rows) Csv(ReportResult result, StandardReportDefinition report)
     {
-        var compared = result.Metadata.Comparison;
+        // The comparison columns only where a figure carries one: a rate, a median or a figure at the run never does (D4).
+        var compared = Compared(result);
         var prior = compared is ReportComparison.PriorPeriod or ReportComparison.Both;
         var lastYear = compared is ReportComparison.SamePeriodLastYear or ReportComparison.Both;
         var headers = new List<string> { Choice(report.Rows, result.Metadata.Rows) ?? "Row" };
@@ -221,7 +248,10 @@ internal static class ReportOutputLayout
         return tables;
     }
 
-    /// <summary>The number of rows a result's file holds: a CSV's figures, or the printed table's rows.</summary>
+    /// <summary>
+    /// The rows a result's PDF is logged and capped by: the result's rows and its total, each once, however many tables and
+    /// parts of columns print them (a CSV is logged by its lines, one per figure).
+    /// </summary>
     public static int PrintedRows(ReportResult result) => result.Rows.Count + (result.Total is null ? 0 : 1);
 
     public static bool Wide(IReadOnlyList<ReportDocumentTable> tables) => tables.Any(t => t.Headers.Count - 1 > PortraitColumns);
@@ -270,7 +300,7 @@ internal static class ReportOutputLayout
     public static (IReadOnlyList<string> Headers, IReadOnlyList<DailyCsvRow> Rows) DailyCsv(
         DailyActivityDto report, DailyActivityJuveniles juveniles, bool withAddresses, TimeZoneInfo zone)
     {
-        var headers = new List<string> { "Type", "Record", "Number", "Date", "Time (agency)", "Occurred", "Entered", "Offenses, charge or description", "Person" };
+        var headers = new List<string> { "Type", "Record", "Number", "Date", "Time (agency)", "Occurred (agency time)", "Entered (agency time)", "Offenses, charge or description", "Person" };
         if (withAddresses)
             headers.Add("Address");
         headers.AddRange(["Unit", "Status", "Review status", "Disposition"]);

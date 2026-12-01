@@ -155,7 +155,7 @@ public sealed class ExportReportResultHandler(
             return await CsvAsync(RecordOutputs.ReportResult, prefix, description, headers, rows, records: [], withheld: 0,
                 Trailer(result.Metadata.Title, ReportOutputLayout.About(result, report, parameters, await UnitNamesAsync(parameters, cancellationToken),
                         printer.Time(result.Metadata.AsOfUtc)),
-                    result.Metadata.Captions, ReportOutputLayout.Notes(result), ReportOutputLayout.NotIncluded(result.Metadata.NotIncluded),
+                    result.Metadata.Captions, ReportOutputLayout.Notes(result, csv: true), ReportOutputLayout.NotIncluded(result.Metadata.NotIncluded),
                     ReportOutputLayout.HowCounted(result.Metadata.HowCounted)),
                 cancellationToken, ReportOutputLayout.CsvNumericColumns(headers));
         }

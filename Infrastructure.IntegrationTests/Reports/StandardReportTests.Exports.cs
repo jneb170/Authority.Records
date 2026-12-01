@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
 using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Application.Reports.Queries;
@@ -196,7 +197,7 @@ public sealed partial class StandardReportTests
         Assert.Equal((0, 1), (csv.RowCount, csv.WithheldCount));
         Assert.Empty(csv.Records);
         var lines = Lines(csv);
-        Assert.Equal("Type,Record,Number,Date,Time (agency),Occurred,Entered,\"Offenses, charge or description\",Person,Address,Unit,Status,Review status,Disposition", lines[0]);
+        Assert.Equal("Type,Record,Number,Date,Time (agency),Occurred (agency time),Entered (agency time),\"Offenses, charge or description\",Person,Address,Unit,Status,Review status,Disposition", lines[0]);
         Assert.DoesNotContain(lines, l => l.StartsWith("Incident,", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.StartsWith("\"1 row of a juvenile's record withheld from this file", StringComparison.Ordinal));
         var output = await OnlyOutputAsync();
@@ -240,6 +241,96 @@ public sealed partial class StandardReportTests
         var arrests = pdf.Document!.Tables.Single(t => t.Title == "Arrests made");
         Assert.EndsWith("(JUVENILE)", Assert.Single(arrests.Rows).Cells[2]);
         Assert.True(pdf.Document.Header.ContainsJuvenile);
+
+        // Any known date of birth decides: the name record now says an adult, and the arrest's own copy of the person, taken
+        // when the arrest was made, still says 15. The row is still withheld.
+        await using (var db = CreateDb())
+        {
+            var name = await db.Names.SingleAsync(n => n.LastOrBusinessName == "YOUNG" && n.FirstName == "PERSON");
+            db.Entry(name).Property(n => n.DateOfBirth).CurrentValue = new DateTime(1990, 1, 1);
+            await db.SaveChangesAsync();
+        }
+        // The change re-stamps the arrest's Juvenile restriction from that copy (1.3); lifted again, the officer sees the row
+        // once more, and only the copy's date can withhold it.
+        await using (var db = CreateDb())
+            await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => r.RecordType == RestrictableRecordTypes.Arrest).ExecuteDeleteAsync();
+        Assert.Single((await Send(new GetDailyActivityQuery(may10))).Arrests!);
+        Assert.Equal((0, 1), ((await Send(ExportDay(may10, ReportFileFormat.Csv))) is var again ? (again.RowCount, again.WithheldCount) : default));
+    }
+
+    [Fact]
+    public async Task The_daily_activity_csv_withholds_an_arrest_restricted_as_juvenile_whatever_its_persons_date_of_birth()
+    {
+        var f = await FixtureAsync();
+        // The arrest of 2 April is of a person born in 1990; restricted as juvenile all the same (a court's or an agency's
+        // decision the age cannot overrule), it is withheld from the file and marked in print.
+        Guid arrestOfApril2;
+        await using (var db = CreateDb())
+        {
+            arrestOfApril2 = await db.ArrestFacts.Where(a => a.ArrestDate == new DateOnly(2026, 4, 2)).Select(a => a.ArrestId).SingleAsync();
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(arrestOfApril2, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest,
+                RecordRestrictions.Juvenile, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        ActWith(Supervisor);
+        var april2 = new DateOnly(2026, 4, 2);
+        Assert.Equal([arrestOfApril2], (await Send(new GetDailyActivityQuery(april2))).Arrests!.Select(a => a.ArrestId));
+
+        var csv = await Send(ExportDay(april2, ReportFileFormat.Csv));
+        Assert.Equal((0, 1), (csv.RowCount, csv.WithheldCount));
+
+        var pdf = await Send(ExportDay(april2, ReportFileFormat.Pdf));
+        Assert.EndsWith("(JUVENILE)", Assert.Single(pdf.Document!.Tables.Single(t => t.Title == "Arrests made").Rows).Cells[2]);
+        Assert.NotEqual(f.A1, arrestOfApril2);
+    }
+
+    [Fact]
+    public async Task The_daily_activity_csv_withholds_a_juveniles_citation_a_restricted_citation_and_a_restricted_incidents_case()
+    {
+        var f = await FixtureAsync();
+        var june15 = new DateOnly(2026, 6, 15);
+        var child = await CreateNameAsync("CITED", "CHILD", DateTime.UtcNow.Date.AddYears(-14));
+        var adult = await CreateNameAsync("CITED", "ADULT", new DateTime(1980, 1, 1));
+        // The child's citation has no copy of the person, so the name record's date of birth decides (1.7's test).
+        var childs = await IssuedCitationAsync(child, "CT-J", f.I1);
+        var restricted = await IssuedCitationAsync(adult, "CT-R", f.I1);
+        var adults = await IssuedCitationAsync(adult, "CT-A", f.I1);
+        // A case on the juvenile-restricted incident: it follows its incident's restriction (1.3).
+        ActWith(Supervisor);
+        var caseOnI5 = await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(f.I5));
+        await using (var db = CreateDb())
+        {
+            Guid[] ours = [childs, restricted, adults];
+            await db.CitationFacts.IgnoreQueryFilters().Where(c => ours.Contains(c.CitationId)).ExecuteDeleteAsync();
+            await db.CaseFacts.IgnoreQueryFilters().Where(c => c.CaseId == caseOnI5).ExecuteDeleteAsync();
+            var numbers = await db.Citations.Where(c => ours.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.RecordNumber);
+            db.CitationFacts.AddRange(ours.Select(id => Citation<CitationFact>(id, numbers[id], june15, null)));
+            var i5 = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == f.I5).Select(i => i.RecordNumber).SingleAsync();
+            db.CaseFacts.Add(Case(caseOnI5, f.I5, i5, CaseStatus.Unassigned, opened: june15));
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(restricted, JurisdictionId, AgencyA, RestrictableRecordTypes.Citation,
+                RecordRestrictions.Juvenile, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        var day = await Send(new GetDailyActivityQuery(june15));
+        Assert.Equal(3, day.Citations!.Count);
+        Assert.Equal([caseOnI5], day.Cases!.Select(c => c.CaseId));
+
+        var csv = await Send(ExportDay(june15, ReportFileFormat.Csv));
+        Assert.Equal((1, 3), (csv.RowCount, csv.WithheldCount));
+        Assert.Equal([adults], csv.Records.Select(r => r.RecordId));
+        var lines = Lines(csv);
+        Assert.Single(lines, l => l.StartsWith("Citation,", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.StartsWith("Case ", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("\"3 rows of a juvenile's record withheld from this file", StringComparison.Ordinal));
+
+        // The PDF marks exactly the rows the CSV withholds.
+        var pdf = await Send(ExportDay(june15, ReportFileFormat.Pdf));
+        var citations = pdf.Document!.Tables.Single(t => t.Title == "Citations issued").Rows.Select(r => r.Cells[0]!).ToList();
+        Assert.Equal(2, citations.Count(c => c.EndsWith("(JUVENILE)", StringComparison.Ordinal)));
+        Assert.Single(citations, c => c.StartsWith("CT-A", StringComparison.Ordinal) && !c.EndsWith("(JUVENILE)", StringComparison.Ordinal));
+        Assert.EndsWith("(JUVENILE)", Assert.Single(pdf.Document.Tables.Single(t => t.Title == "Cases opened and closed").Rows).Cells[0]);
+        Assert.Equal(4, pdf.Records.Count);
     }
 
     [Fact]

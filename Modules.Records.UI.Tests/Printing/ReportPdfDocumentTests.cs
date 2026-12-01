@@ -62,6 +62,22 @@ public class ReportPdfDocumentTests
     }
 
     [Fact]
+    public void A_wide_document_prints_across_the_page_and_a_long_one_runs_to_several_pages()
+    {
+        // Each page drawn as a PNG: its width and height are the IHDR chunk's first two numbers.
+        static (int Width, int Height) Size(byte[] png) =>
+            (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)), System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
+
+        var across = new ReportPdfDocument(Document(null, landscape: true, juvenile: false)).GenerateImages().ToList();
+        var upright = new ReportPdfDocument(Document(null, landscape: false, juvenile: false)).GenerateImages().ToList();
+
+        Assert.True(across.Count > 1);
+        Assert.True(upright.Count > 1);
+        Assert.All(across, page => Assert.True(Size(page).Width > Size(page).Height));
+        Assert.All(upright, page => Assert.True(Size(page).Height > Size(page).Width));
+    }
+
+    [Fact]
     public void A_logo_that_will_not_decode_is_left_off()
     {
         var pdf = new ReportPdfDocument(Document([1, 2, 3], landscape: false, juvenile: false)).GeneratePdf();
