@@ -71,11 +71,14 @@ public static class ProtectionOrderSortFields
 /// <summary>
 /// The orders of the caller's agency that name a person, for the section on their name record: in force first. Needs
 /// <see cref="Permissions.NameRead"/> as well (checked in the handler). Follows the person's merges, so an order on a
-/// name merged into this one is shown too.
+/// name merged into this one is shown too. Null when the name is not there for the caller (another jurisdiction's, none,
+/// or deleted, unless they may see deleted names and it has orders): told apart here rather than by reading the name,
+/// which would add a View of the person to the access trail for every empty section (as for warrants, Fixes F1). The
+/// HTTP route answers null with a 404; the classic page, which shows a name it has already read, says none is on record.
 /// </summary>
 [RequiresPermission(Permissions.ProtectionOrderRead)]
 [Audited(AuditKind.Search, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
-public sealed record GetProtectionOrdersForNameQuery(Guid NameId) : IRequest<IReadOnlyList<ProtectionOrderOnNameDto>>;
+public sealed record GetProtectionOrdersForNameQuery(Guid NameId) : IRequest<IReadOnlyList<ProtectionOrderOnNameDto>?>;
 
 /// <summary>The lists an order form offers, filtered by the agency's state (D8), and the expiring-soon window.</summary>
 [RequiresPermission(Permissions.ProtectionOrderRead)]
@@ -265,7 +268,7 @@ public sealed class GetProtectionOrdersPageHandler : IRequestHandler<GetProtecti
     }
 }
 
-public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProtectionOrdersForNameQuery, IReadOnlyList<ProtectionOrderOnNameDto>>
+public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProtectionOrdersForNameQuery, IReadOnlyList<ProtectionOrderOnNameDto>?>
 {
     /// <summary>The longest chain of merges followed back (A into B, B into C ...), as <c>ActiveNames</c> follows forward.</summary>
     private const int MaxChain = 10;
@@ -281,13 +284,13 @@ public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProte
         _user = user;
     }
 
-    public async Task<IReadOnlyList<ProtectionOrderOnNameDto>> Handle(GetProtectionOrdersForNameQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProtectionOrderOnNameDto>?> Handle(GetProtectionOrdersForNameQuery request, CancellationToken cancellationToken)
     {
         ProtectionOrderRules.EnsurePermission(_user, Permissions.NameRead);
         // A deleted name is not found for a reader who may not see deleted names (roadmap 1.3, D30), nor are the orders
         // that name it, as for its other links (GetNameLinks).
         if (!await AgencyRecordAccess.CanAccessOwnerAsync(_db, MasterIndexTypes.Name, request.NameId, cancellationToken))
-            return [];
+            return null;
         var jurisdictionId = _tenant.GetJurisdictionId();
 
         // The person and every name merged into them (a backstop for D28: a merge moves the parties anyway).
@@ -308,7 +311,7 @@ public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProte
             .Where(o => o.Parties.Any(p => nameIds.Contains(p.NameId)))
             .ToListAsync(cancellationToken);
         if (orders.Count == 0)
-            return [];
+            return await NameExistsAsync(request.NameId, jurisdictionId, cancellationToken) ? [] : null;
 
         var agency = await ProtectionOrderAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
         var presenter = await ProtectionOrderPresenter.LoadAsync(_db, agency, orders, DateTime.UtcNow, cancellationToken);
@@ -326,6 +329,14 @@ public sealed class GetProtectionOrdersForNameHandler : IRequestHandler<GetProte
             .ThenByDescending(o => o.RecordNumber)
             .ToList();
     }
+
+    /// <summary>
+    /// For an empty answer: whether the name is in the caller's jurisdiction and not deleted, as reading it would find it
+    /// (the name read keeps no deleted name). Read to decide: only that leaves this method, and the request's own row (a
+    /// Search naming the person) is the only one written, never a View of the name.
+    /// </summary>
+    private Task<bool> NameExistsAsync(Guid nameId, Guid jurisdictionId, CancellationToken cancellationToken) =>
+        _db.Names.AsNoTracking().AnyAsync(n => n.Id == nameId && n.JurisdictionId == jurisdictionId, cancellationToken);
 }
 
 public sealed class GetProtectionOrderOptionsHandler : IRequestHandler<GetProtectionOrderOptionsQuery, ProtectionOrderOptionsDto>

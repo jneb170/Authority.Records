@@ -91,6 +91,18 @@ public sealed class NameProtectionOrdersTests : IDisposable
     }
 
     [Fact]
+    public void A_name_deleted_since_the_page_read_it_has_none_on_record()
+    {
+        // The query answers null, rather than reading the name (a View of the person), when the name is no longer there.
+        _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
+        _sender.Answer = null;
+
+        var line = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+
+        Assert.Contains("No protection orders on record for this person in this agency.", line.Find("p[role=note]").TextContent);
+    }
+
+    [Fact]
     public void A_read_that_fails_is_said_and_a_refused_one_withheld()
     {
         _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
@@ -138,7 +150,8 @@ public sealed class NameProtectionOrdersTests : IDisposable
     private sealed class FakeSender : ISender
     {
         public List<object> Sent { get; } = [];
-        public IReadOnlyList<ProtectionOrderOnNameDto> Answer { get; set; } = [];
+        /// <summary>The query's answer: null for a name no longer there for the user.</summary>
+        public IReadOnlyList<ProtectionOrderOnNameDto>? Answer { get; set; } = [];
         public Exception? Failure { get; set; }
         /// <summary>When set, the next answers wait on it (a read still out when the page moves on).</summary>
         public Task<IReadOnlyList<ProtectionOrderOnNameDto>>? Pending { get; set; }
@@ -150,7 +163,7 @@ public sealed class NameProtectionOrdersTests : IDisposable
                 return Later<TResponse>(pending);
             if (Failure is not null)
                 return Task.FromException<TResponse>(Failure);
-            return Task.FromResult((TResponse)(object)Answer);
+            return Task.FromResult((TResponse)(object?)Answer!);
         }
 
         private static async Task<TResponse> Later<TResponse>(Task<IReadOnlyList<ProtectionOrderOnNameDto>> pending) =>

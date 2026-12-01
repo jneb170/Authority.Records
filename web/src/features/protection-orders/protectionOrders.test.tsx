@@ -47,6 +47,7 @@ const { ProtectionOrderScreen } = await import('./ProtectionOrderScreen');
 const { protectionOrderListSearch, withDefaults } = await import('./listSearch');
 const { expiryText, relationLabel, serviceLabel, statusLabel } = await import('./labels');
 const { anOrder, sentence } = await import('./testOrder');
+const { createdOrderId } = await import('./api');
 
 function mount(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -71,6 +72,15 @@ describe('the list URL', () => {
   it('keeps a record number typed in the box as text, and drops one longer than a court case number', () => {
     expect(protectionOrderListSearch.parse({ q: 1042 }).q).toBe('1042');
     expect(protectionOrderListSearch.parse({ q: 'x'.repeat(51) }).q).toBeUndefined();
+  });
+});
+
+describe('the answer to an order entered', () => {
+  it('gives the new order’s id, and none to a role that may enter orders but not read them', () => {
+    expect(createdOrderId({ id: 'f2b9c1de-0000-4000-8000-000000000001', recordNumber: 1042, advisories: [] })).toBe(
+      'f2b9c1de-0000-4000-8000-000000000001',
+    );
+    expect(createdOrderId({ recordNumber: 1042 })).toBeUndefined();
   });
 });
 
