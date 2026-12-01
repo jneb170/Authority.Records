@@ -304,7 +304,8 @@ internal static class SharingRules
             .WithMessage("Name the units only when sharing with units, and at least one.")
             .Must(u => u is null || u.Count <= SavedReports.MaxSharedUnits)
             .WithMessage($"Share with at most {SavedReports.MaxSharedUnits} units.");
-        validator.RuleForEach(Elements(units)).NotEqual(Guid.Empty);
+        validator.RuleForEach(Elements(units)).NotEqual(Guid.Empty)
+            .OverridePropertyName(units.Body is System.Linq.Expressions.MemberExpression member ? member.Member.Name : "UnitIds");
     }
 
     private static System.Linq.Expressions.Expression<Func<T, IEnumerable<Guid>>> Elements<T>(

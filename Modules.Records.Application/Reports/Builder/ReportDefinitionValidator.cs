@@ -47,6 +47,10 @@ public sealed class ReportDefinitionValidator : AbstractValidator<ReportDefiniti
             var dimensions = rows.Count + (columns is not null && columns != SavedReports.PeriodDimension ? 1 : 0);
             if (dimensions > SavedReports.MaxDimensions)
                 Fail(nameof(ReportDefinition.Rows), $"A report has at most {SavedReports.MaxDimensions} dimensions, plus the period.");
+            // D26: a code group dimension's rows are the groups its filter names, so the run never lists every group there is.
+            if (rows.Append(columns).Contains(ReportFieldCatalog.CodeGroup, StringComparer.Ordinal)
+                && filters.All(f => f?.Field != ReportFieldCatalog.CodeGroup))
+                Fail(nameof(ReportDefinition.Filters), "A code group dimension shows the groups a code-group filter names: add the filter.");
             if (definition.Grouping is { } grouping && (columns != SavedReports.PeriodDimension || !Enum.IsDefined(grouping)))
                 Fail(nameof(ReportDefinition.Grouping), "A grouping applies only when the columns are the period.");
 
