@@ -5,7 +5,7 @@
 // that find an item by its number add one of their own.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
 
 /** Chooses an option of a React Aria select by the select's label and the option's name. */
 async function choose(page: Page, label: RegExp | string, option: RegExp | string) {
@@ -18,8 +18,7 @@ async function choose(page: Page, label: RegExp | string, option: RegExp | strin
  * has opened, and React Aria closes a popover when the page under it scrolls. Then chooses the option.
  */
 async function pick(page: Page, picker: ReturnType<Page['getByRole']>, text: string, option: RegExp) {
-  await picker.scrollIntoViewIfNeeded();
-  await picker.focus();
+  await focusInView(picker);
   await page.keyboard.type(text);
   await page.getByRole('option', { name: option }).first().click();
 }

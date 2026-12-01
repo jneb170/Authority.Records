@@ -58,9 +58,13 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
   // filters of the list they restore; its own Search keeps it mounted, and the keyboard focus stays where it was.
   const filtersJson = filterKey(params);
   const applied = useRef<string | null>(null);
-  const [formKey, setFormKey] = useState(filtersJson);
+  // A counter, not the URL's key: Back to the URL the form started on must remount it too.
+  const [formKey, setFormKey] = useState(0);
+  const seen = useRef(filtersJson);
   useEffect(() => {
-    if (filtersJson !== applied.current) setFormKey(filtersJson);
+    if (filtersJson === seen.current) return;
+    seen.current = filtersJson;
+    if (filtersJson !== applied.current) setFormKey((k) => k + 1);
     applied.current = null;
   }, [filtersJson]);
 
