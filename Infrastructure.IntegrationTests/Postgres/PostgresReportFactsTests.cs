@@ -83,8 +83,14 @@ public sealed class PostgresReportFactsTests : IDisposable
             app.Entry(arrest).Property(a => a.Status).CurrentValue = RecordStatus.Open;
             app.Entry(arrest).Property(a => a.CreatedAt).CurrentValue = DateTime.UtcNow.AddDays(-1);
             arrestId = arrest.Id;
+
+            // A catalog row whose crime-against value is longer than any NIBRS one: the fact columns copy it whole.
+            var charge = Charge.FromDpsList(Database.TenantId, Database.AgencyId, "13990001", "ROBBERY", "F2", "29.02", OffenseLevel.SecondDegreeFelony, 1, new DateOnly(2019, 9, 1));
+            app.Charges.Add(charge);
+            app.Entry(charge).Property(c => c.CrimeAgainst).CurrentValue = "Person, Property, Society";
             await app.SaveChangesAsync();
             app.IncidentArrestLinks.Add(new IncidentArrestLink(Database.TenantId, incidentId, arrestId, context.UserId));
+            app.ArrestChargeLinks.Add(new ArrestChargeLink(Database.TenantId, arrestId, charge.Id, context.UserId));
             await app.SaveChangesAsync();
         }
 
@@ -100,6 +106,7 @@ public sealed class PostgresReportFactsTests : IDisposable
             Assert.Equal((incidentId, "78701", "1200 block of Congress"), (fact.IncidentId, fact.AreaZip, fact.HundredBlock));
             Assert.Equal("13B", (await app.OffenseFacts.IgnoreQueryFilters().SingleAsync()).OffenseCode);
             Assert.Equal(arrestId, (await app.ClearanceFacts.IgnoreQueryFilters().SingleAsync()).SourceId);
+            Assert.Equal("Person, Property, Society", (await app.ArrestChargeFacts.IgnoreQueryFilters().SingleAsync()).CrimeAgainst);
             Assert.False(await app.IncidentFacts.IgnoreQueryFilters().AnyAsync(f => f.IncidentId == draftId));
 
             // The semi-join with the aggregates' visible sets, as a reader of everything in the agency.

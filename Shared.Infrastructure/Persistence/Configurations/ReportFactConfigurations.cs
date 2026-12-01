@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
 
@@ -21,6 +22,9 @@ internal static class ReportFactColumnLengths
     public const int Screening = 20;
     public const int FilingStatus = 20;
 
+    /// <summary>A value copied from the charge catalog (its crime-against, NIBRS code and level columns are 50 long).</summary>
+    public const int ChargeText = 50;
+
     public static void IncidentColumns<T>(EntityTypeBuilder<T> builder) where T : IncidentFactColumns
     {
         builder.Property(x => x.Status).HasMaxLength(Status).IsRequired();
@@ -37,8 +41,8 @@ internal static class ReportFactColumnLengths
         builder.Property(x => x.Status).HasMaxLength(Status).IsRequired();
         builder.Property(x => x.ArrestType).HasMaxLength(Code);
         builder.Property(x => x.NibrsArrestOffenseCode).HasMaxLength(Code);
-        builder.Property(x => x.MostSeriousLevel).HasMaxLength(Status);
-        builder.Property(x => x.MostSeriousNibrsCode).HasMaxLength(Code);
+        builder.Property(x => x.MostSeriousLevel).HasMaxLength(ChargeText);
+        builder.Property(x => x.MostSeriousNibrsCode).HasMaxLength(ChargeText);
         builder.Property(x => x.AgeBand).HasMaxLength(ReportAgeBands.MaxLength).IsRequired();
         builder.Property(x => x.Sex).HasMaxLength(Code);
         builder.Property(x => x.Race).HasMaxLength(Code);
@@ -134,11 +138,11 @@ internal sealed class ArrestChargeFactConfiguration : IEntityTypeConfiguration<A
         builder.ToTable("ArrestChargeFacts");
         builder.HasKey(x => new { x.ArrestId, x.ChargeId });
         ReportFactColumnLengths.ArrestColumns(builder);
-        builder.Property(x => x.Level).HasMaxLength(ReportFactColumnLengths.Status);
-        builder.Property(x => x.NibrsCode).HasMaxLength(ReportFactColumnLengths.Code);
+        builder.Property(x => x.Level).HasMaxLength(ReportFactColumnLengths.ChargeText);
+        builder.Property(x => x.NibrsCode).HasMaxLength(ReportFactColumnLengths.ChargeText);
         builder.Property(x => x.FbiCategory).HasMaxLength(NibrsOffenseGroups.MaxLength);
-        builder.Property(x => x.CrimeAgainst).HasMaxLength(ReportFactColumnLengths.CrimeAgainst);
-        builder.Property(x => x.DpsOffenseCode).HasMaxLength(ReportFactColumnLengths.Status);
+        builder.Property(x => x.CrimeAgainst).HasMaxLength(ReportFactColumnLengths.ChargeText);
+        builder.Property(x => x.DpsOffenseCode).HasMaxLength(Charge.DpsOffenseCodeLength);
         builder.HasIndex(x => new { x.AgencyId, x.NibrsCode, x.ArrestDate });
         builder.HasIndex(x => x.ChargeId);
     }
@@ -163,11 +167,11 @@ internal sealed class ViolationFactConfiguration : IEntityTypeConfiguration<Viol
         builder.ToTable("ViolationFacts");
         builder.HasKey(x => new { x.CitationId, x.ChargeId });
         ReportFactColumnLengths.CitationColumns(builder);
-        builder.Property(x => x.Level).HasMaxLength(ReportFactColumnLengths.Status);
-        builder.Property(x => x.NibrsCode).HasMaxLength(ReportFactColumnLengths.Code);
+        builder.Property(x => x.Level).HasMaxLength(ReportFactColumnLengths.ChargeText);
+        builder.Property(x => x.NibrsCode).HasMaxLength(ReportFactColumnLengths.ChargeText);
         builder.Property(x => x.FbiCategory).HasMaxLength(NibrsOffenseGroups.MaxLength);
-        builder.Property(x => x.CrimeAgainst).HasMaxLength(ReportFactColumnLengths.CrimeAgainst);
-        builder.Property(x => x.DpsOffenseCode).HasMaxLength(ReportFactColumnLengths.Status);
+        builder.Property(x => x.CrimeAgainst).HasMaxLength(ReportFactColumnLengths.ChargeText);
+        builder.Property(x => x.DpsOffenseCode).HasMaxLength(Charge.DpsOffenseCodeLength);
         builder.HasIndex(x => new { x.AgencyId, x.NibrsCode, x.IssueDate });
         builder.HasIndex(x => x.ChargeId);
     }
