@@ -44,7 +44,10 @@ public sealed class ReleaseRequestFlowTests : MasterIndexHarness
         using var scope = Provider.CreateScope();
         var zone = scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(Acting.AgencyId);
         var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).Date;
-        return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(today, DateTimeKind.Unspecified), zone);
+        // The test agency uses the default Central zone, whose clock changes at 02:00; the minimum keeps this from running
+        // ahead of now in a zone whose midnight repeats.
+        var midnight = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(today, DateTimeKind.Unspecified), zone);
+        return midnight < DateTime.UtcNow ? midnight : DateTime.UtcNow;
     }
 
     [Fact]
