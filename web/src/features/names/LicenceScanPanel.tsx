@@ -14,6 +14,10 @@ export interface LicenceScanPanelProps {
   onScanned: (scan: LicenceScan) => void;
   /** The scan was cleared or a later one failed: the card's address is no longer to be added. */
   onForgotten: () => void;
+  /** True while a scan is being read or is waiting to be: the form must not be submitted meanwhile. */
+  onPending: (pending: boolean) => void;
+  /** The name is being created: a scan must not change the form now. */
+  locked?: boolean;
   addAddress: boolean;
   onAddAddress: (add: boolean) => void;
 }
@@ -22,7 +26,14 @@ export interface LicenceScanPanelProps {
 const minScanLength = 20;
 const quietMs = 350;
 
-export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddress }: LicenceScanPanelProps) {
+export function LicenceScanPanel({
+  onScanned,
+  onForgotten,
+  onPending,
+  locked = false,
+  addAddress,
+  onAddAddress,
+}: LicenceScanPanelProps) {
   const [text, setText] = useState('');
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<LicenceScan>();
@@ -39,11 +50,12 @@ export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddr
     if (!el) return;
     el.spellcheck = false;
     el.setAttribute('autocapitalize', 'off');
+    el.setAttribute('autocomplete', 'off');
   }, []);
 
   const read = async () => {
     const payload = text;
-    if (busy.current || payload.trim() === '') return;
+    if (locked || busy.current || payload.trim() === '') return;
     busy.current = true;
     const mine = ++sequence.current;
     setReading(true);
@@ -76,20 +88,26 @@ export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddr
   };
   // A keyboard-wedge scanner types the whole barcode in a burst: read it once typing has paused.
   useEffect(() => {
-    if (text.length < minScanLength) return;
+    if (locked || reading || text.length < minScanLength) return;
     const timer = setTimeout(() => void read(), quietMs);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` only reads `text`, which is the dependency
-  }, [text]);
+  }, [text, reading, locked]);
 
   const clear = () => {
     sequence.current++;
+    setText('');
     box.current?.focus();
     setResult(undefined);
     setMessage(undefined);
     setProblem(undefined);
     onForgotten();
   };
+
+  const pending = reading || text.length >= minScanLength;
+  useEffect(() => {
+    onPending(pending);
+  }, [pending, onPending]);
 
   const address = result?.address;
   return (
@@ -113,7 +131,7 @@ export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddr
         inputRef={box}
       />
       <div className={styles.formActions}>
-        <Button variant="secondary" onPress={() => void read()} isDisabled={text.trim() === ''}>
+        <Button variant="secondary" onPress={() => void read()} isDisabled={locked || text.trim() === ''}>
           <ScanLine aria-hidden="true" />
           {reading ? 'Reading…' : 'Read scan'}
         </Button>

@@ -419,6 +419,26 @@ describe('Scan licence', () => {
     expect(await screen.findByText('1 Example Way, Sampletown 00000')).toBeInTheDocument();
   });
 
+  it('keeps Create off while a scan is being read, and a Clear drops a scan that is waiting', async () => {
+    let finish: (v: unknown) => void = () => {};
+    readLicenceScan.mockReturnValue(new Promise((r) => (finish = r)));
+    const u = userEvent.setup();
+    show({ last: 'Carter' });
+    await u.type(scanBox(), 'x');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    expect(screen.getByRole('button', { name: /Create name/ })).toBeDisabled();
+    finish(card);
+    await screen.findByText('1 Example Way, Sampletown 00000');
+    expect(screen.getByRole('button', { name: /Create name/ })).toBeEnabled();
+
+    readLicenceScan.mockClear();
+    await u.click(scanBox());
+    await u.paste('B'.repeat(30));
+    await u.click(screen.getByRole('button', { name: 'Clear results' }));
+    await new Promise((r) => setTimeout(r, 600));
+    expect(readLicenceScan).not.toHaveBeenCalled();
+  });
+
   it('passes axe with a scan read', async () => {
     readLicenceScan.mockResolvedValue(card);
     const u = userEvent.setup();

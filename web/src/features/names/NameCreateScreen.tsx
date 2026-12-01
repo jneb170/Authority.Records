@@ -93,6 +93,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
   // A scan read on this screen (its result only, never the barcode), for the card's address (roadmap 2.1).
   const [scan, setScan] = useState<LicenceScan>();
   const [addAddress, setAddAddress] = useState(true);
+  const [scanPending, setScanPending] = useState(false);
   const [scanKey, setScanKey] = useState(0);
   const [addressNotAdded, setAddressNotAdded] = useState(false);
   const [addressFailed, setAddressFailed] = useState<{ nameId: string; recordNumber: number; problem: unknown }>();
@@ -166,13 +167,13 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
     }
   };
   const submit = handleSubmit(
-    (v) => send(v),
+    (v) => (scanPending ? Promise.resolve() : send(v)),
     () => setFailedSubmits((n) => n + 1),
   );
 
   const backToSearch = () => void navigate({ to: '/names', search: {} });
   const bindings = useShortcuts({
-    save: !formState.isSubmitting && !addressFailed ? () => void submit() : undefined,
+    save: !formState.isSubmitting && !addressFailed && !scanPending ? () => void submit() : undefined,
     release: backToSearch,
   });
 
@@ -269,6 +270,8 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
             form.setValue(k as keyof NameFormValues, val as never, { shouldDirty: true, shouldValidate: true });
         }}
         onForgotten={() => setScan(undefined)}
+        onPending={setScanPending}
+        locked={formState.isSubmitting}
         addAddress={addAddress}
         onAddAddress={setAddAddress}
       />
@@ -288,7 +291,11 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
             }}
           />
           <div className={styles.formActions}>
-            <Button variant="primary" type="submit" isDisabled={formState.isSubmitting || addressFailed !== undefined}>
+            <Button
+              variant="primary"
+              type="submit"
+              isDisabled={formState.isSubmitting || addressFailed !== undefined || scanPending}
+            >
               <Save aria-hidden="true" />
               {formState.isSubmitting ? 'Creating…' : 'Create name'}
               {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
