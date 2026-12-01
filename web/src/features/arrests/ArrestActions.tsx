@@ -41,6 +41,7 @@ export function ArrestActions({
   const focusResult = () => focusWhenPresent(() => document.getElementById(messageId));
 
   const run = async (a: ArrestAction) => {
+    let navigatedAway = false;
     setBusy(true);
     setResult(undefined);
     try {
@@ -50,6 +51,7 @@ export function ArrestActions({
         markArrestDeleted(queryClient, arrest.id);
         // The list is read afresh when it opens, so the deleted row is never shown there to click.
         queryClient.removeQueries({ queryKey: ['arrests', 'list'] });
+        navigatedAway = true;
         await navigate({
           to: '/arrests',
           search: {},
@@ -73,7 +75,8 @@ export function ArrestActions({
       void queryClient.invalidateQueries({ queryKey: arrestKeys.all });
     } finally {
       setBusy(false);
-      focusResult();
+      // Not after a delete: it has left for the list, whose heading takes the focus.
+      if (!navigatedAway) focusResult();
     }
   };
 
