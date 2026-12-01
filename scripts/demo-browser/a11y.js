@@ -94,6 +94,7 @@ const DEFAULT_PAGES = [
   ...[
     { route: '/app/sign-in', who: 'anon' },
     { route: '/app/', as: 'home' },
+    { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
     { route: '/app/incidents' },
     { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident' },
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
