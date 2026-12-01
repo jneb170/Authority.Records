@@ -118,7 +118,7 @@ export function WarrantsOnName({
   );
 }
 
-/** The active warrants (and restricted notices), as the server orders them: restricted first, then newest received. */
+/** The active warrants (and the restricted notice), as the server orders them: the notice first, then newest received. */
 export function ActiveWarrantList({ warrants }: { warrants: readonly WarrantOnName[] }) {
   return (
     <ul className={styles.onNameList}>

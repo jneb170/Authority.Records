@@ -47,6 +47,16 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_search_about_a_record_that_is_not_there_is_recorded_as_not_found_and_an_empty_one_as_succeeded()
+    {
+        // A search about one record answers null when that record is not there (a name's warrants, Fixes F1).
+        await Run(new SearchMany(["a"]), (IReadOnlyList<Item>?)null);
+        await Run(new SearchMany(["b"]), (IReadOnlyList<Item>?)[]);
+
+        Assert.Equal([AuditOutcomes.NotFound, AuditOutcomes.Succeeded], _writer.Entries.Select(e => e.Outcome));
+    }
+
+    [Fact]
     public async Task A_view_that_finds_nothing_is_recorded_as_not_found()
     {
         await Run(new ViewThing(99), (string?)null);

@@ -291,11 +291,12 @@ internal static class SavedReportChanges
     public static SavedReportDto ToDto(SavedReport report, BuilderReader reader)
     {
         var mine = report.OwnerUserId == reader.UserId;
-        var (definition, notIncluded) = AsReadBy(ReportDefinition.FromSaved(report.Definition), reader);
+        var saved = ReportDefinition.FromSaved(report.Definition);
+        var (definition, notIncluded) = AsReadBy(saved, reader);
         return new SavedReportDto(
             report.Id, report.Name, report.Description, definition, report.OwnerUserId, mine,
             Enum.Parse<ReportSharing>(report.Sharing), report.SharedUnits, report.ModifiedAt ?? report.CreatedAt, report.ContentVersion,
-            MayChange: mine && reader.Holds(Permissions.ReportsBuild) && notIncluded.Count == 0,
+            MayChange: mine && reader.Holds(Permissions.ReportsBuild) && notIncluded.Count == 0 && MayUse(saved, reader),
             MayUnshareOrDelete: (mine && reader.Holds(Permissions.ReportsBuild)) || reader.Holds(Permissions.AdminConfig),
             notIncluded);
     }
@@ -307,19 +308,43 @@ internal static class SavedReportChanges
     /// behind <c>reports.officer</c>, which a run by such a reader refuses anyway. The field stays, so the reader sees what
     /// the report filters on and why it will not run for them.
     /// </summary>
+    /// <remarks>
+    /// A filter on a field the catalog no longer has (the catalog is fixed in code, and a report saved before a field
+    /// changed is checked again when it runs) keeps no values either: what it held cannot be judged, so it is not shown.
+    /// </remarks>
     internal static (ReportDefinition Definition, IReadOnlyList<ReportWithheld> NotIncluded) AsReadBy(ReportDefinition definition, BuilderReader reader)
     {
-        if (ReportFieldCatalog.Find(definition.Source) is not { } source)
-            return (definition, []);
+        var source = ReportFieldCatalog.Find(definition.Source);
         var notIncluded = new List<ReportWithheld>();
         var filters = definition.Filters.Select(filter =>
         {
-            if (source.Field(filter.Field) is not { } field || field.Needs.FirstOrDefault(p => !reader.Holds(p)) is not { } missing)
+            if (source?.Field(filter.Field) is not { } field)
+            {
+                if (filter.Values.Count == 0)
+                    return filter;
+                notIncluded.Add(new ReportWithheld($"The values of the filter \"{filter.Field}\"", "a field this report can no longer use"));
+                return filter with { Values = [] };
+            }
+            if (field.Needs.FirstOrDefault(p => !reader.Holds(p)) is not { } missing)
                 return filter;
             notIncluded.Add(Standard.ReportLabels.Withheld($"The values of the filter \"{field.Label}\"", missing));
             return filter with { Values = [] };
         }).ToList();
         return notIncluded.Count == 0 ? (definition, []) : (definition with { Filters = filters }, notIncluded);
+    }
+
+    /// <summary>
+    /// Whether the reader holds every permission a save of the definition checks (<see cref="BuilderRuns.PlanAsync"/>: the
+    /// source's reads and each dimension's and filter's), so <c>mayChange</c> never offers a save the server refuses
+    /// for a permission (a row-level column they lack is left out of a run, not refused).
+    /// </summary>
+    private static bool MayUse(ReportDefinition definition, BuilderReader reader)
+    {
+        if (ReportFieldCatalog.Find(definition.Source) is not { } source)
+            return false;
+        var used = definition.Rows.Append(definition.Columns).Concat(definition.Filters.Select(f => f.Field)).OfType<string>()
+            .Where(f => f != SavedReports.PeriodDimension).Select(source.Field);
+        return source.Needs.All(reader.Holds) && used.All(field => field is not null && field.Needs.All(reader.Holds));
     }
 }
 

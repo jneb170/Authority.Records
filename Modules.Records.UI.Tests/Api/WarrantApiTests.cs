@@ -391,12 +391,13 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
             await officer.GetAsync($"/api/v1/names/{unknown}/warrants"), HttpStatusCode.NotFound)));
 
         // Each read is the section's own Search row, naming the id asked; neither reads the name, so no View of it is added.
+        // The unknown name's row says it was not found, as the View it replaces did.
         var rows = await host.AuditRowsForAsync(officerAccount.UserId);
         Assert.DoesNotContain(rows, r => r.RequestName == "GetNameByIdQuery");
-        var searches = rows.Where(r => r.RequestName == "GetWarrantsForNameQuery").ToList();
+        var searches = rows.Where(r => r.RequestName == "GetWarrantsForNameQuery").ToDictionary(r => r.AggregateId, r => r.Outcome);
         Assert.Equal(2, searches.Count);
-        Assert.Equal(new HashSet<Guid> { subject, unknown }, searches.Select(r => r.AggregateId).ToHashSet());
-        Assert.All(searches, r => Assert.Equal("Succeeded", r.Outcome));
+        Assert.Equal("Succeeded", searches[subject]);
+        Assert.Equal("NotFound", searches[unknown]);
     }
 
     [Fact]

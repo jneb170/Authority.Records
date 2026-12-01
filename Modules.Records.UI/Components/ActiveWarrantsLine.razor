@@ -94,7 +94,7 @@
     }
 
     /// <summary>
-    /// The active warrants in the server's order (restricted notices first) and words: the cautions first on each (D12),
+    /// The active warrants in the server's order (the restricted notice first) and words: the cautions first on each (D12),
     /// then its number, type and status sentence, which carries every "do not act" flag. No active warrant: D21's sentence.
     /// </summary>
     internal static (string? Lead, string Line, bool Alert) Describe(IReadOnlyList<WarrantOnNameDto> warrants)

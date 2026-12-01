@@ -36945,7 +36945,7 @@
             "description": "Created"
           }
         },
-        "summary": "Save a new custom report (also Save as: a copy of a report you may run)",
+        "summary": "Save a new custom report (also Save as: a copy of a report you may run and read whole)",
         "tags": [
           "Reports"
         ]
@@ -36986,7 +36986,7 @@
         ]
       },
       "get": {
-        "description": "Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404.",
+        "description": "Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404. A filter on a field whose permission you lack (an officer's or investigator's, without reports.officer) comes with no values, named in notIncluded; mayChange is then false, since such a definition cannot be saved back.",
         "parameters": [
           {
             "in": "path",
