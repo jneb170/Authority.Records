@@ -34,6 +34,9 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<IncidentRestoredDomainEvent>,
     INotificationHandler<IncidentNibrsSegmentChangedDomainEvent>,
     INotificationHandler<IncidentExceptionalClearanceChangedDomainEvent>,
+    INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
+    INotificationHandler<ArrestDetailsUpdatedDomainEvent>,
+    INotificationHandler<CitationDetailsUpdatedDomainEvent>,
     INotificationHandler<IncidentChargeLinkedDomainEvent>,
     INotificationHandler<IncidentChargeUnlinkedDomainEvent>,
     INotificationHandler<IncidentAmendmentStartedDomainEvent>,
@@ -138,6 +141,17 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
 
     // Raised by the incident in saves that may not move its content version, yet move its event counter, which the rows
     // keep as their revision: rebuilt, so the refresh does not find the rows behind the record (D34).
+    // A page save calls UpdateDetails whether or not anything changed: with nothing changed there is no content notice,
+    // but the counter moves.
+    public Task Handle(IncidentDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildIncidentAsync(db, notification.IncidentId, cancellationToken);
+
+    public Task Handle(ArrestDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => ArrestAsync(notification.ArrestId, cancellationToken);
+
+    public Task Handle(CitationDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => CitationAsync(notification.CitationId, cancellationToken);
+
     public Task Handle(IncidentChargeLinkedDomainEvent notification, CancellationToken cancellationToken)
         => ReportFactBuilder.BuildIncidentAsync(db, notification.IncidentId, cancellationToken);
 

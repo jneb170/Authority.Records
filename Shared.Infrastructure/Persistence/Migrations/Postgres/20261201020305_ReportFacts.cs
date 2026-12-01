@@ -329,7 +329,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     JurisdictionId = table.Column<Guid>(type: "uuid", nullable: false),
                     FirstFillQueuedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     FirstFillCompletedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    LastRefreshAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
+                    LastRefreshAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    BuilderVersion = table.Column<int>(type: "integer", nullable: false)
                 },
                 constraints: table =>
                 {

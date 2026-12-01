@@ -13,7 +13,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261201003943_ReportFacts")]
+    [Migration("20261201020305_ReportFacts")]
     partial class ReportFacts
     {
         /// <inheritdoc />
@@ -2407,6 +2407,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 {
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("BuilderVersion")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime?>("FirstFillCompletedAtUtc")
                         .HasColumnType("timestamp with time zone");

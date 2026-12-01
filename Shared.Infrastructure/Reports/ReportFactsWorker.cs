@@ -25,6 +25,9 @@ public sealed class ReportFactsWorkerOptions
     /// The first pass after a start refreshes too.
     /// </summary>
     public TimeSpan RefreshInterval { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>How soon a refresh that failed for a jurisdiction is tried again.</summary>
+    public TimeSpan RefreshRetry { get; init; } = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>
@@ -65,9 +68,11 @@ public sealed class ReportFactsWorker : BackgroundService
             {
                 var now = DateTime.UtcNow;
                 var refresh = now - _lastRefreshUtc >= _options.RefreshInterval;
-                // A refresh that failed for a jurisdiction is tried again at the next poll, not an hour later.
-                if (await RunOnceAsync(refresh, stoppingToken) && refresh)
-                    _lastRefreshUtc = now;
+                var ran = await RunOnceAsync(refresh, stoppingToken);
+                // A refresh that failed for a jurisdiction is tried again after RefreshRetry, not an hour later, nor at
+                // every poll while the failure lasts.
+                if (refresh)
+                    _lastRefreshUtc = ran ? now : now - _options.RefreshInterval + _options.RefreshRetry;
                 await Task.Delay(_options.PollInterval, stoppingToken);
             }
         }

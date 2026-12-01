@@ -199,6 +199,23 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         await Send(new ReleaseArrestLockCommand(agency.ArrestId));
         await AssertRowsAreTheRebuildsAsync("the arrest linked again");
 
+        // The arrest's date corrected after it was linked: the incident's clearance moves with it (D7).
+        await using (var db = CreateDb())
+        {
+            var arrest = await db.Arrests.SingleAsync(a => a.Id == agency.ArrestId);
+            var corrected = AgencyLocalTime.FromLocal(ArrestedAt.AddDays(3), Central);
+            db.Entry(arrest).Property(a => a.ArrestedAt).CurrentValue = corrected.Local;
+            db.Entry(arrest).Property(a => a.ArrestedAtUtc).CurrentValue = corrected.Utc;
+            db.Entry(arrest).Property(a => a.ArrestedAtOffsetMinutes).CurrentValue = corrected.OffsetMinutes;
+            await db.SaveChangesAsync();
+        }
+        await AssertRowsAreTheRebuildsAsync("the arrest's date corrected");
+        await using (var db = CreateDb())
+        {
+            var clearance = await db.ClearanceFacts.SingleAsync(f => f.IncidentId == agency.IncidentId && f.SourceId == agency.ArrestId);
+            Assert.Equal(DateOnly.FromDateTime(ArrestedAt.AddDays(3)), clearance.ClearedDate);
+        }
+
         // A citation linked while a draft has no rows; issued, it has them and clears the incident (D2, D7).
         Guid draftCitation;
         await using (var db = CreateDb())
@@ -303,7 +320,9 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
     [InlineData("2026-11-01T07:30:00Z", "America/Chicago", "2026-11-01", 1)]
     // An incident entered in a zone other than the agency's keeps its own: 22:30 MST on 31 January, not 23:30 CST.
     [InlineData("2026-02-01T05:30:00Z", "America/Denver", "2026-01-31", 22)]
-    public async Task The_occurred_date_and_hour_are_read_in_the_incidents_own_zone(string occurredUtc, string zone, string expectedDate, int expectedHour)
+    // Exactly midnight local is a date entered with no time, as NIBRS DE 3 reads it: dated, with no hour.
+    [InlineData("2026-06-15T05:00:00Z", "America/Chicago", "2026-06-15", null)]
+    public async Task The_occurred_date_and_hour_are_read_in_the_incidents_own_zone(string occurredUtc, string zone, string expectedDate, int? expectedHour)
     {
         var incidentId = await CreateIncidentAsync(open: false);
         await SetOccurredAsync(incidentId, DateTime.Parse(occurredUtc, null, System.Globalization.DateTimeStyles.AdjustToUniversal), AgencyTimeZone.FromConfigValue(zone));
@@ -313,7 +332,7 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         var fact = await db.IncidentFacts.SingleAsync(f => f.IncidentId == incidentId);
         var date = DateOnly.Parse(expectedDate);
         Assert.Equal((date, date.Year, date.Month, date.DayNumber, expectedHour, false),
-            (fact.OccurredDate, fact.OccurredYear, fact.OccurredMonth, fact.OccurredDay, fact.OccurredHour!.Value, fact.OccurredEstimated));
+            (fact.OccurredDate, fact.OccurredYear, fact.OccurredMonth, fact.OccurredDay, fact.OccurredHour, fact.OccurredEstimated));
     }
 
     [Theory]
@@ -566,6 +585,30 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Rows_built_by_another_version_of_the_builder_are_built_again_and_stay_readable_meanwhile()
+    {
+        var agency = await AgencyWithEverythingAsync();
+        await RunWorkerAsync();
+        // As the rows of an earlier builder would read: a value it derived differently, and the version it recorded.
+        await using (var db = CreateDb())
+        {
+            await db.IncidentFacts.Where(f => f.IncidentId == agency.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(f => f.AreaCity, "Austin"));
+            await db.ReportFactsStates.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(f => f.BuilderVersion, ReportFactBuilder.Version - 1));
+        }
+
+        var pass = await RunWorkerAsync();
+
+        Assert.Empty(pass.Failures);
+        await using var check = CreateDb();
+        Assert.Equal("AUSTIN", (await check.IncidentFacts.SingleAsync(f => f.IncidentId == agency.IncidentId)).AreaCity);
+        Assert.All(await check.ReportFactsStates.IgnoreQueryFilters().ToListAsync(), s =>
+        {
+            Assert.Equal(ReportFactBuilder.Version, s.BuilderVersion);
+            Assert.True(s.FirstFillCompleted);
+        });
+    }
+
+    [Fact]
     public async Task A_worker_that_read_a_record_before_a_user_saved_it_does_not_leave_its_older_rows()
     {
         var incidentId = await CreateIncidentAsync();
@@ -599,8 +642,10 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         // The arrest restricted Sensitive, the citation Internal, and an officer named on the juvenile report's access
         // list (roadmap 1.3), as the persistence layer writes them.
         var granted = Guid.NewGuid();
+        var sealedIncident = await CreateIncidentAsync();
         await using (var db = CreateDb())
         {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(sealedIncident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed, DateTime.UtcNow));
             db.Set<RestrictedRecord>().Add(new RestrictedRecord(agency.ArrestId, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, RecordRestrictions.Sensitive, DateTime.UtcNow));
             db.Set<RestrictedRecord>().Add(new RestrictedRecord(agency.CitationId, JurisdictionId, AgencyA, RestrictableRecordTypes.Citation, RecordRestrictions.Internal, DateTime.UtcNow));
             db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, juvenileIncident, granted, RecordAccessReason.AccessList, DateTime.UtcNow));
@@ -640,14 +685,27 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             Assert.Equal(
                 (await db.CaseReadModels.WhereVisibleTo(access).Where(c => !c.IncidentRemoved).Select(c => c.Id).ToListAsync()).Order().ToList(),
                 (await db.CaseFacts.WhereVisibleTo(db, access).Select(f => f.CaseId).ToListAsync()).Order().ToList());
-            // A clearance counts only when both the incident and the arrest or citation are the reader's to open.
-            var clearances = await db.ClearanceFacts.WhereVisibleTo(db, access).ToListAsync();
-            Assert.All(clearances, c => Assert.Contains(c.IncidentId, db.Incidents.WhereVisibleTo(access).Select(i => i.Id)));
+            // A clearance counts only when both the incident and the arrest or citation are the reader's to open (D7).
+            var visibleIncidents = await db.Incidents.WhereVisibleTo(access).Select(i => i.Id).ToListAsync();
+            var visibleArrests = await db.Arrests.WhereVisibleTo(access).Select(a => a.Id).ToListAsync();
+            var visibleCitations = await db.Citations.WhereVisibleTo(access).Select(c => c.Id).ToListAsync();
+            var expectedClearances = (await db.ClearanceFacts.IgnoreQueryFilters().ToListAsync())
+                .Where(c => visibleIncidents.Contains(c.IncidentId)
+                            && (c.SourceType == ReportFactRecordTypes.Arrest ? visibleArrests : visibleCitations).Contains(c.SourceId))
+                .Select(c => (c.IncidentId, c.SourceId))
+                .Order()
+                .ToList();
+            Assert.Equal(expectedClearances,
+                (await db.ClearanceFacts.WhereVisibleTo(db, access).ToListAsync()).Select(c => (c.IncidentId, c.SourceId)).Order().ToList());
+            if (reader.Who is "officer who took no part" or "reader of incidents only")
+                Assert.Empty(expectedClearances);
 
             var counted = await db.IncidentFacts.WhereVisibleTo(db, access).Select(f => f.IncidentId).ToListAsync();
             Assert.Equal(reader.Who is "supervisor with restricted.juvenile" or "author of the juvenile report" or "officer on the juvenile report's access list",
                 counted.Contains(juvenileIncident));
             Assert.Equal(reader.Agency == AgencyB, counted.Contains(otherAgencyIncident));
+            // Sealed: for no permission, only for those who took part (its author, UserA).
+            Assert.Equal(reader.Agency == AgencyA && reader.User == UserA, counted.Contains(sealedIncident));
             Assert.Equal(reader.Agency == AgencyA, counted.Contains(agency.IncidentId));
             // Sensitive is for its holders and those who took part (the arrest's author, UserA); Internal only for those
             // who took part.

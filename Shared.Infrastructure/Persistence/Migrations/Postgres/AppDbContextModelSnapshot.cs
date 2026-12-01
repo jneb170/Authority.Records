@@ -2405,6 +2405,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("BuilderVersion")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("FirstFillCompletedAtUtc")
                         .HasColumnType("timestamp with time zone");
 

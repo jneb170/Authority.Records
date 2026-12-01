@@ -35,6 +35,13 @@ namespace Modules.Records.Application.Reports.Facts;
 /// </summary>
 internal static class ReportFactBuilder
 {
+    /// <summary>
+    /// The version of what the builder writes. Raise it with any change to the columns or to how a value is derived: the
+    /// worker then queues every agency whose state row was built with another (<see cref="ReportFactsState.BuilderVersion"/>),
+    /// so the stored rows are rebuilt without anybody saving the records (D34). A new column on a fact table needs it.
+    /// </summary>
+    public const int Version = 1;
+
     /// <summary>Builds the rows of one record of <paramref name="recordType"/> (one of <see cref="ReportFactRecordTypes.Records"/>).</summary>
     /// <returns>Whether anything was written.</returns>
     public static Task<bool> BuildAsync(IApplicationDbContext db, string recordType, Guid recordId, CancellationToken cancellationToken) =>
@@ -250,7 +257,9 @@ internal static class ReportFactBuilder
             OccurredYear = occurred.Year,
             OccurredMonth = occurred.Month,
             OccurredDay = occurred.Day,
-            OccurredHour = occurredLocal?.Hour,
+            // An exact local midnight is a date entered without a time, as NIBRS DE 3 reads it (IncidentNibrsContext):
+            // no hour, so hour-of-day breakdowns get no false spike at 00:00.
+            OccurredHour = occurredLocal is { } atHour && !RecordTimeZone.IsTimeNotEntered(atHour) ? atHour.Hour : null,
             OccurredEstimated = occurredLocal is null,
             OccurredAtUtc = incident.OccurredOn is { } at ? AsUtc(at) : null,
             EnteredDate = entered.Date.Date,
@@ -849,7 +858,7 @@ internal static class ReportFactBuilder
 
 /// <summary>
 /// The area keys a fact row is grouped by (D6), the same for every spelling of one area: a ZIP code by its five digits
-/// ("78701-1234" and "78701 " are "78701"), anything else trimmed and upper-cased; a city with its spaces collapsed and
+/// ("78701-1234", "787011234" and "78701 " are "78701"), anything else trimmed and upper-cased; a city with its spaces collapsed and
 /// upper-cased ("Austin" and "AUSTIN " are "AUSTIN").
 /// </summary>
 internal static class AreaKeys
@@ -859,7 +868,9 @@ internal static class AreaKeys
         var text = zip?.Trim();
         if (string.IsNullOrEmpty(text))
             return null;
-        if (text.Length >= 5 && text.Take(5).All(char.IsAsciiDigit) && (text.Length == 5 || !char.IsAsciiDigit(text[5])))
+        // Five digits, alone or followed by a separator, or nine digits (a ZIP+4 typed without its hyphen).
+        if (text.Length >= 5 && text.Take(5).All(char.IsAsciiDigit)
+            && (text.Length == 5 || !char.IsAsciiDigit(text[5]) || (text.Length == 9 && text.All(char.IsAsciiDigit))))
             return text[..5];
         return text.ToUpperInvariant();
     }

@@ -27,7 +27,8 @@ public sealed record ReportFactsFailure(string RecordType, Guid RecordId, Except
 /// explicitly. It is the only writer of <see cref="ReportFactsState"/> and the only reader of the queue's work:
 /// <list type="number">
 /// <item>An agency with no state row (a new database, a new agency, the deploy that brings the facts) gets one, and every
-/// one of its records is queued: the first fill.</item>
+/// one of its records is queued: the first fill. An agency whose rows another version of the builder wrote has every
+/// record queued again (<see cref="ReportFactBuilder.Version"/>).</item>
 /// <item>When asked (the worker's refresh, hourly by default: <c>ReportFacts:RefreshInterval</c>), the facts are compared
 /// with the records in one query per type, and
 /// only what differs is queued: a reportable record with no rows or rows of another revision, rows of a record that is no
@@ -55,6 +56,7 @@ public static class ReportFactsWork
         using var system = SystemAccess.Begin();
 
         var started = await StartFirstFillsAsync(db, jurisdictionId, nowUtc, byRecords: refresh, cancellationToken);
+        await RequeueForBuilderVersionAsync(db, jurisdictionId, nowUtc, cancellationToken);
         var queuedByRefresh = refresh ? await QueueRefreshAsync(db, jurisdictionId, nowUtc, cancellationToken) : 0;
         await ExpandAsync(db, jurisdictionId, nowUtc, cancellationToken);
 
@@ -179,12 +181,33 @@ public static class ReportFactsWork
 
         foreach (var agencyId in agencies)
         {
-            db.ReportFactsStates.Add(new ReportFactsState(jurisdictionId, agencyId, nowUtc));
+            db.ReportFactsStates.Add(new ReportFactsState(jurisdictionId, agencyId, nowUtc, ReportFactBuilder.Version));
             db.ReportFactsQueue.Add(new ReportFactsQueueEntry(jurisdictionId, agencyId, ReportFactRecordTypes.Agency, agencyId, nowUtc));
         }
         await db.SaveChangesAsync(cancellationToken);
         DetachAll(db);
         return agencies.Count;
+    }
+
+    /// <summary>
+    /// Every agency whose rows were built by another version of the builder has its every record queued again, in the
+    /// save that records the new version. Its first fill, if finished, stays finished: the reports read the older rows,
+    /// marked refreshing, until the queue runs dry.
+    /// </summary>
+    private static async Task RequeueForBuilderVersionAsync(IApplicationDbContext db, Guid jurisdictionId, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        var behind = await States(db)
+            .Where(s => s.JurisdictionId == jurisdictionId && s.BuilderVersion != ReportFactBuilder.Version)
+            .ToListAsync(cancellationToken);
+        if (behind.Count == 0)
+            return;
+        foreach (var state in behind)
+        {
+            db.ReportFactsQueue.Add(new ReportFactsQueueEntry(jurisdictionId, state.AgencyId, ReportFactRecordTypes.Agency, state.AgencyId, nowUtc));
+            state.Requeued(ReportFactBuilder.Version);
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        DetachAll(db);
     }
 
     /// <summary>

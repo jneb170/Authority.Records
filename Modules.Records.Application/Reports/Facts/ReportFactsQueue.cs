@@ -59,14 +59,24 @@ public sealed class ReportFactsState : IReportFact
     /// <summary>When the worker's refresh (hourly by default) last compared the facts with the records and queued what differed.</summary>
     public DateTime? LastRefreshAtUtc { get; private set; }
 
+    /// <summary>
+    /// The builder version (<c>ReportFactBuilder.Version</c>) the agency's rows were last queued for. When the builder's is
+    /// newer the worker queues the whole agency again; the reports keep reading the older rows meanwhile, marked refreshing.
+    /// </summary>
+    public int BuilderVersion { get; private set; }
+
     private ReportFactsState() { } // EF
 
-    public ReportFactsState(Guid jurisdictionId, Guid agencyId, DateTime nowUtc)
+    public ReportFactsState(Guid jurisdictionId, Guid agencyId, DateTime nowUtc, int builderVersion)
     {
         JurisdictionId = jurisdictionId;
         AgencyId = agencyId;
         FirstFillQueuedAtUtc = nowUtc;
+        BuilderVersion = builderVersion;
     }
+
+    /// <summary>The agency's every record is queued again for <paramref name="builderVersion"/>.</summary>
+    public void Requeued(int builderVersion) => BuilderVersion = builderVersion;
 
     public bool FirstFillCompleted => FirstFillCompletedAtUtc is not null;
 
