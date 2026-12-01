@@ -10,8 +10,12 @@ namespace Modules.Records.Application.Reports.Outputs;
 /// <summary>
 /// The tests a report's file applies to withhold a juvenile's row (roadmap 1.21, D12), shared by the daily activity report
 /// (D15) and a builder report's row-level file (1.28): 1.3's Juvenile restriction on a record; an arrestee's or cited
-/// person's age at the event against the agency's adult criminal age by 1.7's test; and a victim's against the larger of that
-/// age and the state's child victim age, by every known date of birth and the age on the NIBRS victim segment.
+/// person's age at the event against the agency's adult criminal age, by 1.7's test on every known date of birth and by the
+/// age entered on the record's NIBRS arrestee segment; and a victim's against the larger of that age and the state's child
+/// victim age, by every known date of birth, the age on the NIBRS victim segment and the age estimated on their
+/// involvement. An age entered as a range withholds the row when the youngest it allows is under the age: a file of
+/// records in bulk withholds a person who may have been a child (the facts band a range by its middle, so a band under the
+/// age always is).
 /// </summary>
 /// <remarks>
 /// A protective check must not get weaker because the caller can see less (the rule book's protective-check rule): the
@@ -40,7 +44,7 @@ internal static class ExportJuveniles
     /// The arrests among <paramref name="arrests"/> (each with its arrest date) that are a juvenile's: restricted as juvenile,
     /// or of a person under <paramref name="adultCriminalAge"/> by 1.7's test, every known date of birth (the arrest's own copy
     /// of the person and the name record's) at the arrest date and the primary incident's occurred date, since juvenile
-    /// status follows the age at the conduct.
+    /// status follows the age at the conduct; or by the age entered on its NIBRS arrestee segment (DE 47).
     /// </summary>
     public static async Task<HashSet<Guid>> ArrestsAsync(
         IApplicationDbContext db, IReadOnlyCollection<(Guid ArrestId, DateOnly ArrestDate)> arrests, IReadOnlySet<Guid> restricted,
@@ -53,20 +57,21 @@ internal static class ExportJuveniles
         var access = db.Access;
         var names = await db.Arrests.AsNoTracking().ReadToDecide(access)
             .Where(a => ids.Contains(a.Id))
-            .Select(a => new { a.Id, a.NameId })
-            .ToDictionaryAsync(a => a.Id, a => a.NameId, cancellationToken);
+            .Select(a => new { a.Id, a.NameId, a.NibrsAge })
+            .ToDictionaryAsync(a => a.Id, cancellationToken);
         var copies = (await db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(access)
                 .Where(s => ids.Contains(s.ArrestId))
                 .Select(s => new { s.ArrestId, s.DateOfBirth })
                 .ToListAsync(cancellationToken))
             .ToLookup(s => s.ArrestId, s => s.DateOfBirth);
         var facts = new LinkedRecordFacts(db);
-        await facts.LoadAsync(names.Values, [], cancellationToken, ids);
+        await facts.LoadAsync(names.Values.Select(a => a.NameId), [], cancellationToken, ids);
         foreach (var (id, date) in arrests)
         {
             // An arrest that cannot be read to decide is withheld: the check fails closed.
-            if (!names.TryGetValue(id, out var name) || restricted.Contains(id) || ExportContext.WasJuvenile(
-                    [.. copies[id], facts.BirthOf(name)],
+            if (!names.TryGetValue(id, out var arrest) || restricted.Contains(id) || ReportedAgeUnder(arrest.NibrsAge, adultCriminalAge)
+                || ExportContext.WasJuvenile(
+                    [.. copies[id], facts.BirthOf(arrest.NameId)],
                     [date.ToDateTime(TimeOnly.MinValue), facts.OccurredOnOfArrest(id, agencyZone)],
                     adultCriminalAge))
                 juveniles.Add(id);
@@ -76,7 +81,8 @@ internal static class ExportJuveniles
 
     /// <summary>
     /// The citations among <paramref name="citations"/> (each with its issue date) that are a juvenile's: restricted as
-    /// juvenile, or of a defendant under <paramref name="adultCriminalAge"/> at the issue date by every known date of birth.
+    /// juvenile, or of a defendant under <paramref name="adultCriminalAge"/> at the issue date by every known date of birth or
+    /// by the age entered on its NIBRS arrestee segment.
     /// </summary>
     public static async Task<HashSet<Guid>> CitationsAsync(
         IApplicationDbContext db, IReadOnlyCollection<(Guid CitationId, DateOnly IssueDate)> citations, IReadOnlySet<Guid> restricted,
@@ -89,20 +95,21 @@ internal static class ExportJuveniles
         var access = db.Access;
         var names = await db.Citations.AsNoTracking().ReadToDecide(access)
             .Where(c => ids.Contains(c.Id))
-            .Select(c => new { c.Id, c.DefendantNameId })
-            .ToDictionaryAsync(c => c.Id, c => c.DefendantNameId, cancellationToken);
+            .Select(c => new { c.Id, c.DefendantNameId, c.NibrsAge })
+            .ToDictionaryAsync(c => c.Id, cancellationToken);
         var copies = (await db.CitationNameSnapshots.AsNoTracking().ReadToDecide(access)
                 .Where(s => ids.Contains(s.CitationId))
                 .Select(s => new { s.CitationId, s.DateOfBirth })
                 .ToListAsync(cancellationToken))
             .ToLookup(s => s.CitationId, s => s.DateOfBirth);
         var facts = new LinkedRecordFacts(db);
-        await facts.LoadAsync(names.Values, [], cancellationToken);
+        await facts.LoadAsync(names.Values.Select(c => c.DefendantNameId), [], cancellationToken);
         foreach (var (id, issued) in citations)
         {
             // A citation is written at the offense, so the issue date is the conduct date (as the citations export).
-            if (!names.TryGetValue(id, out var name) || restricted.Contains(id) || ExportContext.WasJuvenile(
-                    [.. copies[id], facts.BirthOf(name)],
+            if (!names.TryGetValue(id, out var citation) || restricted.Contains(id) || ReportedAgeUnder(citation.NibrsAge, adultCriminalAge)
+                || ExportContext.WasJuvenile(
+                    [.. copies[id], facts.BirthOf(citation.DefendantNameId)],
                     [issued.ToDateTime(TimeOnly.MinValue)],
                     adultCriminalAge))
                 juveniles.Add(id);
@@ -117,9 +124,9 @@ internal static class ExportJuveniles
     /// <list type="bullet">
     /// <item>every known date of birth: the name record the victim segment links, and the copy of that person on the
     /// incident's involvement, at the incident's occurred date (in its own zone, and as the facts date it);</item>
-    /// <item>or the age entered on the NIBRS victim segment (DE 26): an age, or the top of a range, under the age, or an
-    /// infant's code;</item>
-    /// <item>or the age estimated on that person's involvement in the incident, by its top.</item>
+    /// <item>or the age entered on the NIBRS victim segment (DE 26): an age, or a range whose youngest age, under the age,
+    /// or an infant's code;</item>
+    /// <item>or the age estimated on that person's involvement in the incident, by its youngest.</item>
     /// </list>
     /// A victim segment that cannot be read to decide (removed since the facts were built) is withheld: the check fails
     /// closed. A victim with no known date of birth and an unknown age is not a child by this test, as 1.7's is not.
@@ -147,7 +154,7 @@ internal static class ExportJuveniles
             ? []
             : await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
                 .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && incidentIds.Contains(x.OwnerId) && nameIds.Contains(x.NameId))
-                .Select(x => new { x.OwnerId, x.NameId, Born = x.Snapshot != null ? x.Snapshot.DateOfBirth : null, x.EstimatedAgeHigh })
+                .Select(x => new { x.OwnerId, x.NameId, Born = x.Snapshot != null ? x.Snapshot.DateOfBirth : null, x.EstimatedAgeLow, x.EstimatedAgeHigh })
                 .ToListAsync(cancellationToken);
         var involvements = copies.ToLookup(x => (x.OwnerId, x.NameId));
         var facts = new LinkedRecordFacts(db);
@@ -163,21 +170,21 @@ internal static class ExportJuveniles
             var involved = segment.NameId is { } name ? involvements[(incidentId, name)].ToList() : [];
             DateTime?[] births = segment.NameId is { } named ? [facts.BirthOf(named), .. involved.Select(x => x.Born)] : [];
             DateTime?[] at = [facts.OccurredOn(incidentId, agencyZone), dated.ToDateTime(TimeOnly.MinValue)];
-            // An estimated age on the person's involvement is read by its top, as 1.3 and the release copy read it.
-            if (ExportContext.WasJuvenile(births, at, childAge) || ChildByReportedAge(segment.Age, childAge)
-                || involved.Any(x => x.EstimatedAgeHigh is { } high && high < childAge))
+            // An estimated age on the person's involvement withholds the row when its youngest is under the age.
+            if (ExportContext.WasJuvenile(births, at, childAge) || ReportedAgeUnder(segment.Age, childAge)
+                || involved.Any(x => (x.EstimatedAgeLow ?? x.EstimatedAgeHigh) is { } youngest && youngest < childAge))
                 children.Add(victimId);
         }
         return children;
     }
 
     /// <summary>
-    /// Whether the age on a NIBRS victim segment (DE 26) says a child under <paramref name="childAge"/>: an infant's code
-    /// (under one day, one to six days, seven to 364 days), an age under it, or a range whose top is under it. An unknown age
-    /// ("00") or one that cannot be read says nothing.
+    /// Whether an age entered on a NIBRS segment (a victim's DE 26, an arrestee's DE 47) says the person may have been under
+    /// <paramref name="age"/>: an infant's code (under one day, one to six days, seven to 364 days), an age under it, or a
+    /// range whose youngest age is under it. An unknown age ("00") or one that cannot be read says nothing.
     /// </summary>
-    internal static bool ChildByReportedAge(string? age, int childAge) =>
-        NibrsAge.TryParse(age, allowInfantCodes: true, out var parsed, out _)
-        && parsed is { IsUnknown: false }
-        && (parsed.IsInfant || parsed.High is { } high && high < childAge);
+    internal static bool ReportedAgeUnder(string? reported, int age) =>
+        NibrsAge.TryParse(reported, allowInfantCodes: true, out var parsed, out _)
+        && parsed is { IsUnknown: false, Low: { } youngest }
+        && youngest < age;
 }

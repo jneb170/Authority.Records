@@ -220,6 +220,9 @@ public sealed partial class ReportBuilderTests
             await db.SaveChangesAsync();
         }
         var estimated = await VictimAsync(null, estimatedName);
+        // A sixth, entered as 15 to 20: the facts band them by the middle (17, a child), and the file withholds a person who
+        // may have been a child.
+        var ranged = await VictimAsync("1520");
         await using (var db = CreateDb())
         {
             var record = await db.Incidents.SingleAsync(i => i.Id == incident);
@@ -231,7 +234,7 @@ public sealed partial class ReportBuilderTests
         {
             await db.VictimFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
             var march20 = new DateOnly(2026, 3, 20);
-            db.VictimFacts.AddRange(new[] { adult, child, byBirth, unknown, estimated }.Select(v => new VictimFact
+            db.VictimFacts.AddRange(new[] { adult, child, byBirth, unknown, estimated, ranged }.Select(v => new VictimFact
             {
                 IncidentId = incident, JurisdictionId = JurisdictionId, AgencyId = AgencyA, RecordNumber = number, Status = nameof(RecordStatus.Open),
                 OccurredDate = march20, OccurredYear = 2026, OccurredMonth = 3, OccurredDay = march20.DayNumber, OccurredHour = 12,
@@ -244,14 +247,14 @@ public sealed partial class ReportBuilderTests
             await db.SaveChangesAsync();
         }
         var victims = new ReportDefinition { Source = C.Victims, Output = ReportOutput.Rows, RowFields = [C.OffenseCode, C.Sex] };
-        Assert.Equal(5, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
+        Assert.Equal(6, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
 
         var csv = await Send(ExportOf(victims, ReportFileFormat.Csv, Spring));
 
-        Assert.Equal((2, 3), (csv.RowCount, csv.WithheldCount));
+        Assert.Equal((2, 4), (csv.RowCount, csv.WithheldCount));
         Assert.Equal([incident], csv.Records.Select(r => r.RecordId));
         var pdf = await Send(ExportOf(victims, ReportFileFormat.Pdf, Spring));
-        Assert.Equal((2, 3), (pdf.RowCount, pdf.WithheldCount));
+        Assert.Equal((2, 4), (pdf.RowCount, pdf.WithheldCount));
 
         // Once the incident is restricted as juvenile, every victim row of it is withheld, the adults' too (D12).
         await using (var db = CreateDb())
@@ -259,18 +262,18 @@ public sealed partial class ReportBuilderTests
             db.Set<RestrictedRecord>().Add(new RestrictedRecord(incident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Juvenile, DateTime.UtcNow));
             await db.SaveChangesAsync();
         }
-        Assert.Equal(5, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
+        Assert.Equal(6, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
         var restricted = await Send(ExportOf(victims, ReportFileFormat.Csv, Spring));
-        Assert.Equal((0, 5), (restricted.RowCount, restricted.WithheldCount));
+        Assert.Equal((0, 6), (restricted.RowCount, restricted.WithheldCount));
         Assert.Empty(restricted.Records);
 
         // The person of 17 is an adult as an offender: the same person arrested would not be withheld as a juvenile.
-        Assert.False(ExportJuveniles.ChildByReportedAge("17", 17));
-        Assert.True(ExportJuveniles.ChildByReportedAge("17", 18));
+        Assert.False(ExportJuveniles.ReportedAgeUnder("17", 17));
+        Assert.True(ExportJuveniles.ReportedAgeUnder("17", 18));
     }
 
     [Fact]
-    public async Task A_list_of_arrests_withholds_a_juveniles_arrest_by_date_of_birth_with_no_restriction_and_one_restricted_as_juvenile()
+    public async Task A_list_of_arrests_withholds_a_juveniles_arrest_by_date_of_birth_or_its_nibrs_age_with_no_restriction_and_one_restricted_as_juvenile()
     {
         await FixtureAsync();
         // A child of 14 arrested: 1.3 restricts the arrest; lifted here, only the date of birth can withhold its row.
@@ -284,31 +287,44 @@ public sealed partial class ReportBuilderTests
             db.ArrestFacts.Add(Arrest<ArrestFact>(childs, number, new DateOnly(2026, 4, 10), null, child, null, null));
             await db.SaveChangesAsync();
         }
+        // A person with no date of birth whose age at the arrest was entered on its NIBRS arrestee segment (DE 47) as 15: 1.3
+        // restricts nothing, the facts band them 10 to 17, and the file withholds the row by that age.
+        var unknownBirth = await CreateNameAsync("ARRESTED", "NODOB");
+        var byAge = await ArrestAsync(unknownBirth);
+        await using (var db = CreateDb())
+        {
+            var arrest = await db.Arrests.SingleAsync(a => a.Id == byAge);
+            db.Entry(arrest).Property(a => a.NibrsAge).CurrentValue = "15";
+            await db.ArrestFacts.IgnoreQueryFilters().Where(a => a.ArrestId == byAge).ExecuteDeleteAsync();
+            db.ArrestFacts.Add(Arrest<ArrestFact>(byAge, arrest.RecordNumber, new DateOnly(2026, 4, 12), null, unknownBirth, null, null) with { AgeBand = ReportAgeBands.From10To17 });
+            await db.SaveChangesAsync();
+        }
         var marchToMay = new ReportParameters { From = new DateOnly(2026, 3, 1), To = new DateOnly(2026, 5, 31) };
         var arrests = new ReportDefinition { Source = C.Arrests, Output = ReportOutput.Rows, RowFields = [C.MostSeriousCharge] };
 
         // An exporter who may not open the restricted arrest (who neither holds restricted.juvenile nor took part in it) lists
-        // three on screen; the file still withholds the child's.
+        // four on screen; the file still withholds the child's and the one aged 15 by its NIBRS segment.
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(Analyst);
         var onScreen = await Send(new GetReportRowsQuery(new ReportReference(Definition: arrests), marchToMay));
-        Assert.Equal(3, onScreen.TotalCount);
+        Assert.Equal(4, onScreen.TotalCount);
         var csv = await Send(ExportOf(arrests, ReportFileFormat.Csv, marchToMay));
-        Assert.Equal((2, 1), (csv.RowCount, csv.WithheldCount));
+        Assert.Equal((2, 2), (csv.RowCount, csv.WithheldCount));
         Assert.DoesNotContain(childs, csv.Records.Select(r => r.RecordId));
+        Assert.DoesNotContain(byAge, csv.Records.Select(r => r.RecordId));
 
-        // A holder of restricted.juvenile lists all four, the restricted adult's arrest of 10 May included: both withheld.
+        // A holder of restricted.juvenile lists all five, the restricted adult's arrest of 10 May included: three withheld.
         ActAs(UserA, AgencyA);
         ActWith(Supervisor);
-        Assert.Equal(4, (await Send(new GetReportRowsQuery(new ReportReference(Definition: arrests), marchToMay))).TotalCount);
+        Assert.Equal(5, (await Send(new GetReportRowsQuery(new ReportReference(Definition: arrests), marchToMay))).TotalCount);
         var holder = await Send(new ExportReportResultCommand(new ReportReference(Definition: arrests), ReportFileFormat.Pdf, marchToMay));
-        Assert.Equal((2, 2), (holder.RowCount, holder.WithheldCount));
+        Assert.Equal((2, 3), (holder.RowCount, holder.WithheldCount));
         Assert.Equal(2, holder.Records.Count);
         Assert.All(holder.Records, r => Assert.Equal("Arrest", r.RecordType));
     }
 
     [Fact]
-    public async Task A_list_of_citations_or_violations_withholds_a_juveniles_by_date_of_birth_and_a_restricted_one()
+    public async Task A_list_of_citations_or_violations_withholds_a_juveniles_by_date_of_birth_or_nibrs_age_and_a_restricted_one()
     {
         var f = await FixtureAsync();
         var child = await CreateNameAsync("CITED", "CHILD", DateTime.UtcNow.Date.AddYears(-14));
@@ -316,9 +332,13 @@ public sealed partial class ReportBuilderTests
         var childs = await IssuedCitationAsync(child, "CT-J", f.I1);
         var restricted = await IssuedCitationAsync(adult, "CT-R", f.I1);
         var adults = await IssuedCitationAsync(adult, "CT-A", f.I1);
+        // A defendant with no date of birth, entered as 16 on the citation's NIBRS arrestee segment.
+        var byAge = await IssuedCitationAsync(await CreateNameAsync("CITED", "NODOB"), "CT-N", f.I1);
         await using (var db = CreateDb())
         {
-            Guid[] ours = [childs, restricted, adults];
+            Guid[] ours = [childs, restricted, adults, byAge];
+            var cited = await db.Citations.SingleAsync(c => c.Id == byAge);
+            db.Entry(cited).Property(c => c.NibrsAge).CurrentValue = "16";
             // The child's citation was restricted by 1.3 when it was issued; lifted here, only the date of birth withholds it.
             await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => ours.Contains(r.RecordId)).ExecuteDeleteAsync();
             db.Set<RestrictedRecord>().Add(new RestrictedRecord(restricted, JurisdictionId, AgencyA, RestrictableRecordTypes.Citation, RecordRestrictions.Juvenile, DateTime.UtcNow));
@@ -337,13 +357,13 @@ public sealed partial class ReportBuilderTests
         foreach (var source in new[] { C.Citations, C.Violations })
         {
             var list = new ReportDefinition { Source = source, Output = ReportOutput.Rows, RowFields = [C.Court] };
-            Assert.Equal(3, (await Send(new GetReportRowsQuery(new ReportReference(Definition: list), Spring))).TotalCount);
+            Assert.Equal(4, (await Send(new GetReportRowsQuery(new ReportReference(Definition: list), Spring))).TotalCount);
 
             var csv = await Send(ExportOf(list, ReportFileFormat.Csv, Spring));
-            Assert.Equal((1, 2), (csv.RowCount, csv.WithheldCount));
+            Assert.Equal((1, 3), (csv.RowCount, csv.WithheldCount));
             Assert.Equal([adults], csv.Records.Select(r => r.RecordId));
             var pdf = await Send(ExportOf(list, ReportFileFormat.Pdf, Spring));
-            Assert.Equal((1, 2), (pdf.RowCount, pdf.WithheldCount));
+            Assert.Equal((1, 3), (pdf.RowCount, pdf.WithheldCount));
             Assert.Equal("Citation", pdf.Document!.Tables.Single().Headers[0]);
         }
     }

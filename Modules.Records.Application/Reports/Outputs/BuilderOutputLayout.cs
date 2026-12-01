@@ -102,11 +102,20 @@ internal static class BuilderOutputLayout
     private static string? Sorted(BuilderPlan plan)
     {
         var definition = plan.Definition;
-        if (definition.SortBy is not { } sortBy)
+        if (AppliedSort(plan) is not { } sortBy)
             return null;
         var label = definition.Measures.Contains(sortBy, StringComparer.Ordinal) ? ReportMeasures.Get(sortBy).Title : FieldLabel(plan, sortBy);
         return definition.SortDescending ? $"{label}, descending" : label;
     }
+
+    /// <summary>
+    /// The sort the run applied: a table's (a dimension or a measure, whose permissions the plan required), or a list's when
+    /// its column is one the reader sees; a list sorted by a column left out for them is in date order (<see cref="BuilderRows"/>).
+    /// </summary>
+    private static string? AppliedSort(BuilderPlan plan) => plan.Definition.SortBy is { } sortBy
+        && (plan.Definition.Output != ReportOutput.Rows || plan.RowFields.Contains(sortBy, StringComparer.Ordinal))
+        ? sortBy
+        : null;
 
     private static string FieldLabel(BuilderPlan plan, string key) => plan.Source.Field(key)?.Label ?? key;
 
@@ -122,14 +131,16 @@ internal static class BuilderOutputLayout
     /// The export's filter in words for the output log (D32; 1.7): the report, its period, the source, the dimensions, the
     /// measures or columns, the date, the filters and the sort, by their catalog keys so it says precisely what ran. A
     /// saved report is named by its name and version. A filter on identifiers (units, users, charges, courts, code groups,
-    /// officers) says how many it names, never which. When listing every filter's values would pass the log's column, they
-    /// are counted; when that still passes it, the columns, measures and filters are counted too. Only a description longer
-    /// still (a long name with two dimensions, a sort and both comparisons) is cut by the log, marked with an ellipsis.
+    /// officers) says how many it names, never which. It says what ran for this reader: a list's columns they see (and how
+    /// many were left out for them) and the sort the run applied. When listing every filter's values would pass the log's
+    /// column, they are counted; past that, a list's columns and the measures are counted and the filters named by field
+    /// only; past that, the filters are counted. Only a description longer still (a long name with two dimensions, a sort
+    /// and both comparisons) is cut by the log, marked with an ellipsis.
     /// </summary>
     public static string Describe(BuilderPlan plan, DateOnly from, DateOnly to, ReportComparison comparison)
     {
         var text = "";
-        foreach (var detail in new[] { Detail.Listed, Detail.ValuesCounted, Detail.Counted })
+        foreach (var detail in Enum.GetValues<Detail>())
         {
             text = Describe(plan, from, to, comparison, detail);
             if (text.Length <= RecordOutputs.FilterDescriptionMaxLength)
@@ -143,6 +154,7 @@ internal static class BuilderOutputLayout
     {
         Listed,
         ValuesCounted,
+        FieldsOnly,
         Counted,
     }
 
@@ -161,9 +173,11 @@ internal static class BuilderOutputLayout
         };
         if (definition.Output == ReportOutput.Rows)
         {
-            parts.Add(detail == Detail.Counted
-                ? $"list of {Counted(definition.RowFields.Count, "column", "columns")}"
-                : $"list of {string.Join(",", definition.RowFields)}");
+            var leftOut = definition.RowFields.Count - plan.RowFields.Count;
+            parts.Add((detail >= Detail.FieldsOnly
+                    ? $"list of {Counted(plan.RowFields.Count, "column", "columns")}"
+                    : $"list of {string.Join(",", plan.RowFields)}")
+                + (leftOut > 0 ? $" ({Counted(leftOut, "column", "columns")} left out)" : ""));
         }
         else
         {
@@ -173,13 +187,15 @@ internal static class BuilderOutputLayout
                 parts.Add(columns == SavedReports.PeriodDimension
                     ? $"columns period {ReportOutputLayout.GroupingLabel(definition.Grouping ?? ReportPeriodGrouping.Month)}"
                     : $"columns {columns}");
-            parts.Add(detail == Detail.Counted
+            parts.Add(detail >= Detail.FieldsOnly
                 ? Counted(definition.Measures.Count, "measure", "measures")
                 : $"measures {string.Join(",", definition.Measures)}");
         }
         parts.Add($"dated by {plan.DateField.Key}");
         if (detail == Detail.Counted && definition.Filters.Count > 0)
             parts.Add(Counted(definition.Filters.Count, "filter", "filters"));
+        else if (detail == Detail.FieldsOnly && definition.Filters.Count > 0)
+            parts.Add($"filters on {string.Join(",", definition.Filters.Select(f => f.Field))}");
         else
         {
             foreach (var filter in definition.Filters)
@@ -190,7 +206,7 @@ internal static class BuilderOutputLayout
                     : $"{filter.Field} {string.Join(",", values.Select(v => v.Trim()))}");
             }
         }
-        if (definition.SortBy is { } sortBy)
+        if (AppliedSort(plan) is { } sortBy)
             parts.Add($"sorted by {sortBy}{(definition.SortDescending ? " desc" : "")}");
         if (definition.Output != ReportOutput.Rows && comparison != ReportComparison.None)
             parts.Add($"compared with {ReportOutputLayout.ComparisonLabel(comparison, null, null)}");
