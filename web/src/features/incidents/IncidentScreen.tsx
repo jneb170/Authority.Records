@@ -51,6 +51,7 @@ import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { incidentNarrativeOwner } from './incidentNarratives';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
+import { IncidentCaseCard } from '../cases/IncidentCaseCard';
 import { IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
 import { PeopleSection } from './PeopleSection';
 import { hasOpenAmendment, peopleRules } from './people';
@@ -814,6 +815,7 @@ function IncidentEditor({
             <dt>Updated</dt>
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
+          <IncidentCaseCard incident={incident} />
           {/* The related records view moves here with 1.25 slice F; until then it is the classic page's. */}
           <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/relationships`}>
             <ExternalLink aria-hidden="true" />
