@@ -18,6 +18,7 @@ import { looksLikeSsn } from './searchTerm';
 import { useAnnouncement } from './useAnnouncement';
 import { useDebounced } from '../../components/useDebounced';
 import styles from './arrests.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 export interface IncidentLinksProps {
   arrest: Arrest;
@@ -39,7 +40,7 @@ const searchId = 'arrest-incident-search';
 
 /** Focus the row an action changed once it has re-rendered; the search box when the row is gone. */
 function focusRow(id: string) {
-  requestAnimationFrame(() => (document.getElementById(rowId(id)) ?? document.getElementById(searchId))?.focus());
+  focusWhenPresent(() => document.getElementById(rowId(id)) ?? document.getElementById(searchId));
 }
 
 export function IncidentLinks({

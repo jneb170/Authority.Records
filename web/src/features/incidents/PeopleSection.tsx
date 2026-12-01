@@ -18,7 +18,7 @@ import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SelectField, TextField } from '../../components/fields';
-import { focusAfterDialog } from '../../components/focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
 import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -179,7 +179,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
                 await reread();
                 setDone({ kind: 'success', text: message });
                 if (entryId) setFocusEntry(entryId);
-                else requestAnimationFrame(() => document.getElementById(headingId)?.focus());
+                else focusWhenPresent(() => document.getElementById(headingId));
               }}
             />
           ))}
@@ -209,7 +209,8 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
             onActivity={onActivity}
             onCancel={() => {
               setAdding(false);
-              requestAnimationFrame(() => (addButton.current ?? document.getElementById(headingId))?.focus());
+              // Back to Add once it is rendered; to the section heading only where the rules no longer offer Add.
+              focusWhenPresent(() => addButton.current ?? (rules.canAdd ? null : document.getElementById(headingId)));
             }}
             onAdded={async (label, involvementId, linkedToExisting) => {
               const fresh = await reread();
@@ -224,7 +225,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
                   : { kind: 'success', text: `${label} added to the report${entry ? ` as ${roleText(entry)}` : ''}.` },
               );
               if (entry) setFocusEntry(entry.involvementId);
-              else requestAnimationFrame(() => addButton.current?.focus());
+              else focusWhenPresent(() => addButton.current);
             }}
           />
         ) : (
@@ -385,7 +386,7 @@ function PersonCard({
           onActivity={onActivity}
           onCancel={() => {
             setEditing(false);
-            requestAnimationFrame(() => heading.current?.focus());
+            focusWhenPresent(() => heading.current);
           }}
           onSaved={async (entryId) => {
             await onChanged(`${personName(p)} saved.`, entryId);

@@ -24,6 +24,7 @@ import {
 } from './CaseSteps';
 import { performedIso } from './performedAt';
 import styles from './caseScreen.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 type Activity = CaseDetail['activities'][number];
 type TaskForm = 'complete' | 'change' | 'cancel';
@@ -168,7 +169,7 @@ export function TaskActions({
           onCancel={() => {
             const was = open;
             setOpen(undefined);
-            requestAnimationFrame(() => buttons.current.get(was)?.focus());
+            focusWhenPresent(() => buttons.current.get(was));
           }}
           onDone={(message) => {
             setOpen(undefined);
@@ -226,7 +227,7 @@ export function StrikeAction({
           done={() => 'Entry struck.'}
           onCancel={() => {
             setOpen(false);
-            requestAnimationFrame(() => button.current?.focus());
+            focusWhenPresent(() => button.current);
           }}
           onDone={(message) => {
             setOpen(false);
@@ -350,7 +351,7 @@ export function SolvabilityEditor({ detail, user }: { detail: CaseDetail; user: 
           isDisabled={sending}
           onPress={() => {
             setEditing(false);
-            requestAnimationFrame(() => startButton.current?.focus());
+            focusWhenPresent(() => startButton.current);
           }}
         >
           Cancel

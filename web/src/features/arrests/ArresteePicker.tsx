@@ -16,6 +16,7 @@ import { useAnnouncement } from './useAnnouncement';
 import { useDebounced } from '../../components/useDebounced';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 export interface ArresteePickerProps {
   current: { id: string | null | undefined; label: string | null | undefined; recordNumber: number | null | undefined };
@@ -58,7 +59,7 @@ export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onA
                   onUndo();
                   say(current.id ? `${currentLabel} stays the arrestee.` : 'No arrestee will be linked.');
                   // The button goes with the staged change: focus moves to the search, which stays.
-                  requestAnimationFrame(() => document.getElementById(searchId)?.focus());
+                  focusWhenPresent(() => document.getElementById(searchId));
                 }}
               >
                 <Undo2 aria-hidden="true" />

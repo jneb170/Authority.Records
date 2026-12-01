@@ -12,6 +12,7 @@ import { snapshotFields, type ArrestFormValues } from './arrestForm';
 import { PicklistField } from './PicklistField';
 import { ageOn } from './wallClock';
 import styles from './arrests.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 export interface SnapshotSectionProps {
   formId: string;
@@ -344,7 +345,7 @@ function SsnField({ formId, control, isReadOnly, storedMask }: Common & { stored
   const id = fieldId(formId, 'sSsn');
   // Each button replaces itself with the other branch, so focus moves to the SSN field that takes its place rather
   // than falling to the page.
-  const focusField = () => requestAnimationFrame(() => document.getElementById(id)?.focus());
+  const focusField = () => focusWhenPresent(() => document.getElementById(id));
   if (isReadOnly || mode.field.value === 'keep')
     return (
       <div className={styles.ssn}>

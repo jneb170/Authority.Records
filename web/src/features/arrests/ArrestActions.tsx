@@ -14,6 +14,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { arrestKeys, markArrestDeleted, type Arrest } from './api';
 import { arrestActions, runArrestAction, type ArrestAction } from './lifecycle';
 import styles from './arrests.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 const icons = { open: FolderOpen, finalize: CheckCheck, close: Lock, archive: Archive, delete: Trash2 } as const;
 const messageId = 'arrest-action-result';
@@ -37,9 +38,10 @@ export function ArrestActions({
   const [result, setResult] = useState<{ done: string } | { problem: unknown; label: string }>();
 
   // Focus goes to what the action said, since the button pressed may be gone with the new status.
-  const focusResult = () => requestAnimationFrame(() => document.getElementById(messageId)?.focus());
+  const focusResult = () => focusWhenPresent(() => document.getElementById(messageId));
 
   const run = async (a: ArrestAction) => {
+    let navigatedAway = false;
     setBusy(true);
     setResult(undefined);
     try {
@@ -49,6 +51,7 @@ export function ArrestActions({
         markArrestDeleted(queryClient, arrest.id);
         // The list is read afresh when it opens, so the deleted row is never shown there to click.
         queryClient.removeQueries({ queryKey: ['arrests', 'list'] });
+        navigatedAway = true;
         await navigate({
           to: '/arrests',
           search: {},
@@ -72,7 +75,8 @@ export function ArrestActions({
       void queryClient.invalidateQueries({ queryKey: arrestKeys.all });
     } finally {
       setBusy(false);
-      focusResult();
+      // Not after a delete: it has left for the list, whose heading takes the focus.
+      if (!navigatedAway) focusResult();
     }
   };
 

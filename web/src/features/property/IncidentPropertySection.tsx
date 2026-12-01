@@ -65,6 +65,7 @@ import {
   type LinkFormValues,
 } from './reportFacts';
 import styles from './property.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 type Incident = components['schemas']['IncidentDto'];
 
@@ -156,7 +157,7 @@ export function IncidentPropertySection({ incident, settings, headingId, onDraft
             incidentDate={incidentDate}
             onCancel={() => {
               setAdding(false);
-              requestAnimationFrame(() => addButton.current?.focus());
+              focusWhenPresent(() => addButton.current);
             }}
             onLinked={async (linkedToExisting, title) => {
               await refresh();
@@ -169,7 +170,7 @@ export function IncidentPropertySection({ incident, settings, headingId, onDraft
                     }
                   : { kind: 'success', text: `${title} put on the report.` },
               );
-              requestAnimationFrame(() => addButton.current?.focus());
+              focusWhenPresent(() => addButton.current);
             }}
           />
         ) : (
@@ -216,7 +217,7 @@ function EntryCard({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const back = () => {
     setMode('view');
-    requestAnimationFrame(() => headingRef.current?.focus());
+    focusWhenPresent(() => headingRef.current);
   };
 
   const act = async (send: () => Promise<unknown>, message: string) => {

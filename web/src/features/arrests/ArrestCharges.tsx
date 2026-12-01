@@ -15,6 +15,7 @@ import { chargeOnArrest, stageChargeAdd, stageChargeRemove, undoChargeRemove, ty
 import { useAnnouncement } from './useAnnouncement';
 import { formatWallDate } from './wallClock';
 import styles from './arrests.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 export interface ArrestChargesProps {
   arrest: Arrest;
@@ -35,7 +36,7 @@ const summary = (c: Parameters<typeof chargeSummary>[0] & { statuteLabel?: strin
 const searchId = 'arrest-charge-search';
 
 function focusRow(id: string) {
-  requestAnimationFrame(() => (document.getElementById(rowId(id)) ?? document.getElementById(searchId))?.focus());
+  focusWhenPresent(() => document.getElementById(rowId(id)) ?? document.getElementById(searchId));
 }
 
 interface Row {
