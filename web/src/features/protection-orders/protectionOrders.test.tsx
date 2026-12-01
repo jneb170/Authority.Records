@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
 import type { ProtectionOrder, ProtectionOrderOnName } from './api';
 
 vi.mock('@tanstack/react-router', () => ({
@@ -22,6 +23,7 @@ vi.mock('../../auth/session', () => ({
 const fetched: string[] = [];
 let onName: ProtectionOrderOnName[] = [];
 let order: ProtectionOrder;
+let readFails: Error | null = null;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   protectionOrdersOnNameQuery: (nameId: string) => ({
@@ -33,7 +35,7 @@ vi.mock('./api', async (original) => ({
   }),
   protectionOrderQuery: (id: string) => ({
     queryKey: ['protection-orders', 'detail', id],
-    queryFn: () => Promise.resolve(order),
+    queryFn: () => (readFails ? Promise.reject(readFails) : Promise.resolve(order)),
   }),
 }));
 vi.mock('../locations/api', () => ({
@@ -110,6 +112,42 @@ describe('the order page', () => {
     expect(screen.getByText(/Name withheld/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Name record' })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
+  });
+});
+
+describe('a failed read again', () => {
+  afterEach(() => {
+    readFails = null;
+  });
+
+  function mountCached() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // What an earlier read put in the cache; mounting reads it again, and that read fails.
+    client.setQueryData(['protection-orders', 'detail', 'o1'], order);
+    return render(
+      <QueryClientProvider client={client}>
+        <ProtectionOrderScreen id="o1" />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('keeps the order on screen, so a typed correction is not lost, and says so', async () => {
+    permissions = ['protection-order.read'];
+    order = anOrder();
+    readFails = new ApiProblem(500, { code: 'server-error', title: 'Server error' });
+    mountCached();
+    expect(await screen.findByText(/Could not read the protection order again/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Protection order #1042' })).toBeInTheDocument();
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+  });
+
+  it('withdraws the order when the read again is refused: the server decides who may see it', async () => {
+    permissions = ['protection-order.read'];
+    order = anOrder();
+    readFails = new ApiProblem(403, { code: 'forbidden', title: 'Forbidden', detail: 'You may not read orders.' });
+    mountCached();
+    expect(await screen.findByText('You may not read orders.')).toBeInTheDocument();
+    expect(screen.queryByText(sentence)).toBeNull();
   });
 });
 

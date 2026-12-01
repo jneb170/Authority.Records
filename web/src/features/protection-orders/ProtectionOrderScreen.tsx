@@ -10,6 +10,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
 import { displayNamesQuery } from '../locations/api';
 import { protectionOrderByNumberQuery, protectionOrderOptionsQuery, protectionOrderQuery } from './api';
 import { HistoryActions } from './HistoryActions';
@@ -42,7 +43,12 @@ export function ProtectionOrderScreen({ id }: { id: string }) {
   }, [order]);
 
   if (error instanceof ApiProblem && error.code === ProblemCodes.notFound) return <OrderNotFound />;
-  if (error) return <ProblemMessage error={error} action="Could not load the protection order" />;
+  // A failed read again (offline, a server error, on focus) keeps the order on screen, with any unsaved correction; a
+  // first load shows the error, and so does a refusal (401, 403): the server decides who may see the record. As the
+  // warrant page does.
+  const refused = error instanceof ApiProblem && (error.status === 401 || error.status === 403);
+  if (error && (!order || refused))
+    return <ProblemMessage error={error} action="Could not load the protection order" />;
   if (!order) return <p className={styles.muted}>Loading the protection order…</p>;
 
   const facts = (
@@ -61,6 +67,12 @@ export function ProtectionOrderScreen({ id }: { id: string }) {
         meta={order.typeLabel ?? undefined}
       />
       <div className={styles.stack}>
+        {error ? (
+          <StatusMessage kind="warning">
+            Could not read the protection order again, so this is what was read last: it may be out of date. Confirm it
+            before acting, and try again shortly.
+          </StatusMessage>
+        ) : null}
         <section className={styles.card} aria-labelledby="order-status">
           <h2 id="order-status" className={styles.cardTitle}>
             Status
