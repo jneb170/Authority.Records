@@ -431,7 +431,8 @@ internal static class ReportFactBuilder
 
         var agency = await AgencyFacts.ReadAsync(db, arrest.AgencyId, cancellationToken);
         var place = await FactPlace.ReadAsync(db, arrest.LocationId, cancellationToken);
-        var local = OwnZoneLocal(arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId);
+        var time = OwnZoneTime(arrest.ArrestedAt, arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAtTimeUnknown, agency.TimeZone);
+        var local = time.Local;
         var date = ReportDate.Of(local);
         var dateOfBirth = await db.ArrestNameSnapshots.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(s => s.ArrestId == arrestId)
@@ -452,8 +453,8 @@ internal static class ReportFactBuilder
             ArrestYear = date.Year,
             ArrestMonth = date.Month,
             ArrestDay = date.Day,
-            ArrestHour = arrest.ArrestedAtTimeUnknown ? null : local.Hour,
-            ArrestedAtUtc = arrest.ArrestedAtUtc is { } utc ? AsUtc(utc) : null,
+            ArrestHour = time.TimeUnknown ? null : local.Hour,
+            ArrestedAtUtc = time.Utc,
             ArrestType = arrest.NibrsTypeOfArrest,
             NibrsArrestOffenseCode = arrest.NibrsArrestOffenseCode,
             MostSeriousChargeId = mostSerious?.Id,
@@ -505,7 +506,8 @@ internal static class ReportFactBuilder
 
         var agency = await AgencyFacts.ReadAsync(db, citation.AgencyId, cancellationToken);
         var place = await FactPlace.ReadAsync(db, citation.LocationId, cancellationToken);
-        var local = OwnZoneLocal(citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId);
+        var time = OwnZoneTime(citation.IssueDate, citation.IssuedAtUtc, citation.IssuedAtOffsetMinutes, citation.TimeZoneId, citation.IssuedAtTimeUnknown, agency.TimeZone);
+        var local = time.Local;
         var date = ReportDate.Of(local);
         var dateOfBirth = await db.CitationNameSnapshots.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(s => s.CitationId == citationId)
@@ -529,8 +531,8 @@ internal static class ReportFactBuilder
             IssueYear = date.Year,
             IssueMonth = date.Month,
             IssueDay = date.Day,
-            IssueHour = citation.IssuedAtTimeUnknown ? null : local.Hour,
-            IssuedAtUtc = citation.IssuedAtUtc is { } utc ? AsUtc(utc) : null,
+            IssueHour = time.TimeUnknown ? null : local.Hour,
+            IssuedAtUtc = time.Utc,
             CourtId = citation.CourtId,
             OfficerKey = OfficerKey(officer?.SourceNameId, officer?.BadgeOrIdentifier),
             PersonNameId = citation.DefendantNameId,
@@ -701,6 +703,22 @@ internal static class ReportFactBuilder
     /// <summary>A record's own wall-clock time (#134): its UTC instant and offset when recorded, else its old wall-clock column.</summary>
     private static DateTime OwnZoneLocal(DateTime wallClock, DateTime? utc, short? offsetMinutes, string? timeZoneId) =>
         AgencyLocalTime.FromStored(utc, offsetMinutes, timeZoneId)?.Local ?? DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
+
+    private readonly record struct OwnTime(DateTime Local, DateTime Utc, bool TimeUnknown);
+
+    /// <summary>
+    /// An arrest's or citation's time in its own zone (#134). A row the startup backfill (<c>RecordTimeBackfill</c>) has
+    /// not reached is read as the backfill will fill it: its wall clock in its own zone, else the agency's, with a
+    /// midnight time "not entered". The backfill writes with <c>ExecuteUpdate</c> and raises no event, so the rows it
+    /// fills must already be what a build after it writes.
+    /// </summary>
+    private static OwnTime OwnZoneTime(DateTime wallClock, DateTime? utc, short? offsetMinutes, string? timeZoneId, bool timeUnknown, TimeZoneInfo agencyZone)
+    {
+        if (utc is not null && timeZoneId is not null && AgencyLocalTime.FromStored(utc, offsetMinutes, timeZoneId) is { } stored)
+            return new OwnTime(stored.Local, stored.Utc, timeUnknown);
+        var read = AgencyLocalTime.FromLocal(wallClock, RecordTimeZone.Resolve(timeZoneId, agencyZone) ?? agencyZone);
+        return new OwnTime(read.Local, read.Utc, RecordTimeZone.IsTimeNotEntered(wallClock));
+    }
 
     private readonly record struct AgencyMoment(ReportDate Date, int Hour);
 

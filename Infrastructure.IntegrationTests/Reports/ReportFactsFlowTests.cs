@@ -1,5 +1,6 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
@@ -368,6 +369,45 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         var citationFact = await check.CitationFacts.SingleAsync(f => f.CitationId == citationId);
         Assert.Equal(date, citationFact.IssueDate);
         Assert.Equal(date, (await check.ClearanceFacts.SingleAsync(f => f.SourceId == arrestId)).ClearedDate);
+    }
+
+    [Fact]
+    public async Task An_arrest_and_a_citation_the_time_backfill_has_not_reached_keep_their_rows_when_it_fills_them()
+    {
+        // Rows saved before #134 hold only the wall clock. The startup backfill fills them with ExecuteUpdate and raises
+        // no event, so the rows the first fill built before it reached them must already be what a build after it writes.
+        var agency = await AgencyWithEverythingAsync();
+        await using (var db = CreateDb())
+        {
+            await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == agency.ArrestId).ExecuteUpdateAsync(u => u
+                .SetProperty(a => a.ArrestedAt, new DateTime(2026, 6, 14, 0, 0, 0))
+                .SetProperty(a => a.ArrestedAtUtc, (DateTime?)null)
+                .SetProperty(a => a.ArrestedAtOffsetMinutes, (short?)null)
+                .SetProperty(a => a.TimeZoneId, (string?)null)
+                .SetProperty(a => a.ArrestedAtTimeUnknown, false));
+            await db.Citations.IgnoreQueryFilters().Where(c => c.Id == agency.CitationId).ExecuteUpdateAsync(u => u
+                .SetProperty(c => c.IssueDate, new DateTime(2026, 6, 14, 22, 15, 0))
+                .SetProperty(c => c.IssuedAtUtc, (DateTime?)null)
+                .SetProperty(c => c.IssuedAtOffsetMinutes, (short?)null)
+                .SetProperty(c => c.TimeZoneId, (string?)null)
+                .SetProperty(c => c.IssuedAtTimeUnknown, false));
+        }
+        await WipeFactsAsync();
+        await RunWorkerAsync();
+
+        await using (var db = CreateDb())
+        {
+            var filled = await RecordTimeBackfill.RunAsync(db, NullLogger.Instance, RecordTimeBackfill.DefaultBatchSize);
+            Assert.Equal((1, 1), (filled.Arrests.Filled, filled.Citations.Filled));
+        }
+
+        await AssertRowsAreTheRebuildsAsync("the time backfill");
+        await using var check = CreateDb();
+        var arrestFact = await check.ArrestFacts.SingleAsync(f => f.ArrestId == agency.ArrestId);
+        Assert.Equal((new DateOnly(2026, 6, 14), (int?)null), (arrestFact.ArrestDate, arrestFact.ArrestHour));
+        Assert.NotNull(arrestFact.ArrestedAtUtc);
+        var citationFact = await check.CitationFacts.SingleAsync(f => f.CitationId == agency.CitationId);
+        Assert.Equal((new DateOnly(2026, 6, 14), (int?)22), (citationFact.IssueDate, citationFact.IssueHour));
     }
 
     [Theory]
