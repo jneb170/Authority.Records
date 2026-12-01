@@ -78,7 +78,10 @@ const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A choice key, as long as the server takes one (ReportLimits.MaxChoiceLength). */
 const key = z.string().trim().min(1).max(40);
-/** A list from the URL, as long as the server takes it (ReportLimits): a bad entry drops the whole list. */
+/**
+ * A list from the URL, as long and with entries as long as the server takes them (ReportLimits: MaxAreas and
+ * MaxAreaLength, MaxOwningUnits, MaxCodes and MaxCodeLength): a bad entry drops the whole list.
+ */
 const list = (item: z.ZodType<string>, max: number) => z.array(item).max(max).optional().catch(undefined);
 
 export const reportSearch = z.object({
@@ -92,9 +95,9 @@ export const reportSearch = z.object({
   split: key.optional().catch(undefined),
   basis: z.enum(dateBases).optional().catch(undefined),
   grouping: z.enum(groupings).optional().catch(undefined),
-  areas: list(z.string().trim().min(1).max(100), 30),
-  units: list(z.string().regex(uuid), 50),
-  codes: list(z.string().trim().min(1).max(10), 50),
+  areas: list(z.string().trim().min(1).max(40), 30),
+  units: list(z.string().regex(uuid), 20),
+  codes: list(z.string().trim().min(1).max(20), 50),
 });
 
 export type ReportSearch = z.infer<typeof reportSearch>;

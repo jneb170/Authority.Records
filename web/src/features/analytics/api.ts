@@ -32,8 +32,6 @@ export const analyticsSummaryQuery = (period: AnalyticsPeriod) =>
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/analytics/summary', { signal, params: { query: { period } } })),
     ...askedFor,
-    // The tiles stay, marked busy, while another period's are read.
-    placeholderData: keepPreviousData,
   });
 
 export const analyticsMapQuery = (window: AnalyticsMapWindow) =>

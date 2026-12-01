@@ -1,5 +1,5 @@
 // A standard report with the router and the API replaced: the run's figures in a chart and tables, a link to the rows of
-// each count (none for a rate or a zero), comparisons, "n/a" never 0, a part withheld named, the notes, Print and Export
+// each figure the server lists (a count, its comparisons, a rate's two counts; none for a zero), comparisons, "n/a" never 0, a part withheld named, the notes, Print and Export
 // only to holders of records.print and records.export, the filters put in the URL only on Run, and a refusal shown as
 // the server words it.
 import type { ReactNode } from 'react';
@@ -164,7 +164,7 @@ beforeEach(() => {
   navigate.mockClear();
 });
 
-it('shows the figures, links a count to its rows, and a rate or a zero to none', async () => {
+it("shows the figures and links each to its rows: a count, its comparisons and a rate's counts, never a zero", async () => {
   const { container } = mount();
   const table = await screen.findByRole('table', { name: 'Clearance rates' });
   const violent = within(table).getByRole('row', { name: /Violent crime/ });
@@ -245,6 +245,18 @@ it('runs with the URL as it is, and puts the filters in the URL only on Run', as
   expect(navigate).toHaveBeenCalledWith({
     search: expect.objectContaining({ period: 'Last28Days', rows: 'code', codes: ['13A', '220'] }) as ReportSearch,
   });
+});
+
+it('runs again, without a new URL, when Run is pressed with the filters as they are', async () => {
+  const user = userEvent.setup();
+  // The catalog's link names no period; Run writes the default out, which is the same run.
+  mount({});
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  expect(runs).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Run report' }));
+  await screen.findByRole('table', { name: 'Clearance rates' });
+  await vi.waitFor(() => expect(runs).toHaveLength(2));
+  expect(navigate).not.toHaveBeenCalled();
 });
 
 it('asks for both chosen dates before running', async () => {

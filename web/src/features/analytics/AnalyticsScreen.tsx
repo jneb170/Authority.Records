@@ -184,6 +184,8 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   const navigate = useNavigate({ from: '/analytics' });
   const window = search.window ?? 'Last7Days';
   const map = useQuery(analyticsMapQuery(window));
+  // The window of the records on screen: the previous one's stay, marked busy, while another's are read.
+  const shownWindow = map.data?.window ?? window;
   const { data: mapSettings, error: mapSettingsError } = useQuery(mapSettingsQuery);
   const [hidden, setHidden] = useState<MappedType[]>([]);
   // The records at the marker last chosen on the map, listed with their links.
@@ -251,7 +253,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
       <p className={styles.note}>
         Reportable incidents, arrests and citations you may open, at their locations. Drafts and voided records are
         never mapped, nor a record whose location has no coordinates.
-        {window === 'Last24Hours'
+        {shownWindow === 'Last24Hours'
           ? ' The last 24 hours place each record by its time; one with no time entered is left out.'
           : ' Each record is placed by its own date.'}
       </p>
@@ -295,7 +297,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               apiKey={mapSettings.mapsApiKey}
               start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
               markers={shown}
-              label={`Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[window].toLowerCase()}`}
+              label={`Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}`}
               // The window the records shown are of: the map refits once the new window's records come.
               fitKey={map.data.window}
               onSelect={setChosen}
@@ -326,7 +328,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
           )}
           <div className={styles.listCard}>
             <DataTable
-              label={`Records on the activity map, ${windowLabels[window].toLowerCase()}`}
+              label={`Records on the activity map, ${windowLabels[shownWindow].toLowerCase()}`}
               columns={columns}
               rows={pageRows}
               rowKey={(m) => `${m.recordType}:${m.recordId}`}

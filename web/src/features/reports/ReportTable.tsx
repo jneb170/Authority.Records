@@ -62,19 +62,25 @@ export function ReportTables({ result, kinds, cellLink, title, rowsLabel }: Repo
           <span>{text}</span>
         )}
         {kind === 'Rate' && cell.value !== null && cell.value !== undefined && (
-          // A rate is its first count as a share of its second: each lists its own rows.
+          // A rate is its first count as a share of its second: each lists its own rows. A rate is null when its second
+          // count is 0, and 0 when its first is, and a count of 0 lists nothing.
           <span className={styles.comparison}>
-            {cellLink(
-              { ...target, part: 'Numerator' },
+            {cell.value > 0 && (
               <>
-                First count<span className="sr-only">, list its records</span>
-              </>,
+                {cellLink(
+                  { ...target, part: 'Numerator' },
+                  <>
+                    First count<span className="sr-only">, list its records</span>
+                  </>,
+                )}
+                {' · '}
+              </>
             )}
-            {' · '}
             {cellLink(
               { ...target, part: 'Denominator' },
               <>
-                second count<span className="sr-only">, list its records</span>
+                {cell.value > 0 ? 'second count' : 'Second count'}
+                <span className="sr-only">, list its records</span>
               </>,
             )}
           </span>

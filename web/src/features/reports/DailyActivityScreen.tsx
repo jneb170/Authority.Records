@@ -53,13 +53,14 @@ export function DailyActivityScreen({ search }: { search: DailySearch }) {
 
   // The filter form keeps its focus: it remounts only when the URL changes from outside it (Back, Forward, a link),
   // never after its own Run (frontend-conventions, "A filter form keeps its focus"; IncidentListScreen).
-  const searchKey = JSON.stringify(search);
+  // Compared as the window the report reads, whatever the order of the URL's keys.
+  const runKey = JSON.stringify(window);
   const submitted = useRef<string | null>(null);
-  const [formKey, setFormKey] = useState(searchKey);
+  const [formKey, setFormKey] = useState(runKey);
   useEffect(() => {
-    if (searchKey !== submitted.current) setFormKey(searchKey);
+    if (runKey !== submitted.current) setFormKey(runKey);
     submitted.current = null;
-  }, [searchKey]);
+  }, [runKey]);
 
   const canPrint = hasPermission(user, Permissions.recordsPrint);
   // A file is of the day on screen: with no date in the URL ("yesterday"), the date the run answered for, so a print
@@ -100,7 +101,13 @@ export function DailyActivityScreen({ search }: { search: DailySearch }) {
         key={formKey}
         search={search}
         onRun={(next) => {
-          submitted.current = JSON.stringify(next);
+          const nextKey = JSON.stringify(toDailyWindow(next));
+          // Run for the same date or shift reads it again; otherwise the new URL is the run.
+          if (nextKey === runKey) {
+            void report.refetch();
+            return;
+          }
+          submitted.current = nextKey;
           void navigate({ search: next });
         }}
       />

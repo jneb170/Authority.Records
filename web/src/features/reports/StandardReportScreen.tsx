@@ -48,13 +48,15 @@ export function StandardReportScreen({ reportKey, search }: { reportKey: string;
 
   // The filter form keeps its focus: it remounts only when the URL changes from outside it (Back, Forward, a link),
   // never after its own Run (frontend-conventions, "A filter form keeps its focus"; IncidentListScreen).
-  const searchKey = JSON.stringify(search);
+  // Compared as the parameters the run sends, so the order of the URL's keys and a default written out (the catalog's
+  // link has no period; Run writes the year to date) are the same run.
+  const runKey = JSON.stringify(parameters);
   const submitted = useRef<string | null>(null);
-  const [formKey, setFormKey] = useState(searchKey);
+  const [formKey, setFormKey] = useState(runKey);
   useEffect(() => {
-    if (searchKey !== submitted.current) setFormKey(searchKey);
+    if (runKey !== submitted.current) setFormKey(runKey);
     submitted.current = null;
-  }, [searchKey]);
+  }, [runKey]);
 
   if (catalogError) return <ProblemMessage error={catalogError} action="Could not load the reports you may run" />;
   if (!catalog) return <p role="status">Loading the report…</p>;
@@ -70,9 +72,9 @@ export function StandardReportScreen({ reportKey, search }: { reportKey: string;
   }
 
   const runWith = (next: ReportSearch) => {
-    const nextKey = JSON.stringify(next);
+    const nextKey = JSON.stringify(toParameters(next, report.key));
     // Run with the filters unchanged runs the report again; otherwise the new URL is the run.
-    if (nextKey === searchKey) {
+    if (nextKey === runKey) {
       void run.refetch();
       return;
     }
