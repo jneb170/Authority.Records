@@ -105,8 +105,9 @@ public sealed class ReportDefinitionValidator : AbstractValidator<ReportDefiniti
                 Fail(nameof(ReportDefinition.Filters), "Filter each field once, with all its values.");
             if (filters.Where(f => f?.Values is not null).Sum(f => f.Values.Count) > SavedReports.MaxFilterValues)
                 Fail(nameof(ReportDefinition.Filters), $"The filters hold at most {SavedReports.MaxFilterValues} values together.");
-            if (filters.Where(f => f?.Values is not null).SelectMany(f => f.Values).Sum(v => v?.Length ?? 0) > SavedReports.MaxFilterCharacters)
-                Fail(nameof(ReportDefinition.Filters), $"The filter values hold at most {SavedReports.MaxFilterCharacters} characters together.");
+            if (filters.Where(f => f?.Values is not null).SelectMany(f => f.Values).Sum(SavedReports.WrittenLength) > SavedReports.MaxFilterCharacters)
+                Fail(nameof(ReportDefinition.Filters),
+                    $"The filter values hold at most {SavedReports.MaxFilterCharacters} characters together, a letter outside ASCII or a mark such as an apostrophe counting six.");
             for (var i = 0; i < filters.Count; i++)
             {
                 var filter = filters[i];

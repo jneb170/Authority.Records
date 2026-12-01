@@ -39,10 +39,19 @@ public static class SavedReports
     public const int FilterValueMaxLength = 60;
 
     /// <summary>
-    /// The most characters all of a definition's filter values hold together (44 unit ids, or 39 officers' keys), so its
-    /// audit row stays whole, a drill-down's with the longest cell keys included.
+    /// The most characters all of a definition's filter values hold together (44 unit ids, or 39 officers' keys), counted as
+    /// the audit row writes them (<see cref="WrittenLength"/>), so its audit row stays whole, a drill-down's with the longest
+    /// cell keys included.
     /// </summary>
     public const int MaxFilterCharacters = 1600;
+
+    /// <summary>
+    /// The characters <paramref name="value"/> takes in an audit row's criteria, which are JSON written with the default
+    /// encoder: an apostrophe, a quotation mark, <c>&lt;</c>, <c>&gt;</c>, <c>&amp;</c>, <c>+</c> or a letter outside ASCII
+    /// takes six (<c>\u00F1</c>), so a limit counted in typed characters would not bound the row.
+    /// </summary>
+    public static int WrittenLength(string? value) =>
+        string.IsNullOrEmpty(value) ? 0 : System.Text.Json.JsonEncodedText.Encode(value).Value.Length;
 
     /// <summary>The most columns of a row-level output.</summary>
     public const int MaxRowFields = 12;
@@ -104,8 +113,8 @@ public static class SavedReports
             throw Bad($"A report's filters hold at most {MaxFilterValues} values together.");
         if (filters.SelectMany(f => f.Values).Any(v => string.IsNullOrWhiteSpace(v) || v.Length > FilterValueMaxLength))
             throw Bad($"A filter value is at most {FilterValueMaxLength} characters.");
-        if (filters.SelectMany(f => f.Values).Sum(v => v.Length) > MaxFilterCharacters)
-            throw Bad($"A report's filter values hold at most {MaxFilterCharacters} characters together.");
+        if (filters.SelectMany(f => f.Values).Sum(WrittenLength) > MaxFilterCharacters)
+            throw Bad($"A report's filter values hold at most {MaxFilterCharacters} characters together, a letter outside ASCII or a mark such as an apostrophe counting six.");
 
         if (definition.SortBy is { } sortBy && !IsKey(sortBy))
             throw Bad("The sort is a dimension or a measure of the report.");

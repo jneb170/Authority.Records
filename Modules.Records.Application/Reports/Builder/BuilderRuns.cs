@@ -166,6 +166,17 @@ internal static class BuilderRuns
                     groups = await CodeGroupsAsync(filter.Values, source, resolved, reader, at, failures, cancellationToken);
                     filters[filter.Field] = Canonical(filter.Field, filter.Values);
                     break;
+                case C.ChargeLevel or C.MostSeriousLevel:
+                {
+                    // Outside Texas a charge's level is "Felony" or "Misdemeanor" (its rows never hold a DPS level code),
+                    // so a Texas level is refused rather than counted as nothing (D24).
+                    var levels = Canonical(filter.Field, filter.Values);
+                    if (!reader.State.HasTexasOffenseLevels
+                        && levels.Where(l => l != ReportFieldDefinition.None && OffenseLevels.TryFromDpsCode(l, out _)).ToList() is { Count: > 0 } texas)
+                        failures.Add(new ValidationFailure(at, $"{string.Join(", ", texas)}: a Texas offense level. Outside Texas a charge's level is Felony or Misdemeanor."));
+                    filters[filter.Field] = levels;
+                    break;
+                }
                 default:
                     filters[filter.Field] = Canonical(filter.Field, filter.Values);
                     break;

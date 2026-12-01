@@ -114,6 +114,13 @@ public sealed class ReportBuilderTests : MasterIndexHarness
         Assert.Equal(4, total.Items.Count);
         Assert.All(total.Items, i => Assert.Equal(1, i.Counted));
         Assert.Contains(total.Items, i => i.RecordId == f.I3);
+
+        // Incidents by weapon: the assault's incident is in two rows, but stands for its one offense in the total's list.
+        var incidents = byWeapon with { Measures = [M.IncidentsDistinct] };
+        var distinct = await Send(new GetReportCellRowsQuery(new ReportReference(Definition: incidents), Spring, new ReportCellReference(M.IncidentsDistinct, null, null)));
+        Assert.Equal(3, distinct.TotalCount);
+        Assert.Equal(1, distinct.Items.Single(i => i.RecordId == f.I3).Counted);
+        Assert.Equal(2, distinct.Items.Single(i => i.RecordId == f.I1).Counted);
     }
 
     [Fact]
@@ -165,6 +172,24 @@ public sealed class ReportBuilderTests : MasterIndexHarness
         Assert.Equal(1m, Row(cleared, "arrest").Cells.Single().Value);
         Assert.Equal(1m, Row(cleared, "exceptional").Cells.Single().Value);
         Assert.Equal(1m, Row(cleared, "not-cleared").Cells.Single().Value);
+
+        // Once that arrest is juvenile-restricted, a colleague who cannot open it (who neither holds restricted.juvenile
+        // nor took part in it) reads the incident as not cleared (D7); a holder of restricted.juvenile still reads it as
+        // cleared by arrest.
+        await using (var db = CreateDb())
+        {
+            var clearing = await db.ClearanceFacts.IgnoreQueryFilters().Where(c => c.IncidentId == f.I1).Select(c => c.SourceId).SingleAsync();
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(clearing, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, RecordRestrictions.Juvenile, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Analyst);
+        var byCleared = new ReportDefinition { Source = C.Incidents, Rows = [C.Cleared], Measures = [M.IncidentsCounted] };
+        var hidden = await Send(new RunReportDefinitionQuery(byCleared, Spring));
+        Assert.DoesNotContain("arrest", hidden.Rows.Select(r => r.Key));
+        Assert.Equal(2m, Row(hidden, "not-cleared").Cells.Single().Value);
+        ActWith(Supervisor);
+        Assert.Equal(1m, Row(await Send(new RunReportDefinitionQuery(byCleared, Spring)), "arrest").Cells.Single().Value);
     }
 
     [Fact]
@@ -370,6 +395,9 @@ public sealed class ReportBuilderTests : MasterIndexHarness
             byLevel with { Filters = [new ReportFilter(C.ChargeLevel, ["FELONY", "misdemeanor"])] }, Spring));
         Assert.Equal(["Felony"], elsewhere.Rows.Select(r => r.Key));
         Assert.Equal(3m, elsewhere.Total!.Cells.Single().Value);
+        // A Texas level is refused there, not counted as nothing.
+        var texasLevel = await Assert.ThrowsAsync<ValidationException>(() => Send(new RunReportDefinitionQuery(byLevel, Spring)));
+        Assert.Contains(texasLevel.Errors, e => e.ErrorMessage.Contains("Texas offense level"));
     }
 
     // ---- Row-level output (D23, D31) --------------------------------------------------------------------------------

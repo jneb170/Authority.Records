@@ -356,6 +356,37 @@ public sealed class ReportBuilderRulesTests
     }
 
     [Fact]
+    public void Filter_values_and_cell_keys_are_counted_as_the_audit_row_writes_them()
+    {
+        // JSON written with the default encoder takes six characters for a letter outside ASCII or an apostrophe.
+        Assert.Equal(6, SavedReports.WrittenLength("ñ"));
+        Assert.Equal(6, SavedReports.WrittenLength("'"));
+        Assert.Equal(5, SavedReports.WrittenLength("78701"));
+
+        // Five cities of sixty letters outside ASCII are 1,800 characters on the audit row: refused, not cut from it.
+        var cities = Burglaries with { Filters = [new ReportFilter(C.City, Enumerable.Range(0, 5).Select(i => new string('Ñ', 59) + (char)('A' + i)).ToList())] };
+        Assert.Contains(Errors(cities), e => e.StartsWith("Filters:", StringComparison.Ordinal) && e.Contains("six", StringComparison.Ordinal));
+        Assert.Throws<Modules.Records.Domain.Common.Exceptions.DomainException>(() => SavedReports.Checked(cities.ToSaved()));
+        var cell = new GetReportCellRowsQueryValidator().Validate(new GetReportCellRowsQuery(
+            new ReportReference(Definition: Burglaries), new ReportParameters { Relative = ReportRelativePeriod.YearToDate },
+            new ReportCellReference(ReportMeasures.Offenses, new string('ñ', 100), null)));
+        Assert.Contains(cell.Errors, e => e.PropertyName == "Cell.Row");
+    }
+
+    [Theory]
+    [InlineData(C.Zip, "78701", true)]
+    [InlineData(C.Zip, "78701-1234", true)]
+    [InlineData(C.Zip, "787011234", true)]
+    [InlineData(C.Zip, "123-45-6789", false)]
+    [InlineData(C.Zip, "AUSTIN", false)]
+    [InlineData(C.City, "St. Louis", true)]
+    [InlineData(C.City, "O'Fallon", true)]
+    [InlineData(C.City, "Española", true)]
+    [InlineData(C.City, "512-555-0147", false)]
+    public void An_area_value_has_the_shape_of_a_zip_code_or_a_city_name(string field, string value, bool accepted) =>
+        Assert.Equal(accepted, C.Find(C.Offenses)!.Field(field)!.Accepts(value));
+
+    [Fact]
     public void A_container_costs_the_criteria_no_level_and_nothing_else_changes()
     {
         Assert.True(AuditCriteria.IsContainer(typeof(ReportDefinition)));

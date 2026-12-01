@@ -8,6 +8,7 @@ using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Measures;
 using Modules.Records.Application.Reports.Running;
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Abstractions;
 
@@ -130,8 +131,11 @@ public sealed class GetReportCellRowsQueryValidator : AbstractValidator<GetRepor
         });
         RuleFor(q => q.Cell).NotNull();
         RuleFor(q => q.Cell.Measure).NotEmpty().MaximumLength(ReportLimits.MaxChoiceLength).When(q => q.Cell is not null);
-        RuleFor(q => q.Cell.Row).MaximumLength(ReportLimits.MaxCellRowLength).When(q => q.Cell is not null);
-        RuleFor(q => q.Cell.Column).MaximumLength(ReportLimits.MaxCellColumnLength).When(q => q.Cell is not null);
+        // Counted as the audit row writes them (a letter outside ASCII takes six characters), since the criteria keep them.
+        RuleFor(q => q.Cell.Row).Must(r => SavedReports.WrittenLength(r) <= ReportLimits.MaxCellRowLength).When(q => q.Cell is not null)
+            .WithMessage($"A row key is at most {ReportLimits.MaxCellRowLength} characters as the audit row writes it.");
+        RuleFor(q => q.Cell.Column).Must(c => SavedReports.WrittenLength(c) <= ReportLimits.MaxCellColumnLength).When(q => q.Cell is not null)
+            .WithMessage($"A column key is at most {ReportLimits.MaxCellColumnLength} characters as the audit row writes it.");
         RuleFor(q => q.Cell.Period).IsInEnum().When(q => q.Cell is not null);
         RuleFor(q => q.Cell.Part).IsInEnum().When(q => q.Cell?.Part is not null);
         this.AddPagingRules(q => q.PageNumber, q => q.PageSize);
@@ -209,10 +213,14 @@ public sealed class GetReportCellRowsHandler(
     /// </summary>
     private static List<(ReportItem Item, int Counted)> Rows(MeasureDefinition measure, IReadOnlyList<ReportItem> items, bool countsUnits)
     {
-        var ordered = items
+        IEnumerable<ReportItem> ordered = items
             .OrderBy(i => i.Date ?? DateOnly.MinValue)
             .ThenBy(i => i.Record.Number)
             .ThenBy(i => i.Unit, StringComparer.Ordinal);
+        // A builder's row in several rows or columns of a multi-valued dimension (an offense with a knife and hands, in the
+        // total) is one row of its source, so it stands for one row, not one per value.
+        if (countsUnits)
+            ordered = ordered.DistinctBy(i => i.Source is { } source ? (object)source : i);
         if (measure.Kind == MeasureKind.DistinctCount)
             return ordered.GroupBy(i => i.Unit, StringComparer.Ordinal).Select(g => (g.First(), g.Count())).ToList();
         // A builder table counts each unit once (ReportTable.CountsUnits): its drill-down lists each once too.

@@ -10,7 +10,8 @@ public readonly record struct ReportRecordKey(string Type, Guid Id, long Number)
 /// One row a measure counts (D1): which measure, in which row and column of the table, on which date (null for a figure
 /// at the time of the run), the record it belongs to, the unit a distinct count counts, and the value a median reads.
 /// Both a figure and its drill-down are made from the same items, so a cell's drill-down lists exactly what it counted
-/// (D19).
+/// (D19). A custom report's item also names its <c>Source</c>, the row of its source it came from (its place in the run),
+/// so one row in several rows or columns of a multi-valued dimension is told apart from two rows.
 /// </summary>
 internal sealed record ReportItem(
     string Measure,
@@ -20,7 +21,8 @@ internal sealed record ReportItem(
     ReportRecordKey Record,
     string Unit,
     decimal? Value = null,
-    string? Detail = null);
+    string? Detail = null,
+    int? Source = null);
 
 /// <summary>How a table's columns are made.</summary>
 internal enum ReportColumnKind

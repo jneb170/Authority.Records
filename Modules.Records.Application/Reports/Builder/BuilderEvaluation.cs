@@ -39,7 +39,7 @@ internal static class BuilderEvaluation
         var columnsAreDimension = definition.Columns is { } c && c != SavedReports.PeriodDimension ? c : null;
         var items = new List<ReportItem>();
         var overlap = false;
-        foreach (var record in kept)
+        foreach (var (record, source) in kept.Select((r, i) => (r, i)))
         {
             var rows = RowKeys(definition.Rows, record, lookups);
             var columns = columnsAreDimension is null ? [null] : BuilderFields.Read(columnsAreDimension, record, lookups).Cast<string?>().ToList();
@@ -51,7 +51,7 @@ internal static class BuilderEvaluation
                 foreach (var row in rows)
                 {
                     foreach (var column in columns)
-                        items.Add(new ReportItem(measure, row, column, record.Date, record.Record, counted.Unit, counted.Value, counted.Detail ?? Detail(record)));
+                        items.Add(new ReportItem(measure, row, column, record.Date, record.Record, counted.Unit, counted.Value, counted.Detail ?? Detail(record), source));
                 }
             }
         }
@@ -65,6 +65,15 @@ internal static class BuilderEvaluation
                 .ToList();
 
         var current = kept.Where(r => run.Period.Current.Contains(r.Date)).ToList();
+        var captions = CaptionsOf(plan, run, overlap).ToList();
+        if (definition.Measures.Contains(M.Arrestees))
+        {
+            // The measure's own rule, as the standard report says it: an arrest with no linked name is one person.
+            var unlinked = current.Where(r => r.Person?.StartsWith("arrest:", StringComparison.Ordinal) == true)
+                .Select(r => r.Record.Id).Distinct().Count();
+            if (unlinked > 0)
+                captions.Add($"{unlinked} of the arrests counted have no linked name; each is counted as one person.");
+        }
         return new Evaluated(new ReportEvaluation
         {
             Table = new ReportTable
@@ -85,7 +94,7 @@ internal static class BuilderEvaluation
             },
             Explained = definition.Measures,
             NotIncluded = plan.NotIncluded,
-            Captions = CaptionsOf(plan, run, overlap),
+            Captions = captions,
             RowsOverlap = overlap,
             DateEstimated = current.Where(r => r.DateEstimated).Select(r => r.Record.Id).ToHashSet(),
             WaitingForReview = current.Where(r => r.AwaitingReview).Select(r => r.Record.Id).ToHashSet(),

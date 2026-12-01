@@ -280,6 +280,8 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         var offenses = await db.OffenseFacts.Where(f => f.IncidentId == agency.IncidentId).OrderBy(f => f.OffenseCode).ToListAsync();
         Assert.Equal([("120", NibrsOffenseGroups.Violent, "Property", true), ("13B", NibrsOffenseGroups.Other, "Person", false)],
             offenses.Select(o => (o.OffenseCode, o.FbiCategory, o.CrimeAgainst, o.FirearmUsed)).ToList());
+        // DE 13's weapons and DE 12's criminal activity as entered (the builder groups them when it runs).
+        Assert.Equal([("12", (string?)null), ("40", "G")], offenses.Select(o => (o.Weapons, o.CriminalActivities)).ToList());
 
         var victims = await db.VictimFacts.Where(f => f.IncidentId == agency.IncidentId).ToListAsync();
         Assert.Equal(3, victims.Count);
@@ -855,6 +857,7 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         BiasMotivations = ["88"],
         LocationType = "20",
         Weapons = [new NibrsWeapon("40")],
+        CriminalActivities = ["G"],
     };
 
     /// <summary>

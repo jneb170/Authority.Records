@@ -91,6 +91,13 @@ public sealed record ReportFieldDefinition
         return null;
     }
 
+    private static bool IsZip(string value) => value.Length switch
+    {
+        5 or 9 => value.All(char.IsAsciiDigit),
+        10 => value[5] == '-' && value.Remove(5, 1).All(char.IsAsciiDigit),
+        _ => false,
+    };
+
     /// <summary>The checks of an open field's values, by its key.</summary>
     private static bool OpenValue(string key, string value) => key switch
     {
@@ -101,7 +108,11 @@ public sealed record ReportFieldDefinition
             or ReportFieldCatalog.Charge or ReportFieldCatalog.MostSeriousCharge or ReportFieldCatalog.Investigator =>
             value == None || Guid.TryParseExact(value, "D", out _),
         ReportFieldCatalog.CodeGroup => Guid.TryParseExact(value, "D", out _),
-        ReportFieldCatalog.Zip or ReportFieldCatalog.City => value.Trim().Length > 0,
+        // D6: a ZIP code is read by its five digits (AreaKeys.Zip), so a value is five digits, a ZIP+4, or nine digits; a
+        // city is words of letters with the marks city names use. So neither holds an SSN- or phone-shaped run.
+        ReportFieldCatalog.Zip => IsZip(value.Trim()),
+        ReportFieldCatalog.City => value.Trim().Length > 0
+            && value.All(c => char.IsLetter(c) || c is ' ' or '-' or '.' or '\'' or '\u2019'),
         ReportFieldCatalog.Officer => value == None
             || (value.StartsWith("name:", StringComparison.Ordinal) && Guid.TryParseExact(value[5..], "D", out _))
             || (value.StartsWith("badge:", StringComparison.Ordinal) && value.Length > 6),
@@ -362,8 +373,8 @@ public static class ReportFieldCatalog
     private static IEnumerable<ReportFieldDefinition> Place(bool cityAndZip = true, bool address = true) =>
     [
         Field(OwningUnit, "Owning unit", DFR, valuesAre: "Unit ids of the agency; each takes the units beneath it in a filter"),
-        Field(Zip, "ZIP code", DFR, needs: Location, valuesAre: "ZIP codes (D6)"),
-        Field(City, "City", DFR, needs: Location, valuesAre: "Cities (D6)"),
+        Field(Zip, "ZIP code", DFR, needs: Location, valuesAre: "ZIP codes of five digits, or ZIP+4 (D6)"),
+        Field(City, "City", DFR, needs: Location, valuesAre: "City names: letters, spaces and the marks . - ' (D6)"),
         Field(HundredBlock, "Hundred block", ReportFieldUses.Dimension | ReportFieldUses.Row, needs: Location, isPublic: true),
         .. address ? [Field(Address, "Address (internal only)", ReportFieldUses.Row, needs: Location)] : Array.Empty<ReportFieldDefinition>(),
     ];
