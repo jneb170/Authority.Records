@@ -118,6 +118,9 @@ function CreateForm({ timeZoneId, options }: { timeZoneId: string; options: Warr
     withResolver: true,
   });
 
+  // A charge line's errors, as links in the summary.
+  const lines = chargeLineErrors(formState.errors);
+
   return (
     <>
       <PageHeader
@@ -139,9 +142,9 @@ function CreateForm({ timeZoneId, options }: { timeZoneId: string; options: Warr
       )}
       <ErrorSummary
         formId={formId}
-        errors={formState.errors}
-        labels={warrantLabels}
-        other={[...unplaced, ...chargeLineErrors(formState.errors)]}
+        errors={{ ...formState.errors, ...lines.errors } as typeof formState.errors}
+        labels={{ ...warrantLabels, ...lines.labels }}
+        other={unplaced}
         submitCount={failedSubmits}
       />
       <Form

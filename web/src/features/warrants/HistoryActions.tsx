@@ -2,8 +2,9 @@
 // D33): confirmations, attempts, a locate and service (warrant.serve; a confirmation also warrant.recall), a recall or
 // quash (warrant.recall or warrant.write) and the other closings (warrant.write), the second-party check and validation
 // (warrant.validate), the state file entries, the links and the withdrawal of an entry recorded in error
-// (warrant.write), sealing (warrant.confidential), and deleting a warrant entered in error (warrant.delete). None waits
-// on the edit lock (D26). The buttons only mirror what the server allows; the server checks everything, and its field
+// (warrant.write), sealing (warrant.confidential), and deleting a warrant entered in error (warrant.delete). What happens to
+// the warrant never waits on the edit lock (D26); the links and the seal do (they are facts of the record), so they are
+// not offered while another user holds it. The buttons only mirror what the server allows; the server checks everything, and its field
 // errors land on the dialog's fields. The warrant is read again afterwards, so the page shows what the server has.
 import { useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -142,7 +143,15 @@ export function withdrawable(w: Warrant, canWrite: boolean, canValidate: boolean
 }
 
 /** The actions the caller's permissions and the warrant's state allow, mirroring the server's rules (it decides). */
-export function availableActions(w: Warrant, has: (permission: string) => boolean): ActionKind[] {
+export function availableActions(
+  w: Warrant,
+  has: (permission: string) => boolean,
+  userId: string | undefined = undefined,
+): ActionKind[] {
+  // Another user editing the facts holds the lock the links and the seal need (EnsureCanModify).
+  const lockedByOther = w.isLocked && w.lockedByUserId !== null && w.lockedByUserId !== userId;
+  // One closing stands; on a served warrant a late recall is the only closing, and one already standing ends that (D5).
+  const lateRecallStands = w.attention.includes('served-after-recall');
   const active = w.status === 'Active';
   const serve = has(Permissions.warrantServe);
   const recall = has(Permissions.warrantRecall);
@@ -158,13 +167,15 @@ export function availableActions(w: Warrant, has: (permission: string) => boolea
     ...(active && serve && !w.history.locates.some((l) => !l.withdrawal) ? (['locate'] as const) : []),
     ...(active && serve ? (['service'] as const) : []),
     // A recall may still be recorded on a served warrant, as a late recall (D5).
-    ...((active || w.status === 'Served') && (recall || write) ? (['status'] as const) : []),
+    ...((active || (w.status === 'Served' && !lateRecallStands)) && (recall || write) ? (['status'] as const) : []),
     ...(active && ours && validate && w.attention.includes('check-pending') ? (['check'] as const) : []),
     ...(active && ours && validate ? (['validation'] as const) : []),
     ...(write ? (['stateFile'] as const) : []),
-    ...(write && reads ? (['links'] as const) : []),
+    ...(write && reads && !lockedByOther ? (['links'] as const) : []),
     ...(write && withdrawable(w, write, validate).length > 0 ? (['withdraw'] as const) : []),
-    ...(write && has(Permissions.warrantConfidential) ? ([w.isSealed ? 'unseal' : 'seal'] as const) : []),
+    ...(write && has(Permissions.warrantConfidential) && !lockedByOther
+      ? ([w.isSealed ? 'unseal' : 'seal'] as const)
+      : []),
     ...(has(Permissions.warrantDelete) && !hasHistory(w) ? (['delete'] as const) : []),
   ];
 }
@@ -184,7 +195,7 @@ export function HistoryActions({
   const user = useCurrentUser();
   const [open, setOpen] = useState<ActionKind>();
   const [message, setMessage] = useState<string>();
-  const kinds = availableActions(warrant, (p) => hasPermission(user, p));
+  const kinds = availableActions(warrant, (p) => hasPermission(user, p), user.userId);
   if (kinds.length === 0) return null;
 
   return (
@@ -889,7 +900,10 @@ export function EntryDialog({
                     'What was done',
                     choose(
                       'what was done',
-                      stateFileKinds.map((k) => ({ id: k, label: stateFileKindLabel(k) })),
+                      // Entered and Modified only where this agency keeps the entry (D32); the server refuses them elsewhere.
+                      stateFileKinds
+                        .filter((k) => warrant.stateFileOwner === 'ThisAgency' || (k !== 'Entered' && k !== 'Modified'))
+                        .map((k) => ({ id: k, label: stateFileKindLabel(k) })),
                     ),
                   )}
                   {date('on', 'On')}

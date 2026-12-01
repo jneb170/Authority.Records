@@ -1,9 +1,10 @@
 // Correcting a warrant under the record lock (D26), on its page: Modify takes the lock, the form replaces the read-only
 // facts, and Save sends every field with the version the edit began from (PUT /api/v1/warrants/{id} with
 // expectedVersion), so a correction someone saved meanwhile is refused, never overwritten. Only the facts wait on the
-// lock: what happens to the warrant (its history) is recorded without it, while someone edits, and a closing recorded
-// meanwhile freezes the facts, so the clerk's next save is refused (D5, D26). The lock banner shows who holds the
-// lock and offers the take-over the server allows.
+// lock: what happens to the warrant (its history) is recorded without it, while someone edits. A closing recorded
+// meanwhile freezes the facts: the form then leaves only the notes and the paper's location editable, and a save that
+// still changes a fact is refused with the server's reason (warrant.closed), the edits kept on screen (D5, D26). The
+// lock banner shows who holds the lock and offers the take-over the server allows.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm, type FieldPath } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -192,6 +193,9 @@ export function WarrantEditor({
   // The form stays on screen, read only, after an edit that ended unsaved, so nothing typed is lost unseen.
   const showForm = editing || (formState.isDirty && (outdated || lock.mode === 'lapsed' || lock.mode === 'lost'));
 
+  // A charge line's errors, as links in the summary.
+  const lines = chargeLineErrors(formState.errors);
+
   return (
     <>
       <LockBanner
@@ -232,9 +236,9 @@ export function WarrantEditor({
         <>
           <ErrorSummary
             formId={formId}
-            errors={formState.errors}
-            labels={warrantLabels}
-            other={[...unplaced, ...chargeLineErrors(formState.errors)]}
+            errors={{ ...formState.errors, ...lines.errors } as typeof formState.errors}
+            labels={{ ...warrantLabels, ...lines.labels }}
+            other={unplaced}
             submitCount={failedSubmits}
           />
           <Form

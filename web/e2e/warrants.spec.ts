@@ -88,6 +88,9 @@ test('enter a warrant from the court’s paper, record an attempt, correct it un
   // An attempt, recorded without the lock (D26).
   await page.getByRole('button', { name: 'Record a service attempt' }).click();
   const attempt = page.getByRole('dialog', { name: 'Record a service attempt' });
+  // A fixed past time at midday: never in an hour the clocks skip or repeat, whatever day the test runs.
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  await attempt.getByLabel(/^When/).fill(`${yesterday}T12:00`);
   await attempt.getByRole('button', { name: /^Choose the result/ }).click();
   await page.getByRole('option').nth(1).click();
   const address = `${Date.now() % 10_000} Elm St`;

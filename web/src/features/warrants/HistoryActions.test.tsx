@@ -45,7 +45,13 @@ function show(permissions: string[], warrant = aWarrant()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <HistoryActions warrant={warrant} options={options} timeZoneId="America/Chicago" />
+      {/* A repeated hour is taken as its first: the dialogs' default "now" never waits on a question, whatever the date. */}
+      <HistoryActions
+        warrant={warrant}
+        options={options}
+        timeZoneId="America/Chicago"
+        timeModes={{ ambiguousLocalTime: 'AssumeDaylight', nonexistentLocalTime: 'ShiftForward' }}
+      />
     </QueryClientProvider>,
   );
 }
@@ -77,6 +83,30 @@ describe('what each role may record', () => {
   it('offers only a late recall on a served warrant, and nothing to serve', () => {
     const served = aWarrant({ status: 'Served', attention: [] });
     expect(availableActions(served, may([...officer, ...dispatcher]))).toEqual(['confirmation', 'status']);
+  });
+
+  it('offers no closing once a late recall stands, and no links or seal while another user edits the facts', () => {
+    const lateRecall = aWarrant({ status: 'Served', attention: ['served-after-recall'] });
+    expect(availableActions(lateRecall, may([...officer, ...dispatcher]))).toEqual(['confirmation']);
+    const everything = may([...clerk, 'warrant.confidential']);
+    const editing = aWarrant({ isLocked: true, lockedByUserId: 'someone-else' });
+    expect(availableActions(editing, everything, 'me')).not.toEqual(expect.arrayContaining(['links']));
+    expect(availableActions(editing, everything, 'me')).not.toContain('seal');
+    expect(availableActions(aWarrant({ isLocked: true, lockedByUserId: 'me' }), everything, 'me')).toEqual(
+      expect.arrayContaining(['links', 'seal']),
+    );
+  });
+
+  it('offers a state file "Entered" only where this agency keeps the entry (D32)', async () => {
+    show(clerk, aWarrant({ stateFileOwner: 'OtherAgency', ownerAgencyName: 'Ridgeway County' }));
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('button', { name: 'Record a state file entry' }));
+    await screen.findByRole('dialog', { name: 'Record a state file entry' });
+    await u.click(screen.getByRole('button', { name: /^Choose what was done/ }));
+    const offered = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    expect(offered).not.toContain('Entered');
+    expect(offered).not.toContain('Modified');
+    expect(offered).toContain('Located');
   });
 
   it('offers no second locate while one stands (D33)', () => {

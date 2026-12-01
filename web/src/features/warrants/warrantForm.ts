@@ -347,8 +347,8 @@ export function toDetails(v: WarrantFormValues): WarrantDetails {
  * misdemeanor when any is chosen from the catalog; undefined when none is (the clerk chooses).
  */
 export function levelFromCharges(charges: readonly ChargeValues[]): Level | undefined {
-  // The picker gives the catalog's "Felony" or "Misdemeanor"; a correction's lines carry the offense level's name
-  // ("FirstDegreeFelony", "StateJailFelony", "ClassAMisdemeanor"). A line whose level is unknown decides nothing.
+  // The picker gives the catalog's "Felony" or "Misdemeanor"; a level name ("FirstDegreeFelony", "StateJailFelony",
+  // "ClassAMisdemeanor") reads the same way. A line whose level is unknown decides nothing.
   const levels = charges.filter((c) => c.chargeId && c.chargeLevel.trim()).map((c) => c.chargeLevel.toLowerCase());
   if (levels.length === 0) return undefined;
   return levels.some((l) => l.includes('felony')) ? 'Felony' : 'Misdemeanor';
@@ -406,25 +406,33 @@ export function serverField(serverName: string): string | undefined {
 }
 
 /**
- * The charge lines' errors, for the error summary, which lists only a form's top-level fields: without them a refused
- * line far below Save would leave the summary empty and the focus where it was ("Charge 2, counts: …").
+ * The charge lines' errors as summary entries (`charges.1.counts`), each a link to its field with its own words
+ * ("Charge 2, counts"): the error summary lists only the top-level entries it is given, so without these a refused
+ * line far below Save would leave it empty and the focus where it was.
  */
-export function chargeLineErrors(errors: { charges?: unknown }): string[] {
+export function chargeLineErrors(errors: { charges?: unknown }): {
+  errors: Record<string, { message: string }>;
+  labels: Record<string, string>;
+} {
+  const out = { errors: {} as Record<string, { message: string }>, labels: {} as Record<string, string> };
   const lines = errors.charges;
-  if (!Array.isArray(lines)) return [];
+  if (!Array.isArray(lines)) return out;
   const words: Record<string, string> = {
     offenseText: 'offense',
     counts: 'counts',
     ncicOffenseCode: 'NCIC offense code',
     originalCaseNumber: 'original case number',
   };
-  return lines.flatMap((line: unknown, i) =>
-    line && typeof line === 'object'
-      ? Object.entries(line as Record<string, { message?: string } | undefined>)
-          .filter(([, e]) => e?.message)
-          .map(([field, e]) => `Charge ${i + 1}, ${words[field] ?? field}: ${e?.message}`)
-      : [],
-  );
+  lines.forEach((line: unknown, i) => {
+    if (!line || typeof line !== 'object') return;
+    for (const [field, e] of Object.entries(line as Record<string, { message?: string } | undefined>)) {
+      if (!e?.message) continue;
+      const name = `charges.${i}.${field}`;
+      out.errors[name] = { message: e.message };
+      out.labels[name] = `Charge ${i + 1}, ${words[field] ?? field}`;
+    }
+  });
+  return out;
 }
 
 /** The error summary's link text for each field of the warrant form (ErrorSummary, components/form.tsx). */

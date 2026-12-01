@@ -165,7 +165,7 @@ export function WarrantFields({
             name="level"
             control={control}
             label="Level (required)"
-            description="Follows the charges from the catalog until you choose."
+            {...(isCreate ? { description: 'Follows the charges from the catalog until you choose.' } : {})}
             options={[
               { id: '', label: 'Choose the level' },
               { id: 'Felony', label: levelLabel('Felony') },

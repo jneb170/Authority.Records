@@ -116,8 +116,17 @@ describe('the warrant form', () => {
       chargeLineErrors({
         charges: [undefined, { offenseText: { message: 'Write out the offense.' }, counts: { message: 'Too many.' } }],
       }),
-    ).toEqual(['Charge 2, offense: Write out the offense.', 'Charge 2, counts: Too many.']);
-    expect(chargeLineErrors({ charges: { message: 'A warrant needs at least one charge.' } })).toEqual([]);
+    ).toEqual({
+      errors: {
+        'charges.1.offenseText': { message: 'Write out the offense.' },
+        'charges.1.counts': { message: 'Too many.' },
+      },
+      labels: { 'charges.1.offenseText': 'Charge 2, offense', 'charges.1.counts': 'Charge 2, counts' },
+    });
+    expect(chargeLineErrors({ charges: { message: 'A warrant needs at least one charge.' } })).toEqual({
+      errors: {},
+      labels: {},
+    });
   });
 
   it('puts the server’s field errors on their fields', () => {
