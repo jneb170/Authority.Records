@@ -408,3 +408,45 @@ The owner asked at 03:05 UTC for two things.
   status line. Leave `/api/v1` and the snapshot unchanged. It touches the app shell, which the warrants
   screens (WA PR 5) also change. The conductor merges them one at a time, and whichever merges second
   takes current master.
+
+## Owner decisions (1 December, 15:30 UTC)
+
+**Kept as built:**
+- a warrant's lock-takeover reason is withheld from the audit trail only on sealed warrants (#449);
+- the daily activity PDF shows juvenile rows, marked JUVENILE, to readers who may see them, while the CSV withholds them (#466, D15/D32);
+- the role data step never re-grants a permission the audit trail shows an agency removed (#461);
+- `reports.officer` is not added to edited roles (#461). This belongs in the release notes.
+- For custom reports (#471):
+  - an unsaved definition needs `reports.build`, while a shared saved report runs on `reports.run`;
+  - code groups hold NIBRS or DPS codes only;
+  - the arrestee age band needs `restricted.juvenile`;
+  - a shared report uses its author's code groups.
+
+**To fix:** a sharee without `reports.officer` can read a shared definition's officer and investigator filter values (#471). This goes in Brief F1.
+
+**Also decided:** the declined review threads on #449, #451, #462, #466, #469 and #472 are resolved, and #455 is closed.
+
+**Deploy:** once #472 merges, the conductor runs "Build & Deploy (AWS Lightsail)" by hand, then "Demo reset". The Nightly run stays off.
+
+## Brief F1: access and audit fixes (Opus 5.5, `xhigh`)
+
+One PR, with security-review and a second reviewer briefed only on who can see what and what is audited.
+
+1. **The sealed-warrant count (#469's follow-up).** `GET /api/v1/names/{id}/warrants` sends one restricted item per sealed warrant, so a reader who may not see sealed warrants can count them in the JSON.
+   - Send at most one "restricted" marker, or none, as the spec's sealing rules allow, so no count leaks.
+   - An empty answer must not add a View of the name.
+   - Holders of `warrant.confidential` get a sealed flag on `WarrantOnNameDto`.
+   - Check the React profile section and the arrest warning still read correctly.
+2. **Duplicate audit rows.** `NameProtectionOrders.razor` (1.18) loads twice under prerender, so each classic name view writes two Search audit rows. Fix it with `RendererInfo.IsInteractive`, as #469 did for its line, and test that one view writes one row.
+3. **Officer filter values on a shared report.** A sharee without `reports.officer` reads a shared definition's officer and investigator filter values (#471). Hide or mask them for such a reader, both in the definition read and in the report's caption.
+
+## Brief F2: protection-order fixes (Opus 5.5, `xhigh`)
+
+One PR, with security-review.
+
+1. **Links to hidden records.** `PUT /api/v1/protection-orders/{id}/links` can clear a link to a record the writer may not read, or to a deleted one. Keep such links unless they are named, as #449 fixed for warrants.
+2. **The new order's id.** `POST /api/v1/protection-orders` documents its 201 as `CreatedRecordResponse`, so the React types lack the new order's id. Correct the contract, regenerate the snapshot and types, and update the React create flow if it works around the missing id.
+
+## Brief F3: protection-order page keeps typed corrections (Sonnet 5.5, `medium`; front end only)
+
+A failed background re-read unmounts the React protection-order editor and loses what was typed. #462 fixed the same pattern for warrants. Fix it the same way, with a test that fails without the fix.
