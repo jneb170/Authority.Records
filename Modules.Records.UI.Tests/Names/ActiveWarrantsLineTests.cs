@@ -41,6 +41,18 @@ public sealed class ActiveWarrantsLineTests : IDisposable
     }
 
     [Fact]
+    public void Without_name_read_nothing_is_shown_and_nothing_is_asked_so_no_refusal_is_audited()
+    {
+        _user.Permissions = [Permissions.WarrantRead, Permissions.ArrestRead, Permissions.CitationRead];
+        _sender.Answer = [Active(60012, "Capias pro fine", "Active warrant. Per this agency's records: confirm before acting.")];
+
+        var line = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, NameId));
+
+        Assert.Equal(string.Empty, line.Markup.Trim());
+        Assert.Empty(_sender.Sent);
+    }
+
+    [Fact]
     public void Without_a_person_nothing_is_shown_and_nothing_is_asked()
     {
         _user.Permissions = [Permissions.NameRead, Permissions.WarrantRead];
@@ -147,6 +159,23 @@ public sealed class ActiveWarrantsLineTests : IDisposable
         Assert.Equal([NameId, other], _sender.Sent.Cast<GetWarrantsForNameQuery>().Select(q => q.NameId));
     }
 
+    [Fact]
+    public void A_failure_for_the_person_before_does_not_overwrite_the_line_of_the_person_now()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.WarrantRead];
+        var first = new TaskCompletionSource<IReadOnlyList<WarrantOnNameDto>>();
+        _sender.Pending = first.Task;
+        var line = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, NameId));
+
+        _sender.Pending = null;
+        _sender.Answer = [Active(60014, "Bench warrant", "Active warrant. Per this agency's records: confirm before acting.")];
+        line.Render(p => p.Add(c => c.NameId, Guid.NewGuid()));
+        first.SetException(new InvalidOperationException("Audit unavailable."));
+
+        line.WaitForAssertion(() => Assert.Contains("Warrant #60014", line.Find("p[role=note]").TextContent));
+        Assert.DoesNotContain("could not be loaded", line.Markup);
+    }
+
     public void Dispose() => _context.Dispose();
 
     private static WarrantOnNameDto Active(long number, string type, string sentence, params WarrantCautionDto[] cautions) => new(
@@ -177,14 +206,21 @@ public sealed class ActiveWarrantsLineTests : IDisposable
         public List<object> Sent { get; } = [];
         public IReadOnlyList<WarrantOnNameDto> Answer { get; set; } = [];
         public Exception? Failure { get; set; }
+        /// <summary>When set, the next answers wait on it (a read still out when the page moves on).</summary>
+        public Task<IReadOnlyList<WarrantOnNameDto>>? Pending { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Sent.Add(request);
+            if (Pending is { } pending)
+                return Later<TResponse>(pending);
             if (Failure is not null)
                 return Task.FromException<TResponse>(Failure);
             return Task.FromResult((TResponse)(object)Answer);
         }
+
+        private static async Task<TResponse> Later<TResponse>(Task<IReadOnlyList<WarrantOnNameDto>> pending) =>
+            (TResponse)(object)await pending;
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
             throw new NotSupportedException();

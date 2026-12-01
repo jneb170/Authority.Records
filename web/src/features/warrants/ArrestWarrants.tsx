@@ -24,7 +24,7 @@ import {
   type WarrantOptions,
 } from './api';
 import { EntryDialog, type Values } from './HistoryActions';
-import { WarrantStatusBadge } from './WarrantBadges';
+import { AttentionBadges, WarrantStatusBadge } from './WarrantBadges';
 import { ActiveWarrant, noWarrantShown, useWarrantsOnName } from './WarrantsOnName';
 import styles from './warrants.module.css';
 
@@ -74,7 +74,9 @@ export function ArrestWarrants({
 
   const showWarning = canSee && Boolean(nameId);
   const servedList = served.data ?? [];
-  if (!showWarning && servedList.length === 0) return null;
+  if (!showWarning && servedList.length === 0 && !served.error) return null;
+  // D19: a served warrant still recorded as entered in the state file must be cleared there (the server's flag).
+  const clearPending = servedList.some((w) => w.attention.includes('state-clear-pending'));
 
   const active = data?.filter((w) => w.isActive) ?? [];
   // A warrant is served only by a finalized arrest of its subject, so not while another arrestee is staged.
@@ -163,21 +165,33 @@ export function ArrestWarrants({
             : ''}
         </p>
       )}
-      {servedList.length > 0 && (
-        <>
-          <h3 className={styles.subTitle}>Served by this arrest</h3>
-          <ul className={styles.list}>
-            {servedList.map((w) => (
-              <li key={w.id} className={styles.order}>
-                <Link to="/warrants/$warrantId" params={{ warrantId: w.id }}>
-                  Warrant #{w.recordNumber}
-                </Link>
-                {w.typeLabel && <span>{w.typeLabel}</span>}
-                <WarrantStatusBadge status={w.status} />
-              </li>
-            ))}
-          </ul>
-        </>
+      {served.error ? (
+        // Never taken for "served none".
+        <ProblemMessage error={served.error} action="Could not load the warrants this arrest served" />
+      ) : (
+        servedList.length > 0 && (
+          <>
+            <h3 className={styles.subTitle}>Served by this arrest</h3>
+            <ul className={styles.list}>
+              {servedList.map((w) => (
+                <li key={w.id} className={styles.order}>
+                  <Link to="/warrants/$warrantId" params={{ warrantId: w.id }}>
+                    Warrant #{w.recordNumber}
+                  </Link>
+                  {w.typeLabel && <span>{w.typeLabel}</span>}
+                  <WarrantStatusBadge status={w.status} />
+                  <AttentionBadges codes={w.attention} />
+                </li>
+              ))}
+            </ul>
+            {clearPending && (
+              <p className={styles.warningBox}>
+                Recorded as entered in your state&rsquo;s system and NCIC: clear it there now, and record the clear on
+                the warrant&rsquo;s page.
+              </p>
+            )}
+          </>
+        )
       )}
       {serving && arrest && settings && (
         <EntryDialog

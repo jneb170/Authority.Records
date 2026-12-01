@@ -12,9 +12,11 @@ export function useWarrantMarkers(nameIds: readonly string[]) {
   const canSee = useCanSeeWarrantsOnName();
   // Sorted and unique, so a sort or a refetch of the same page asks once.
   const ids = [...new Set(nameIds)].sort();
-  const { data, error } = useQuery({ ...warrantMarkersQuery(ids), enabled: canSee && ids.length > 0 });
+  const enabled = canSee && ids.length > 0;
+  const { data, error, isPending } = useQuery({ ...warrantMarkersQuery(ids), enabled });
   const byName = new Map((data ?? []).map((m) => [m.nameId, m] as const));
-  return { canSee, markers: byName, error: canSee ? error : null };
+  // While the markers are read, a row without one says nothing yet: the list says so, so it is not taken for none.
+  return { canSee, markers: byName, checking: enabled && isPending, error: canSee ? error : null };
 }
 
 /** "Active warrant" (or how many), and "Restricted warrant on file", as text on the alert pair; nothing for no marker. */

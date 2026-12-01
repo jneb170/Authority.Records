@@ -198,6 +198,20 @@ describe('the name list marker', () => {
     expect(rows[3]).toHaveTextContent(/^n4$/);
   });
 
+  it('says the names are being checked until the markers arrive, so a row without one is not taken for none', async () => {
+    user.permissions = reader;
+    let answer: (v: unknown) => void = () => undefined;
+    answers.set('POST /api/v1/warrants/active-for-names', () => new Promise((r) => (answer = r)));
+    function Checking() {
+      const { checking } = useWarrantMarkers(['n1']);
+      return <p>{checking ? 'checking' : 'checked'}</p>;
+    }
+    mount(<Checking />);
+    expect(await screen.findByText('checking')).toBeInTheDocument();
+    answer([]);
+    expect(await screen.findByText('checked')).toBeInTheDocument();
+  });
+
   it('asks nothing of a user who may not read warrants', async () => {
     user.permissions = ['name.read'];
     mount(<Markers ids={['n1']} />);
@@ -326,6 +340,22 @@ describe('the arrest form warning', () => {
     expect(await screen.findByRole('heading', { name: 'Served by this arrest' })).toBeInTheDocument();
     // On screen, and said to a screen reader once the check is read again.
     expect(screen.getAllByText(noWarrantShown)).toHaveLength(2);
+  });
+
+  it('says a served warrant still in the state file must be cleared there, and never takes a failed read for none', async () => {
+    user.permissions = officer;
+    answers.set('GET /api/v1/names/{id}/warrants', []);
+    answers.set('GET /api/v1/arrests/{id}/warrants', [
+      { ...aWarrant(), id: 'w1', recordNumber: 60012, status: 'Served', attention: ['state-clear-pending'] },
+    ]);
+    const first = mount(<ArrestWarrants nameId="n1" arrest={arrest} />);
+    expect(await screen.findByText('State file clear pending')).toBeInTheDocument();
+    expect(screen.getByText(/clear it there now, and record the clear on the warrant/)).toBeInTheDocument();
+    first.unmount();
+
+    answers.set('GET /api/v1/arrests/{id}/warrants', new Error('offline'));
+    mount(<ArrestWarrants nameId={undefined} arrest={arrest} />);
+    expect(await screen.findByText(/Could not load the warrants this arrest served/)).toBeInTheDocument();
   });
 
   it('opens the service at the time it is opened when the arrest time is not known', () => {

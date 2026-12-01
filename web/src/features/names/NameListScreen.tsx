@@ -294,6 +294,9 @@ export function NameListScreen({
               </p>
             )}
           </div>
+          {warrants.checking && page && page.items.length > 0 && (
+            <p className={styles.muted}>Checking these names for warrants…</p>
+          )}
           {warrants.error !== null && warrants.error !== undefined && (
             // Never taken for none: without the markers a row says nothing about warrants either way.
             <StatusMessage kind="warning" title="Warrants not checked">

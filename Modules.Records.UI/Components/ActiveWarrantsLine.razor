@@ -1,8 +1,9 @@
 @* The one read-only line the classic name, arrest and citation pages show about warrants (roadmap 1.16, D29, PR 6):
    the person's active warrants in this agency's file, cautions first, each in the server's own status sentence, linking
-   to the person's profile in the new app, where they are listed. Shown only to a user who may read warrants (and names,
-   which the query also needs): anyone else sees nothing at all and nothing is asked, never "none". A restricted warrant
-   (D21) is its sentence alone; with no active warrant shown, the line says D21's sentence, the same whatever is hidden. *@
+   to the person's profile in the new app, where they are listed. Shown only to a user who may read warrants and names
+   (the query needs both): anyone else sees nothing at all and nothing is asked, so no refusal is audited, never "none".
+   A restricted warrant (D21) is its sentence alone; with no active warrant shown, the line says D21's sentence, the same
+   whatever is hidden. *@
 @using MediatR
 @using Modules.Records.Application.Warrants
 @using Modules.Records.Application.Warrants.Queries
@@ -46,7 +47,9 @@
         _loaded = true;
         _loadedFor = NameId;
         (_lead, _line, _alert) = (null, null, false);
-        if (NameId is not { } nameId || !CurrentUser.HasPermission(Permissions.WarrantRead))
+        if (NameId is not { } nameId
+            || !CurrentUser.HasPermission(Permissions.WarrantRead)
+            || !CurrentUser.HasPermission(Permissions.NameRead))
             return;
 
         try
@@ -56,17 +59,16 @@
                 return; // the page moved on to another person while this was read
             (_lead, _line, _alert) = Describe(warrants);
         }
-        catch (UnauthorizedAccessException)
-        {
-            // A role that may read warrants but not names (or the module switched off meanwhile): the query needs both,
-            // so the line is withheld too.
-            (_lead, _line, _alert) = (null, null, false);
-        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Never silence it: a reader must not take a failed read for "no warrant".
-            (_lead, _line, _alert) = ("Warrants not checked.",
-                "The warrants on this person could not be loaded. Confirm in your state's system and NCIC before release.", true);
+            if (_loadedFor != nameId)
+                return; // a failure for the person before: the line now belongs to another
+            (_lead, _line, _alert) = ex is UnauthorizedAccessException
+                // A permission taken away, or the module switched off, since the page checked: withheld, as without it.
+                ? (null, null, false)
+                // Never silence it: a reader must not take a failed read for "no warrant".
+                : ("Warrants not checked.",
+                    "The warrants on this person could not be loaded. Confirm in your state's system and NCIC before release.", true);
         }
     }
 
