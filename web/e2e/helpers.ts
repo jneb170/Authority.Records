@@ -202,14 +202,20 @@ export async function setModule(page: Page, key: string, enabled: boolean): Prom
  * list never shows the answer. (A person cannot type within a frame of a scroll, so this is the test's race only.)
  */
 export async function focusInView(field: Locator): Promise<void> {
+  await expect(field).toBeVisible();
   await field.evaluate(async (el) => {
-    const top = el.getBoundingClientRect().top;
-    // `scrollend` follows the scroll event, whichever element scrolled and however long a smooth scroll takes.
+    const { top, left } = el.getBoundingClientRect();
+    // `scrollend` follows the scroll event, whichever element scrolled. Two frames also do (a scroll's event is
+    // dispatched in the next frame's rendering step, before its animation callbacks), so a missing `scrollend`
+    // cannot hang the test.
     const ended = new Promise<void>((resolve) =>
       addEventListener('scrollend', () => resolve(), { once: true, capture: true }),
     );
-    el.scrollIntoView({ block: 'nearest' });
-    if (el.getBoundingClientRect().top !== top) await ended;
+    const frames = new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    // Instant, so the position has moved when it is read back below, whatever the page's scroll-behavior.
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    const now = el.getBoundingClientRect();
+    if (now.top !== top || now.left !== left) await Promise.race([ended, frames]);
   });
   await field.focus();
 }
