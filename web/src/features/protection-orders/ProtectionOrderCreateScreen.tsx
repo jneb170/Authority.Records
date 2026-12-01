@@ -37,8 +37,11 @@ export function ProtectionOrderCreateScreen() {
   useEffect(() => {
     document.title = 'New protection order — Authority Records';
   }, []);
-  if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
-  if (optionsError) return <ProblemMessage error={optionsError} action="Could not load the order's lists" />;
+  // A failed read again keeps the form and what was typed in it; only a first load shows the error (as the warrant page does).
+  if (settingsError && !settings)
+    return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
+  if (optionsError && !options)
+    return <ProblemMessage error={optionsError} action="Could not load the order's lists" />;
   // The agency's today, never the browser's: the date received defaults to it.
   if (!settings || !options) return <p aria-busy="true">Loading…</p>;
   return <CreateForm timeZoneId={settings.timeZoneId} options={options} />;
