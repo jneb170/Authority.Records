@@ -121,7 +121,7 @@ on `reports.run` alone. It runs under the reader's own permissions: a dimension 
 needs) is refused naming it, and a row-level column is left out and named. Sharing is the definition's only, never
 results: private, with units (members of the listed units and those beneath them, by
 `IUserOrganization.UnitsAndAncestors`) or with the agency; `admin.config` may make any report private or delete it, and
-may not share one. A builder report's PDF or CSV is refused until the spec's PR 7b adds it. Public outputs (`reports.public`)
+may not share one. A builder report's files (PR 7b) follow D32: its figures print on `records.print` and export on `records.export`, naming no record; its list of records needs `records.export` as a CSV or a PDF, names every record it holds, and withholds, whatever the exporter holds, every row of a juvenile-restricted record, of an arrestee or defendant under the adult age, and of a victim under the larger of that and the state's child victim age. Public outputs (`reports.public`)
 come with the spec's PR 9.
 
 **Agency structure (1.3).** Units form a tree per agency (`OrgUnit`, kinds `Division` and `Unit`, a materialised

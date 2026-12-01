@@ -241,6 +241,17 @@ public sealed partial class ReportBuilderTests
         var pdf = await Send(ExportOf(victims, ReportFileFormat.Pdf, Spring));
         Assert.Equal((2, 2), (pdf.RowCount, pdf.WithheldCount));
 
+        // Once the incident is restricted as juvenile, every victim row of it is withheld, the adults' too (D12).
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(incident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Juvenile, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(4, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
+        var restricted = await Send(ExportOf(victims, ReportFileFormat.Csv, Spring));
+        Assert.Equal((0, 4), (restricted.RowCount, restricted.WithheldCount));
+        Assert.Empty(restricted.Records);
+
         // The person of 17 is an adult as an offender: the same person arrested would not be withheld as a juvenile.
         Assert.False(ExportJuveniles.ChildByReportedAge("17", 17));
         Assert.True(ExportJuveniles.ChildByReportedAge("17", 18));
