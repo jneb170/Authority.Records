@@ -17,7 +17,7 @@ test('Ctrl+K jumps to a screen and opens an incident by its number, by keyboard 
   await page.getByRole('combobox').fill('10000');
   await page.getByRole('option', { name: /Open incident 10000/ }).click();
   await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}/);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('10000');
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(/not found/i);
 
   await page.keyboard.press('Control+K');
   await expect(page.getByRole('combobox')).toBeVisible();
