@@ -93,8 +93,8 @@ export function HistoryActions({
   // Mirrors the requests' [RequiresPermission]; the server decides.
   const canServe = hasPermission(user, Permissions.protectionOrderServe);
   const canWrite = hasPermission(user, Permissions.protectionOrderWrite);
-  // The links are saved together, so they are offered only to a reader of both: a link withheld from the reader would
-  // otherwise show blank, and the save would remove it.
+  // The links are saved together, in one dialog with a field for each, so it is offered only to a reader of both. A
+  // link the dialog shows blank because the record is restricted from the reader, or deleted, is kept by the server.
   const canLink =
     canWrite && hasPermission(user, Permissions.incidentRead) && hasPermission(user, Permissions.arrestRead);
   const kinds: ActionKind[] = [
@@ -637,7 +637,9 @@ function EntryDialog({
               )}
             {kind === 'links' && (
               <>
-                <p className={styles.note}>Leave a number blank to remove that link.</p>
+                <p className={styles.note}>
+                  Leave a number blank to remove that link. A link to a record you cannot see is kept as it is.
+                </p>
                 <div className={styles.grid}>
                   {text('incident', 'Incident #', { mono: true, maxLength: 15 })}
                   {text('arrest', 'Arrest #', { mono: true, maxLength: 15 })}
