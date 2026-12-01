@@ -97,7 +97,7 @@ a module switched off, or one its module depends on (cases needs incidents), tak
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
 demo agency on each start, and a bad key stops the start; `DemoModules.WithoutScreens` (server-built modules whose screens
-have not merged: reports for now; warrants left with their screens) are off whatever it says. A new permission area must join a module:
+have not merged; empty since warrants and reports gained their screens) are off whatever it says. A new permission area must join a module:
 `ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.

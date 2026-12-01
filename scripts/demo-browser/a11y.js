@@ -154,6 +154,14 @@ const DEFAULT_PAGES = [
     { route: '/app/warrants/new' },
     { route: '/app/warrants/validation?within=0' },
     { route: '/app/nibrs/queue' },
+    // Reports (1.21 PR 6): the catalog, a report with comparisons, the clearance report's measures side by side, a
+    // drill-down, the daily activity report, and the analytics page.
+    { route: '/app/reports' },
+    { route: '/app/reports/standard/offenses-by-period-and-area?compare=Both', waitFor: 'table', as: 'offenses report' },
+    { route: '/app/reports/standard/clearance', waitFor: 'table', as: 'clearance report' },
+    { route: '/app/reports/standard/offenses-by-period-and-area', clicks: ['table a[href*="cellMeasure"]'], waitFor: '[role="grid"]', as: 'report drill-down' },
+    { route: '/app/reports/daily-activity' },
+    { route: '/app/analytics', waitFor: '[role="grid"]' },
   ].map((p) => ({ ...p, bothThemes: true })),
 ];
 

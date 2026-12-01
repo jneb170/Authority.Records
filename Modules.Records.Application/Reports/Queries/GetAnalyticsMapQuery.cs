@@ -46,10 +46,35 @@ public sealed record AnalyticsMapDto(
     DateOnly To,
     DateTime AsOfUtc,
     bool Refreshing,
-    IReadOnlyList<MapMarkerDto> Markers,
+    IReadOnlyList<AnalyticsMapMarker> Markers,
     IReadOnlyList<ReportWithheld> NotIncluded) : IAuditSubjects
 {
     public IEnumerable<AuditSubject> GetAuditSubjects() => Markers.Select(m => m.GetAuditSubject());
+}
+
+/// <summary>
+/// A point of the analytics map: a record the reader may open, at its location. Its own type rather than the classic home
+/// map's <see cref="MapMarkerDto"/>, whose time cannot be null (spec Review "PR 4", item 19, and the PR 6 decision on it).
+/// </summary>
+/// <param name="RecordType">"Incident", "Arrest" or "Citation".</param>
+/// <param name="Label">The record's number (or "#" and its record number).</param>
+/// <param name="Date">The record's own date: when the incident occurred (else was entered), the arrest was made or the
+/// citation issued, on the record's calendar (D3).</param>
+/// <param name="AtUtc">The instant on that date, or null where no time was entered: the facts keep a placeholder midnight
+/// for such a record, which is not a time it happened.</param>
+/// <param name="DateEstimated">An incident whose occurrence is unknown, placed by the date it was entered (D3, NIBRS DE 3).</param>
+public sealed record AnalyticsMapMarker(
+    string RecordType,
+    Guid RecordId,
+    long RecordNumber,
+    string Label,
+    double Lat,
+    double Lng,
+    DateOnly Date,
+    DateTime? AtUtc,
+    bool DateEstimated) : IAuditSubject
+{
+    public AuditSubject GetAuditSubject() => new(AuditSubjects.FromOwnerType(RecordType), RecordId, RecordNumber);
 }
 
 public sealed class GetAnalyticsMapQueryValidator : AbstractValidator<GetAnalyticsMapQuery>
@@ -91,7 +116,8 @@ public sealed class GetAnalyticsMapHandler(
             var hours = request.Window == AnalyticsMapWindow.Last24Hours;
             IReadOnlyList<ReportDateRange> ranges = [range];
 
-            var points = new List<(string Type, Guid Id, long Number, Guid LocationId, DateTime When)>();
+            // When orders the points; AtUtc is null where no time was entered (the facts' placeholder midnight, D3).
+            var points = new List<(string Type, Guid Id, long Number, Guid LocationId, DateTime When, DateOnly Date, DateTime? AtUtc, bool Estimated)>();
             var notIncluded = new List<ReportWithheld>();
             if (access.CanReadIncidents)
             {
@@ -101,8 +127,9 @@ public sealed class GetAnalyticsMapHandler(
                 // A record with no time entered keeps a placeholder midnight instant with no hour (D3): left out of hours.
                 if (hours)
                     incidents = incidents.Where(f => f.OccurredHour != null && f.OccurredAtUtc != null && f.OccurredAtUtc >= since);
-                foreach (var f in await FactRows.ReadAsync(incidents.Select(f => new { f.IncidentId, f.RecordNumber, f.LocationId, f.OccurredAtUtc, f.EnteredAtUtc }), cancellationToken))
-                    points.Add((AuditSubjects.Incident, f.IncidentId, f.RecordNumber, f.LocationId!.Value, f.OccurredAtUtc ?? f.EnteredAtUtc));
+                foreach (var f in await FactRows.ReadAsync(incidents.Select(f => new { f.IncidentId, f.RecordNumber, f.LocationId, f.OccurredAtUtc, f.OccurredHour, f.OccurredDate, f.OccurredEstimated, f.EnteredAtUtc }), cancellationToken))
+                    points.Add((AuditSubjects.Incident, f.IncidentId, f.RecordNumber, f.LocationId!.Value, f.OccurredAtUtc ?? f.EnteredAtUtc,
+                        f.OccurredDate, f.OccurredHour != null ? f.OccurredAtUtc : null, f.OccurredEstimated));
             }
             else
             {
@@ -115,8 +142,9 @@ public sealed class GetAnalyticsMapHandler(
                     .Where(FactRows.InRanges<ArrestFact>(f => f.ArrestDay, ranges));
                 if (hours)
                     arrests = arrests.Where(f => f.ArrestHour != null && f.ArrestedAtUtc != null && f.ArrestedAtUtc >= since);
-                foreach (var f in await FactRows.ReadAsync(arrests.Select(f => new { f.ArrestId, f.RecordNumber, f.LocationId, f.ArrestedAtUtc, f.ArrestDate }), cancellationToken))
-                    points.Add((AuditSubjects.Arrest, f.ArrestId, f.RecordNumber, f.LocationId!.Value, f.ArrestedAtUtc ?? Midnight(f.ArrestDate, run)));
+                foreach (var f in await FactRows.ReadAsync(arrests.Select(f => new { f.ArrestId, f.RecordNumber, f.LocationId, f.ArrestedAtUtc, f.ArrestHour, f.ArrestDate }), cancellationToken))
+                    points.Add((AuditSubjects.Arrest, f.ArrestId, f.RecordNumber, f.LocationId!.Value, f.ArrestedAtUtc ?? Midnight(f.ArrestDate, run),
+                        f.ArrestDate, f.ArrestHour != null ? f.ArrestedAtUtc : null, false));
             }
             else
             {
@@ -129,8 +157,9 @@ public sealed class GetAnalyticsMapHandler(
                     .Where(FactRows.InRanges<CitationFact>(f => f.IssueDay, ranges));
                 if (hours)
                     citations = citations.Where(f => f.IssueHour != null && f.IssuedAtUtc != null && f.IssuedAtUtc >= since);
-                foreach (var f in await FactRows.ReadAsync(citations.Select(f => new { f.CitationId, f.RecordNumber, f.LocationId, f.IssuedAtUtc, f.IssueDate }), cancellationToken))
-                    points.Add((AuditSubjects.Citation, f.CitationId, f.RecordNumber, f.LocationId!.Value, f.IssuedAtUtc ?? Midnight(f.IssueDate, run)));
+                foreach (var f in await FactRows.ReadAsync(citations.Select(f => new { f.CitationId, f.RecordNumber, f.LocationId, f.IssuedAtUtc, f.IssueHour, f.IssueDate }), cancellationToken))
+                    points.Add((AuditSubjects.Citation, f.CitationId, f.RecordNumber, f.LocationId!.Value, f.IssuedAtUtc ?? Midnight(f.IssueDate, run),
+                        f.IssueDate, f.IssueHour != null ? f.IssuedAtUtc : null, false));
             }
             else
             {
@@ -147,19 +176,13 @@ public sealed class GetAnalyticsMapHandler(
                     .ToDictionaryAsync(l => l.Id, l => l.Coordinates, cancellationToken);
             var labels = await LabelsAsync(points.Where(p => coordinates.ContainsKey(p.LocationId)).Select(p => (p.Type, p.Id)).ToList(), cancellationToken);
 
-            var markers = new List<MapMarkerDto>();
+            var markers = new List<AnalyticsMapMarker>();
             foreach (var p in points.OrderBy(p => p.When).ThenBy(p => p.Number))
             {
                 if (!coordinates.TryGetValue(p.LocationId, out var stored) || !MarkerCoordinates.TryParse(stored, out var lat, out var lng))
                     continue;
                 var label = labels.GetValueOrDefault((p.Type, p.Id)) is { Length: > 0 } number ? number : $"#{p.Number}";
-                var path = p.Type switch
-                {
-                    AuditSubjects.Arrest => "arrests",
-                    AuditSubjects.Citation => "citations",
-                    _ => "incidents",
-                };
-                markers.Add(new MapMarkerDto(p.Type, p.Id, p.Number, label, $"/{path}/{p.Number}", lat, lng, p.When));
+                markers.Add(new AnalyticsMapMarker(p.Type, p.Id, p.Number, label, lat, lng, p.Date, p.AtUtc, p.Estimated));
             }
             // Audited as a List naming every record mapped (D21): no more than the audit row names, refused rather than cut.
             if (markers.Count > Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects)

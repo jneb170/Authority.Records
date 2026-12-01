@@ -6,6 +6,7 @@ using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Queries;
+using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Saved;
 
 namespace Modules.Records.UI.Api;
@@ -101,6 +102,30 @@ public static class ReportApiEndpoints
                 + "Audited as a List naming every record mapped.");
 
         return reports;
+    }
+
+    /// <summary>
+    /// The report enumerations whose schema the generator writes where it first meets one, as a nullable property, so it
+    /// lists <c>null</c> among the values (spec Review "PR 5", item 10). Every nullable use of these is a property that
+    /// already says so (<c>oneOf</c> with <c>null</c>), and a list of them (<c>StandardReportDto.dateBases</c>) never holds
+    /// one, so <c>null</c> is not one of their values and the generated TypeScript types leave it out.
+    /// </summary>
+    internal static readonly string[] ReportEnumSchemas =
+        [nameof(ReportDateBasis), nameof(ReportPeriodGrouping), nameof(ReportRelativePeriod), nameof(ReportCellPart)];
+
+    /// <summary>Takes <c>null</c> out of the values of <see cref="ReportEnumSchemas"/> in the OpenAPI document.</summary>
+    internal static void DropNullFromReportEnums(Microsoft.OpenApi.OpenApiDocument document)
+    {
+        if (document.Components?.Schemas is not { } schemas)
+            return;
+        foreach (var name in ReportEnumSchemas)
+        {
+            if (schemas.TryGetValue(name, out var schema) && schema is Microsoft.OpenApi.OpenApiSchema { Enum: { } values } concrete)
+            {
+                concrete.Enum = [.. values.Where(v => v is not null)];
+                concrete.Type &= ~Microsoft.OpenApi.JsonSchemaType.Null;
+            }
+        }
     }
 
     /// <summary>

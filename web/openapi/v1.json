@@ -464,7 +464,7 @@
           },
           "markers": {
             "items": {
-              "$ref": "#/components/schemas/MapMarkerDto"
+              "$ref": "#/components/schemas/AnalyticsMapMarker"
             },
             "type": "array"
           },
@@ -493,6 +493,58 @@
           "refreshing",
           "markers",
           "notIncluded"
+        ],
+        "type": "object"
+      },
+      "AnalyticsMapMarker": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "dateEstimated": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lng": {
+            "format": "double",
+            "type": "number"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "label",
+          "lat",
+          "lng",
+          "date",
+          "atUtc",
+          "dateEstimated"
         ],
         "type": "object"
       },
@@ -9080,50 +9132,6 @@
         ],
         "type": "object"
       },
-      "MapMarkerDto": {
-        "properties": {
-          "label": {
-            "type": "string"
-          },
-          "lat": {
-            "format": "double",
-            "type": "number"
-          },
-          "lng": {
-            "format": "double",
-            "type": "number"
-          },
-          "occurredAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "recordId": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "recordNumber": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "recordType": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "recordType",
-          "recordId",
-          "recordNumber",
-          "label",
-          "url",
-          "lat",
-          "lng",
-          "occurredAt"
-        ],
-        "type": "object"
-      },
       "MatchEvidenceDto": {
         "properties": {
           "code": {
@@ -16789,8 +16797,7 @@
       "ReportCellPart": {
         "enum": [
           "Numerator",
-          "Denominator",
-          null
+          "Denominator"
         ]
       },
       "ReportCellPeriod": {
@@ -17176,8 +17183,7 @@
         "enum": [
           "Occurred",
           "Entered",
-          "Approved",
-          null
+          "Approved"
         ]
       },
       "ReportDateField": {
@@ -17698,8 +17704,7 @@
           "TwentyEightDays",
           "Quarter",
           "Year",
-          "FiscalYear",
-          null
+          "FiscalYear"
         ]
       },
       "ReportPersonDto": {
@@ -18455,8 +18460,7 @@
           "Last7Days",
           "Last28Days",
           "MonthToDate",
-          "YearToDate",
-          null
+          "YearToDate"
         ]
       },
       "ReportResult": {
