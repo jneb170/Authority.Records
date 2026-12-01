@@ -141,7 +141,11 @@ test('the validation worklist lists what is overdue, records a validation, and t
   const filters = page.getByRole('search', { name: 'Filter warrants' });
   await filters.getByRole('searchbox', { name: /Warrant #/ }).fill('MTR-25-00222');
   await filters.getByRole('button', { name: 'Search', exact: true }).click();
-  await page.locator('[role="row"][data-href]').first().click();
+  // The previous page of rows stays until the search answers: wait for the one searched.
+  const found = page.locator('[role="row"][data-href]');
+  await expect(found).toHaveCount(1);
+  await expect(found.first()).toContainText('MTR-25-00222');
+  await found.first().click();
   await expect(page.getByRole('region', { name: 'History' })).toContainText('County clerk');
   await page.getByRole('button', { name: 'Withdraw an entry' }).click();
   const withdraw = page.getByRole('dialog', { name: 'Withdraw an entry' });
