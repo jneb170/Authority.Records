@@ -203,7 +203,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   a save's `catch` leaves them to it (`e instanceof ApiProblem && e.isLockConflict`, `IncidentScreen.tsx`) rather
   than show the same refusal twice.
 - **Lock take-over** (issue #127) is the banner's, for every record type the API can take a lock over on
-  (incidents, arrests, names, locations, narratives, property items: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
+  (incidents, arrests, names, locations, narratives, property items, protection orders, warrants: `web/src/locks/takeOverRoutes.ts`, found from the area's `releaseUrl`).
   A screen gets it by passing what it already passes; nothing else:
   - The banner offers **Modify** also while someone else holds the lock. The server's refusal names the holder and
     says whether this user's roles may take over (`canTakeOver`, the agency's `LockTakeoverRoles`); only then, and
@@ -223,7 +223,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
     hook wait for it too; the banner's own wait for the newest read does not depend on it.
   - The former holder finds out on their next save, renew or release: the HTTP client reports every lock refusal
     (`web/src/locks/lockEvents.ts`), and while a screen edits, **any other write about the record first renews the
-    lock and is not sent if that is refused or gets no answer**. Names, locations and Draft incidents may be saved without the lock
+    lock and is not sent if that is refused or gets no answer**, except where the area's lock routes name a sub-path the
+    server writes without the lock (`writesWithoutLock`: a warrant's history, D26), which goes out unconfirmed. Names, locations and Draft incidents may be saved without the lock
     when nobody holds it, so without this a former holder's save after the new holder released would put stale
     values over the new ones. The banner then says who took the lock, when (the agency's zone and clock) and why,
     keeps what they typed on screen read only so they can copy it, offers no Save or Modify, and offers **Show the

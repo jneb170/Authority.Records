@@ -562,14 +562,15 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     /// Warrants (roadmap 1.16, PR 4): the list with every sort both ways, each filter and each date window, the number
     /// search in a body in mixed case, every seeded warrant read by id and number with its name section and the warrants
     /// its arrest served, the name list's markers, and a warrant entered, corrected and given a history through the API.
-    /// The demo agency has warrants switched off until their screens merge (<see cref="DemoModules.WithoutScreens"/>), so
-    /// the module is switched on for this test and off again after it.
+    /// The demo agency has warrants switched on since their screens merged (PR 5); should the module be off for it (a
+    /// configured <see cref="DemoModules.ConfigKey"/>), it is switched on for this test and back after it.
     /// </summary>
     [PostgresFact]
     public async Task TheWarrantQueries_RunEverySortBothWays_AndEachFilter_AndTheWrites_ThroughTheApi()
     {
         var module = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
-        await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, true, module.Version));
+        if (!module.IsSwitchedOn)
+            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, true, module.Version));
         try
         {
             using var client = await SignedInAsync(DemoEmail);
@@ -675,7 +676,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         finally
         {
             var now = (await SendAsync(AdminEmail, new GetAgencyModulesQuery())).Single(m => m.Key == ModuleCatalog.Warrants);
-            await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, false, now.Version));
+            if (now.IsSwitchedOn != module.IsSwitchedOn)
+                await SendAsync(AdminEmail, new SetAgencyModuleCommand(ModuleCatalog.Warrants, module.IsSwitchedOn, now.Version));
         }
     }
 
