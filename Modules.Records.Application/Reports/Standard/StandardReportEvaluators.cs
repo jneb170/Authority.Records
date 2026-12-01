@@ -243,7 +243,7 @@ internal static class StandardReportEvaluators
         };
     }
 
-    private static async Task<IReadOnlyDictionary<Guid, string>> ChargeLabelsAsync(ReportRunContext run, IEnumerable<Guid?> ids, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyDictionary<Guid, string>> ChargeLabelsAsync(ReportRunContext run, IEnumerable<Guid?> ids, CancellationToken cancellationToken)
     {
         var wanted = ids.OfType<Guid>().Distinct().ToList();
         if (wanted.Count == 0)
@@ -299,7 +299,7 @@ internal static class StandardReportEvaluators
     /// counted that carries the key, with the badge or identifier. The typed name is never the key, so two spellings
     /// under one badge are one row, labelled by the latest.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<string, string>> OfficerLabelsAsync(
+    internal static async Task<IReadOnlyDictionary<string, string>> OfficerLabelsAsync(
         ReportRunContext run, IEnumerable<Guid> citationIds, CancellationToken cancellationToken)
     {
         var ids = citationIds.Distinct().ToList();

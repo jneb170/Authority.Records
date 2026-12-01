@@ -253,11 +253,18 @@ internal static class FactRows
     /// </summary>
     private static IQueryable<T> WhereAreas<T>(
         IQueryable<T> query, ReportRunContext run,
+        Expression<Func<T, Guid?>> location, Expression<Func<T, string?>> zip, Expression<Func<T, string?>> city) =>
+        run.Areas.Count == 0 ? query : WhereInAreas(query, run, run.Areas, location, zip, city);
+
+    /// <summary>
+    /// The rows in one of <paramref name="areas"/> (normalised as the facts store them), by their ZIP code or city, found
+    /// only through a location the reader may read now, as <see cref="WhereAreas{T}"/> explains. The builder's area filters
+    /// (D24) use it with one of the two columns.
+    /// </summary>
+    internal static IQueryable<T> WhereInAreas<T>(
+        IQueryable<T> query, ReportRunContext run, IReadOnlyList<string> areas,
         Expression<Func<T, Guid?>> location, Expression<Func<T, string?>> zip, Expression<Func<T, string?>> city)
     {
-        if (run.Areas.Count == 0)
-            return query;
-        var areas = run.Areas;
         var locations = run.Db.Locations;
         Expression<Func<Guid?, string?, string?, bool>> inArea = (at, areaZip, areaCity) =>
             at != null && locations.Any(l => l.Id == at)
@@ -278,10 +285,12 @@ internal static class FactRows
             with.TryGetValue(node, out var replacement) ? replacement : base.VisitParameter(node);
     }
 
-    private static IQueryable<T> WhereUnits<T>(IQueryable<T> query, ReportRunContext run, Expression<Func<T, Guid?>> unit)
+    private static IQueryable<T> WhereUnits<T>(IQueryable<T> query, ReportRunContext run, Expression<Func<T, Guid?>> unit) =>
+        run.Units is not { } units ? query : WhereInUnits(query, units, unit);
+
+    /// <summary>The rows whose unit is one of <paramref name="units"/> (a row with none is in none).</summary>
+    internal static IQueryable<T> WhereInUnits<T>(IQueryable<T> query, IReadOnlySet<Guid> units, Expression<Func<T, Guid?>> unit)
     {
-        if (run.Units is not { } units)
-            return query;
         var parameter = unit.Parameters[0];
         var contains = Expression.Call(
             typeof(Enumerable), nameof(Enumerable.Contains), [typeof(Guid)],

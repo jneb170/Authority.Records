@@ -5,18 +5,50 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Measures;
 using Modules.Records.Application.Reports.Running;
+using Modules.Records.Domain.Common;
 using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Reports.Queries;
 
 /// <summary>
-/// Which report a drill-down, an export or a builder run reads. A standard report by its key; the builder (PR 7) adds a
-/// saved report and an inline definition.
+/// Which report a drill-down, a row-level page or an export reads: exactly one of a standard report (by its key), a saved
+/// report (by its id) or a builder definition sent with the request (roadmap 1.28).
 /// </summary>
-public sealed record ReportReference([property: AuditKeep] string StandardKey);
+/// <remarks>
+/// An audit container (<see cref="AuditContainerAttribute"/>), so a definition it carries keeps every filter on the
+/// request's audit row (D30).
+/// </remarks>
+[AuditContainer]
+public sealed record ReportReference(
+    [property: AuditKeep] string? StandardKey = null,
+    Guid? SavedReportId = null,
+    ReportDefinition? Definition = null)
+{
+    /// <summary>A standard report's reference.</summary>
+    public bool IsStandard => StandardKey is not null;
+}
+
+/// <summary>A reference names exactly one report: a standard one that exists, a saved one, or a definition the catalog allows.</summary>
+public sealed class ReportReferenceValidator : AbstractValidator<ReportReference>
+{
+    public ReportReferenceValidator()
+    {
+        RuleFor(r => r)
+            .Must(r => (r.StandardKey is not null ? 1 : 0) + (r.SavedReportId is not null ? 1 : 0) + (r.Definition is not null ? 1 : 0) == 1)
+            .WithName(nameof(ReportReference))
+            .WithMessage("Name one report: a standardKey, a savedReportId or a definition.");
+        RuleFor(r => r.StandardKey)
+            .Must(key => StandardReports.Find(key) is not null)
+            .When(r => r.StandardKey is not null)
+            .WithMessage($"Choose a standard report: {string.Join(", ", StandardReports.All.Select(r => r.Key))}.");
+        RuleFor(r => r.SavedReportId).NotEqual(Guid.Empty).When(r => r.SavedReportId is not null);
+        RuleFor(r => r.Definition!).SetValidator(new ReportDefinitionValidator()).When(r => r.Definition is not null);
+    }
+}
 
 /// <summary>
 /// A cell of a result: its measure, its row (null for the total row), its column (null, or <c>total</c>, for all
@@ -85,17 +117,25 @@ public sealed class GetReportCellRowsQueryValidator : AbstractValidator<GetRepor
 {
     public GetReportCellRowsQueryValidator()
     {
-        RuleFor(q => q.Report).NotNull();
-        RuleFor(q => q.Report.StandardKey)
-            .Must(key => StandardReports.Find(key) is not null)
-            .When(q => q.Report is not null)
-            .WithMessage($"Choose a standard report: {string.Join(", ", StandardReports.All.Select(r => r.Key))}.");
-        RuleFor(q => q.Parameters).NotNull().SetValidator(new ReportParametersValidator());
-        StandardReportRuns.AddChoiceRules(this, q => q.Report?.StandardKey ?? string.Empty, q => q.Parameters);
+        RuleFor(q => q.Report).NotNull().SetValidator(new ReportReferenceValidator());
+        When(q => q.Report is null || q.Report.IsStandard, () =>
+        {
+            RuleFor(q => q.Parameters).NotNull().SetValidator(new ReportParametersValidator());
+            StandardReportRuns.AddChoiceRules(this, q => q.Report?.StandardKey ?? string.Empty, q => q.Parameters);
+        }).Otherwise(() =>
+        {
+            RuleFor(q => q.Parameters).NotNull().SetValidator(new BuilderParametersValidator());
+            RuleFor(q => q.Report.Definition!.Output).NotEqual(ReportOutput.Rows).When(q => q.Report.Definition is not null)
+                .OverridePropertyName("Report.Definition.Output")
+                .WithMessage("A list of records has no cells: read it a page at a time (POST /reports/rows).");
+        });
         RuleFor(q => q.Cell).NotNull();
         RuleFor(q => q.Cell.Measure).NotEmpty().MaximumLength(ReportLimits.MaxChoiceLength).When(q => q.Cell is not null);
-        RuleFor(q => q.Cell.Row).MaximumLength(100).When(q => q.Cell is not null);
-        RuleFor(q => q.Cell.Column).MaximumLength(100).When(q => q.Cell is not null);
+        // Counted as the audit row writes them (a letter outside ASCII takes six characters), since the criteria keep them.
+        RuleFor(q => q.Cell.Row).Must(r => SavedReports.WrittenLength(r) <= ReportLimits.MaxCellRowLength).When(q => q.Cell is not null)
+            .WithMessage($"A row key is at most {ReportLimits.MaxCellRowLength} characters as the audit row writes it.");
+        RuleFor(q => q.Cell.Column).Must(c => SavedReports.WrittenLength(c) <= ReportLimits.MaxCellColumnLength).When(q => q.Cell is not null)
+            .WithMessage($"A column key is at most {ReportLimits.MaxCellColumnLength} characters as the audit row writes it.");
         RuleFor(q => q.Cell.Period).IsInEnum().When(q => q.Cell is not null);
         RuleFor(q => q.Cell.Part).IsInEnum().When(q => q.Cell?.Part is not null);
         this.AddPagingRules(q => q.PageNumber, q => q.PageSize);
@@ -107,13 +147,12 @@ public sealed class GetReportCellRowsHandler(
     ITenantProvider tenant,
     ICurrentUserContext user,
     IAgencyModules modules,
-    IUserLookupService users) : IRequestHandler<GetReportCellRowsQuery, ReportCellRows>
+    IUserLookupService users,
+    IUserOrganization organization) : IRequestHandler<GetReportCellRowsQuery, ReportCellRows>
 {
     public async Task<ReportCellRows> Handle(GetReportCellRowsQuery request, CancellationToken cancellationToken)
     {
-        var evaluated = await StandardReportRuns.EvaluateAsync(
-            request.Report.StandardKey, request.Parameters, db, tenant, user, modules, users, cancellationToken);
-        var (_, _, run, evaluation) = evaluated;
+        var (run, evaluation) = await EvaluateAsync(request, cancellationToken);
         var table = evaluation.Table;
         var cell = request.Cell;
 
@@ -131,13 +170,13 @@ public sealed class GetReportCellRowsHandler(
             : cell.Part is null ? measure : throw new ReportCellNotFoundException();
 
         var items = table.Select(counted.Key, cell.Row, cell.Column, cell.Period, run.Period, run.Settings);
-        var rows = Rows(counted, items);
+        var rows = Rows(counted, items, table.CountsUnits);
 
         var totalCount = rows.Count;
         var lastPage = Math.Max(1, (int)Math.Ceiling(totalCount / (double)request.PageSize));
         var page = Math.Clamp(request.PageNumber, 1, lastPage);
         var pageRows = rows.Skip((page - 1) * request.PageSize).Take(request.PageSize).ToList();
-        var numbers = await NumbersAsync(pageRows.Select(r => r.Item.Record).ToList(), cancellationToken);
+        var numbers = await ReportRecordNumbers.LoadAsync(db, pageRows.Select(r => r.Item.Record).ToList(), cancellationToken);
 
         var columns = table.Columns(run.Period, run.Settings);
         // The days of the cell's own column (a month of a period breakdown), not the whole period's.
@@ -172,55 +211,37 @@ public sealed class GetReportCellRowsHandler(
     /// The rows a figure counted, in order: each item, or for a distinct count each unit once (its earliest item, with how
     /// many items it stands for), so the list's total is the figure.
     /// </summary>
-    private static List<(ReportItem Item, int Counted)> Rows(MeasureDefinition measure, IReadOnlyList<ReportItem> items)
+    private static List<(ReportItem Item, int Counted)> Rows(MeasureDefinition measure, IReadOnlyList<ReportItem> items, bool countsUnits)
     {
-        var ordered = items
+        IEnumerable<ReportItem> ordered = items
             .OrderBy(i => i.Date ?? DateOnly.MinValue)
             .ThenBy(i => i.Record.Number)
             .ThenBy(i => i.Unit, StringComparer.Ordinal);
-        return measure.Kind == MeasureKind.DistinctCount
-            ? ordered.GroupBy(i => i.Unit, StringComparer.Ordinal).Select(g => (g.First(), g.Count())).ToList()
+        // A builder's row in several rows or columns of a multi-valued dimension (an offense with a knife and hands, in the
+        // total) is one row of its source, so it stands for one row, not one per value.
+        if (countsUnits)
+            ordered = ordered.DistinctBy(i => i.Source is { } source ? (object)source : i);
+        if (measure.Kind == MeasureKind.DistinctCount)
+            return ordered.GroupBy(i => i.Unit, StringComparer.Ordinal).Select(g => (g.First(), g.Count())).ToList();
+        // A builder table counts each unit once (ReportTable.CountsUnits): its drill-down lists each once too.
+        return countsUnits
+            ? ordered.DistinctBy(i => i.Unit, StringComparer.Ordinal).Select(i => (i, 1)).ToList()
             : ordered.Select(i => (i, 1)).ToList();
     }
 
-    /// <summary>The agency's number for each record on the page, read through the lists' visibility.</summary>
-    private async Task<IReadOnlyDictionary<ReportRecordKey, string>> NumbersAsync(IReadOnlyList<ReportRecordKey> records, CancellationToken cancellationToken)
+    /// <summary>The run a drill-down reads: a standard report's, or a builder definition's (1.28), for the same reader.</summary>
+    private async Task<(ReportRunContext Run, Standard.ReportEvaluation Evaluation)> EvaluateAsync(GetReportCellRowsQuery request, CancellationToken cancellationToken)
     {
-        var access = db.Access;
-        var result = new Dictionary<ReportRecordKey, string>();
-        var incidents = records.Where(r => r.Type == AuditSubjects.Incident).Select(r => r.Id).Distinct().ToList();
-        if (incidents.Count > 0)
+        if (request.Report.StandardKey is { } key)
         {
-            foreach (var i in await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => incidents.Contains(i.Id))
-                         .Select(i => new { i.Id, i.RecordNumber, i.IncidentNum }).ToListAsync(cancellationToken))
-                result[new ReportRecordKey(AuditSubjects.Incident, i.Id, i.RecordNumber)] = i.IncidentNum;
+            var (_, _, run, evaluation) = await StandardReportRuns.EvaluateAsync(key, request.Parameters, db, tenant, user, modules, users, cancellationToken);
+            return (run, evaluation);
         }
-        var arrests = records.Where(r => r.Type == AuditSubjects.Arrest).Select(r => r.Id).Distinct().ToList();
-        if (arrests.Count > 0)
-        {
-            foreach (var a in await db.Arrests.AsNoTracking().WhereVisibleTo(access).Where(a => arrests.Contains(a.Id))
-                         .Select(a => new { a.Id, a.RecordNumber, a.ArrestNum }).ToListAsync(cancellationToken))
-                result[new ReportRecordKey(AuditSubjects.Arrest, a.Id, a.RecordNumber)] = a.ArrestNum;
-        }
-        var citations = records.Where(r => r.Type == AuditSubjects.Citation).Select(r => r.Id).Distinct().ToList();
-        if (citations.Count > 0)
-        {
-            foreach (var c in await db.Citations.AsNoTracking().WhereVisibleTo(access).Where(c => citations.Contains(c.Id))
-                         .Select(c => new { c.Id, c.RecordNumber, c.CitationNum }).ToListAsync(cancellationToken))
-                result[new ReportRecordKey(AuditSubjects.Citation, c.Id, c.RecordNumber)] = c.CitationNum;
-        }
-        var cases = records.Where(r => r.Type == AuditSubjects.Case).ToList();
-        if (cases.Count > 0)
-        {
-            var numbers = cases.Select(c => c.Number).Distinct().ToList();
-            var byNumber = await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => numbers.Contains(i.RecordNumber))
-                .Select(i => new { i.RecordNumber, i.IncidentNum }).ToListAsync(cancellationToken);
-            foreach (var c in cases)
-            {
-                if (byNumber.FirstOrDefault(i => i.RecordNumber == c.Number) is { } incident)
-                    result[c] = incident.IncidentNum;
-            }
-        }
-        return result;
+        var reader = await BuilderReader.CreateAsync(db, tenant, user, modules, organization, cancellationToken);
+        var resolved = await BuilderRuns.ResolveAsync(request.Report, reader, cancellationToken);
+        if (resolved.Definition.Output == ReportOutput.Rows)
+            throw new ValidationException([new FluentValidation.Results.ValidationFailure("Report", "A list of records has no cells: read it a page at a time (POST /reports/rows).")]);
+        var (_, builderRun, evaluated) = await BuilderRuns.EvaluateAsync(resolved, request.Parameters, reader, tenant, users, cancellationToken);
+        return (builderRun, evaluated.Evaluation);
     }
 }

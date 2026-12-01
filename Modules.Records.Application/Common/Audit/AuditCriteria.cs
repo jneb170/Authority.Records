@@ -197,6 +197,8 @@ public static partial class AuditCriteria
             return items;
         }
 
+        // A container's properties are written as deep as the container itself (AuditContainerAttribute).
+        var next = IsContainer(type) ? depth : depth + 1;
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var property in PropertiesOf(type))
         {
@@ -220,12 +222,18 @@ public static partial class AuditCriteria
                 ?? (MaskedByName(property) ? UnmarkedIdentifier : null)
                 ?? (HoldsText(property.PropertyType) ? UnmarkedText : null);
             result[property.Name] = redact is null
-                ? Walk(propertyValue, redactor, depth + 1, foreign)
+                ? Walk(propertyValue, redactor, next, foreign)
                 : redactor(redact, propertyValue);
         }
 
         return result;
     }
+
+    /// <summary>
+    /// True for a type of this assembly marked <see cref="AuditContainerAttribute"/>: its properties cost no level of the
+    /// criteria's depth.
+    /// </summary>
+    public static bool IsContainer(Type type) => type.Assembly == Own && type.IsDefined(typeof(AuditContainerAttribute), inherit: false);
 
     /// <summary>True for text, or a list of text: what a user could have typed into.</summary>
     public static bool HoldsText(Type type)

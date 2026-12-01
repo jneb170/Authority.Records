@@ -96,6 +96,10 @@ public static class DeletedRecordCatalog
         new("NibrsReportState", Kind.RemovedForEveryone, null, null, null,
             "What the state program holds of a report (1.2): kept, never deleted (a report the state deleted is a status of the row); were a row deleted, no one would see it. "
             + "It is not part of its source: it stays listed after the source is deleted, which is when the state must be asked to delete the report (the ruling of 2026-11-29)."),
+        new("SavedReport", Kind.RemovedForEveryone, null, null, null,
+            "A custom report's definition (1.28, D25): deleted by its owner or an administrator, it no longer lists or runs, and nothing restores it; its change rows keep each version."),
+        new("ReportCodeGroup", Kind.RemovedForEveryone, null, null, null,
+            "An agency code group (1.28, D26): deleted as a saved report is, and nothing restores it."),
         new("Mugshot", Kind.RemovedForEveryone, null, null, null,
             "A photo is deleted when its last link is removed (records.write), and its stored file with it; nothing restores it, so nobody sees a deleted one."),
 
