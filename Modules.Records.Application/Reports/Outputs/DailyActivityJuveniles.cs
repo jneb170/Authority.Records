@@ -65,7 +65,7 @@ internal sealed class DailyActivityJuveniles
                 .Where(a => arrestIds.Contains(a.Id))
                 .Select(a => new { a.Id, a.NameId })
                 .ToDictionaryAsync(a => a.Id, a => a.NameId, cancellationToken);
-            var copies = await db.ArrestNameSnapshots.AsNoTracking()
+            var copies = await db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(access)
                 .Where(s => arrestIds.Contains(s.ArrestId))
                 .Select(s => new { s.ArrestId, s.DateOfBirth })
                 .ToListAsync(cancellationToken);
@@ -90,7 +90,7 @@ internal sealed class DailyActivityJuveniles
                 .Where(c => citationIds.Contains(c.Id))
                 .Select(c => new { c.Id, c.DefendantNameId })
                 .ToDictionaryAsync(c => c.Id, c => c.DefendantNameId, cancellationToken);
-            var copies = await db.CitationNameSnapshots.AsNoTracking()
+            var copies = await db.CitationNameSnapshots.AsNoTracking().ReadToDecide(access)
                 .Where(s => citationIds.Contains(s.CitationId))
                 .Select(s => new { s.CitationId, s.DateOfBirth })
                 .ToListAsync(cancellationToken);

@@ -157,7 +157,7 @@ public sealed class ExportReportResultHandler(
                         printer.Time(result.Metadata.AsOfUtc)),
                     result.Metadata.Captions, ReportOutputLayout.Notes(result), ReportOutputLayout.NotIncluded(result.Metadata.NotIncluded),
                     ReportOutputLayout.HowCounted(result.Metadata.HowCounted)),
-                cancellationToken);
+                cancellationToken, ReportOutputLayout.CsvNumericColumns(headers));
         }
 
         var tables = ReportOutputLayout.Tables(result, report);
@@ -231,10 +231,11 @@ public sealed class ExportReportResultHandler(
     /// </summary>
     private async Task<ReportExport> CsvAsync(
         string outputType, string prefix, string description, IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string?>> rows,
-        IReadOnlyList<OutputRecord> records, int withheld, IReadOnlyList<string> trailer, CancellationToken cancellationToken)
+        IReadOnlyList<OutputRecord> records, int withheld, IReadOnlyList<string> trailer, CancellationToken cancellationToken,
+        IReadOnlySet<int>? numericColumns = null)
     {
         var (log, reservation, marking) = await ReserveAsync(outputType, RecordOutputs.Csv, description, rows.Count + withheld, cancellationToken);
-        var content = Csv.Write(headers, rows, [.. trailer, $"Output {reservation.DisplayNumber}. {marking}"]);
+        var content = Csv.Write(headers, rows, [.. trailer, $"Output {reservation.DisplayNumber}. {marking}"], numericColumns);
         log.AddExport(reservation, outputType, RecordOutputs.Csv, description, rows.Count, withheld);
         await db.SaveChangesAsync(cancellationToken);
         return new ReportExport(ReportFileFormat.Csv, FileName(prefix, reservation.DisplayNumber, "csv"), reservation.DisplayNumber, content,

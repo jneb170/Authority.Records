@@ -25,7 +25,8 @@ internal static class ReportOutputLayout
     public const string RefreshingNote = "Figures are being refreshed: changes made in the last few minutes may not show yet.";
     public const string ProvisionalNote = "Provisional: recent reports are still being written, reviewed and classified.";
     public const string RateNote = "A rate is a fraction of its two counts (in the CSV, 0.25 is 25%); n/a where nothing was counted below the line.";
-    public const string ChangeNote = "A percent change is shown only against an earlier figure of 10 or more.";
+    public static readonly string ChangeNote = string.Create(Invariant,
+        $"A percent change is shown only against an earlier figure of {Running.ReportTable.MinimumForPercentChange} or more.");
     public const string OverlapNote = "A record can sit in more than one row, so the rows add up to more than the records counted.";
 
     /// <summary>The notes a result's figures carry (D2, D3, D4, D34), in a fixed order.</summary>
@@ -102,7 +103,7 @@ internal static class ReportOutputLayout
         var parts = new List<string> { $"{report.Title} v{m.DefinitionVersion}", $"{Day(m.From)} to {Day(m.To)}" };
         if (Choice(report.Rows, m.Rows) is { } rows)
             parts.Add($"rows {rows}");
-        if (Choice(report.Columns, m.Columns) is { } columns)
+        if (Choice(report.Columns, m.Columns) is { } columns && m.Columns != ReportDimensions.None)
             parts.Add($"columns {columns}{(m.Grouping is { } g ? " " + GroupingLabel(g) : "")}");
         if (parameters.Measure is not null && Choice(report.Measures, parameters.Measure) is { } measure)
             parts.Add($"measure {measure}");
@@ -161,6 +162,18 @@ internal static class ReportOutputLayout
             }
         }
         return (headers, lines);
+    }
+
+    /// <summary>
+    /// The columns of <see cref="Csv"/> that hold figures (the value and every comparison after it), written as numbers so
+    /// a negative percent change is not taken for a formula and marked as text.
+    /// </summary>
+    public static IReadOnlySet<int> CsvNumericColumns(IReadOnlyList<string> headers)
+    {
+        var value = headers.Count - 1;
+        while (value >= 0 && headers[value] != "Value")
+            value--;
+        return value < 0 ? new HashSet<int>() : Enumerable.Range(value, headers.Count - value).ToHashSet();
     }
 
     /// <summary>

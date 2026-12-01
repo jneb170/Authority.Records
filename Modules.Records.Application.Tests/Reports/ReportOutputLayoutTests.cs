@@ -76,6 +76,11 @@ public sealed class ReportOutputLayoutTests
         Assert.Equal(["Property crime", "Clearance rate", "Offense", "n/a", "", ""], rows[3]);
         var text = Encoding.UTF8.GetString(Csv.Write(headers, rows));
         Assert.StartsWith("﻿FBI category,Measure,Unit,Value,", text);
+        Assert.Equal(new HashSet<int> { 3, 4, 5 }, ReportOutputLayout.CsvNumericColumns(headers));
+        // A fall is a negative change: still a number in the file, not apostrophe-prefixed text.
+        var fall = Encoding.UTF8.GetString(Csv.Write(headers, [["Violent crime", "Offenses cleared", "Offense", "8", "10", "-20.0"]],
+            numericColumns: ReportOutputLayout.CsvNumericColumns(headers)));
+        Assert.Contains("\r\nViolent crime,Offenses cleared,Offense,8,10,-20.0\r\n", fall);
 
         Assert.Contains(ReportOutputLayout.RateNote, ReportOutputLayout.Notes(result));
         Assert.Contains(ReportOutputLayout.ChangeNote, ReportOutputLayout.Notes(result));
