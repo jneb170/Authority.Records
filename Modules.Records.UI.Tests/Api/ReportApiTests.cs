@@ -194,6 +194,18 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
                      "/api/v1/reports/daily-activity", "/api/v1/analytics/summary", "/api/v1/analytics/map",
                  })
             Assert.True(paths.TryGetProperty(path, out _), path);
+
+        // A daily activity window's ends are times on the agency's clock, not RFC 3339 instants a client would move into
+        // its own zone.
+        var schemas = document.GetProperty("components").GetProperty("schemas");
+        foreach (var field in new[] { "from", "to" })
+        {
+            var schema = schemas.GetProperty("DailyActivityDto").GetProperty("properties").GetProperty(field);
+            Assert.False(schema.TryGetProperty("format", out _), schema.GetRawText());
+            Assert.True(schema.TryGetProperty("pattern", out _), schema.GetRawText());
+            Assert.Contains("agency's time zone", schema.GetProperty("description").GetString());
+        }
+        Assert.True(schemas.GetProperty("AnalyticsMapDto").GetProperty("properties").TryGetProperty("refreshing", out _));
     }
 
     /// <summary>The records an audit row names: one lives on the row itself, several in its subjects table.</summary>

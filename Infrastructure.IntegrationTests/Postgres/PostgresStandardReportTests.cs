@@ -87,7 +87,9 @@ public sealed class PostgresStandardReportTests : IDisposable
 
         foreach (var grouping in Enum.GetValues<ReportPeriodGrouping>())
             await RunAsync(StandardReports.Offenses, year with { Grouping = grouping, Rows = ReportDimensions.Code });
-        await RunAsync(StandardReports.Offenses, year with { Areas = ["78701"], Codes = ["13B"], OwningUnitIds = [] });
+        // The area is found through the incident's location, which the reader may read (FactRows.WhereAreas' subquery).
+        Assert.Equal(1m, (await RunAsync(StandardReports.Offenses, year with { Areas = ["78701"], Codes = ["13B"], OwningUnitIds = [] }))
+            .Total!.Cells[^1].Value);
         await RunAsync(StandardReports.Clearance, year with { Columns = ReportDimensions.Period });
 
         await using (var app = Database.CreateAppContext())

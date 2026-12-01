@@ -63,6 +63,7 @@ public sealed record DailyActivityDto(
 }
 
 /// <summary>An incident first approved in the window (D3's approved date).</summary>
+/// <param name="OccurredAtUtc">When it occurred; null when no time was entered (its date is <c>OccurredDate</c>).</param>
 /// <param name="Offenses">Its Group A offenses that are not unfounded; empty for "No Group A offense".</param>
 /// <param name="Address">Its location, for a reader with <c>location.read</c>; null otherwise or when it has none.</param>
 public sealed record DailyIncidentRow(
@@ -71,6 +72,7 @@ public sealed record DailyIncidentRow(
     string Status, string ReviewStatus);
 
 /// <summary>An arrest made in the window, under its most serious charge (D8).</summary>
+/// <param name="ArrestedAtUtc">When the arrest was made; null when no time was entered (its date is <c>ArrestDate</c>).</param>
 /// <param name="Arrestee">The person as the arrest list shows them: the name index's name for a reader of names, else the arrest's own record of the person.</param>
 /// <param name="Juvenile">The arrest carries the juvenile restriction (1.7 marks it <c>JUVENILE</c> on a print).</param>
 public sealed record DailyArrestRow(
@@ -78,6 +80,7 @@ public sealed record DailyArrestRow(
     string? MostSeriousCharge, string Status, bool Juvenile);
 
 /// <summary>A citation issued in the window.</summary>
+/// <param name="IssuedAtUtc">When it was issued; null when no time was entered (its date is <c>IssueDate</c>).</param>
 public sealed record DailyCitationRow(Guid CitationId, long RecordNumber, string Number, DateOnly IssueDate, DateTime? IssuedAtUtc, string Description);
 
 /// <summary>A case opened or closed in the window.</summary>
@@ -220,7 +223,7 @@ public sealed class GetDailyActivityHandler(
 
         return facts.Select(f => new DailyIncidentRow(
                 f.IncidentId, f.RecordNumber, numbers.GetValueOrDefault(f.IncidentId) ?? string.Empty, f.ApprovedAtUtc, f.EnteredAtUtc,
-                f.OccurredDate, f.OccurredAtUtc, f.OccurredEstimated, offenses[f.IncidentId].Order(StringComparer.Ordinal).ToList(),
+                f.OccurredDate, f.OccurredHour is null ? null : f.OccurredAtUtc, f.OccurredEstimated, offenses[f.IncidentId].Order(StringComparer.Ordinal).ToList(),
                 f.LocationId is { } l ? addresses.GetValueOrDefault(l) : null,
                 f.OwningUnitId is { } u ? units.GetValueOrDefault(u) : null,
                 f.Status, f.ReviewStatus))
@@ -233,7 +236,8 @@ public sealed class GetDailyActivityHandler(
         var query = db.ArrestFacts.AsNoTracking().WhereArrestVisibleTo(db, run.Access);
         query = date is { } day
             ? query.Where(f => f.ArrestDate == day)
-            : query.Where(f => f.ArrestedAtUtc != null && f.ArrestedAtUtc >= fromUtc!.Value && f.ArrestedAtUtc < toUtc!.Value);
+            // A shift is a window of instants: an arrest with no time entered (a placeholder midnight, no hour) is not in one.
+            : query.Where(f => f.ArrestHour != null && f.ArrestedAtUtc != null && f.ArrestedAtUtc >= fromUtc!.Value && f.ArrestedAtUtc < toUtc!.Value);
         var facts = await FactRows.ReadAsync(query.OrderBy(f => f.ArrestDate).ThenBy(f => f.ArrestedAtUtc).ThenBy(f => f.RecordNumber), cancellationToken);
         if (facts.Count == 0)
             return [];
@@ -265,8 +269,8 @@ public sealed class GetDailyActivityHandler(
         var juvenile = await FactRows.JuvenileAsync(run, ids, cancellationToken);
 
         return facts.Select(f => new DailyArrestRow(
-                f.ArrestId, f.RecordNumber, arrests.GetValueOrDefault(f.ArrestId)?.ArrestNum ?? string.Empty, f.ArrestDate, f.ArrestedAtUtc,
-                people.GetValueOrDefault(f.ArrestId),
+                f.ArrestId, f.RecordNumber, arrests.GetValueOrDefault(f.ArrestId)?.ArrestNum ?? string.Empty, f.ArrestDate,
+                f.ArrestHour is null ? null : f.ArrestedAtUtc, people.GetValueOrDefault(f.ArrestId),
                 f.MostSeriousChargeId is { } c ? charges.GetValueOrDefault(c) : null,
                 f.Status, juvenile.Contains(f.ArrestId)))
             .ToList();
@@ -278,7 +282,7 @@ public sealed class GetDailyActivityHandler(
         var query = db.CitationFacts.AsNoTracking().WhereCitationVisibleTo(db, run.Access);
         query = date is { } day
             ? query.Where(f => f.IssueDate == day)
-            : query.Where(f => f.IssuedAtUtc != null && f.IssuedAtUtc >= fromUtc!.Value && f.IssuedAtUtc < toUtc!.Value);
+            : query.Where(f => f.IssueHour != null && f.IssuedAtUtc != null && f.IssuedAtUtc >= fromUtc!.Value && f.IssuedAtUtc < toUtc!.Value);
         var facts = await FactRows.ReadAsync(query.OrderBy(f => f.IssueDate).ThenBy(f => f.IssuedAtUtc).ThenBy(f => f.RecordNumber), cancellationToken);
         if (facts.Count == 0)
             return [];
@@ -287,8 +291,8 @@ public sealed class GetDailyActivityHandler(
         var citations = await db.Citations.AsNoTracking().Where(c => ids.Contains(c.Id))
             .Select(c => new { c.Id, c.CitationNum, c.Description }).ToDictionaryAsync(c => c.Id, cancellationToken);
         return facts.Select(f => new DailyCitationRow(
-                f.CitationId, f.RecordNumber, citations.GetValueOrDefault(f.CitationId)?.CitationNum ?? string.Empty, f.IssueDate, f.IssuedAtUtc,
-                citations.GetValueOrDefault(f.CitationId)?.Description ?? string.Empty))
+                f.CitationId, f.RecordNumber, citations.GetValueOrDefault(f.CitationId)?.CitationNum ?? string.Empty, f.IssueDate,
+                f.IssueHour is null ? null : f.IssuedAtUtc, citations.GetValueOrDefault(f.CitationId)?.Description ?? string.Empty))
             .ToList();
     }
 

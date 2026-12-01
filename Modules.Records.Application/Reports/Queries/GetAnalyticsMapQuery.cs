@@ -39,11 +39,13 @@ public enum AnalyticsMapWindow
 public sealed record GetAnalyticsMapQuery(AnalyticsMapWindow Window = AnalyticsMapWindow.Last7Days) : IRequest<AnalyticsMapDto>;
 
 /// <summary>The points, the window as applied, and the layers left out (a record type the reader cannot read, D11).</summary>
+/// <param name="Refreshing">The figures are being refreshed (D34): changes made since the last pass may not show yet.</param>
 public sealed record AnalyticsMapDto(
     AnalyticsMapWindow Window,
     DateOnly From,
     DateOnly To,
     DateTime AsOfUtc,
+    bool Refreshing,
     IReadOnlyList<MapMarkerDto> Markers,
     IReadOnlyList<ReportWithheld> NotIncluded) : IAuditSubjects
 {
@@ -96,8 +98,9 @@ public sealed class GetAnalyticsMapHandler(
                 var incidents = db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, access)
                     .Where(f => f.LocationId != null)
                     .Where(FactRows.InRanges<IncidentFact>(f => f.OccurredDay, ranges));
+                // A record with no time entered keeps a placeholder midnight instant with no hour (D3): left out of hours.
                 if (hours)
-                    incidents = incidents.Where(f => f.OccurredAtUtc != null && f.OccurredAtUtc >= since);
+                    incidents = incidents.Where(f => f.OccurredHour != null && f.OccurredAtUtc != null && f.OccurredAtUtc >= since);
                 foreach (var f in await FactRows.ReadAsync(incidents.Select(f => new { f.IncidentId, f.RecordNumber, f.LocationId, f.OccurredAtUtc, f.EnteredAtUtc }), cancellationToken))
                     points.Add((AuditSubjects.Incident, f.IncidentId, f.RecordNumber, f.LocationId!.Value, f.OccurredAtUtc ?? f.EnteredAtUtc));
             }
@@ -111,7 +114,7 @@ public sealed class GetAnalyticsMapHandler(
                     .Where(f => f.LocationId != null)
                     .Where(FactRows.InRanges<ArrestFact>(f => f.ArrestDay, ranges));
                 if (hours)
-                    arrests = arrests.Where(f => f.ArrestedAtUtc != null && f.ArrestedAtUtc >= since);
+                    arrests = arrests.Where(f => f.ArrestHour != null && f.ArrestedAtUtc != null && f.ArrestedAtUtc >= since);
                 foreach (var f in await FactRows.ReadAsync(arrests.Select(f => new { f.ArrestId, f.RecordNumber, f.LocationId, f.ArrestedAtUtc, f.ArrestDate }), cancellationToken))
                     points.Add((AuditSubjects.Arrest, f.ArrestId, f.RecordNumber, f.LocationId!.Value, f.ArrestedAtUtc ?? Midnight(f.ArrestDate, run)));
             }
@@ -125,7 +128,7 @@ public sealed class GetAnalyticsMapHandler(
                     .Where(f => f.LocationId != null)
                     .Where(FactRows.InRanges<CitationFact>(f => f.IssueDay, ranges));
                 if (hours)
-                    citations = citations.Where(f => f.IssuedAtUtc != null && f.IssuedAtUtc >= since);
+                    citations = citations.Where(f => f.IssueHour != null && f.IssuedAtUtc != null && f.IssuedAtUtc >= since);
                 foreach (var f in await FactRows.ReadAsync(citations.Select(f => new { f.CitationId, f.RecordNumber, f.LocationId, f.IssuedAtUtc, f.IssueDate }), cancellationToken))
                     points.Add((AuditSubjects.Citation, f.CitationId, f.RecordNumber, f.LocationId!.Value, f.IssuedAtUtc ?? Midnight(f.IssueDate, run)));
             }
@@ -164,7 +167,7 @@ public sealed class GetAnalyticsMapHandler(
                     $"This map would show {markers.Count:N0} records; the most it shows is {Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects:N0}. Choose a shorter window.");
             // The window as applied: for the last 24 hours, the agency's yesterday and today, not the days read for margin.
             var shown = hours ? new ReportDateRange(today.AddDays(-1), today) : range;
-            return new AnalyticsMapDto(request.Window, shown.From, shown.To, now, markers, notIncluded);
+            return new AnalyticsMapDto(request.Window, shown.From, shown.To, now, run.Readiness == ReportFactsStatus.Refreshing, markers, notIncluded);
         });
     }
 

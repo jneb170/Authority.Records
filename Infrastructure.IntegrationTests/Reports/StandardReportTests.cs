@@ -202,6 +202,38 @@ public sealed class StandardReportTests : MasterIndexHarness
         Assert.Equal(2m, codes.Total!.Cells.Single().Value);
     }
 
+    [Fact]
+    public async Task An_area_filter_finds_a_record_only_through_a_location_the_reader_may_read()
+    {
+        var f = await FixtureAsync();
+        ActWith(Officer);
+        Guid central;
+        await using (var db = CreateDb())
+        {
+            central = (await db.IncidentFacts.Where(x => x.IncidentId == f.I1).Select(x => x.LocationId).SingleAsync())!.Value;
+            // The arrest of 5 March was made there too, so the arrest rows' filter is checked as well as the offenses'.
+            await db.ArrestFacts.Where(a => a.ArrestId == f.A1).ExecuteUpdateAsync(set => set
+                .SetProperty(a => a.LocationId, (Guid?)central).SetProperty(a => a.AreaZip, "78701").SetProperty(a => a.AreaCity, "AUSTIN"));
+        }
+        var inArea = Spring with { Columns = ReportDimensions.None, Areas = ["78701"] };
+        Assert.Equal(2m, (await RunAsync(StandardReports.Offenses, inArea)).Total!.Cells.Single().Value);
+        Assert.Equal(1m, (await RunAsync(StandardReports.ArrestsByCharge, inArea)).Total!.Cells.Single().Value);
+
+        // The location is deleted (directly, so its facts keep the area copied from it). Its records still count, under
+        // "Location not readable", but its ZIP code no longer finds them: no filter reveals the area the rows hide.
+        await using (var db = CreateDb())
+        {
+            var location = await db.Locations.SingleAsync(l => l.Id == central);
+            db.Entry(location).Property(l => l.IsDeleted).CurrentValue = true;
+            await db.SaveChangesAsync();
+        }
+        var byZip = await RunAsync(StandardReports.Offenses, Spring with { Columns = ReportDimensions.Zip });
+        Assert.Contains(byZip.Columns, c => c.Key == ReportLabels.UnreadableLocation);
+        Assert.Equal(4m, byZip.Total!.Cells[^1].Value);
+        Assert.Equal(0m, (await RunAsync(StandardReports.Offenses, inArea)).Total!.Cells.Single().Value);
+        Assert.Equal(0m, (await RunAsync(StandardReports.ArrestsByCharge, inArea)).Total!.Cells.Single().Value);
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Arrests by charge (D8, D11)
     // ---------------------------------------------------------------------------------------------
@@ -544,6 +576,62 @@ public sealed class StandardReportTests : MasterIndexHarness
         ActWith(Without(Officer, Permissions.LocationRead));
         var refused = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetAnalyticsMapQuery()));
         Assert.Equal(Permissions.LocationRead, refused.Permission);
+    }
+
+    [Fact]
+    public async Task The_map_says_when_its_figures_are_being_refreshed()
+    {
+        var f = await FixtureAsync();
+        ActWith(Officer);
+        Assert.False((await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last7Days))).Refreshing);
+
+        // Work queued for the agency: the map says its figures are being refreshed (D34), as the reports do.
+        await using (var db = CreateDb())
+        {
+            db.ReportFactsQueue.Add(new ReportFactsQueueEntry(JurisdictionId, AgencyA, ReportFactRecordTypes.Incident, f.Today, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        Assert.True((await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last7Days))).Refreshing);
+    }
+
+    [Fact]
+    public async Task A_record_with_no_time_entered_is_in_no_window_of_hours_and_shows_no_time()
+    {
+        var f = await FixtureAsync();
+        ActWith(Officer);
+        var zone = AgencyTimeZone.FromConfigValue(null);
+        DateTime Midnight(DateOnly day) => TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue), zone);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+        var march3 = new DateOnly(2026, 3, 3);
+        var march5 = new DateOnly(2026, 3, 5);
+        // As the fact builder keeps a record whose time was not entered: its date, a placeholder instant at midnight and
+        // no hour.
+        await using (var db = CreateDb())
+        {
+            var todayAt = Midnight(today);
+            var march15At = Midnight(new DateOnly(2026, 3, 15));
+            await db.IncidentFacts.Where(x => x.IncidentId == f.Today).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.OccurredHour, (int?)null).SetProperty(x => x.OccurredAtUtc, (DateTime?)todayAt));
+            await db.IncidentFacts.Where(x => x.IncidentId == f.I1).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.OccurredHour, (int?)null).SetProperty(x => x.OccurredAtUtc, (DateTime?)march15At));
+            await db.ArrestFacts.Where(x => x.ArrestId == f.A1).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.ArrestHour, (int?)null).SetProperty(x => x.ArrestedAtUtc, (DateTime?)Midnight(march5)));
+            await db.CitationFacts.Where(x => x.IssueDate == march3).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.IssueHour, (int?)null).SetProperty(x => x.IssuedAtUtc, (DateTime?)Midnight(march3)));
+        }
+
+        // The 24-hour map leaves out today's incident, which the seven-day map still shows by its date.
+        Assert.Empty((await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last24Hours))).Markers);
+        Assert.Equal([f.Today], (await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last7Days))).Markers.Select(m => m.RecordId));
+
+        // A shift from midnight holds neither the arrest nor the citation, though their placeholder instants fall in it.
+        Assert.Empty((await Send(new GetDailyActivityQuery(null, march5.ToDateTime(TimeOnly.MinValue), march5.ToDateTime(new TimeOnly(8, 0))))).Arrests!);
+        Assert.Empty((await Send(new GetDailyActivityQuery(null, march3.ToDateTime(TimeOnly.MinValue), march3.ToDateTime(new TimeOnly(8, 0))))).Citations!);
+
+        // On their dates they are listed, with no time rather than a made-up midnight.
+        Assert.Null(Assert.Single((await Send(new GetDailyActivityQuery(march5))).Arrests!).ArrestedAtUtc);
+        Assert.Null(Assert.Single((await Send(new GetDailyActivityQuery(march3))).Citations!).IssuedAtUtc);
+        Assert.Null(Assert.Single((await Send(new GetDailyActivityQuery(new DateOnly(2026, 3, 16)))).Incidents!).OccurredAtUtc);
     }
 
     // ---------------------------------------------------------------------------------------------

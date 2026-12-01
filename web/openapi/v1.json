@@ -474,6 +474,9 @@
             },
             "type": "array"
           },
+          "refreshing": {
+            "type": "boolean"
+          },
           "to": {
             "format": "date",
             "type": "string"
@@ -487,6 +490,7 @@
           "from",
           "to",
           "asOfUtc",
+          "refreshing",
           "markers",
           "notIncluded"
         ],
@@ -5116,7 +5120,8 @@
             ]
           },
           "from": {
-            "format": "date-time",
+            "description": "The time on the clock, with no offset (2026-11-30T22:00:00), in the agency's time zone.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
             "type": [
               "null",
               "string"
@@ -5147,7 +5152,8 @@
             "type": "boolean"
           },
           "to": {
-            "format": "date-time",
+            "description": "The time on the clock, with no offset (2026-11-30T22:00:00), in the agency's time zone.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,7})?)?)?$",
             "type": [
               "null",
               "string"
@@ -23188,7 +23194,7 @@
     },
     "/api/v1/analytics/map": {
       "get": {
-        "description": "Needs reports.run and location.read. window is Last24Hours (by each record's time; one with no time entered is left out), Last7Days (the default), Last28Days or Last90Days (by each record's own date). Drafts and voided records are never mapped. Audited as a List naming every record mapped.",
+        "description": "Needs reports.run and location.read. window is Last24Hours (by each record's time; one with no time entered is left out), Last7Days (the default), Last28Days or Last90Days (by each record's own date). Drafts and voided records are never mapped. from and to are the agency days the window covers. refreshing is true while the figures are being refreshed. Audited as a List naming every record mapped.",
         "parameters": [
           {
             "in": "query",
@@ -35734,7 +35740,7 @@
     },
     "/api/v1/reports/daily-activity": {
       "get": {
-        "description": "Needs reports.run, and each section its type's read (a section you cannot read is null and named in notIncluded). date is an agency-local date (yesterday when neither date nor a window is given); from and to are a window of up to 24 hours as wall-clock times in the agency's zone (2026-11-30T22:00), to not included. Incidents are those that first left Draft in it. drafts counts the drafts waiting now. Audited as a List naming every record shown.",
+        "description": "Needs reports.run, and each section its type's read (a section you cannot read is null and named in notIncluded). date is an agency-local date (yesterday when neither date nor a window is given); from and to are a window of up to 24 hours as wall-clock times in the agency's zone (2026-11-30T22:00), to not included. Incidents are those that first left Draft in it. An arrest or citation with no time entered is listed on its date but in no window, and a time not entered is null. drafts counts the drafts waiting now. refreshing is true while the figures are being refreshed. Audited as a List naming every record shown.",
         "parameters": [
           {
             "in": "query",

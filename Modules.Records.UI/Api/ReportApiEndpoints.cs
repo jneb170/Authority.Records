@@ -70,7 +70,9 @@ public static class ReportApiEndpoints
             .WithDescription("Needs reports.run, and each section its type's read (a section you cannot read is null and named in "
                 + "notIncluded). date is an agency-local date (yesterday when neither date nor a window is given); from and to are a "
                 + "window of up to 24 hours as wall-clock times in the agency's zone (2026-11-30T22:00), to not included. Incidents are "
-                + "those that first left Draft in it. drafts counts the drafts waiting now. Audited as a List naming every record shown.");
+                + "those that first left Draft in it. An arrest or citation with no time entered is listed on its date but in no window, "
+                + "and a time not entered is null. drafts counts the drafts waiting now. refreshing is true while the figures are being "
+                + "refreshed. Audited as a List naming every record shown.");
 
         var analytics = api.MapGroup("/analytics").WithTags("Reports");
 
@@ -89,7 +91,8 @@ public static class ReportApiEndpoints
             .WithSummary("The analytics page's activity map: the reportable incidents, arrests and citations you may open, by location")
             .WithDescription("Needs reports.run and location.read. window is Last24Hours (by each record's time; one with no time entered is "
                 + "left out), Last7Days (the default), Last28Days or Last90Days (by each record's own date). Drafts and voided records are "
-                + "never mapped. Audited as a List naming every record mapped.");
+                + "never mapped. from and to are the agency days the window covers. refreshing is true while the figures are being refreshed. "
+                + "Audited as a List naming every record mapped.");
 
         return reports;
     }

@@ -23,6 +23,13 @@ public static class RecordsApi
         (typeof(Modules.Records.Application.DTOs.CitationOffenseDetailsDto), "courtAppearanceDateTime"),
     ];
 
+    /// <summary>Response fields that carry the time on the clock in the agency's zone, with no offset: a report's window.</summary>
+    private static readonly HashSet<(Type, string)> AgencyWallClockResponseFields =
+    [
+        (typeof(Modules.Records.Application.Reports.Queries.DailyActivityDto), "from"),
+        (typeof(Modules.Records.Application.Reports.Queries.DailyActivityDto), "to"),
+    ];
+
     public static IServiceCollection AddRecordsApi(this IServiceCollection services)
     {
         services.AddOptions<ApiOptions>().BindConfiguration(ApiOptions.SectionName);
@@ -83,7 +90,8 @@ public static class RecordsApi
                 // so not an RFC 3339 date-time, which a client would read in its own zone.
                 if (context.JsonPropertyInfo is { } property
                     && (property.CustomConverter is WallClockDateTimeJsonConverter or NullableWallClockDateTimeJsonConverter
-                        || WallClockResponseFields.Contains((property.DeclaringType, property.Name))))
+                        || WallClockResponseFields.Contains((property.DeclaringType, property.Name))
+                        || AgencyWallClockResponseFields.Contains((property.DeclaringType, property.Name))))
                 {
                     var nullable = property.PropertyType == typeof(DateTime?);
                     schema.Type = nullable
@@ -93,7 +101,9 @@ public static class RecordsApi
                     schema.Pattern = WallClockDateTimeJsonConverter.Pattern;
                     schema.Description = property.CustomConverter is WallClockDateTimeJsonConverter or NullableWallClockDateTimeJsonConverter
                         ? "The time on the clock, with no offset or Z (2026-11-26T14:30:00), in the zone named by entryTimeZoneId."
-                        : "The time on the clock, with no offset (2026-11-26T14:30:00), in the zone the record was entered in, which its zone label names.";
+                        : AgencyWallClockResponseFields.Contains((property.DeclaringType, property.Name))
+                            ? "The time on the clock, with no offset (2026-11-30T22:00:00), in the agency's time zone."
+                            : "The time on the clock, with no offset (2026-11-26T14:30:00), in the zone the record was entered in, which its zone label names.";
                 }
                 // The web JSON defaults also read a number sent as a string, so the generator describes every number
                 // as "integer or string" with a digits pattern. The API always writes numbers, and a client should
