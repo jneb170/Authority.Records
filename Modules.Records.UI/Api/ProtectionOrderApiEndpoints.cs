@@ -145,7 +145,7 @@ public static class ProtectionOrderApiEndpoints
         onName.MapGet("/", ListForNameAsync).Produces<IReadOnlyList<ProtectionOrderOnNameDto>>()
             .WithSummary("The agency's orders naming the person, for their name record: in force first, with their side of each")
             .WithDescription("Needs protection-order.read and name.read. Follows the person's merges. Nothing confidential. A name not in "
-                + "your jurisdiction, or deleted, is a 404.");
+                + "your jurisdiction is a 404, as is a deleted one, unless you may see deleted names and orders name it.");
 
         return orders;
     }

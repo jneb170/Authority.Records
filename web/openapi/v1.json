@@ -34131,7 +34131,7 @@
     },
     "/api/v1/names/{id}/protection-orders": {
       "get": {
-        "description": "Needs protection-order.read and name.read. Follows the person's merges. Nothing confidential. A name not in your jurisdiction, or deleted, is a 404.",
+        "description": "Needs protection-order.read and name.read. Follows the person's merges. Nothing confidential. A name not in your jurisdiction is a 404, as is a deleted one, unless you may see deleted names and orders name it.",
         "parameters": [
           {
             "in": "path",
