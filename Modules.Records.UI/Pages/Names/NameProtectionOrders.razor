@@ -1,7 +1,8 @@
 @* The one line the classic name page shows about protection orders (roadmap 1.18, the conductor's 2026-11-26 ruling):
    how many orders of the agency name the person, and the most urgent one's status, linking to the person's profile in
    the new app, where the orders are listed. Read only, and shown only to a user who may read protection orders:
-   anyone else sees nothing at all, never "none". *@
+   anyone else sees nothing at all, never "none". It asks only once the page is interactive: the prerendered page would
+   ask too, and the access audit would record the search twice for one view of the name (as ActiveWarrantsLine does). *@
 @using MediatR
 @using Modules.Records.Application.Abstractions
 @using Modules.Records.Application.ProtectionOrders
@@ -22,11 +23,11 @@
     [Parameter, EditorRequired] public Guid NameId { get; set; }
 
     private string? _line;
-    private Guid _loadedFor;
+    private Guid? _loadedFor;
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_loadedFor == NameId)
+        if (!RendererInfo.IsInteractive || _loadedFor == NameId)
             return;
         _loadedFor = NameId;
         _line = null;

@@ -1,5 +1,6 @@
 using Bunit;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ProtectionOrders;
@@ -11,8 +12,9 @@ namespace Modules.Records.UI.Tests.Names;
 
 /// <summary>
 /// The classic name page's protection order line (roadmap 1.18): shown, with the count and the most urgent order, only
-/// to a user who may read protection orders; withheld entirely from anyone else, who is never told "none"; and a read
-/// that fails is said, never taken for no orders.
+/// to a user who may read protection orders; withheld entirely from anyone else, who is never told "none"; a read that
+/// fails is said, never taken for no orders; and asked only once the page is interactive, so one view of the name writes
+/// one Search row (the prerendered page asked too, and wrote a second).
 /// </summary>
 public sealed class NameProtectionOrdersTests : IDisposable
 {
@@ -25,6 +27,30 @@ public sealed class NameProtectionOrdersTests : IDisposable
     {
         _context.Services.AddSingleton<ISender>(_sender);
         _context.Services.AddSingleton<ICurrentUserContext>(_user);
+        _context.SetRendererInfo(new RendererInfo("Server", isInteractive: true));
+    }
+
+    [Fact]
+    public void One_view_asks_once_so_the_search_is_audited_once()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
+        _sender.Answer = [Order(1042, "In effect.")];
+
+        // The prerendered page: nothing asked, nothing shown.
+        _context.SetRendererInfo(new RendererInfo("Static", isInteractive: false));
+        var prerendered = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+        Assert.Equal(string.Empty, prerendered.Markup.Trim());
+        Assert.Empty(_sender.Sent);
+
+        // The same view once the circuit starts: asked once, and the line shown.
+        _context.SetRendererInfo(new RendererInfo("Server", isInteractive: true));
+        var interactive = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+        Assert.Contains("1 protection order on record in this agency.", interactive.Find("p[role=note]").TextContent);
+        Assert.Equal(NameId, Assert.IsType<GetProtectionOrdersForNameQuery>(Assert.Single(_sender.Sent)).NameId);
+
+        // Rendering again for the same person asks nothing more.
+        interactive.Render(p => p.Add(c => c.NameId, NameId));
+        Assert.Single(_sender.Sent);
     }
 
     [Fact]
