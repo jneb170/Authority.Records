@@ -159,6 +159,16 @@ describe('the name profile section', () => {
     expect(screen.getByText('1 closed warrant')).toBeInTheDocument();
   });
 
+  it('on a record merged away, asks nothing and sends the reader to the name it was merged into', async () => {
+    user.permissions = reader;
+    answers.set('GET /api/v1/names/{id}/warrants', []);
+    mount(<WarrantsOnName nameId="n1" merged />);
+    expect(await screen.findByText(/This record was merged away/)).toBeInTheDocument();
+    expect(screen.queryByText(noWarrantShown)).toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual([]);
+  });
+
   it('never takes a failed read for none', async () => {
     user.permissions = reader;
     answers.set('GET /api/v1/names/{id}/warrants', new Error('offline'));
@@ -210,6 +220,26 @@ describe('the name list marker', () => {
     expect(await screen.findByText('checking')).toBeInTheDocument();
     answer([]);
     expect(await screen.findByText('checked')).toBeInTheDocument();
+  });
+
+  it('asks once for the same names in another order', async () => {
+    user.permissions = reader;
+    answers.set('POST /api/v1/warrants/active-for-names', []);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <Markers ids={['n2', 'n1']} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <Markers ids={['n1', 'n2']} />
+      </QueryClientProvider>,
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toHaveLength(1);
+    expect((sent[0]?.init as { body: { nameIds: string[] } }).body.nameIds).toEqual(['n1', 'n2']);
   });
 
   it('asks nothing of a user who may not read warrants', async () => {
@@ -356,6 +386,24 @@ describe('the arrest form warning', () => {
     answers.set('GET /api/v1/arrests/{id}/warrants', new Error('offline'));
     mount(<ArrestWarrants nameId={undefined} arrest={arrest} />);
     expect(await screen.findByText(/Could not load the warrants this arrest served/)).toBeInTheDocument();
+  });
+
+  it('offers no service from an arrest made before the warrant was issued, and says why', async () => {
+    user.permissions = officer;
+    answers.set('GET /api/v1/names/{id}/warrants', [active({ issuedOn: '2026-11-25' })]);
+    answers.set('GET /api/v1/arrests/{id}/warrants', []);
+    // 20 November: more than a day before the warrant was issued (the server refuses it, D15).
+    mount(<ArrestWarrants nameId="n1" arrest={arrest} />);
+    expect(await screen.findByText(/This arrest was made before warrant #60012 was issued/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Serve warrant/ })).toBeNull();
+  });
+
+  it('opens the service on the one of a repeated hour the arrest was made in', () => {
+    // 1 November 2026, 01:30 in Chicago happens twice: 06:30 UTC (daylight time), then 07:30 UTC (standard time).
+    const at = (utc: string) => servicePreset({ ...arrest, arrestedAtUtc: utc }, 'America/Chicago');
+    expect(at('2026-11-01T06:30:00')).toMatchObject({ servedAt: '2026-11-01T01:30', servedAtChoice: 'earlier' });
+    expect(at('2026-11-01T07:30:00')).toMatchObject({ servedAt: '2026-11-01T01:30', servedAtChoice: 'later' });
+    expect(at('2026-11-20T20:30:00')).not.toHaveProperty('servedAtChoice');
   });
 
   it('opens the service at the time it is opened when the arrest time is not known', () => {

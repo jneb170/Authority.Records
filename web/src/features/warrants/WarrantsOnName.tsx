@@ -35,10 +35,26 @@ export function useWarrantsOnName(nameId: string | null | undefined) {
   return { canSee, ...query };
 }
 
-/** The name profile's section: the active warrants first, each in the alert style; the closed ones folded. */
-export function WarrantsOnName({ nameId }: { nameId: string }) {
-  const { canSee, data, error } = useWarrantsOnName(nameId);
+/**
+ * The name profile's section: the active warrants first, each in the alert style; the closed ones folded. On a record
+ * merged away it asks nothing: a merge moves the warrants to the surviving name (D27), so this record would read as
+ * having none, and the section sends the reader there instead.
+ */
+export function WarrantsOnName({ nameId, merged = false }: { nameId: string; merged?: boolean | undefined }) {
+  const { canSee, data, error } = useWarrantsOnName(merged ? undefined : nameId);
   if (!canSee) return null;
+  if (merged)
+    return (
+      <section className={styles.card} aria-labelledby="name-warrants">
+        <h2 id="name-warrants" className={styles.cardTitle}>
+          Warrants
+        </h2>
+        <p className={styles.empty}>
+          This record was merged away, and its warrants moved with the person. Open the name it was merged into to see
+          them.
+        </p>
+      </section>
+    );
   const active = data?.filter((w) => w.isActive) ?? [];
   const closed = data?.filter((w) => !w.isActive) ?? [];
 

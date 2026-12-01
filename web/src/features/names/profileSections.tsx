@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { ProtectionOrdersOnName } from '../protection-orders/ProtectionOrdersOnName';
 import { WarrantsOnName } from '../warrants/WarrantsOnName';
 
-export type NameProfileSection = (props: { nameId: string }) => ReactNode;
+/** `merged`: the record was merged away (its records follow the person to the name it was merged into). */
+export type NameProfileSection = (props: { nameId: string; merged?: boolean }) => ReactNode;
 
 export const nameProfileSections: NameProfileSection[] = [WarrantsOnName, ProtectionOrdersOnName];

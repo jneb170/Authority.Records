@@ -14,7 +14,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { toLocalInput, utcInstant } from '../../time/zonedTime';
+import { resolveLocal, toLocalInput, utcInstant } from '../../time/zonedTime';
 import {
   warrantOptionsQuery,
   warrantQuery,
@@ -37,15 +37,37 @@ export interface ArrestForWarrants {
   /** The arrestee as saved: a warrant is served only by an arrest of its subject, never a staged change. */
   nameId: string | null | undefined;
   arrestedAtUtc: string | null | undefined;
+  /** The arrest's wall-clock time, for an arrest recorded before its instant was kept (#134). */
+  arrestedAt?: string | null | undefined;
   arrestedAtTimeUnknown: boolean;
 }
 
-/** The service dialog's opening values: by this arrest, at the time of the arrest where it is known. */
+/**
+ * The service dialog's opening values: by this arrest, at the time of the arrest where it is known. An arrest in the hour
+ * the clocks repeat says which of the two it was, so the dialog does not ask what the arrest already knows.
+ */
 export function servicePreset(arrest: ArrestForWarrants, timeZoneId: string): Values {
   const preset: Values = { method: 'Arrested', arrest: String(arrest.recordNumber) };
-  if (arrest.arrestedAtUtc && !arrest.arrestedAtTimeUnknown)
-    preset.servedAt = toLocalInput(utcInstant(arrest.arrestedAtUtc), timeZoneId).slice(0, 16);
+  if (arrest.arrestedAtUtc && !arrest.arrestedAtTimeUnknown) {
+    const instant = utcInstant(arrest.arrestedAtUtc);
+    preset.servedAt = toLocalInput(instant, timeZoneId).slice(0, 16);
+    const typed = resolveLocal(preset.servedAt, timeZoneId);
+    if (typed?.kind === 'ambiguous')
+      preset.servedAtChoice =
+        Math.abs(typed.later.instant - instant) < Math.abs(typed.earlier.instant - instant) ? 'later' : 'earlier';
+  }
   return preset;
+}
+
+/**
+ * Whether the arrest was made early enough to have served a warrant issued on `issuedOn` (D15), as the server judges it:
+ * its date in UTC (the wall-clock date for an arrest from before #134) no more than a day before the issue date.
+ */
+export function arrestPrecedesIssue(arrest: ArrestForWarrants, issuedOn: string | null | undefined): boolean {
+  const at = arrest.arrestedAtUtc ?? arrest.arrestedAt;
+  if (!issuedOn || !at) return false;
+  const dayBefore = new Date(`${issuedOn}T00:00:00Z`).getTime() - 86_400_000;
+  return new Date(`${at.slice(0, 10)}T00:00:00Z`).getTime() < dayBefore;
 }
 
 export function ArrestWarrants({
@@ -59,7 +81,7 @@ export function ArrestWarrants({
 }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
-  const { data: settings } = useAgencySettings();
+  const { data: settings, error: settingsError } = useAgencySettings();
   const { canSee, data, error } = useWarrantsOnName(nameId);
   const canReadServed = Boolean(arrest) && hasPermission(user, Permissions.warrantRead);
   const served = useQuery({ ...warrantsServedByQuery(arrest?.id ?? ''), enabled: canReadServed });
@@ -81,8 +103,16 @@ export function ArrestWarrants({
   const active = data?.filter((w) => w.isActive) ?? [];
   // A warrant is served only by a finalized arrest of its subject, so not while another arrestee is staged.
   const sameArrestee = Boolean(arrest && nameId && arrest.nameId === nameId);
+  const finalizedOfPerson = canServe && sameArrestee && arrest?.isFinalized === true;
   const servable = (w: WarrantOnName) =>
-    canServe && sameArrestee && arrest?.isFinalized === true && !w.restricted && Boolean(w.id);
+    finalizedOfPerson && !w.restricted && Boolean(w.id) && !(arrest && arrestPrecedesIssue(arrest, w.issuedOn));
+  // D15, as the server refuses it: an arrest made before the warrant was issued cannot have served it.
+  const tooEarly = (w: WarrantOnName) =>
+    finalizedOfPerson &&
+    !w.restricted &&
+    Boolean(w.id) &&
+    arrest !== undefined &&
+    arrestPrecedesIssue(arrest, w.issuedOn);
 
   const openService = async (warrantId: string) => {
     if (opening) return;
@@ -130,6 +160,11 @@ export function ArrestWarrants({
             {active.map((w, i) => (
               <li key={w.id ?? `restricted-${i}`}>
                 <ActiveWarrant warrant={w} />
+                {tooEarly(w) && (
+                  <p className={styles.note}>
+                    This arrest was made before warrant #{w.recordNumber} was issued, so it cannot serve it.
+                  </p>
+                )}
                 {servable(w) && w.id && settings && (
                   <div className={styles.serveRow}>
                     <Button
@@ -146,6 +181,12 @@ export function ArrestWarrants({
             ))}
           </ul>
         ))}
+      {settingsError !== null && settingsError !== undefined && active.some(servable) && (
+        <ProblemMessage
+          error={settingsError}
+          action="Could not load your agency's settings, which serving a warrant needs"
+        />
+      )}
       {/* Said once, where the reader could serve but the arrest cannot yet (D15). */}
       {showWarning && canServe && sameArrestee && !arrest?.isFinalized && active.some((w) => !w.restricted) && (
         <p className={styles.note}>Once this arrest is finalized, each warrant can be served with it here.</p>

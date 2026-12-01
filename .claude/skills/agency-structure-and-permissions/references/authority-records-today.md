@@ -160,7 +160,7 @@ page its Linked Incidents section (and an arrest its Primary Incident field); `G
 the name links panel and the relationships page name only the types the user can read when they find none; a
 record print leaves out and names the section (`NotIncluded`) rather than print "none"; and the warrants on a person
 (1.16 PR 6: the React name profile's section, the name list's marker, the arrest screens' warning and the classic
-pages' line) render nothing and ask nothing without `warrant.read` (and `name.read` for the React ones), while a reader
+pages' line) render nothing and ask nothing without both `warrant.read` and `name.read`, while a reader
 with it who meets no active warrant is told D21's sentence ("No warrant shown from this agency's file…"), the same
 whatever is sealed. Record restrictions and scopes extend
 `RecordAccess` in later slices.

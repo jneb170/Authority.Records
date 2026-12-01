@@ -52,7 +52,23 @@ test('an officer searching a name sees the marker, and the profile shows the war
 test('an arrest of the person warns of the warrant, and once finalized serves it', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  const { arrest, warrantRecordNumber } = await personWithWarrantAndArrest(page);
+  const { arrest, warrantRecordNumber, last } = await personWithWarrantAndArrest(page);
+
+  // The new arrest form warns once the arrestee is chosen. In a page of its own, closed without its leave guard, since
+  // the form holds what was chosen.
+  const form = await page.context().newPage();
+  await form.goto('/app/arrests/new');
+  await form.getByRole('combobox', { name: /^Arrestee/ }).focus();
+  await form.keyboard.type(last);
+  await form
+    .getByRole('option', { name: new RegExp(last, 'i') })
+    .first()
+    .click();
+  const warning = form.getByRole('region', { name: 'Warrants on the arrestee' });
+  await expect(warning.getByRole('heading', { name: 'Active warrant' })).toBeVisible();
+  await expect(warning).toContainText('Armed and dangerous (CMC 00)');
+  await expect(warning.getByRole('button', { name: /^Serve warrant/ })).toHaveCount(0);
+  await form.close();
 
   // The classic arrest page's line, before anything is served.
   await page.goto(`/arrests/${arrest.recordNumber}`);
@@ -134,5 +150,5 @@ async function personWithWarrantAndArrest(page: Page) {
   };
   await post(`/api/v1/arrests/${arrest.id}/open`);
   await post(`/api/v1/arrests/${arrest.id}/finalize`);
-  return { arrest, warrantRecordNumber: warrant.recordNumber };
+  return { arrest, warrantRecordNumber: warrant.recordNumber, last };
 }

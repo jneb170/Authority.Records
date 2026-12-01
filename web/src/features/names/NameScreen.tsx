@@ -564,7 +564,7 @@ function NameProfile({
 
       {/* Other areas' sections about this person (profileSections.tsx), each shown only to who may read it. */}
       {nameProfileSections.map((Section, i) => (
-        <Section key={i} nameId={name.id} />
+        <Section key={i} nameId={name.id} merged={merged} />
       ))}
 
       <div className={styles.layout}>

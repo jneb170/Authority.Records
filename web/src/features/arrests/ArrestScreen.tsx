@@ -792,6 +792,7 @@ function ArrestEditor({
               isFinalized: arrest.isFinalized,
               nameId: arrest.nameId,
               arrestedAtUtc: arrest.arrestedAtUtc,
+              arrestedAt: arrest.arrestedAt,
               arrestedAtTimeUnknown: arrest.arrestedAtTimeUnknown,
             }}
           />
