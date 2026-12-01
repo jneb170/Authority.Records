@@ -119,6 +119,74 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task A_shared_reports_officer_and_investigator_filter_values_are_withheld_from_a_reader_without_reports_officer()
+    {
+        var agency = await NewAgencyAsync();
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        await host.BuildReportFactsAsync();
+        const string Badge = "badge:4471";
+        // Someone other than the owner, whose id the report carries anyway.
+        var investigator = (await host.CreateUserAsync(RoleNames.Investigator, agency)).UserId.ToString();
+
+        async Task<Guid> SharedAsync(string name, object definition)
+        {
+            var saved = await JsonAsync(await supervisor.PostAsync("/api/v1/reports/saved", new { name, definition }), HttpStatusCode.Created);
+            var id = saved.GetProperty("id").GetGuid();
+            await JsonAsync(await supervisor.PutAsync($"/api/v1/reports/saved/{id}/sharing",
+                new { sharing = "Agency", expectedVersion = saved.GetProperty("version").GetGuid() }));
+            return id;
+        }
+        var byOfficer = await SharedAsync("Citations by month", new
+        {
+            source = "citations", columns = "period", grouping = "Month", measures = new[] { "citations" },
+            filters = new[] { new { field = "officer", values = new[] { Badge } }, new { field = "hour", values = new[] { "8" } } },
+        });
+        var byInvestigator = await SharedAsync("Open cases", new
+        {
+            source = "cases", rows = new[] { "case-state" }, measures = new[] { "cases" },
+            filters = new[] { new { field = "investigator", values = new[] { investigator } } },
+        });
+
+        // The officer may run reports shared with them, but not per-officer ones: the filter's field stays, its values
+        // are withheld and named, and nothing else of the definition changes.
+        foreach (var reader in new[] { officer, admin })
+        {
+            var read = await reader.GetAsync($"/api/v1/reports/saved/{byOfficer}");
+            var text = await read.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            Assert.DoesNotContain("4471", text);
+            var filters = JsonDocument.Parse(text).RootElement.GetProperty("definition").GetProperty("filters").EnumerateArray().ToList();
+            Assert.Empty(filters.Single(f => f.GetProperty("field").GetString() == "officer").GetProperty("values").EnumerateArray());
+            Assert.Equal(["8"], filters.Single(f => f.GetProperty("field").GetString() == "hour").GetProperty("values").EnumerateArray().Select(v => v.GetString()));
+            var withheld = Assert.Single(JsonDocument.Parse(text).RootElement.GetProperty("notIncluded").EnumerateArray());
+            Assert.Contains("Officer on the citation", withheld.GetProperty("what").GetString());
+            Assert.Equal($"needs {Permissions.ReportsOfficer}", withheld.GetProperty("reason").GetString());
+
+            var cases = await reader.GetAsync($"/api/v1/reports/saved/{byInvestigator}");
+            var casesText = await cases.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(investigator, casesText, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(JsonDocument.Parse(casesText).RootElement.GetProperty("definition").GetProperty("filters")[0].GetProperty("values").EnumerateArray());
+        }
+
+        // Its run is refused, naming the permission and none of the values.
+        var refused = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/reports/saved/{byOfficer}/run", ThisYear), HttpStatusCode.Forbidden);
+        Assert.Equal(Permissions.ReportsOfficer, refused.GetProperty("permission").GetString());
+        Assert.DoesNotContain("4471", refused.GetRawText());
+
+        // The supervisor holds reports.officer: the values, nothing withheld, and a run whose captions name no officer.
+        var own = await JsonAsync(await supervisor.GetAsync($"/api/v1/reports/saved/{byOfficer}"));
+        Assert.Equal([Badge], own.GetProperty("definition").GetProperty("filters")[0].GetProperty("values").EnumerateArray().Select(v => v.GetString()));
+        Assert.Empty(own.GetProperty("notIncluded").EnumerateArray());
+        var run = await JsonAsync(await supervisor.PostAsync($"/api/v1/reports/saved/{byOfficer}/run", ThisYear));
+        var captions = run.GetProperty("metadata").GetProperty("captions").EnumerateArray().Select(c => c.GetString()!).ToList();
+        Assert.Contains("Citation counts are not a quota or a measure of officer performance.", captions);
+        Assert.DoesNotContain(captions, c => c.Contains("4471"));
+    }
+
+    [Fact]
     public async Task A_list_of_records_reads_a_page_and_its_audit_row_names_the_records_on_it()
     {
         var agency = await NewAgencyAsync();

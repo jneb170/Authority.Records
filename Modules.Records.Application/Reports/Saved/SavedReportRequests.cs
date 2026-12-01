@@ -30,8 +30,14 @@ public enum ReportSharing
 /// A saved report as its readers see it (D25): its definition, owner, sharing and last change, with <c>version</c> for the
 /// next change (<c>expectedVersion</c>), and what the reader may do with it.
 /// </summary>
+/// <param name="Definition">
+/// The definition as this reader may read it: a filter on a field whose permission they lack (D23; an officer's or an
+/// investigator's, which need <c>reports.officer</c>) keeps its field and loses its values, so a sharee who may not run it
+/// does not learn whom it is about. <paramref name="NotIncluded"/> names each such filter and the permission it needs.
+/// </param>
 /// <param name="MayChange">The reader owns it and may build: they edit, share and delete it.</param>
 /// <param name="MayUnshareOrDelete">The reader may unshare or delete it: its owner, or a holder of <c>admin.config</c>.</param>
+/// <param name="NotIncluded">What the definition withholds from this reader, and why (D11's wording): empty for most.</param>
 public sealed record SavedReportDto(
     Guid Id,
     string Name,
@@ -44,7 +50,8 @@ public sealed record SavedReportDto(
     DateTime LastChangedUtc,
     Guid Version,
     bool MayChange,
-    bool MayUnshareOrDelete);
+    bool MayUnshareOrDelete,
+    IReadOnlyList<ReportWithheld> NotIncluded);
 
 /// <summary>A saved report in a list: what the reports list shows of it (its owner, last change and sharing).</summary>
 public sealed record SavedReportSummaryDto(
@@ -281,11 +288,35 @@ internal static class SavedReportChanges
     public static SavedReportDto ToDto(SavedReport report, BuilderReader reader)
     {
         var mine = report.OwnerUserId == reader.UserId;
+        var (definition, notIncluded) = AsReadBy(ReportDefinition.FromSaved(report.Definition), reader);
         return new SavedReportDto(
-            report.Id, report.Name, report.Description, ReportDefinition.FromSaved(report.Definition), report.OwnerUserId, mine,
+            report.Id, report.Name, report.Description, definition, report.OwnerUserId, mine,
             Enum.Parse<ReportSharing>(report.Sharing), report.SharedUnits, report.ModifiedAt ?? report.CreatedAt, report.ContentVersion,
             MayChange: mine && reader.Holds(Permissions.ReportsBuild),
-            MayUnshareOrDelete: (mine && reader.Holds(Permissions.ReportsBuild)) || reader.Holds(Permissions.AdminConfig));
+            MayUnshareOrDelete: (mine && reader.Holds(Permissions.ReportsBuild)) || reader.Holds(Permissions.AdminConfig),
+            notIncluded);
+    }
+
+    /// <summary>
+    /// The definition as <paramref name="reader"/> may read it (D23, D25): the values of a filter on a field whose permission
+    /// they lack are withheld and named, whoever they are (a sharee, an administrator, or the owner since a role change). An
+    /// officer filter's values are name record ids or badges and an investigator filter's user ids: personnel information
+    /// behind <c>reports.officer</c>, which a run by such a reader refuses anyway. The field stays, so the reader sees what
+    /// the report filters on and why it will not run for them.
+    /// </summary>
+    internal static (ReportDefinition Definition, IReadOnlyList<ReportWithheld> NotIncluded) AsReadBy(ReportDefinition definition, BuilderReader reader)
+    {
+        if (ReportFieldCatalog.Find(definition.Source) is not { } source)
+            return (definition, []);
+        var notIncluded = new List<ReportWithheld>();
+        var filters = definition.Filters.Select(filter =>
+        {
+            if (source.Field(filter.Field) is not { } field || field.Needs.FirstOrDefault(p => !reader.Holds(p)) is not { } missing)
+                return filter;
+            notIncluded.Add(Standard.ReportLabels.Withheld($"The values of the filter \"{field.Label}\"", missing));
+            return filter with { Values = [] };
+        }).ToList();
+        return notIncluded.Count == 0 ? (definition, []) : (definition with { Filters = filters }, notIncluded);
     }
 }
 
