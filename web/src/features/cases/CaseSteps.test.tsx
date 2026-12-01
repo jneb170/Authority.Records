@@ -20,8 +20,11 @@ vi.mock('@tanstack/react-router', () => ({
 
 const sent: { route: string; caseId: string; body?: unknown }[] = [];
 let answer: CaseDetail | undefined | Error;
-const route = (name: string) => (caseId: string, body?: unknown) => {
+// When set, a send waits for it before it answers.
+let hold: Promise<void> | undefined;
+const route = (name: string) => async (caseId: string, body?: unknown) => {
   sent.push({ route: name, caseId, body });
+  await hold;
   return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
 };
 vi.mock('./api', async (original) => ({
@@ -105,6 +108,7 @@ const pending = (over: Partial<CaseClosureRequest> = {}) =>
 beforeEach(() => {
   sent.length = 0;
   answer = undefined;
+  hold = undefined;
 });
 
 describe('the case steps', () => {
@@ -239,6 +243,41 @@ describe('a step whose subject changes while its form is open', () => {
     expect(await screen.findByText(/The request changed while the form was open/)).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Approve closure' })).toBeNull();
     expect(sent).toHaveLength(0);
+  });
+
+  it('closes the form when a send fails with anything but a 409 after the case changed during it', async () => {
+    let release!: () => void;
+    hold = new Promise<void>((r) => (release = r));
+    answer = new ApiProblem(500, { code: 'server-error', title: 'Failed', detail: 'It broke.' });
+    const { u, show } = mount(waitingOn(pending()), supervisor);
+    await u.click(screen.getByRole('button', { name: 'Approve closure' }));
+    await u.click(
+      within(screen.getByRole('form', { name: 'Approve closure' })).getByRole('button', { name: /^Approve/ }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // Another request is waiting now, read while the send is out; the send then fails.
+    show(waitingOn(pending({ id: 'r2', dispositionLabel: 'Handled by patrol' })));
+    release();
+    expect(await screen.findByText(/The request changed while the form was open/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Approve closure' })).toBeNull();
+  });
+
+  it('keeps the form and the server words when a send is refused as a 409 after the case changed during it', async () => {
+    let release!: () => void;
+    hold = new Promise<void>((r) => (release = r));
+    answer = new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Another request is waiting now.' });
+    const { u, show } = mount(waitingOn(pending()), supervisor);
+    await u.click(screen.getByRole('button', { name: 'Approve closure' }));
+    await u.click(
+      within(screen.getByRole('form', { name: 'Approve closure' })).getByRole('button', { name: /^Approve/ }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // Another request is waiting now, read while the send is out; the send then fails.
+    show(waitingOn(pending({ id: 'r2', dispositionLabel: 'Handled by patrol' })));
+    release();
+    expect(await screen.findByText(/Another request is waiting now/)).toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Approve closure' })).toBeInTheDocument();
+    expect(screen.queryByText(/The request changed while the form was open/)).toBeNull();
   });
 
   it('asks before a form with typed text is dropped for another step', async () => {

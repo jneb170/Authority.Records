@@ -495,6 +495,11 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
   // The open form is sending: the read its own step brings back (the step gone, the request decided) is not a change
   // made by someone else.
   const sending = useRef(false);
+  // The same, as state, so the check below runs again when the send ends: a send that fails after the case changed
+  // under it must not leave the form open on the old step or request.
+  const [sendingNow, setSendingNow] = useState(false);
+  // The last send was refused as a 409: the form stays, with the server's words, over what the re-read shows.
+  const conflicted = useRef(false);
   const [switchTo, setSwitchTo] = useState<CaseStep | null>();
   const buttons = useRef(new Map<CaseStep, HTMLButtonElement | null>());
   const doneRef = useRef<HTMLDivElement>(null);
@@ -511,7 +516,7 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
     (!steps.includes(open.step) ||
       ((open.step === 'approve' || open.step === 'returnRequest') && pendingId !== open.requestId));
   useEffect(() => {
-    if (!stale || sending.current) return;
+    if (!stale || sendingNow || sending.current || conflicted.current) return;
     setOpen(undefined);
     dirty.current = false;
     setNotice(
@@ -519,12 +524,13 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
         ? 'The request changed while the form was open: another one is waiting now. Read it before you decide.'
         : 'The case changed while the form was open, and that step is no longer offered. Nothing was sent.',
     );
-  }, [stale, pendingId]);
+  }, [stale, pendingId, sendingNow]);
 
   const start = (step: CaseStep | null) => {
     setDone(undefined);
     setNotice(undefined);
     dirty.current = false;
+    conflicted.current = false;
     if (step === 'withdraw') {
       setOpen(undefined);
       setWithdrawProblem(undefined);
@@ -620,6 +626,10 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
           }}
           onSendingChange={(b) => {
             sending.current = b;
+            setSendingNow(b);
+          }}
+          onConflict={() => {
+            conflicted.current = true;
           }}
           onCancel={() => {
             const was = open.step;
@@ -630,6 +640,7 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
           onDone={(message) => {
             dirty.current = false;
             sending.current = false;
+            setSendingNow(false);
             setOpen(undefined);
             setDone(message);
           }}
@@ -687,6 +698,8 @@ export interface StepFormProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Told when a send starts and when it fails (a send that succeeds ends in onDone). */
   onSendingChange?: (sending: boolean) => void;
+  /** The send was refused as a 409 `concurrency`. */
+  onConflict?: () => void;
   onCancel: () => void;
   onDone: (message: string) => void;
 }
@@ -710,6 +723,7 @@ export function StepForm({
   keepDue,
   onDirtyChange,
   onSendingChange,
+  onConflict,
   onCancel,
   onDone,
 }: StepFormProps) {
@@ -753,8 +767,10 @@ export function StepForm({
       else setProblem(e);
       // Someone changed the case meanwhile (for an approval or a return, the request waiting is no longer the one on
       // screen): read it again; the form and its values stay, and the server's words say what happened.
-      if (isProblem(e, ProblemCodes.concurrency))
+      if (isProblem(e, ProblemCodes.concurrency)) {
+        onConflict?.();
         void queryClient.invalidateQueries({ queryKey: caseKeys.detail(caseId) });
+      }
     }
   });
 
