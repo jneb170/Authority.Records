@@ -88,6 +88,8 @@ test('an arrest of the person warns of the warrant, and once finalized serves it
     section.getByText(`Warrant #${warrantRecordNumber} is recorded as served by this arrest.`),
   ).toBeVisible();
   await expect(section.getByRole('heading', { name: 'Served by this arrest' })).toBeVisible();
+  // The button that opened the dialog is gone: the card's heading has the focus once the dialog has given it back.
+  await expect(section.getByRole('heading', { name: 'Warrants on the arrestee' })).toBeFocused();
   await expect(section.getByRole('link', { name: `Warrant #${warrantRecordNumber}` })).toBeVisible();
   await expect(section.getByRole('heading', { name: 'Active warrant' })).toHaveCount(0);
   // On screen, and said to a screen reader (a status line, visually hidden).

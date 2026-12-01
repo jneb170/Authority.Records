@@ -367,6 +367,8 @@ describe('the arrest form warning', () => {
       byUserId: 'me',
     });
     expect(await screen.findByText('Warrant #60012 is recorded as served by this arrest.')).toBeInTheDocument();
+    // The button that opened the dialog is gone: the card's heading has the focus, not the page.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Warrants on the arrestee' })).toHaveFocus());
     expect(await screen.findByRole('heading', { name: 'Served by this arrest' })).toBeInTheDocument();
     // On screen, and said to a screen reader once the check is read again.
     expect(screen.getAllByText(noWarrantShown)).toHaveLength(2);

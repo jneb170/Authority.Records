@@ -12,6 +12,7 @@ import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { resolveLocal, toLocalInput, utcInstant } from '../../time/zonedTime';
@@ -253,8 +254,9 @@ export function ArrestWarrants({
                 (sealed ? ' It is still sealed: open it to decide whether to unseal it.' : ''),
             );
             setServing(undefined);
-            // The button that opened the dialog goes once the warrant reads as served: the heading keeps the focus.
-            requestAnimationFrame(() => headingRef.current?.focus());
+            // The button that opened the dialog goes once the warrant reads as served: the heading takes the focus, once
+            // the closing dialog has given it back to that button.
+            focusAfterDialog(() => headingRef.current);
           }}
         />
       )}
