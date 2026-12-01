@@ -172,6 +172,21 @@ describe('NameScreen', () => {
     historyState = {};
   });
 
+  it('tells the sections a record was merged away, and the name kept', async () => {
+    const { nameProfileSections } = await import('./profileSections');
+    nameProfileSections.push(({ merged, mergedIntoNameId }) => (
+      <section aria-label="Warrants">{merged ? `Merged into ${mergedIntoNameId}` : 'Not merged'}</section>
+    ));
+    try {
+      show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 });
+      expect(await screen.findByRole('region', { name: 'Warrants' })).toHaveTextContent(
+        'Merged into 99999999-9999-4999-8999-999999999999',
+      );
+    } finally {
+      nameProfileSections.length = 0;
+    }
+  });
+
   it("renders other areas' sections with the name's id, and nothing for one that shows nothing", async () => {
     const { nameProfileSections } = await import('./profileSections');
     nameProfileSections.push(

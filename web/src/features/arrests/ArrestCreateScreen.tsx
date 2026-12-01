@@ -54,6 +54,7 @@ import { type IncidentRef, type StagedCharge } from './links';
 import { PicklistField } from './PicklistField';
 import { useAnnouncement } from './useAnnouncement';
 import { formatWallDate } from './wallClock';
+import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
@@ -443,6 +444,10 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             />
           )}
         </section>
+
+        {/* The arrestee's active warrants in this agency's file, once chosen (roadmap 1.16, D29); nothing for a role
+            that may not read warrants. */}
+        <ArrestWarrants nameId={arrestee?.id} />
 
         <section className={styles.card} aria-labelledby={`${formId}-sec-details`}>
           <h2 id={`${formId}-sec-details`} className={styles.cardTitle}>

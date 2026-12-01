@@ -237,7 +237,7 @@ export function HistoryActions({
   );
 }
 
-type Values = Record<string, string>;
+export type Values = Record<string, string>;
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 const localDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -562,6 +562,8 @@ export function EntryDialog({
   userId,
   canValidate,
   recallOnly,
+  preset,
+  known,
   onClose,
   onDone,
 }: {
@@ -574,6 +576,10 @@ export function EntryDialog({
   canValidate: boolean;
   /** Without warrant.write, a closing is a recall or a quash only (D23). */
   recallOnly: boolean;
+  /** Values the dialog opens with over its defaults: the arrest page's service names its arrest (ArrestWarrants.tsx). */
+  preset?: Values | undefined;
+  /** Records whose ids the caller already has, by `${type}:${recordNumber}`, so they are not read again by number. */
+  known?: readonly (readonly [string, string])[] | undefined;
   onClose: () => void;
   onDone: (extra?: string) => void;
 }) {
@@ -582,12 +588,12 @@ export function EntryDialog({
   // The agency's today and now, never the browser's, taken once when the dialog opens.
   const [v, setV] = useState<Values>(() => {
     const now = toLocalInput(Date.now(), timeZoneId).slice(0, 16);
-    return { byMe: 'true', ...initial(kind, warrant, now.slice(0, 10), now) };
+    return { byMe: 'true', ...initial(kind, warrant, now.slice(0, 10), now), ...preset };
   });
   const [errors, setErrors] = useState<Values>({});
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const found = useRef<Found>(new Map());
+  const found = useRef<Found>(new Map(known));
   const set = (name: string) => (value: string) => setV((x) => ({ ...x, [name]: value }));
   const formId = `warrant-${kind}`;
 
