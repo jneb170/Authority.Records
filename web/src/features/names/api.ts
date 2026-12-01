@@ -223,3 +223,31 @@ export const nameMugshotsQuery = (id: string) =>
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/{id}/mugshots', { signal, params: { path: { id } } })),
     staleTime: 60_000,
   });
+
+export type LicenceScan = components['schemas']['DriversLicenseScanDto'];
+export type LicenceScanAddress = components['schemas']['DriversLicenseScanAddress'];
+export type LicenceAddressResponse = components['schemas']['LicenceAddressResponse'];
+
+/**
+ * Reads a licence or ID card's barcode text (POST /names/licence-scan). Nothing is saved. A POST with the text in
+ * the body, and not a query or a mutation, so the scan is never a cache key or kept in the cache.
+ */
+export const readLicenceScan = (payload: string) =>
+  unwrap(() => api.POST('/api/v1/names/licence-scan', { body: { payload } }));
+
+/** Adds the address the card printed to a name, as of the card's issue date (POST /names/{id}/licence-address). */
+export const addLicenceAddress = (id: string, address: LicenceScanAddress, issueDate: string | null | undefined) =>
+  unwrap(() =>
+    api.POST('/api/v1/names/{id}/licence-address', {
+      params: { path: { id } },
+      body: {
+        street1: address.street1 ?? null,
+        street2: address.street2 ?? null,
+        city: address.city ?? null,
+        stateId: address.stateId ?? null,
+        postalCode: address.postalCode ?? null,
+        countryId: address.countryId ?? null,
+        asOf: issueDate ? (issueDate.slice(0, 10) as string) : null,
+      },
+    }),
+  );

@@ -23,6 +23,8 @@ const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 
 const createName = vi.fn();
 const findMatches = vi.fn();
+const readLicenceScan = vi.fn();
+const addLicenceAddress = vi.fn();
 const navigate = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
@@ -43,6 +45,8 @@ vi.mock('./api', async (original) => ({
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
   createName: (...args: unknown[]) => createName(...args) as unknown,
   findMatches: (...args: unknown[]) => findMatches(...args) as unknown,
+  readLicenceScan: (...args: unknown[]) => readLicenceScan(...args) as unknown,
+  addLicenceAddress: (...args: unknown[]) => addLicenceAddress(...args) as unknown,
 }));
 
 const { NameCreateScreen } = await import('./NameCreateScreen');
@@ -76,6 +80,8 @@ beforeEach(() => {
   findMatches.mockReset();
   findMatches.mockResolvedValue([]);
   navigate.mockReset();
+  readLicenceScan.mockReset();
+  addLicenceAddress.mockReset();
   user.permissions = allPermissions;
 });
 
@@ -238,5 +244,125 @@ describe('the new-name form', () => {
     await u.click(screen.getByRole('button', { name: 'Create new record anyway' }));
     const message = await screen.findByText('Name No. 10053 created.');
     await waitFor(() => expect(message.closest('[tabindex="-1"]')).toHaveFocus());
+  });
+});
+
+// A made-up card: no real person's data.
+const card = {
+  success: true,
+  error: null,
+  documentType: 'DL',
+  lastName: 'Testcase',
+  firstName: 'Jordan',
+  middleName: null,
+  dateOfBirth: '1990-02-03T00:00:00',
+  heightInches: 70,
+  weightLbs: 180,
+  driversLicenseNumber: 'T0000001',
+  driversLicenseStateId: 'state-1',
+  sexId: 'sex-1',
+  issueDate: '2024-05-06T00:00:00',
+  isExpired: false,
+  isUnder21: false,
+  warnings: ['The card has no race.'],
+  fields: [{ label: 'Last name', value: 'Testcase', filled: true, note: null }],
+  address: {
+    street1: '1 Example Way',
+    street2: null,
+    city: 'Sampletown',
+    stateId: 'state-1',
+    postalCode: '00000',
+    countryId: 'country-1',
+    oneLine: '1 Example Way, Sampletown 00000',
+  },
+};
+const scanBox = () => screen.getByRole('textbox', { name: /Scanned barcode/ });
+
+describe('Scan licence', () => {
+  it('fills the form from the card, clears the box, and adds the address after creating', async () => {
+    readLicenceScan.mockResolvedValue(card);
+    createName.mockResolvedValue({
+      recordNumber: 10060,
+      linkedToExisting: false,
+      detailsProposed: [],
+      name: { id: 'n1' },
+    });
+    addLicenceAddress.mockResolvedValue({});
+    const u = userEvent.setup();
+    show();
+    await u.type(scanBox(), 'FAKE-BARCODE-TEXT');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    expect(readLicenceScan).toHaveBeenCalledWith('FAKE-BARCODE-TEXT');
+    expect(await screen.findByText('1 Example Way, Sampletown 00000')).toBeInTheDocument();
+    expect(scanBox()).toHaveValue('');
+    expect(lastName()).toHaveValue('Testcase');
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Jordan');
+    expect(screen.getByLabelText(/Date of birth/)).toHaveValue('1990-02-03');
+    expect(screen.getByText('The card has no race.')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(createName.mock.calls[0]?.[0]).toMatchObject({ heightInches: 70, driversLicenseNumber: 'T0000001' });
+    expect(addLicenceAddress).toHaveBeenCalledWith('n1', card.address, card.issueDate);
+  });
+
+  it('shows the server’s error when the card cannot be read, and fills nothing', async () => {
+    readLicenceScan.mockResolvedValue({ success: false, error: 'That is not a driver licence barcode.' });
+    const u = userEvent.setup();
+    show();
+    await u.type(scanBox(), 'garbage');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    expect(await screen.findByText('That is not a driver licence barcode.')).toBeInTheDocument();
+    expect(lastName()).toHaveValue('');
+  });
+
+  it('does not add the address when the box is unticked', async () => {
+    readLicenceScan.mockResolvedValue(card);
+    createName.mockResolvedValue({
+      recordNumber: 10061,
+      linkedToExisting: false,
+      detailsProposed: [],
+      name: { id: 'n2' },
+    });
+    const u = userEvent.setup();
+    show();
+    await u.type(scanBox(), 'x');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    await u.click(await screen.findByRole('checkbox', { name: /Add it to the name/ }));
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(addLicenceAddress).not.toHaveBeenCalled();
+  });
+
+  it('keeps the new name and says why when the address is refused', async () => {
+    readLicenceScan.mockResolvedValue(card);
+    createName.mockResolvedValue({
+      recordNumber: 10062,
+      linkedToExisting: false,
+      detailsProposed: [],
+      name: { id: 'n3' },
+    });
+    addLicenceAddress.mockRejectedValue(
+      new ApiProblem(403, { code: 'forbidden', detail: 'Needs location.write.' } as never),
+    );
+    const u = userEvent.setup();
+    show();
+    await u.type(scanBox(), 'x');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    await screen.findByText('1 Example Way, Sampletown 00000');
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    expect(await screen.findByText(/Name No\. 10062 was created, but the address/)).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+    await u.click(screen.getByRole('button', { name: 'Open the name' }));
+    expect(navigate).toHaveBeenCalledWith({ to: '/names/$nameId', params: { nameId: 'n3' } });
+  });
+
+  it('passes axe with a scan read', async () => {
+    readLicenceScan.mockResolvedValue(card);
+    const u = userEvent.setup();
+    const { container } = show();
+    await u.type(scanBox(), 'x');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    await screen.findByText('1 Example Way, Sampletown 00000');
+    expect((await axe(container)).violations).toEqual([]);
   });
 });
