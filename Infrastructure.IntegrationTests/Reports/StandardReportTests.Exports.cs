@@ -260,6 +260,35 @@ public sealed partial class StandardReportTests
     }
 
     [Fact]
+    public async Task The_daily_activity_csv_withholds_and_its_pdf_marks_an_arrest_whose_nibrs_arrestee_age_is_a_juveniles()
+    {
+        // PR 7b: the shared juvenile test reads the age entered on the arrest's NIBRS arrestee segment (DE 47). A person with
+        // no date of birth, entered as 15: 1.3 restricts nothing, and the daily files treat the arrest as a juvenile's.
+        await FixtureAsync();
+        var unknownBirth = await CreateNameAsync("ARRESTED", "NODOB");
+        var byAge = await ArrestAsync(unknownBirth);
+        var june20 = new DateOnly(2026, 6, 20);
+        await using (var db = CreateDb())
+        {
+            var arrest = await db.Arrests.SingleAsync(a => a.Id == byAge);
+            db.Entry(arrest).Property(a => a.NibrsAge).CurrentValue = "15";
+            await db.ArrestFacts.IgnoreQueryFilters().Where(a => a.ArrestId == byAge).ExecuteDeleteAsync();
+            db.ArrestFacts.Add(Arrest<ArrestFact>(byAge, arrest.RecordNumber, june20, null, unknownBirth, null, null) with { AgeBand = ReportAgeBands.From10To17 });
+            await db.SaveChangesAsync();
+        }
+        ActWith(new HashSet<string>(Officer) { Permissions.RecordsExport });
+        Assert.Equal([byAge], (await Send(new GetDailyActivityQuery(june20))).Arrests!.Select(a => a.ArrestId));
+
+        var csv = await Send(ExportDay(june20, ReportFileFormat.Csv));
+        Assert.Equal((0, 1), (csv.RowCount, csv.WithheldCount));
+        Assert.Contains(Lines(csv), l => l.Contains("by any known date of birth or the age entered on the record", StringComparison.Ordinal));
+
+        var pdf = await Send(ExportDay(june20, ReportFileFormat.Pdf));
+        Assert.EndsWith("(JUVENILE)", Assert.Single(pdf.Document!.Tables.Single(t => t.Title == "Arrests made").Rows).Cells[2]);
+        Assert.True(pdf.Document.Header.ContainsJuvenile);
+    }
+
+    [Fact]
     public async Task The_daily_activity_csv_withholds_an_arrest_restricted_as_juvenile_whatever_its_persons_date_of_birth()
     {
         var f = await FixtureAsync();

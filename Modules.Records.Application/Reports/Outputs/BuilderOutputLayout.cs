@@ -216,7 +216,8 @@ internal static class BuilderOutputLayout
     /// <summary>
     /// Each filter of the definition as a line of what ran, its values by their labels as the screen shows them: a unit by
     /// its name, a charge by its description, a court, an investigator or a code group by its name, an officer as the
-    /// citations name them. A value whose label cannot be found prints as "(no longer found)", never as an identifier.
+    /// citations read name them (one on no citation in the period says so). Any other value whose label cannot be found prints
+    /// as "(no longer found)", never as an identifier.
     /// </summary>
     public static async Task<IReadOnlyList<ReportDocumentField>> FiltersAsync(
         BuilderPlan plan, ReportRunContext run, IReadOnlyList<BuilderRecord> records, CancellationToken cancellationToken)
@@ -278,6 +279,9 @@ internal static class BuilderOutputLayout
                 return label;
             if (field == C.Officer && key.StartsWith("badge:", StringComparison.Ordinal))
                 return "Badge " + key[6..];
+            // An officer is labelled as the citations read name them; one on no citation in the period is not missing.
+            if (field == C.Officer && key.StartsWith("name:", StringComparison.Ordinal))
+                return "An officer on no citation in this period";
             var text = named.Label(field, key);
             return Guid.TryParse(text, out _) || text.StartsWith("name:", StringComparison.Ordinal) ? "(no longer found)" : text;
         }
@@ -288,6 +292,25 @@ internal static class BuilderOutputLayout
     }
 
     // ---- A list of records ----
+
+    /// <summary>
+    /// What a list's file says it withheld (D12), in the words of its source's rows: a victim's against the child victim age,
+    /// an arrestee's or defendant's against the adult age, and every source's restricted records.
+    /// </summary>
+    public static string WithheldNote(BuilderPlan plan, int withheld, int adultCriminalAge, int childVictimAge)
+    {
+        var rows = $"{withheld.ToString("#,##0", Invariant)} {(withheld == 1 ? "row" : "rows")}";
+        return plan.Source.Key switch
+        {
+            C.Victims => $"{rows} of a child victim or a juvenile's record withheld from this file: a victim under {childVictimAge} by any " +
+                         "known date of birth or any age entered or estimated for them, or a record restricted as juvenile.",
+            C.Arrests or C.ArrestCharges or C.Citations or C.Violations =>
+                $"{rows} of a juvenile's record withheld from this file: a person under {adultCriminalAge} at the time by any known date " +
+                "of birth or the age entered on the record, or a record restricted as juvenile.",
+            _ => $"{rows} of a juvenile's record withheld from this file: a record restricted as juvenile (as an incident with a " +
+                 "juvenile suspect, offender or arrestee is).",
+        };
+    }
 
     /// <summary>The heading of a row-level file's record column: the record type its source lists.</summary>
     public static string RecordHeading(BuilderPlan plan) => plan.Source.Key switch

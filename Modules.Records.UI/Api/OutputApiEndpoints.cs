@@ -127,10 +127,12 @@ public static class OutputApiEndpoints
                 "(403 report-needs-permission). The report runs again for you, so the file counts and lists only what you may open. " +
                 "A file of figures (a standard report's, or a custom report's table or chart) names no record. A file that lists " +
                 "records withholds every row of a juvenile's record (a record restricted as juvenile, a case whose incident is, or an " +
-                "arrest or citation of a person under the agency's adult criminal age at the time), whatever you may open, and counts " +
+                "arrest or citation of a person under the agency's adult criminal age at the time, by any known date of birth or the " +
+                "age on its NIBRS arrestee segment), whatever you may open, and counts " +
                 "them: the daily activity CSV (its PDF marks them JUVENILE), and a custom report's list of records as a CSV or a PDF, " +
                 "which also withholds a victim's row when the victim was under the larger of that age and the state's child victim age, " +
-                "by any known date of birth or the age on the NIBRS victim segment. A saved report not shared with you is a 404. " +
+                "by any known date of birth, the age on the NIBRS victim segment or an age estimated for them (an age entered as a " +
+                "range by its youngest). A saved report not shared with you is a 404. " +
                 "A file over the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. Every PDF page carries the " +
                 "output number it is logged under and the agency's marking, and the PDF ends with how the report counts; the CSV ends " +
                 "with all three. 503 report-facts-building and 422 report-too-large as the run.");

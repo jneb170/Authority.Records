@@ -274,9 +274,7 @@ public sealed class ExportReportResultHandler(
         if (run.Readiness == Facts.ReportFactsStatus.Refreshing)
             notes.Add(ReportOutputLayout.RefreshingNote);
         if (withheld > 0)
-            notes.Add($"{withheld.ToString("#,##0", CultureInfo.InvariantCulture)} {(withheld == 1 ? "row" : "rows")} of a juvenile's record withheld from this file: " +
-                      $"a person under {printer.AdultCriminalAge} at the time by any known date of birth, a victim under " +
-                      $"{Math.Max(printer.AdultCriminalAge, printer.State.ChildVictimAge)}, or a record restricted as juvenile.");
+            notes.Add(BuilderOutputLayout.WithheldNote(plan, withheld, printer.AdultCriminalAge, Math.Max(printer.AdultCriminalAge, printer.State.ChildVictimAge)));
         var notIncluded = ReportOutputLayout.NotIncluded(plan.NotIncluded);
         IReadOnlyList<ReportDocumentCounting> howCounted = [BuilderOutputLayout.RowsCounted(plan)];
         var title = BuilderOutputLayout.Title(plan);
@@ -357,7 +355,7 @@ public sealed class ExportReportResultHandler(
             var withheld = rows.Count - kept.Count;
             var notes = ReportOutputLayout.DailyNotes(report).ToList();
             if (withheld > 0)
-                notes.Add($"{withheld.ToString("#,##0", CultureInfo.InvariantCulture)} {(withheld == 1 ? "row" : "rows")} of a juvenile's record withheld from this file: a person under {printer.AdultCriminalAge} at the time by any known date of birth, or a record restricted as juvenile.");
+                notes.Add($"{withheld.ToString("#,##0", CultureInfo.InvariantCulture)} {(withheld == 1 ? "row" : "rows")} of a juvenile's record withheld from this file: a person under {printer.AdultCriminalAge} at the time by any known date of birth or the age entered on the record, or a record restricted as juvenile.");
             return await CsvAsync(RecordOutputs.DailyActivity, prefix, description, headers, kept.Select(r => r.Cells).ToList(),
                 kept.Select(r => r.Record).Distinct().ToList(), withheld,
                 Trailer("Daily activity", about, report.Captions, notes, notIncluded, howCounted), cancellationToken);

@@ -163,8 +163,7 @@ public sealed partial class ReportBuilderTests
         Assert.Equal($"Incident,{i1},{f.Number1},2026-03-15,120 Robbery,78701", lines[1]);
         var i5 = await IncidentNumberAsync(f.I5);
         Assert.DoesNotContain(lines, l => l.StartsWith($"Incident,{i5},", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.StartsWith("\"1 row of a juvenile's record withheld from this file: a person under 17 at the time", StringComparison.Ordinal)
-                                    && l.Contains("a victim under 18", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("\"1 row of a juvenile's record withheld from this file: a record restricted as juvenile", StringComparison.Ordinal));
         Assert.Contains("Rows listed: 4", lines);
         Assert.Contains(lines, l => l.StartsWith("\"How this is counted, Each row: One row per incident and NIBRS offense code", StringComparison.Ordinal));
 
@@ -209,20 +208,33 @@ public sealed partial class ReportBuilderTests
         var child = await VictimAsync("15");
         var byBirth = await VictimAsync(null, seventeen);
         var unknown = await VictimAsync("00");
-        // A fifth, known only by the age estimated on their involvement in the incident (10 to 12): a child by its top.
+        // A fifth, known only by the age estimated on their involvement in the incident (16 to 20): a child by its youngest.
         var estimatedName = await CreateNameAsync("VICTIM", "ESTIMATED");
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, estimatedName, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         await using (var db = CreateDb())
         {
             var involvement = await db.NameInvolvements.SingleAsync(x => x.OwnerId == incident && x.NameId == estimatedName);
-            db.Entry(involvement).Property(x => x.EstimatedAgeLow).CurrentValue = 10;
-            db.Entry(involvement).Property(x => x.EstimatedAgeHigh).CurrentValue = 12;
+            db.Entry(involvement).Property(x => x.EstimatedAgeLow).CurrentValue = 16;
+            db.Entry(involvement).Property(x => x.EstimatedAgeHigh).CurrentValue = 20;
             await db.SaveChangesAsync();
         }
         var estimated = await VictimAsync(null, estimatedName);
         // A sixth, entered as 15 to 20: the facts band them by the middle (17, a child), and the file withholds a person who
         // may have been a child.
         var ranged = await VictimAsync("1520");
+        // A seventh, whose name record has since lost its date of birth: the incident's own copy of the person, taken when they
+        // were linked, still says 15.
+        var copiedName = await CreateNameAsync("VICTIM", "COPIED", DateTime.UtcNow.Date.AddYears(-15));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, copiedName, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await using (var db = CreateDb())
+        {
+            var name = await db.Names.SingleAsync(n => n.Id == copiedName);
+            db.Entry(name).Property(n => n.DateOfBirth).CurrentValue = null;
+            await db.SaveChangesAsync();
+            var copy = await db.NameInvolvements.Where(x => x.OwnerId == incident && x.NameId == copiedName).Select(x => x.Snapshot!.DateOfBirth).SingleAsync();
+            Assert.NotNull(copy);
+        }
+        var copied = await VictimAsync(null, copiedName);
         await using (var db = CreateDb())
         {
             var record = await db.Incidents.SingleAsync(i => i.Id == incident);
@@ -234,7 +246,7 @@ public sealed partial class ReportBuilderTests
         {
             await db.VictimFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
             var march20 = new DateOnly(2026, 3, 20);
-            db.VictimFacts.AddRange(new[] { adult, child, byBirth, unknown, estimated, ranged }.Select(v => new VictimFact
+            db.VictimFacts.AddRange(new[] { adult, child, byBirth, unknown, estimated, ranged, copied }.Select(v => new VictimFact
             {
                 IncidentId = incident, JurisdictionId = JurisdictionId, AgencyId = AgencyA, RecordNumber = number, Status = nameof(RecordStatus.Open),
                 OccurredDate = march20, OccurredYear = 2026, OccurredMonth = 3, OccurredDay = march20.DayNumber, OccurredHour = 12,
@@ -247,14 +259,15 @@ public sealed partial class ReportBuilderTests
             await db.SaveChangesAsync();
         }
         var victims = new ReportDefinition { Source = C.Victims, Output = ReportOutput.Rows, RowFields = [C.OffenseCode, C.Sex] };
-        Assert.Equal(6, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
+        Assert.Equal(7, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
 
         var csv = await Send(ExportOf(victims, ReportFileFormat.Csv, Spring));
 
-        Assert.Equal((2, 4), (csv.RowCount, csv.WithheldCount));
+        Assert.Equal((2, 5), (csv.RowCount, csv.WithheldCount));
         Assert.Equal([incident], csv.Records.Select(r => r.RecordId));
+        Assert.Contains(CsvLines(csv), l => l.StartsWith("\"5 rows of a child victim or a juvenile's record withheld from this file: a victim under 18", StringComparison.Ordinal));
         var pdf = await Send(ExportOf(victims, ReportFileFormat.Pdf, Spring));
-        Assert.Equal((2, 4), (pdf.RowCount, pdf.WithheldCount));
+        Assert.Equal((2, 5), (pdf.RowCount, pdf.WithheldCount));
 
         // Once the incident is restricted as juvenile, every victim row of it is withheld, the adults' too (D12).
         await using (var db = CreateDb())
@@ -262,9 +275,9 @@ public sealed partial class ReportBuilderTests
             db.Set<RestrictedRecord>().Add(new RestrictedRecord(incident, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Juvenile, DateTime.UtcNow));
             await db.SaveChangesAsync();
         }
-        Assert.Equal(6, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
+        Assert.Equal(7, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
         var restricted = await Send(ExportOf(victims, ReportFileFormat.Csv, Spring));
-        Assert.Equal((0, 6), (restricted.RowCount, restricted.WithheldCount));
+        Assert.Equal((0, 7), (restricted.RowCount, restricted.WithheldCount));
         Assert.Empty(restricted.Records);
 
         // The person of 17 is an adult as an offender: the same person arrested would not be withheld as a juvenile.
@@ -563,6 +576,14 @@ public sealed partial class ReportBuilderTests
         var output = Assert.Single(await OutputsAsync());
         Assert.Contains("officer 1 value", output.FilterDescription);
         Assert.DoesNotContain("4471", output.FilterDescription!);
+
+        // An officer filtered on by their name record, on no citation in the period, is said to be so, not to be missing.
+        var byName = OffensesByCategory with
+        {
+            Source = C.Citations, Rows = [], Measures = [M.Citations], Filters = [new ReportFilter(C.Officer, ["name:" + Guid.NewGuid().ToString("D")])],
+        };
+        var none = await Send(ExportOf(byName, ReportFileFormat.Pdf, Spring));
+        Assert.Contains(new ReportDocumentField("Filter: Officer on the citation (D16)", "An officer on no citation in this period"), none.Document!.About);
     }
 
     [Fact]
