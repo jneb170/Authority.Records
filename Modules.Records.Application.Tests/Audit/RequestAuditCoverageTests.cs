@@ -366,7 +366,8 @@ public sealed partial class RequestAuditCoverageTests
             var nested = ItemType(property.PropertyType) ?? property.PropertyType;
             if (!AuditCriteria.IsScalar(nested) && nested.Assembly == typeof(DependencyInjection).Assembly)
             {
-                foreach (var inner in CriteriaProperties(nested, here, depth + 1, seen))
+                // A container's properties are written as deep as it is (AuditContainerAttribute), so they are checked as deep.
+                foreach (var inner in CriteriaProperties(nested, here, AuditCriteria.IsContainer(nested) ? depth : depth + 1, seen))
                     yield return inner;
             }
         }

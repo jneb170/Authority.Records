@@ -35,6 +35,8 @@ vi.mock('../../auth/session', () => ({
 }));
 
 const catalog: ReportCatalog = {
+  // The builder's sources (PR 7), for a holder of reports.build: none here.
+  sources: [],
   standard: [
     {
       key: 'clearance',

@@ -188,7 +188,7 @@ public static class OutputApiEndpoints
 }
 
 /// <summary>The body of <c>POST /reports/export</c> (roadmap 1.21, D32).</summary>
-/// <param name="Report">The report: a standard report's key, or <c>daily-activity</c>.</param>
+/// <param name="Report">The report: a standard report's key (<c>standardKey</c>), or <c>daily-activity</c>. A saved report or a definition is refused (400) until a builder report's files are added.</param>
 /// <param name="Format">Csv or Pdf; required, so a body without one is refused rather than taken for a CSV.</param>
 /// <param name="Parameters">A standard report's run, as <c>POST /reports/standard/{key}/run</c> takes it.</param>
 /// <param name="Date">The daily activity report's agency-local date; with neither this nor a window, yesterday.</param>

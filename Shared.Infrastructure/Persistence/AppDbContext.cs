@@ -134,6 +134,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NibrsReportState> NibrsReportStates => Set<NibrsReportState>();
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
+    public DbSet<SavedReport> SavedReports => Set<SavedReport>();
+    public DbSet<ReportCodeGroup> ReportCodeGroups => Set<ReportCodeGroup>();
     public DbSet<VictimPseudonym> VictimPseudonyms => Set<VictimPseudonym>();
     public DbSet<CourtOrder> CourtOrders => Set<CourtOrder>();
     public DbSet<ReleaseCopy> ReleaseCopies => Set<ReleaseCopy>();

@@ -61,6 +61,10 @@ public interface IApplicationDbContext
     DbSet<AgencyPrintLogo> AgencyPrintLogos { get; }
     /// <summary>Public information requests (1.19).</summary>
     DbSet<ReleaseRequest> ReleaseRequests { get; }
+    /// <summary>Custom reports' saved definitions (1.28, D25): never results. The default is for the application tests' contexts.</summary>
+    DbSet<SavedReport> SavedReports => throw new NotSupportedException("This context has no saved reports.");
+    /// <summary>Agency code groups for the custom report builder (1.28, D26).</summary>
+    DbSet<ReportCodeGroup> ReportCodeGroups => throw new NotSupportedException("This context has no report code groups.");
     /// <summary>Victim pseudonyms on incidents (1.19, CCP ch. 58).</summary>
     DbSet<VictimPseudonym> VictimPseudonyms { get; }
     /// <summary>Court orders about the agency's records: expunction, nondisclosure, sealing (1.20, 3.3).</summary>

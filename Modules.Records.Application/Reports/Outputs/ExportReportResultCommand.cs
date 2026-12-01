@@ -49,7 +49,7 @@ public sealed record DailyActivityWindow(DateOnly? Date = null, DateTime? From =
 /// </list>
 /// Audited as an Export: the daily activity report names every record its file holds; a standard report's names none.
 /// </summary>
-/// <param name="Report">The report: a standard report's key, or <c>daily-activity</c>.</param>
+/// <param name="Report">The report: a standard report's key, or <c>daily-activity</c>. A saved report or a definition is refused until a builder report's files are added.</param>
 /// <param name="Parameters">A standard report's run, as <see cref="RunStandardReportQuery"/> takes it; null for daily activity.</param>
 /// <param name="Window">The daily activity report's day or shift; null for yesterday, and for a standard report.</param>
 [RequiresPermission(Permissions.ReportsRun)]
@@ -88,9 +88,15 @@ public sealed class ExportReportResultCommandValidator : AbstractValidator<Expor
     public ExportReportResultCommandValidator()
     {
         RuleFor(x => x.Report).NotNull();
+        // A builder report (1.28) names a saved report or carries a definition; its files, with D12's withholding for a
+        // row-level one, are not built yet, so it is refused here rather than read as a standard key that is missing.
+        RuleFor(x => x.Report)
+            .Must(r => r.SavedReportId is null && r.Definition is null)
+            .When(x => x.Report is not null)
+            .WithMessage("A custom report's PDF and CSV are not built yet: export a standard report or the daily activity report.");
         RuleFor(x => x.Report.StandardKey)
             .Must(key => key == StandardReports.DailyActivity || StandardReports.Find(key) is not null)
-            .When(x => x.Report is not null)
+            .When(x => x.Report is not null && x.Report.SavedReportId is null && x.Report.Definition is null)
             .WithMessage($"Choose a report: {StandardReports.DailyActivity}, {string.Join(", ", StandardReports.All.Select(r => r.Key))}.");
         RuleFor(x => x.Format).IsInEnum();
 

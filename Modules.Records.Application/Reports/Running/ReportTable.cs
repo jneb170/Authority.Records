@@ -10,7 +10,8 @@ public readonly record struct ReportRecordKey(string Type, Guid Id, long Number)
 /// One row a measure counts (D1): which measure, in which row and column of the table, on which date (null for a figure
 /// at the time of the run), the record it belongs to, the unit a distinct count counts, and the value a median reads.
 /// Both a figure and its drill-down are made from the same items, so a cell's drill-down lists exactly what it counted
-/// (D19).
+/// (D19). A custom report's item also names its <c>Source</c>, the row of its source it came from (its place in the run),
+/// so one row in several rows or columns of a multi-valued dimension is told apart from two rows.
 /// </summary>
 internal sealed record ReportItem(
     string Measure,
@@ -20,7 +21,8 @@ internal sealed record ReportItem(
     ReportRecordKey Record,
     string Unit,
     decimal? Value = null,
-    string? Detail = null);
+    string? Detail = null,
+    int? Source = null);
 
 /// <summary>How a table's columns are made.</summary>
 internal enum ReportColumnKind
@@ -59,6 +61,13 @@ internal sealed class ReportTable
 
     /// <summary>Whether the result has a total row (false where rows overlap and a total would mislead).</summary>
     public bool HasTotalRow { get; init; } = true;
+
+    /// <summary>
+    /// Counts each unit once in every figure, a total included (a builder report, 1.28): a row whose dimension holds several
+    /// values (an offense's weapons) is an item in each of their rows, and is still one offense in the total. A count is
+    /// then of distinct units, and a median reads each unit's value once; the drill-down lists each unit once.
+    /// </summary>
+    public bool CountsUnits { get; init; }
 
     /// <summary>The headings of the columns, the total column included where there are several.</summary>
     public IReadOnlyList<ReportHeading> Columns(ReportPeriod period, ReportSettings settings) => ColumnKind switch
@@ -188,7 +197,7 @@ internal sealed class ReportTable
             foreach (var measure in Measures)
             {
                 var definition = ReportMeasures.Get(measure);
-                decimal? Figure(ReportDateRange range) => Value(definition, itemsOf, window.Category, range);
+                decimal? Figure(ReportDateRange range) => Value(definition, itemsOf, window.Category, range, CountsUnits);
                 var cell = new ReportCell(measure, columns.Count == 0 ? null : window.Heading.Key, Figure(window.Range));
                 if (!definition.AtRunTime && definition.Kind is MeasureKind.Count or MeasureKind.DistinctCount)
                 {
@@ -204,14 +213,16 @@ internal sealed class ReportTable
         return cells;
     }
 
-    private static decimal? Value(MeasureDefinition definition, Func<string, IEnumerable<ReportItem>> itemsOf, string? category, ReportDateRange range)
+    private static decimal? Value(
+        MeasureDefinition definition, Func<string, IEnumerable<ReportItem>> itemsOf, string? category, ReportDateRange range, bool countsUnits)
     {
         IEnumerable<ReportItem> In(string measure)
         {
             var atRunTime = ReportMeasures.Get(measure).AtRunTime;
-            return itemsOf(measure)
+            var items = itemsOf(measure)
                 .Where(i => category is null || i.Column == category)
                 .Where(i => atRunTime ? i.Date is null : i.Date is { } d && range.Contains(d));
+            return countsUnits ? items.DistinctBy(i => i.Unit, StringComparer.Ordinal) : items;
         }
 
         switch (definition.Kind)

@@ -1,8 +1,10 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Measures;
 using Modules.Records.Application.Reports.Standard;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Reports.Queries;
@@ -17,8 +19,28 @@ namespace Modules.Records.Application.Reports.Queries;
 [Audited(AuditKind.Reference)]
 public sealed record GetReportCatalogQuery : IRequest<ReportCatalogDto>;
 
-/// <summary>The catalog: the reports, then the measures they count.</summary>
-public sealed record ReportCatalogDto(IReadOnlyList<StandardReportDto> Standard, IReadOnlyList<ReportMeasureDto> Measures);
+/// <summary>
+/// The catalog: the standard reports, the measures they count, and the builder's sources and fields (1.28, D23) for a reader
+/// who may build reports (empty for anyone else).
+/// </summary>
+public sealed record ReportCatalogDto(
+    IReadOnlyList<StandardReportDto> Standard, IReadOnlyList<ReportMeasureDto> Measures, IReadOnlyList<ReportSourceDto> Sources);
+
+/// <summary>
+/// A builder source the reader may use (D22, D23): its grain, the dates that place its records in a period (the first is
+/// the default), its measures, and the fields the reader may use, each with what it may be used as and its values.
+/// </summary>
+public sealed record ReportSourceDto(
+    string Key, string Label, string Grain, IReadOnlyList<ReportDateField> DateFields, IReadOnlyList<string> Measures, IReadOnlyList<ReportFieldDto> Fields);
+
+/// <summary>
+/// A builder field (D23). <paramref name="Uses"/> says whether it is a dimension, a filter and a row-level column;
+/// <paramref name="Values"/> lists a coded field's values (null where <paramref name="ValuesAre"/> describes open ones);
+/// <paramref name="ByNameOnly"/> marks officers and investigators, which sort by name only and never by a count (D16).
+/// </summary>
+public sealed record ReportFieldDto(
+    string Key, string Label, ReportFieldUses Uses, bool PublicSafe, bool MultiValued, bool ByNameOnly,
+    IReadOnlyList<ReportFieldValue>? Values, string? ValuesAre);
 
 /// <summary>
 /// A standard report as the reader may run it. <paramref name="Route"/> says how: <c>standard</c> runs it through
@@ -45,10 +67,10 @@ public sealed record ReportChoiceDto(string Key, string Label);
 /// <summary>A measure (D1): its key, title, unit and kind, and what every output says about how it counts.</summary>
 public sealed record ReportMeasureDto(string Key, string Title, string Unit, MeasureKind Kind, bool AtRunTime, string HowCounted);
 
-public sealed class GetReportCatalogHandler(IApplicationDbContext db, ICurrentUserContext user)
+public sealed class GetReportCatalogHandler(IApplicationDbContext db, ICurrentUserContext user, ITenantProvider tenant)
     : IRequestHandler<GetReportCatalogQuery, ReportCatalogDto>
 {
-    public Task<ReportCatalogDto> Handle(GetReportCatalogQuery request, CancellationToken cancellationToken)
+    public async Task<ReportCatalogDto> Handle(GetReportCatalogQuery request, CancellationToken cancellationToken)
     {
         var access = db.Access;
         bool Holds(string? permission) => permission switch
@@ -84,6 +106,22 @@ public sealed class GetReportCatalogHandler(IApplicationDbContext db, ICurrentUs
         var measures = ReportMeasures.All
             .Select(m => new ReportMeasureDto(m.Key, m.Title, m.Unit, m.Kind, m.AtRunTime, m.HowCounted))
             .ToList();
-        return Task.FromResult(new ReportCatalogDto(reports, measures));
+
+        // The builder's sources (1.28, D23) for a reader who may build: each source they may read, with the fields they may
+        // use (a field that needs a permission they lack is left out, as a choice is), and no Texas field outside Texas (D44).
+        var sources = new List<ReportSourceDto>();
+        if (user.HasPermission(Permissions.ReportsBuild))
+        {
+            var state = (await ReportSettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken)).State;
+            foreach (var source in ReportFieldCatalog.Sources.Where(s => s.Needs.All(Holds)))
+            {
+                var fields = source.Fields
+                    .Where(f => f.Needs.All(Holds) && (!f.TexasOnly || state.HasDpsOffenseCodeList))
+                    .Select(f => new ReportFieldDto(f.Key, f.Label, f.Uses, f.PublicSafe, f.MultiValued, f.ByNameOnly, f.Values, f.ValuesAre))
+                    .ToList();
+                sources.Add(new ReportSourceDto(source.Key, source.Label, source.Grain, source.DateFields, source.Measures, fields));
+            }
+        }
+        return new ReportCatalogDto(reports, measures, sources);
     }
 }

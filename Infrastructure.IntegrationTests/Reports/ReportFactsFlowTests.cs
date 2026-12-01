@@ -280,6 +280,8 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         var offenses = await db.OffenseFacts.Where(f => f.IncidentId == agency.IncidentId).OrderBy(f => f.OffenseCode).ToListAsync();
         Assert.Equal([("120", NibrsOffenseGroups.Violent, "Property", true), ("13B", NibrsOffenseGroups.Other, "Person", false)],
             offenses.Select(o => (o.OffenseCode, o.FbiCategory, o.CrimeAgainst, o.FirearmUsed)).ToList());
+        // DE 13's weapons and DE 12's criminal activity as entered (the builder groups them when it runs).
+        Assert.Equal([("12", (string?)null), ("40", "G")], offenses.Select(o => (o.Weapons, o.CriminalActivities)).ToList());
 
         var victims = await db.VictimFacts.Where(f => f.IncidentId == agency.IncidentId).ToListAsync();
         Assert.Equal(3, victims.Count);
@@ -634,12 +636,15 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         {
             await db.IncidentFacts.Where(f => f.IncidentId == agency.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(f => f.AreaCity, "Austin"));
             await db.ReportFactsStates.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(f => f.BuilderVersion, ReportFactBuilder.Version - 1));
+            // Before the worker's next pass queues them, the earlier rows are answered as refreshing, never as ready.
+            Assert.Equal(ReportFactsStatus.Refreshing, await ReportFactsReadiness.ReadAsync(db, AgencyA, default));
         }
 
         var pass = await RunWorkerAsync();
 
         Assert.Empty(pass.Failures);
         await using var check = CreateDb();
+        Assert.Equal(ReportFactsStatus.Ready, await ReportFactsReadiness.ReadAsync(check, AgencyA, default));
         Assert.Equal("AUSTIN", (await check.IncidentFacts.SingleAsync(f => f.IncidentId == agency.IncidentId)).AreaCity);
         Assert.All(await check.ReportFactsStates.IgnoreQueryFilters().ToListAsync(), s =>
         {
@@ -852,6 +857,7 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         BiasMotivations = ["88"],
         LocationType = "20",
         Weapons = [new NibrsWeapon("40")],
+        CriminalActivities = ["G"],
     };
 
     /// <summary>

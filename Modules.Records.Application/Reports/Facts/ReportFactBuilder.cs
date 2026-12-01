@@ -40,7 +40,8 @@ internal static class ReportFactBuilder
     /// worker then queues every agency whose state row was built with another (<see cref="ReportFactsState.BuilderVersion"/>),
     /// so the stored rows are rebuilt without anybody saving the records (D34). A new column on a fact table needs it.
     /// </summary>
-    public const int Version = 1;
+    /// <remarks>2: the offense rows' weapon and criminal activity codes (1.28, the spec's Review, PR 3 item 17).</remarks>
+    public const int Version = 2;
 
     /// <summary>Builds the rows of one record of <paramref name="recordType"/> (one of <see cref="ReportFactRecordTypes.Records"/>).</summary>
     /// <returns>Whether anything was written.</returns>
@@ -310,6 +311,8 @@ internal static class ReportFactBuilder
                 MethodOfEntry = o.MethodOfEntry,
                 FirearmUsed = UsedFirearm(o),
                 BiasMotivation = HasBias(o),
+                Weapons = Codes(o.WeaponList.Select(w => w.Code)),
+                CriminalActivities = Codes(o.CriminalActivityCodes),
             }))
             .ToList();
 
@@ -400,6 +403,13 @@ internal static class ReportFactBuilder
 
     /// <summary>A bias motivation other than 88 (none) or 99 (unknown), DE 8A.</summary>
     private static bool HasBias(IncidentOffense offense) => offense.BiasMotivationCodes.Any(c => c is not "88" and not "99");
+
+    /// <summary>NIBRS codes as an offense row keeps them: space-separated, each once, in the order entered; null for none.</summary>
+    private static string? Codes(IEnumerable<string> codes)
+    {
+        var list = codes.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct(StringComparer.Ordinal).ToList();
+        return list.Count == 0 ? null : string.Join(' ', list);
+    }
 
     /// <summary>A firearm among DE 13's weapons: 11 to 15.</summary>
     private static bool UsedFirearm(IncidentOffense offense) => offense.WeaponList.Any(w => w.Code is "11" or "12" or "13" or "14" or "15");

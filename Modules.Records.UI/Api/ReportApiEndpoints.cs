@@ -1,10 +1,13 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Running;
+using Modules.Records.Application.Reports.Saved;
 
 namespace Modules.Records.UI.Api;
 
@@ -55,7 +58,8 @@ public static class ReportApiEndpoints
                 sender.Send(request.ToQuery(), ct))
             .Produces<ReportCellRows>()
             .WithSummary("The rows a report's cell counted (drill-down)")
-            .WithDescription("Needs what the run needs. report names the report (standardKey), parameters are the run's, cell names the "
+            .WithDescription("Needs what the run needs. report names the report: a standardKey, a savedReportId, or a custom report's "
+                + "definition (whose parameters take only the period and the comparison). parameters are the run's, cell names the "
                 + "measure, the row (null for the total row), the column (null or total for every column), which figure (Current, "
                 + "PriorPeriod or SamePeriodLastYear) and, for a rate, the part (Numerator or Denominator). The rows' total is the "
                 + "cell's: one per offense, victim, charge or record, or for a distinct count one per unit, naming its first record. "
@@ -74,6 +78,8 @@ public static class ReportApiEndpoints
                 + "those that first left Draft in it. An arrest or citation with no time entered is listed on its date but in no window, "
                 + "and a time not entered is null. drafts counts the drafts waiting now. refreshing is true while the figures are being "
                 + "refreshed. Audited as a List naming every record shown.");
+
+        MapBuilder(reports);
 
         var analytics = api.MapGroup("/analytics").WithTags("Reports");
 
@@ -121,6 +127,163 @@ public static class ReportApiEndpoints
             }
         }
     }
+
+    /// <summary>
+    /// The custom report builder (roadmap 1.28, PR 7): running a definition, a saved report or a list of records, and saving,
+    /// sharing and deleting reports and code groups. Each route sends one MediatR request; whoever runs a report sees only
+    /// what they may see (D10, D25).
+    /// </summary>
+    private static void MapBuilder(RouteGroupBuilder reports)
+    {
+        const string definition = "A definition is a source (incidents, offenses, victims, arrests, arrest-charges, citations, violations or "
+            + "cases), up to two row dimensions, columns (period, a dimension, or none) with a grouping for period columns, one to six of "
+            + "the source's measures, its dateField, filters (each a field and the values it is one of), sortBy, sortDescending and the "
+            + "output (Table, BarChart, LineChart or Rows, with rowFields for Rows), every key from GET /reports/catalog's sources. ";
+        const string parameters = "parameters are the period (from and to, agency-local dates both included, or relative) and the "
+            + "comparison; a custom report's own choices and filters are its definition's, so rows, columns, measure, split, dateBasis, "
+            + "grouping, areas, codes and owningUnitIds are refused. ";
+
+        reports.MapPost("/run", (RunReportDefinitionRequest request, ISender sender, CancellationToken ct) =>
+                sender.Send(new RunReportDefinitionQuery(request.Definition, request.Parameters), ct))
+            .Produces<ReportResult>()
+            .WithSummary("Run a custom report's definition (the builder's Run)")
+            .WithDescription("Needs reports.run and reports.build (running a definition that is not saved is building), the source's read, "
+                + "and each dimension's and filter's permission (refused as report-needs-permission, naming it). " + definition + parameters
+                + "Counts include only the records you may open. Audited as a Report whose row keeps the whole definition. 503 "
+                + "report-facts-building until the agency's figures are first built; 422 report-too-large over 5,000 figures, 100,000 rows "
+                + "or 30 seconds. A definition whose output is Rows is read with POST /reports/rows.");
+
+        reports.MapPost("/saved/{id:guid}/run", (Guid id, [FromBody] ReportParameters parameters, ISender sender, CancellationToken ct) =>
+                sender.Send(new RunSavedReportQuery(id, parameters), ct))
+            .Produces<ReportResult>()
+            .WithSummary("Run a saved report")
+            .WithDescription("Needs reports.run and what its definition needs, under your own permissions and visibility: a dimension or "
+                + "filter you may not use is refused, naming the permission. " + parameters + "A report not shared with you, deleted, or "
+                + "another agency's is a 404. Audited as a Report naming the saved report and its version.");
+
+        reports.MapPost("/rows", (ReportRowsRequest request, ISender sender, CancellationToken ct) => sender.Send(request.ToQuery(), ct))
+            .Produces<ReportRecordsPage>()
+            .WithSummary("A page of a custom report's list of records (row-level output)")
+            .WithDescription("Needs what the run needs. report names a saved report (savedReportId) or carries a definition whose output is "
+                + "Rows; parameters are a run's. Each row names and links its record; a column that needs a permission you lack is left "
+                + $"out and named in notIncluded. pageSize is at most {ListPaging.MaxPageSize}. Audited as a List naming the records on the page.");
+
+        reports.MapGet("/saved", (ISender sender, CancellationToken ct) => sender.Send(new GetSavedReportsQuery(), ct))
+            .Produces<SavedReportsDto>()
+            .WithSummary("The saved reports you may run: yours, and those shared with you")
+            .WithDescription("Needs reports.run. mine and sharedWithMe; others holds the agency's other reports for a holder of admin.config, "
+                + "who may unshare or delete any. Each shows its owner (a user id), last change, sharing and version.");
+
+        reports.MapPost("/saved", async (SaveReportRequest request, ISender sender, CancellationToken ct) =>
+                TypedResults.Created((string?)null, await sender.Send(request.ToCommand(null), ct)))
+            .Produces<SavedReportDto>(StatusCodes.Status201Created)
+            .WithSummary("Save a new custom report (also Save as: a copy of a report you may run)")
+            .WithDescription("Needs reports.build and reports.run, and every permission the definition needs: you cannot save a report you "
+                + "could not run. " + definition + "name is 1 to 100 characters and description at most 500; others will read both, so "
+                + "name no person. The report is private until you share it. expectedVersion is not taken.");
+
+        reports.MapGet("/saved/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetSavedReportQuery(id), ct))
+            .Produces<SavedReportDto>()
+            .WithSummary("A saved report's definition")
+            .WithDescription("Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404.");
+
+        reports.MapPut("/saved/{id:guid}", (Guid id, SaveReportRequest request, ISender sender, CancellationToken ct) =>
+                sender.Send(request.ToCommand(id), ct))
+            .Produces<SavedReportDto>()
+            .WithSummary("Change a saved report: its name, description and definition")
+            .WithDescription("Needs reports.build; its owner only (403 for anyone else, who may Save as a copy). The body replaces the name, "
+                + "description and definition, with expectedVersion, the version you read: a newer one is 409 concurrency.");
+
+        reports.MapPut("/saved/{id:guid}/sharing", (Guid id, ShareRequest request, ISender sender, CancellationToken ct) =>
+                sender.Send(new ShareReportCommand(id, request.ExpectedVersion, request.Sharing, request.UnitIds ?? []), ct))
+            .Produces<SavedReportDto>()
+            .WithSummary("Share a saved report: Private, with Units (their members and the units beneath them), or with the Agency")
+            .WithDescription("Its owner, with reports.build; a holder of admin.config may only make it Private. unitIds are the agency's units, "
+                + "for Units only. expectedVersion is the version you read.");
+
+        reports.MapDelete("/saved/{id:guid}", async (Guid id, [FromBody] VersionRequest request, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new DeleteReportCommand(id, request.ExpectedVersion), ct);
+                return Results.NoContent();
+            })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Delete a saved report")
+            .WithDescription("Its owner, with reports.build, or a holder of admin.config. The body is { expectedVersion }. A deleted report no "
+                + "longer lists or runs.");
+
+        var groups = reports.MapGroup("/code-groups");
+
+        groups.MapGet("/", (ISender sender, CancellationToken ct) => sender.Send(new GetReportCodeGroupsQuery(), ct))
+            .Produces<ReportCodeGroupsDto>()
+            .WithSummary("The agency code groups you may use: yours, and those shared with you")
+            .WithDescription("Needs reports.run. A code group (\"Our Part 1\") is a named list of NIBRS offense codes, or of Texas DPS offense "
+                + "codes, that a custom report's code-group filter and dimension use; it never changes a standard report.");
+
+        groups.MapPost("/", async (SaveCodeGroupRequest request, ISender sender, CancellationToken ct) =>
+                TypedResults.Created((string?)null, await sender.Send(request.ToCommand(null), ct)))
+            .Produces<ReportCodeGroupDto>(StatusCodes.Status201Created)
+            .WithSummary("Save a new code group")
+            .WithDescription("Needs reports.build and reports.run. kind is Nibrs or DpsOffense (a Texas agency only); codes are 1 to 150 codes of "
+                + "that kind. The group is private until you share it.");
+
+        groups.MapGet("/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetReportCodeGroupQuery(id), ct))
+            .Produces<ReportCodeGroupDto>()
+            .WithSummary("A code group")
+            .WithDescription("Needs reports.run, and the group shared with you (a holder of admin.config reads any of the agency's). Else 404.");
+
+        groups.MapPut("/{id:guid}", (Guid id, SaveCodeGroupRequest request, ISender sender, CancellationToken ct) =>
+                sender.Send(request.ToCommand(id), ct))
+            .Produces<ReportCodeGroupDto>()
+            .WithSummary("Change a code group's name and codes")
+            .WithDescription("Needs reports.build; its owner only. Its kind is fixed. expectedVersion is the version you read: a newer one is 409. "
+                + "A saved report that uses it counts by its new codes from its next run.");
+
+        groups.MapPut("/{id:guid}/sharing", (Guid id, ShareRequest request, ISender sender, CancellationToken ct) =>
+                sender.Send(new ShareReportCodeGroupCommand(id, request.ExpectedVersion, request.Sharing, request.UnitIds ?? []), ct))
+            .Produces<ReportCodeGroupDto>()
+            .WithSummary("Share a code group, as a saved report is shared");
+
+        groups.MapDelete("/{id:guid}", async (Guid id, [FromBody] VersionRequest request, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new DeleteReportCodeGroupCommand(id, request.ExpectedVersion), ct);
+                return Results.NoContent();
+            })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Delete a code group")
+            .WithDescription("Its owner, with reports.build, or a holder of admin.config. The body is { expectedVersion }. A saved report that "
+                + "uses it no longer runs until its owner changes it.");
+    }
+
+    /// <summary>The body of <c>POST /reports/run</c>.</summary>
+    public sealed record RunReportDefinitionRequest(ReportDefinition Definition, ReportParameters Parameters);
+
+    /// <summary>The body of <c>POST /reports/rows</c>.</summary>
+    public sealed record ReportRowsRequest(ReportReference Report, ReportParameters Parameters, int? Page = null, int? PageSize = null)
+    {
+        public GetReportRowsQuery ToQuery() => new(Report, Parameters, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+    }
+
+    /// <summary>
+    /// The body of <c>POST</c> and <c>PUT /reports/saved</c>: the name, description and definition, replaced whole, with the
+    /// version read for a change.
+    /// </summary>
+    public sealed record SaveReportRequest(string Name, string? Description, ReportDefinition Definition, Guid? ExpectedVersion = null)
+    {
+        public SaveReportCommand ToCommand(Guid? id) => new(id, id is null ? null : ExpectedVersion, Name, Description, Definition);
+    }
+
+    /// <summary>The body of <c>POST</c> and <c>PUT /reports/code-groups</c>.</summary>
+    public sealed record SaveCodeGroupRequest(
+        string Name, [property: JsonRequired] ReportCodeGroupKind Kind, IReadOnlyList<string> Codes, Guid? ExpectedVersion = null)
+    {
+        public SaveReportCodeGroupCommand ToCommand(Guid? id) => new(id, id is null ? null : ExpectedVersion, Name, Kind, Codes);
+    }
+
+    /// <summary>The body of a <c>sharing</c> route.</summary>
+    public sealed record ShareRequest(Guid? ExpectedVersion, [property: JsonRequired] ReportSharing Sharing, IReadOnlyList<Guid>? UnitIds = null);
+
+    /// <summary>The body of a delete: the version read.</summary>
+    public sealed record VersionRequest(Guid? ExpectedVersion);
 
     /// <summary>The body of <c>POST /reports/cell-rows</c>.</summary>
     public sealed record ReportCellRowsRequest(

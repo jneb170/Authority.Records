@@ -10,7 +10,10 @@ public enum ReportFactsStatus
     /// <summary>The first fill has not finished: every report answers "Figures are being prepared", never zeros.</summary>
     Building,
 
-    /// <summary>Filled, with records still queued: outputs say "Figures are being refreshed", with no count.</summary>
+    /// <summary>
+    /// Filled, with records still queued or rows an earlier builder version wrote: outputs say "Figures are being
+    /// refreshed", with no count.
+    /// </summary>
     Refreshing,
 
     /// <summary>Filled, and nothing queued.</summary>
@@ -35,11 +38,14 @@ public static class ReportFactsReadiness
 
         var state = await db.ReportFactsStates.IgnoreQueryFilters([QueryFilterNames.Agency]).AsNoTracking()
             .Where(s => s.AgencyId == agencyId)
-            .Select(s => new { s.JurisdictionId, s.FirstFillCompletedAtUtc })
+            .Select(s => new { s.JurisdictionId, s.FirstFillCompletedAtUtc, s.BuilderVersion })
             .FirstOrDefaultAsync(cancellationToken);
         if (state?.FirstFillCompletedAtUtc is null)
             return ReportFactsStatus.Building;
-        return await HasQueuedAsync(db, state.JurisdictionId, agencyId, cancellationToken)
+        // Rows an earlier builder wrote lack what this one adds (an offense's weapons, say) until the worker queues and
+        // rebuilds them, so between a deploy and the worker's next pass they are refreshing too.
+        return state.BuilderVersion != ReportFactBuilder.Version
+               || await HasQueuedAsync(db, state.JurisdictionId, agencyId, cancellationToken)
             ? ReportFactsStatus.Refreshing
             : ReportFactsStatus.Ready;
     }
