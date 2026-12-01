@@ -495,6 +495,13 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
   // The open form is sending: the read its own step brings back (the step gone, the request decided) is not a change
   // made by someone else.
   const sending = useRef(false);
+  // The same, as state, so the check below runs again when the send ends: a send that fails after the case changed
+  // under it must not leave the form open on the old step or request.
+  const [sendingNow, setSendingNow] = useState(false);
+  // The last send was refused as a 409, and the request and step the case showed then: the form stays, with the
+  // server's words, while the case still shows the same; a later read that differs closes it as any other.
+  const conflicted = useRef<{ pendingId: string; offered: boolean } | undefined>(undefined);
+  const latest = useRef({ pendingId: '', offered: true });
   const [switchTo, setSwitchTo] = useState<CaseStep | null>();
   const buttons = useRef(new Map<CaseStep, HTMLButtonElement | null>());
   const doneRef = useRef<HTMLDivElement>(null);
@@ -510,21 +517,34 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
     open !== undefined &&
     (!steps.includes(open.step) ||
       ((open.step === 'approve' || open.step === 'returnRequest') && pendingId !== open.requestId));
+  const offered = open ? steps.includes(open.step) : true;
   useEffect(() => {
-    if (!stale || sending.current) return;
+    latest.current = { pendingId, offered };
+  });
+  useEffect(() => {
+    if (!stale) {
+      // Nothing is stale: a 409's hold is over, so a later loss of the step closes the form as usual.
+      conflicted.current = undefined;
+      return;
+    }
+    if (sendingNow || sending.current) return;
+    const kept = conflicted.current;
+    if (kept && kept.pendingId === pendingId && kept.offered === offered) return;
+    conflicted.current = undefined;
     setOpen(undefined);
     dirty.current = false;
     setNotice(
       pendingId
         ? 'The request changed while the form was open: another one is waiting now. Read it before you decide.'
-        : 'The case changed while the form was open, and that step is no longer offered. Nothing was sent.',
+        : 'The case changed while the form was open, and that step is no longer offered.',
     );
-  }, [stale, pendingId]);
+  }, [stale, pendingId, sendingNow, offered]);
 
   const start = (step: CaseStep | null) => {
     setDone(undefined);
     setNotice(undefined);
     dirty.current = false;
+    conflicted.current = undefined;
     if (step === 'withdraw') {
       setOpen(undefined);
       setWithdrawProblem(undefined);
@@ -620,6 +640,11 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
           }}
           onSendingChange={(b) => {
             sending.current = b;
+            if (b) conflicted.current = undefined;
+            setSendingNow(b);
+          }}
+          onConflict={() => {
+            conflicted.current = { ...latest.current };
           }}
           onCancel={() => {
             const was = open.step;
@@ -630,6 +655,7 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
           onDone={(message) => {
             dirty.current = false;
             sending.current = false;
+            setSendingNow(false);
             setOpen(undefined);
             setDone(message);
           }}
@@ -687,6 +713,8 @@ export interface StepFormProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Told when a send starts and when it fails (a send that succeeds ends in onDone). */
   onSendingChange?: (sending: boolean) => void;
+  /** The send was refused as a 409 `concurrency`. */
+  onConflict?: () => void;
   onCancel: () => void;
   onDone: (message: string) => void;
 }
@@ -710,6 +738,7 @@ export function StepForm({
   keepDue,
   onDirtyChange,
   onSendingChange,
+  onConflict,
   onCancel,
   onDone,
 }: StepFormProps) {
@@ -753,8 +782,10 @@ export function StepForm({
       else setProblem(e);
       // Someone changed the case meanwhile (for an approval or a return, the request waiting is no longer the one on
       // screen): read it again; the form and its values stay, and the server's words say what happened.
-      if (isProblem(e, ProblemCodes.concurrency))
+      if (isProblem(e, ProblemCodes.concurrency)) {
+        onConflict?.();
         void queryClient.invalidateQueries({ queryKey: caseKeys.detail(caseId) });
+      }
     }
   });
 

@@ -9,6 +9,7 @@ import { Button } from '../components/Button';
 import { SelectField } from '../components/fields';
 import { setDensity, setTheme, usePreferences, type DensityChoice, type ThemeChoice } from '../theme/preferences';
 import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppFrame';
+import { CommandPalette } from './CommandPalette';
 import { visibleNavigation } from './navigation';
 import styles from './AppShell.module.css';
 
@@ -31,7 +32,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
     .toUpperCase();
 
   const { data: signInOptions } = useQuery(signInOptionsQuery);
-  const nav = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false).map((section) => (
+  const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
+  const nav = sections.map((section) => (
     <NavSectionList key={section.title} title={section.title}>
       {section.entries.map((entry) => (
         <li key={entry.label}>
@@ -79,6 +81,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
             <span className={frameStyles.agencyLabel}>Agency</span>
             <span className={frameStyles.agencyName}>{settings?.agencyName ?? '…'}</span>
           </div>
+          <CommandPalette sections={sections} />
           <div className={`${frameStyles.user} ${styles.user}`}>
             <span className={frameStyles.avatar} aria-hidden="true">
               {initials}

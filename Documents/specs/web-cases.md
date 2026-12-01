@@ -46,9 +46,10 @@ one at a time. The PRs come from one branch (`claude/sprint-web-cases`), each af
   independent reviews (the first found important issues); both rounds fixed. Left for later: an Accepted
   decision cannot clear the prosecutor's number (the server keeps it when none is sent), and Edit and
   Refile still ask for `name.read`.
-- [ ] **Later: a stale step during a send** (from #380's reviews). If the case changes while a step is
+- [x] **Later: a stale step during a send** (from #380's reviews). If the case changes while a step is
   being sent and the send then fails with anything but a 409, the form can stay open on the old step or
-  request (`CaseSteps.tsx`, the stale-read effect keyed on `[stale, pendingId]`).
+  request (`CaseSteps.tsx`, the stale-read effect keyed on `[stale, pendingId]`). Fixed: the effect also runs
+  when the send ends, and a 409 still keeps the form with the server's words.
 - [x] **PR e. The case on the React incident screen**: `features/cases/IncidentCaseCard({ incident })`,
   gated on `case.read` inside it; the Incidents web session adds the one line in `IncidentScreen`'s
   "Record" aside. A card with the case's status, investigator and next due work, linking to the case
