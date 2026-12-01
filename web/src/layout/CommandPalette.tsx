@@ -1,0 +1,152 @@
+// The command palette (roadmap 2.5): Ctrl+K, or Cmd+K on a Mac, opens a modal with a combobox. Type to filter the screens
+// the navigation offers, or type a record number to open an incident, arrest, citation or protection order by it
+// (the by-number routes; no endpoint of its own). Arrow keys move through the list, Enter opens, Escape closes.
+import { useEffect, useId, useRef, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { Search } from 'lucide-react';
+import { Dialog, Heading, Input, Label, Modal, ModalOverlay, TextField } from 'react-aria-components';
+import { useAgencySettings } from '../api/agency';
+import { Button } from '../components/Button';
+import { isMac, isPaletteKey, paletteHint, paletteItems } from './commandPalette';
+import { leftToControl, matchesBinding } from './shortcuts';
+import type { NavSection } from './navigation';
+import styles from './CommandPalette.module.css';
+
+export function CommandPalette({ sections }: { sections: readonly NavSection[] }) {
+  const [open, setOpen] = useState(false);
+  const { data: settings } = useAgencySettings();
+  const hotkeys = settings?.hotkeys;
+  const hint = paletteHint(isMac());
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return;
+      if (!isPaletteKey(event)) return;
+      // Another dialog or picker has the focus: leave the key to it (the palette's own dialog may close itself).
+      if (leftToControl(event) && !(event.target instanceof Element && event.target.closest('[data-palette]'))) return;
+      // The agency's own hotkeys win: Ctrl+K stays theirs if they bound it.
+      if (hotkeys && Object.values(hotkeys).some((b) => matchesBinding(event, b))) return;
+      event.preventDefault();
+      setOpen((o) => !o);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hotkeys]);
+
+  return (
+    <>
+      <Button variant="quiet" onPress={() => setOpen(true)} aria-keyshortcuts="Control+K Meta+K">
+        <Search aria-hidden="true" />
+        <span className={styles.triggerText}>Go to…</span>
+        <kbd className={styles.kbd}>{hint}</kbd>
+      </Button>
+      <ModalOverlay isOpen={open} onOpenChange={setOpen} isDismissable className={styles.overlay}>
+        <Modal className={styles.modal}>
+          <Dialog className={styles.dialog} data-palette aria-label="Go to">
+            <PaletteBody sections={sections} onClose={() => setOpen(false)} hint={hint} />
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    </>
+  );
+}
+
+function PaletteBody({
+  sections,
+  onClose,
+  hint,
+}: {
+  sections: readonly NavSection[];
+  onClose: () => void;
+  hint: string;
+}) {
+  const [text, setText] = useState('');
+  const [active, setActive] = useState(0);
+  const navigate = useNavigate();
+  const listId = useId();
+  const items = paletteItems(sections, text);
+  const current = Math.min(active, items.length - 1);
+  const optionId = (i: number) => `${listId}-${i}`;
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    listRef.current?.children[current]?.scrollIntoView?.({ block: 'nearest' });
+  }, [current]);
+
+  const go = (i: number) => {
+    const item = items[i];
+    if (!item) return;
+    onClose();
+    void navigate({ to: item.to });
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    // A key that belongs to an input method's composition (the Enter that commits it, an arrow in its candidates).
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'ArrowDown' && items.length) setActive((current + 1) % items.length);
+    else if (event.key === 'ArrowUp' && items.length) setActive((current - 1 + items.length) % items.length);
+    else if (event.key === 'Enter') go(current);
+    else return;
+    event.preventDefault();
+  };
+
+  return (
+    <>
+      <Heading slot="title" className="sr-only">
+        Go to
+      </Heading>
+      <TextField
+        className={styles.field}
+        value={text}
+        onChange={(v) => {
+          setText(v);
+          setActive(0);
+        }}
+        aria-label="Go to a screen, or type a record number"
+      >
+        <Label className="sr-only">Go to a screen, or type a record number</Label>
+        {/* Initial focus inside a modal dialog is the dialog pattern (WAI-ARIA APG), not a page-load jump. */}
+        <Input
+          // eslint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
+          role="combobox"
+          aria-expanded={items.length > 0}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={items.length ? optionId(current) : undefined}
+          placeholder="Screen name or record number"
+          className={styles.input}
+          onKeyDown={onKeyDown}
+        />
+      </TextField>
+      <div id={listId} ref={listRef} role="listbox" aria-label="Choices" className={styles.list}>
+        {items.map((item, i) => (
+          // The input keeps focus (aria-activedescendant), as the combobox pattern has it; Enter opens.
+          // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
+          <div
+            key={item.key}
+            id={optionId(i)}
+            role="option"
+            aria-selected={i === current}
+            data-active={i === current || undefined}
+            className={styles.option}
+            onClick={() => go(i)}
+            onMouseMove={() => setActive(i)}
+          >
+            {item.label}
+            {item.kind === 'record' && <span className={styles.note}>by number</span>}
+          </div>
+        ))}
+      </div>
+      {/* Always mounted, so a screen reader announces the text when it appears. */}
+      <p role="status" className={items.length === 0 ? styles.empty : 'sr-only'}>
+        {items.length === 0
+          ? 'Nothing matches. Type part of a screen name, or a record number.'
+          : `${items.length} ${items.length === 1 ? 'choice' : 'choices'}`}
+      </p>
+      <p className={styles.help}>
+        <kbd className={styles.kbd}>{hint}</kbd> opens this anywhere. Up and Down choose, Enter opens, Escape closes.
+      </p>
+    </>
+  );
+}

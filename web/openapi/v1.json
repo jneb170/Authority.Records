@@ -1,6 +1,45 @@
 {
   "components": {
     "schemas": {
+      "ActiveWarrantMarkerDto": {
+        "properties": {
+          "activeCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "restricted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nameId",
+          "activeCount",
+          "restricted"
+        ],
+        "type": "object"
+      },
+      "ActiveWarrantsForNamesRequest": {
+        "properties": {
+          "nameIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "nameIds"
+        ],
+        "type": "object"
+      },
       "AgencyConfigurationDocument": {
         "properties": {
           "exportedAtUtc": {
@@ -4875,6 +4914,48 @@
         ],
         "type": "object"
       },
+      "CreateWarrantRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantDetailsRequest"
+              }
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
+      "CreateWarrantResult": {
+        "properties": {
+          "advisories": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantAdvisoryDto"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "advisories"
+        ],
+        "type": "object"
+      },
       "CreatedIdResponse": {
         "properties": {
           "id": {
@@ -5700,6 +5781,16 @@
           "value"
         ],
         "type": "object"
+      },
+      "ExtraditionLimit": {
+        "enum": [
+          "Full",
+          "Limited",
+          "SurroundingStatesOnly",
+          "InStatePickupOnly",
+          "ArrangementsPending",
+          "PendingDetermination"
+        ]
       },
       "FileCaseRequest": {
         "properties": {
@@ -8435,6 +8526,37 @@
         },
         "required": [
           "link"
+        ],
+        "type": "object"
+      },
+      "LinkWarrantRecordsRequest": {
+        "properties": {
+          "caseId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "citationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "incidentId",
+          "citationId",
+          "caseId"
         ],
         "type": "object"
       },
@@ -13198,6 +13320,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/SupplementQueueItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfWarrantListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantListItemDto"
             },
             "type": "array"
           },
@@ -20511,6 +20674,31 @@
         ],
         "type": "object"
       },
+      "UpdateWarrantRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantDetailsRequest"
+              }
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
       "VersionResponse": {
         "properties": {
           "version": {
@@ -20595,6 +20783,2294 @@
           "Manual",
           "Charge"
         ]
+      },
+      "WarrantAdvisoryDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "WarrantAttemptDto": {
+        "properties": {
+          "addressTried": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "attemptedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "resultId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "resultLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "attemptedAtUtc",
+          "resultId",
+          "resultLabel",
+          "byUserId",
+          "byText",
+          "addressTried",
+          "locationId",
+          "note",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "WarrantAttemptRequest": {
+        "properties": {
+          "addressTried": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "attemptedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resultId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attemptedAt",
+          "resultId"
+        ],
+        "type": "object"
+      },
+      "WarrantBondDto": {
+        "properties": {
+          "amount": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "bondTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "bondTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WarrantBondKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "amount",
+          "bondTypeId",
+          "bondTypeLabel",
+          "note"
+        ],
+        "type": "object"
+      },
+      "WarrantBondKind": {
+        "default": "NotStated",
+        "enum": [
+          "NotStated",
+          "NoBond",
+          "Amount"
+        ]
+      },
+      "WarrantCancelReason": {
+        "enum": [
+          "EnteredInError",
+          "Duplicate",
+          null
+        ]
+      },
+      "WarrantCautionDto": {
+        "properties": {
+          "cautionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isNcicCode": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "cautionId",
+          "value",
+          "label",
+          "isNcicCode"
+        ],
+        "type": "object"
+      },
+      "WarrantChargeDto": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chargeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "counts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ncicOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseLevel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "originalCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "statute": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "chargeId",
+          "chargeLabel",
+          "statute",
+          "offenseLevel",
+          "offenseText",
+          "counts",
+          "ncicOffenseCode",
+          "originalCaseNumber"
+        ],
+        "type": "object"
+      },
+      "WarrantChargeInput": {
+        "properties": {
+          "chargeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "counts": {
+            "default": 1,
+            "format": "int32",
+            "type": "integer"
+          },
+          "ncicOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "originalCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "chargeId",
+          "offenseText"
+        ],
+        "type": "object"
+      },
+      "WarrantCheckDto": {
+        "properties": {
+          "checkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "checkedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supersededAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "checkedByUserId",
+          "checkedAtUtc",
+          "note",
+          "supersededAtUtc"
+        ],
+        "type": "object"
+      },
+      "WarrantCheckRequest": {
+        "properties": {
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "WarrantConfirmationDto": {
+        "properties": {
+          "confirmedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WarrantConfirmationOutcome"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "with": {
+            "$ref": "#/components/schemas/WarrantConfirmedWith"
+          },
+          "withWhom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "confirmedAtUtc",
+          "with",
+          "withWhom",
+          "outcome",
+          "note",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "WarrantConfirmationOutcome": {
+        "enum": [
+          "Confirmed",
+          "NotConfirmed",
+          "NoAnswer"
+        ]
+      },
+      "WarrantConfirmationRequest": {
+        "properties": {
+          "confirmedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WarrantConfirmationOutcome"
+          },
+          "with": {
+            "$ref": "#/components/schemas/WarrantConfirmedWith"
+          },
+          "withWhom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "confirmedAt",
+          "with",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "WarrantConfirmedWith": {
+        "enum": [
+          "Court",
+          "Clerk",
+          "DispatchOrRecords",
+          "StateFile",
+          "Other"
+        ]
+      },
+      "WarrantDetailsRequest": {
+        "properties": {
+          "bondAmount": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "bondKind": {
+            "$ref": "#/components/schemas/WarrantBondKind"
+          },
+          "bondNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "bondTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cautionIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "cautionNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantChargeInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "courtCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "extradition": {
+            "$ref": "#/components/schemas/ExtraditionLimit"
+          },
+          "extraditionLimits": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "issuingCourtName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuingCourtOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuingState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "judgeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "level": {
+            "$ref": "#/components/schemas/WarrantLevel"
+          },
+          "notEnteredReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerAgencyName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerAgencyOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paperLocation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "stateFileOwner": {
+            "$ref": "#/components/schemas/WarrantStateFileOwner"
+          },
+          "subjectDateOfBirthOnWarrant": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectNameAsOnWarrant": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectNameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "typeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "warrantNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "typeId",
+          "warrantNumber",
+          "issuingCourtName",
+          "issuedOn",
+          "receivedOn",
+          "subjectNameId",
+          "subjectNameAsOnWarrant",
+          "level",
+          "charges",
+          "extradition"
+        ],
+        "type": "object"
+      },
+      "WarrantDto": {
+        "properties": {
+          "advisories": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantAdvisoryDto"
+            },
+            "type": "array"
+          },
+          "attention": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "bond": {
+            "$ref": "#/components/schemas/WarrantBondDto"
+          },
+          "cautionNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cautions": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantCautionDto"
+            },
+            "type": "array"
+          },
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantChargeDto"
+            },
+            "type": "array"
+          },
+          "courtCaseNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "extradition": {
+            "$ref": "#/components/schemas/ExtraditionLimit"
+          },
+          "extraditionCode": {
+            "type": "string"
+          },
+          "extraditionDescription": {
+            "type": "string"
+          },
+          "extraditionLimits": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "history": {
+            "$ref": "#/components/schemas/WarrantHistoryDto"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "isSealed": {
+            "type": "boolean"
+          },
+          "issuedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "issuingCourtName": {
+            "type": "string"
+          },
+          "issuingCourtOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuingState": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "judgeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "level": {
+            "$ref": "#/components/schemas/WarrantLevel"
+          },
+          "linkedCase": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantLinkedRecordDto"
+              }
+            ]
+          },
+          "linkedCitation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantLinkedRecordDto"
+              }
+            ]
+          },
+          "linkedIncident": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantLinkedRecordDto"
+              }
+            ]
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notEnteredReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerAgencyName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerAgencyOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "packCheckMissing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "paperLocation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pastStatedExpiry": {
+            "type": "boolean"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sealedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateFileOwner": {
+            "$ref": "#/components/schemas/WarrantStateFileOwner"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WarrantStatus"
+          },
+          "statusSentence": {
+            "type": "string"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/WarrantSubjectDto"
+          },
+          "typeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "typeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validationDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "warrantNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "status",
+          "statusSentence",
+          "typeId",
+          "typeLabel",
+          "warrantNumber",
+          "courtCaseNumber",
+          "issuingCourtName",
+          "issuingCourtOri",
+          "issuingState",
+          "judgeName",
+          "issuedOn",
+          "receivedOn",
+          "expiresOn",
+          "pastStatedExpiry",
+          "subject",
+          "level",
+          "charges",
+          "bond",
+          "cautions",
+          "cautionNote",
+          "extradition",
+          "extraditionCode",
+          "extraditionDescription",
+          "extraditionLimits",
+          "stateFileOwner",
+          "ownerAgencyName",
+          "ownerAgencyOri",
+          "notEnteredReason",
+          "paperLocation",
+          "notes",
+          "linkedIncident",
+          "linkedCitation",
+          "linkedCase",
+          "isSealed",
+          "sealedReason",
+          "packCheckMissing",
+          "advisories",
+          "isLocked",
+          "lockedByUserId",
+          "createdAtUtc",
+          "version",
+          "attention",
+          "validationDueOn",
+          "history"
+        ],
+        "type": "object"
+      },
+      "WarrantExtraditionOptionDto": {
+        "properties": {
+          "felonyCode": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "misdemeanorCode": {
+            "type": "string"
+          },
+          "needsLimits": {
+            "type": "boolean"
+          },
+          "value": {
+            "$ref": "#/components/schemas/ExtraditionLimit"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "felonyCode",
+          "misdemeanorCode",
+          "needsLimits"
+        ],
+        "type": "object"
+      },
+      "WarrantHistoryDto": {
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantAttemptDto"
+            },
+            "type": "array"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantCheckDto"
+            },
+            "type": "array"
+          },
+          "confirmations": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantConfirmationDto"
+            },
+            "type": "array"
+          },
+          "locates": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantLocateDto"
+            },
+            "type": "array"
+          },
+          "relinks": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantRelinkDto"
+            },
+            "type": "array"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantServiceDto"
+            },
+            "type": "array"
+          },
+          "stateFileEntries": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantStateFileEntryDto"
+            },
+            "type": "array"
+          },
+          "statusEntries": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantStatusEntryDto"
+            },
+            "type": "array"
+          },
+          "validations": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantValidationDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "confirmations",
+          "attempts",
+          "locates",
+          "services",
+          "statusEntries",
+          "checks",
+          "validations",
+          "stateFileEntries",
+          "relinks"
+        ],
+        "type": "object"
+      },
+      "WarrantLevel": {
+        "enum": [
+          "Felony",
+          "Misdemeanor"
+        ]
+      },
+      "WarrantLinkedRecordDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber"
+        ],
+        "type": "object"
+      },
+      "WarrantListItemDto": {
+        "properties": {
+          "attention": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cautions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isSealed": {
+            "type": "boolean"
+          },
+          "issuedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/WarrantLevel"
+          },
+          "pastStatedExpiry": {
+            "type": "boolean"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WarrantStatus"
+          },
+          "subjectDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjectNameAsOnWarrant": {
+            "type": "string"
+          },
+          "subjectNameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "typeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "typeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validationDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warrantNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "warrantNumber",
+          "typeId",
+          "typeLabel",
+          "status",
+          "subjectNameId",
+          "subjectDisplayName",
+          "subjectNameAsOnWarrant",
+          "cautions",
+          "level",
+          "issuedOn",
+          "receivedOn",
+          "pastStatedExpiry",
+          "isSealed",
+          "attention",
+          "validationDueOn"
+        ],
+        "type": "object"
+      },
+      "WarrantLocateDto": {
+        "properties": {
+          "heldSince": {
+            "format": "date",
+            "type": "string"
+          },
+          "holdingAgency": {
+            "type": "string"
+          },
+          "holdingReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "pickup": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "holdingAgency",
+          "heldSince",
+          "holdingReference",
+          "pickup",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "WarrantLocateRequest": {
+        "properties": {
+          "heldSince": {
+            "format": "date",
+            "type": "string"
+          },
+          "holdingAgency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "holdingReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pickup": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "holdingAgency",
+          "heldSince"
+        ],
+        "type": "object"
+      },
+      "WarrantOnNameDto": {
+        "properties": {
+          "bond": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantBondDto"
+              }
+            ]
+          },
+          "cautions": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantCautionDto"
+            },
+            "type": "array"
+          },
+          "extraditionDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "issuedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuingCourtName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "level": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantLevel"
+              }
+            ]
+          },
+          "offenses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "restricted": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WarrantStatus"
+          },
+          "statusSentence": {
+            "type": "string"
+          },
+          "typeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warrantNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "restricted",
+          "status",
+          "isActive",
+          "statusSentence",
+          "typeLabel",
+          "warrantNumber",
+          "issuingCourtName",
+          "issuedOn",
+          "cautions",
+          "offenses",
+          "bond",
+          "extraditionDescription",
+          "level"
+        ],
+        "type": "object"
+      },
+      "WarrantOptionDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "value",
+          "label"
+        ],
+        "type": "object"
+      },
+      "WarrantOptionsDto": {
+        "properties": {
+          "attemptResults": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantOptionDto"
+            },
+            "type": "array"
+          },
+          "bondTypes": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantOptionDto"
+            },
+            "type": "array"
+          },
+          "cautions": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantOptionDto"
+            },
+            "type": "array"
+          },
+          "extradition": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantExtraditionOptionDto"
+            },
+            "type": "array"
+          },
+          "firstValidationDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sealedWarrantNotice": {
+            "type": "string"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantOptionDto"
+            },
+            "type": "array"
+          },
+          "validationMonths": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "types",
+          "cautions",
+          "bondTypes",
+          "attemptResults",
+          "extradition",
+          "firstValidationDays",
+          "validationMonths",
+          "sealedWarrantNotice"
+        ],
+        "type": "object"
+      },
+      "WarrantRelinkDto": {
+        "properties": {
+          "fromNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "toNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "fromNameId",
+          "toNameId",
+          "reason",
+          "recordedByUserId",
+          "recordedAtUtc"
+        ],
+        "type": "object"
+      },
+      "WarrantSearchRequest": {
+        "properties": {
+          "checkPending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "issuedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "needsAttention": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pastStatedExpiry": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "receivedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "search": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateClearPending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "stateFileOwner": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantStateFileOwner"
+              }
+            ]
+          },
+          "status": {
+            "items": {
+              "$ref": "#/components/schemas/WarrantStatus"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "subjectNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validationDueWithinDays": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "WarrantServiceDto": {
+        "properties": {
+          "arrest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantLinkedRecordDto"
+              }
+            ]
+          },
+          "byText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confirmationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "method": {
+            "$ref": "#/components/schemas/WarrantServiceMethod"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "place": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "servedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "servedAtUtc",
+          "arrest",
+          "byUserId",
+          "byText",
+          "place",
+          "confirmationId",
+          "note",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "WarrantServiceMethod": {
+        "enum": [
+          "Arrested",
+          "ServedInCustody",
+          "Surrendered",
+          "Other"
+        ]
+      },
+      "WarrantServiceRequest": {
+        "properties": {
+          "arrestId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confirmationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "method": {
+            "$ref": "#/components/schemas/WarrantServiceMethod"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "place": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "servedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "servedAt"
+        ],
+        "type": "object"
+      },
+      "WarrantSource": {
+        "enum": [
+          "Court",
+          "Clerk",
+          "Prosecutor",
+          "Magistrate",
+          "OtherAgency",
+          "State",
+          "Other"
+        ]
+      },
+      "WarrantStateFileEntryDto": {
+        "properties": {
+          "byText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WarrantStateFileEntryKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "on": {
+            "format": "date",
+            "type": "string"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "on",
+          "byUserId",
+          "byText",
+          "number",
+          "note",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "WarrantStateFileEntryKind": {
+        "enum": [
+          "Entered",
+          "Modified",
+          "Located",
+          "Cleared",
+          "Cancelled",
+          "Purged"
+        ]
+      },
+      "WarrantStateFileEntryRequest": {
+        "properties": {
+          "byText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WarrantStateFileEntryKind"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "on": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "on"
+        ],
+        "type": "object"
+      },
+      "WarrantStateFileOwner": {
+        "enum": [
+          "ThisAgency",
+          "OtherAgency",
+          "NotEntered",
+          null
+        ]
+      },
+      "WarrantStatus": {
+        "enum": [
+          "Active",
+          "Served",
+          "Recalled",
+          "Quashed",
+          "Expired",
+          "ReturnedUnserved",
+          "Superseded",
+          "Cancelled"
+        ]
+      },
+      "WarrantStatusEntryDto": {
+        "properties": {
+          "cancelReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantCancelReason"
+              }
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isLateRecall": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WarrantStatusKind"
+          },
+          "learnedFrom": {
+            "$ref": "#/components/schemas/WarrantSource"
+          },
+          "learnedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "supersededBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantLinkedRecordDto"
+              }
+            ]
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "effectiveOn",
+          "learnedOn",
+          "learnedFrom",
+          "cancelReason",
+          "supersededBy",
+          "note",
+          "isLateRecall",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "WarrantStatusKind": {
+        "enum": [
+          "Recalled",
+          "Quashed",
+          "Expired",
+          "ReturnedUnserved",
+          "Superseded",
+          "Cancelled"
+        ]
+      },
+      "WarrantStatusRequest": {
+        "properties": {
+          "cancelReason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantCancelReason"
+              }
+            ]
+          },
+          "effectiveOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WarrantStatusKind"
+          },
+          "learnedFrom": {
+            "$ref": "#/components/schemas/WarrantSource"
+          },
+          "learnedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "supersededByWarrantId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "effectiveOn",
+          "learnedOn",
+          "learnedFrom"
+        ],
+        "type": "object"
+      },
+      "WarrantStatusResult": {
+        "properties": {
+          "entryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reminder": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateFileClearPending": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entryId",
+          "stateFileClearPending",
+          "reminder"
+        ],
+        "type": "object"
+      },
+      "WarrantSubjectDto": {
+        "properties": {
+          "dateOfBirth": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dateOfBirthOnWarrant": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deceased": {
+            "type": "boolean"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameAsOnWarrant": {
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "nameRecordNumber",
+          "displayName",
+          "dateOfBirth",
+          "nameAsOnWarrant",
+          "dateOfBirthOnWarrant",
+          "deceased"
+        ],
+        "type": "object"
+      },
+      "WarrantValidationContact": {
+        "enum": [
+          "Court",
+          "Clerk",
+          "Prosecutor",
+          "Other"
+        ]
+      },
+      "WarrantValidationDto": {
+        "properties": {
+          "contact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contactKind": {
+            "$ref": "#/components/schemas/WarrantValidationContact"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WarrantValidationOutcome"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "validatedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "withdrawal": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WarrantWithdrawalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "validatedOn",
+          "contactKind",
+          "contact",
+          "outcome",
+          "note",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "withdrawal"
+        ],
+        "type": "object"
+      },
+      "WarrantValidationOutcome": {
+        "enum": [
+          "StillValid",
+          "NoLongerValid"
+        ]
+      },
+      "WarrantValidationRequest": {
+        "properties": {
+          "contact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contactKind": {
+            "$ref": "#/components/schemas/WarrantValidationContact"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WarrantValidationOutcome"
+          },
+          "validatedOn": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "validatedOn",
+          "contactKind",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "WarrantWithdrawalDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "byUserId",
+          "atUtc",
+          "reason"
+        ],
+        "type": "object"
       }
     }
   },
@@ -22010,6 +24486,41 @@
         "summary": "Restore a deleted arrest",
         "tags": [
           "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/warrants": {
+      "get": {
+        "description": "Needs warrant.read and arrest.read. A sealed warrant you may not read is left out.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WarrantListItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The warrants this arrest served",
+        "tags": [
+          "Warrants"
         ]
       }
     },
@@ -30970,6 +33481,41 @@
         ]
       }
     },
+    "/api/v1/names/{id}/warrants": {
+      "get": {
+        "description": "Needs warrant.read and name.read. Follows the person's merges. A restricted item (restricted: true, the agency's RestrictedNotice setting for a sealed warrant you may not read) carries no id, number, type, court, charge or date.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WarrantOnNameDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's warrants on the person, for their name record: restricted notices first, then active ones, cautions first on each",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
     "/api/v1/narratives/{id}": {
       "delete": {
         "parameters": [
@@ -33676,6 +36222,1327 @@
           "Users"
         ]
       }
+    },
+    "/api/v1/warrants": {
+      "get": {
+        "description": "Every filter is optional. status may be given more than once (any of them). validationDueWithinDays is the validation worklist: active warrants this agency enters whose validation falls due within that many days of today in the agency's calendar (0: overdue or due today). needsAttention lists what a person must act on (found no longer valid, not confirmed, a late recall, located, a deceased subject, the state file clear pending). sort is received (the default), issued or num; newest first unless descending=false. A number search (warrant, court case or record number) is POST /warrants/search, so the number never travels in a URL. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/WarrantStatus"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "TypeId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "StateFileOwner",
+            "schema": {
+              "$ref": "#/components/schemas/WarrantStateFileOwner"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PastStatedExpiry",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ValidationDueWithinDays",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "CheckPending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "StateClearPending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "NeedsAttention",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "SubjectNameId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReceivedFrom",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReceivedTo",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "IssuedFrom",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "IssuedTo",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWarrantListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's warrants, filtered and sorted",
+        "tags": [
+          "Warrants"
+        ]
+      },
+      "post": {
+        "description": "Needs warrant.write and name.read. details.typeId is an item of the agency's WarrantType picklist offered for its state; details.subjectNameId a person in the jurisdiction's name index; cautionIds items of WarrantCaution; charges chosen from the charge list (chargeId) or written out (offenseText), one of them each. level and extradition are required. Advisories (a possible duplicate, a deceased subject) are things to check, never a refusal. A role that may enter warrants but not read them gets { recordNumber } only, with no id or advisories.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWarrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateWarrantResult"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Enter a warrant (201 with its id, record number and advisories)",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/active-for-names": {
+      "post": {
+        "description": "Needs warrant.read and name.read. Body: { nameIds }. Names with none are left out. Follows merges. Under the agency's RestrictedNotice setting a sealed active warrant you may not read makes the name restricted, with no count of it. A POST so the ids stay out of URLs; nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveWarrantsForNamesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ActiveWarrantMarkerDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Which of up to 100 names have an active warrant in the agency's file: the marker in a name list",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/by-number/{recordNumber}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One warrant, by its record number",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/options": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantOptionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What a warrant form offers the agency: its warrant types (for its state), cautions, bond types and attempt results, the extradition choices and the validation settings",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/search": {
+      "post": {
+        "description": "The same filters, limits and answer as GET /warrants, and search, which the GET never takes: the record number, the warrant number or the court's case number, ignoring case. A POST so that a court document's number never travels in a URL, which proxy logs and browser history keep. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WarrantSearchRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWarrantListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The warrant list, with its filters in the body: what to send to search by a warrant, court case or record number",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}": {
+      "delete": {
+        "description": "Needs warrant.delete. Only while nothing has been recorded on it; after that, close it as cancelled (POST .../status). Refused while another user is editing it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete a warrant entered in error, with the reason (it can be restored)",
+        "tags": [
+          "Warrants"
+        ]
+      },
+      "get": {
+        "description": "statusSentence says first what the reader must know, ending \"confirm before acting\"; attention lists the codes behind it. The subject's name record is withheld (displayName null) without name.read, and linkedIncident, linkedCitation and linkedCase are null when none is recorded or your roles may not read that kind of record. A sealed warrant is a 404 without warrant.confidential.",
+        "operationId": "api.v1.warrants.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One warrant, with its history",
+        "tags": [
+          "Warrants"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field in details; a field left out is cleared. Once the warrant is closed only its notes and the paper's location change. A change to what an NCIC entry carries clears the second-party check. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency). The warrant is looked up as a reader does, so a role without warrant.read finds none (404).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWarrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct the warrant's facts (requires the lock while someone else may hold it); 200 with the warrant and its advisories",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/attempts": {
+      "post": {
+        "description": "Needs warrant.serve. resultId is an item of the agency's WarrantAttemptResult picklist; byUserId a user of the agency or byText a name written out, one of them; locationId a location in the index, or addressTried as written.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarrantAttemptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record an attempt to serve the warrant; 201 with the entry's id",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/attempts/{entryId}/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a service attempt recorded in error, with the reason",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/checks": {
+      "post": {
+        "description": "Needs warrant.validate. Refused to whoever last changed the warrant's facts, to whoever made or recorded the state file entry that stands, and, while none stands, to whoever entered the warrant (warrant.check.self). A check is never withdrawn: a later change of the facts or a new state file entry supersedes it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WarrantCheckRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record the second-party check of the entry against the warrant; 201 with the entry's id",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/confirmations": {
+      "post": {
+        "description": "Needs warrant.serve or warrant.recall. confirmedAt is an instant: send it with its offset or Z (a time with neither is read in the server's zone). A 400 names the field as Input.<field>.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarrantConfirmationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record a confirmation of the warrant before acting on it; 201 with the entry's id",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/confirmations/{entryId}/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a confirmation recorded in error, with the reason (it stays on the warrant, marked)",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/links": {
+      "put": {
+        "description": "Replaces the links: all three are required in the body (null for none), so a misspelt one is a 400 rather than a link cleared. A link you cannot see (a kind of record your roles may not read, or a record restricted from you or deleted, which the warrant shows as null) is kept as it is. Each record named anew must be one of the agency's you may read; one that is not there is a 422.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkWarrantRecordsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Set the incident, citation and case the warrant came from (requires the lock while someone else may hold it)",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/locate": {
+      "post": {
+        "description": "Needs warrant.serve. The warrant stays active, \"held for pickup\", until it is served (ServedInCustody at pickup) or closed. One locate stands at a time.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarrantLocateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record that another agency holds the person on this warrant; 201 with the entry's id",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/locate/{entryId}/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a locate recorded in error, with the reason",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/lock": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Release the edit lock you hold",
+        "tags": [
+          "Warrants"
+        ]
+      },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The warrant's edit lock as it stands, without taking it",
+        "tags": [
+          "Warrants"
+        ]
+      },
+      "post": {
+        "description": "Needs warrant.write. Only the facts are edited under the lock: what happens to the warrant (its history) is recorded without it, while someone edits.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Acquire the warrant's edit lock",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/lock/renew": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles and you may correct warrants. expectedHolderUserId is the holder you were shown; someone else holding it by now is a 409. On a sealed warrant the reason is not kept: the trail and the former holder's notice say only that it was withheld.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeOverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the warrant, with the reason",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/restore": {
+      "post": {
+        "description": "Needs warrant.delete. Refused while the subject's name record is deleted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Restore a deleted warrant; 200 with the warrant",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/seal": {
+      "post": {
+        "description": "Needs warrant.confidential and warrant.write. A sealed warrant's facts are seen only by holders of warrant.confidential; what others learn is the agency's SealedWarrantNotice setting.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Seal the warrant, with the reason (requires the lock while someone else may hold it)",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/service": {
+      "post": {
+        "description": "Needs warrant.serve. method Arrested names arrestId: a finalized arrest of the agency, of the warrant's subject, that you may read (one that is not there or not readable is a 422; another person's is refused). servedAt is an instant: send it with its offset or Z; byUserId a user of the agency or byText a name, one of them; confirmationId the confirmation relied on. Refused once the warrant is closed.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarrantServiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record that the warrant was served; 201 with the entry's id. The warrant is then Served",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/service/{entryId}/withdraw": {
+      "post": {
+        "description": "Needs warrant.write. Refused while the subject's name record is deleted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a service recorded in error, with the reason; the warrant is active again",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/state-file": {
+      "post": {
+        "description": "Needs warrant.write. Sends nothing: it records what was done. number is the record number the state file returned (letters and digits).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarrantStateFileEntryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record what a terminal operator did in the state file (entered, modified, located, cleared, cancelled, purged); 201 with the entry's id",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/state-file/{entryId}/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a state file entry recorded in error, with the reason",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/status": {
+      "post": {
+        "description": "A recall or quash needs warrant.recall or warrant.write; every other kind warrant.write. cancelReason only with Cancelled, supersededByWarrantId only with Superseded (a later warrant of the agency you can see: one that is not is a 422). A recall effective on or before a service may be recorded on a served warrant as a late recall. The answer's reminder asks for the clear or cancel in the state file while the warrant is recorded as entered there.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarrantStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantStatusResult"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record how the warrant was closed (recalled, quashed, expired, returned unserved, superseded, cancelled); 201 with what is left to do",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/status/{entryId}/withdraw": {
+      "post": {
+        "description": "Needs warrant.write. Refused while the subject's name record is deleted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a closing entry recorded in error, with the reason; the warrant is active again",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/unseal": {
+      "post": {
+        "description": "Needs warrant.confidential and warrant.write. Service never unseals a warrant by itself.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Unseal the warrant (requires the lock while someone else may hold it)",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/validations": {
+      "post": {
+        "description": "Needs warrant.validate. NoLongerValid leaves the warrant active, reading \"do not act on it\", until a closing entry is recorded.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarrantValidationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record a validation with the court, clerk or prosecutor; 201 with the entry's id",
+        "tags": [
+          "Warrants"
+        ]
+      }
+    },
+    "/api/v1/warrants/{id}/validations/{entryId}/withdraw": {
+      "post": {
+        "description": "Needs warrant.write and warrant.validate.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a validation recorded in error, with the reason",
+        "tags": [
+          "Warrants"
+        ]
+      }
     }
   },
   "tags": [
@@ -33720,6 +37587,9 @@
     },
     {
       "name": "Protection orders"
+    },
+    {
+      "name": "Warrants"
     },
     {
       "name": "Lookups"

@@ -239,9 +239,11 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   "Name No. {recordNumber} created". 200 with `linkedToExisting` opens the existing record with
   the notice the Blazor page gives ("This person was already in the index…", and whether
   details were proposed, listing `detailsProposed`).
-- **Licence scan** (the keyboard-wedge AAMVA panel) needs slice E's
-  `POST /names/licence-scan`: until then a "Scan a licence in the classic view" link
-  (gap 6).
+- **Licence scan** (the keyboard-wedge AAMVA panel, roadmap 2.1): `LicenceScanPanel` posts the scanner's text to
+  `POST /names/licence-scan`, clears the box at once and fills the form from the answer (a field the card left empty
+  keeps what was typed). The server's reason shows when a card cannot be read. The card's address is added after the
+  create with `POST /names/{id}/licence-address` when its box is ticked, never for a name automatic linking used; a
+  refusal keeps the new name and says so.
 
 ## Decisions taken
 

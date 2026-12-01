@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { ExternalLink, Save } from 'lucide-react';
+import { Save } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -16,7 +16,9 @@ import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { createName, nameKeys } from './api';
+import { addLicenceAddress, createName, nameKeys, type LicenceScan } from './api';
+import { LicenceScanPanel } from './LicenceScanPanel';
+import { scanToValues } from './licenceScan';
 import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from '../../components/DuplicateReview';
 import { LiveMatches, matchRequest } from './LiveMatches';
 import { NameFields } from './nameCards';
@@ -42,9 +44,6 @@ export interface NewNameSeed {
   race?: string | undefined;
   dob?: string | undefined;
 }
-
-/** The classic create page, which still has the driver's license scan (spec, gap 6). */
-const classicCreate = '/names/create';
 
 export function NameCreateScreen({ seed }: { seed: NewNameSeed }) {
   const user = useCurrentUser();
@@ -91,6 +90,13 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
   // checks again on the next create).
   const [reviewedFor, setReviewedFor] = useState<string>();
   const [confirmBusiness, setConfirmBusiness] = useState(false);
+  // A scan read on this screen (its result only, never the barcode), for the card's address (roadmap 2.1).
+  const [scan, setScan] = useState<LicenceScan>();
+  const [addAddress, setAddAddress] = useState(true);
+  const [scanPending, setScanPending] = useState(false);
+  const [scanKey, setScanKey] = useState(0);
+  const [addressNotAdded, setAddressNotAdded] = useState(false);
+  const [addressFailed, setAddressFailed] = useState<{ nameId: string; recordNumber: number; problem: unknown }>();
   const [created, setCreated] = useState<{ recordNumber: number; linked: boolean }>();
   // Set once the name exists, so leaving for it is not blocked as "unsaved".
   const done = useRef(false);
@@ -113,6 +119,8 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
     setSaveError(undefined);
     setUnplaced([]);
     setCreated(undefined);
+    setAddressFailed(undefined);
+    setAddressNotAdded(false);
     try {
       const result = await createName(toCreateRequest(v, review));
       setDuplicate(undefined);
@@ -120,8 +128,22 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
       if (!result.name) {
         // A role that may create names but not read them: there is nothing to open.
         reset(emptyValues());
+        setScan(undefined);
+        setScanKey((k) => k + 1);
+        if (addAddress && scan?.address) setAddressNotAdded(true);
         setCreated({ recordNumber: result.recordNumber, linked: result.linkedToExisting });
         return;
+      }
+      // The card's address, if the user kept it. Only for a new record: an existing person that automatic linking
+      // used is not changed from a scan. A refusal (permissions come from the server) keeps the new name.
+      if (!result.linkedToExisting && isPersonValues(v) && addAddress && scan?.address) {
+        try {
+          await addLicenceAddress(result.name.id, scan.address, scan.issueDate);
+        } catch (e) {
+          done.current = true;
+          setAddressFailed({ nameId: result.name.id, recordNumber: result.recordNumber, problem: e });
+          return;
+        }
       }
       done.current = true;
       const notice: NameNotice = result.linkedToExisting
@@ -145,13 +167,13 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
     }
   };
   const submit = handleSubmit(
-    (v) => send(v),
+    (v) => (scanPending ? Promise.resolve() : send(v)),
     () => setFailedSubmits((n) => n + 1),
   );
 
   const backToSearch = () => void navigate({ to: '/names', search: {} });
   const bindings = useShortcuts({
-    save: !formState.isSubmitting ? () => void submit() : undefined,
+    save: !formState.isSubmitting && !addressFailed && !scanPending ? () => void submit() : undefined,
     release: backToSearch,
   });
 
@@ -179,15 +201,14 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
         eyebrow="Master name index"
         title="New name"
         meta="Check the possible matches before you create: the person may already be in the index."
-        actions={
-          <a className={styles.secondaryLink} href={classicCreate}>
-            <ExternalLink aria-hidden="true" />
-            Scan a driver’s license in the classic view
-          </a>
-        }
       />
 
       <div ref={createdRef} tabIndex={-1}>
+        {addressNotAdded && created !== undefined && (
+          <StatusMessage kind="info">
+            The address from the card was not added: add it from the name’s own page.
+          </StatusMessage>
+        )}
         {created !== undefined && (
           <StatusMessage kind="success" dismissible onDismiss={() => setCreated(undefined)}>
             {created.linked
@@ -196,6 +217,21 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
           </StatusMessage>
         )}
       </div>
+      {addressFailed && (
+        <>
+          <StatusMessage
+            kind="warning"
+            actions={
+              <Button variant="secondary" onPress={() => open(addressFailed.nameId)}>
+                Open the name
+              </Button>
+            }
+          >
+            {`Name No. ${addressFailed.recordNumber} was created, but the address from the card could not be added.`}
+          </StatusMessage>
+          <ProblemMessage error={addressFailed.problem} action="Could not add the address from the card" />
+        </>
+      )}
       {saveError !== undefined && (
         <ProblemMessage
           error={saveError}
@@ -225,6 +261,20 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
         />
       )}
 
+      <LicenceScanPanel
+        key={scanKey}
+        onScanned={(r) => {
+          setScan(r);
+          setDuplicate(undefined);
+          for (const [k, val] of Object.entries(scanToValues(r)))
+            form.setValue(k as keyof NameFormValues, val as never, { shouldDirty: true, shouldValidate: true });
+        }}
+        onForgotten={() => setScan(undefined)}
+        onPending={setScanPending}
+        locked={formState.isSubmitting}
+        addAddress={addAddress}
+        onAddAddress={setAddAddress}
+      />
       <div className={styles.layout}>
         <Form id={formId} label="New name" onSubmit={(e) => void submit(e)} className={styles.column}>
           <NameFields
@@ -241,7 +291,11 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
             }}
           />
           <div className={styles.formActions}>
-            <Button variant="primary" type="submit" isDisabled={formState.isSubmitting}>
+            <Button
+              variant="primary"
+              type="submit"
+              isDisabled={formState.isSubmitting || addressFailed !== undefined || scanPending}
+            >
               <Save aria-hidden="true" />
               {formState.isSubmitting ? 'Creating…' : 'Create name'}
               {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
@@ -285,6 +339,8 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
     </>
   );
 }
+
+const isPersonValues = (v: NameFormValues) => v.nameType !== 'Business';
 
 function hasPersonDetails(v: NameFormValues) {
   return Boolean(

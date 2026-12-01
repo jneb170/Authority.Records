@@ -411,3 +411,19 @@
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
+
+.scanTable {
+  width: 100%;
+  border-collapse: collapse;
+  margin-block: var(--space-3);
+  text-align: start;
+}
+
+.scanTable th,
+.scanTable td {
+  padding: var(--space-1) var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+  vertical-align: top;
+  font-weight: inherit;
+  text-align: start;
+}
