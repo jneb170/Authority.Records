@@ -167,16 +167,8 @@ export const picklistLabelsQuery = (ids: readonly (string | null | undefined)[])
   });
 };
 
-/**
- * The jurisdiction's Google Maps browser key (null when it has none) and the agency's map start point
- * (GET /api/v1/locations/map-settings, location.read). Served only to location readers, unlike /agency/settings.
- */
-export const mapSettingsQuery = queryOptions({
-  // Not under locationKeys.all: saving or locking a location must not refetch the map settings.
-  queryKey: ['map-settings'] as const,
-  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/locations/map-settings', { signal })),
-  staleTime: 10 * 60_000,
-});
+/** The map settings, shared with the other screens that show a map (maps/mapSettings.ts). */
+export { mapSettingsQuery } from '../../maps/mapSettings';
 
 /** The list as filtered and sorted, every page of it, as CSV (POST /locations/export); the filters go in the body. */
 export const exportLocationList = (params: LocationListParams) => () =>

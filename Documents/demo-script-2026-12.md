@@ -1,17 +1,17 @@
 # Demo script for the showing
 
-About 15 minutes (the optional parts add a few), as a demo visitor, in the React app at desktop width. Brief DS of
+About 15 minutes (the optional parts, marked, add a few), as a demo visitor, in the React app at desktop width. Brief DS of
 `Documents/demo-prep-2026-12.md`.
 
 **Basis.** Everything here was walked on a fresh local demo (`scripts/run-local-demo.sh --fresh`) built
-from `master` at `0e2a09cca667842fe480f3ef1091594e2ba19f7a` (PR #469, warrants where an officer meets the person), at
-desktop width as a demo visitor. It holds the warrants screens switched on for the demo (#449, #462), the warrant
+from `master` at `99f54f3c8a60476437c900546b341c774d9e557d` (PR #472, the reports catalog and analytics page), at
+desktop width as a demo visitor. It holds the reports catalog, the standard reports and the analytics page, switched on for the demo (#472), the warrants screens switched on for the demo (#449, #462), the warrant
 marker, section and arrest-form warning (#469), the case card on the incident page
 (#459), the command palette (#457), the licence scan on the new-name screen (#458) and "My recent work" keeping what
-you changed (#446). Reports are still switched off on the demo. The live site gets what is on `master` with the
+you changed (#446). The live site gets what is on `master` with the
 Nightly run at 09:07 UTC, which then resets the demo data, so the record numbers below are the seeded ones. Nothing
 was run on the live site (cloud sessions cannot reach it): run through the checklist the day before. Later PRs are
-not covered. The warrant lines on the classic name, arrest and citation pages (#469) were not walked.
+not covered, nor the custom report builder (back end in #471, no screens). The warrant lines on the classic name, arrest and citation pages (#469) were not walked.
 
 `#10000` is a record number; `26-004512` is an incident number. The visitor is a Supervisor at a
 fictional agency, "Demo Police Department".
@@ -30,9 +30,10 @@ Q&A cheat sheet (six likely questions):
    silhouettes marked "DEMO - NOT A PHOTO".
 2. **"Does it do NIBRS?"** It shows the offense, victim, offender and arrestee segments, checks them, and
    keeps a queue of accepted reports that changed or must be deleted. The submission file to the state (roadmap 1.15) is not built. The ORI, `TXDEMO000`, is fictional.
-3. **"Can we build our own reports?"** Standard reports and a custom report builder are planned
-   (`Documents/specs/1.21-reports.md`); the builder is not built, and of the standard reports only the classic home
-   page's counts and map exist. Today: the prints and CSV exports below.
+3. **"Can we build our own reports?"** Not yet, and say so. The agency gets six standard reports (step 5), each
+   with filters, a drill-down to the records counted, a PDF and a CSV, plus an analytics page. A custom report
+   builder is planned (`Documents/specs/1.21-reports.md`): its back end exists (#471), but it has no screens yet, so a
+   visitor cannot build a report today.
 4. **"Who can see what?"** By permission, checked on the server on every request, and views are audited.
    Juvenile records are withheld by rule; the other restriction kinds (sensitive, internal) are on the roadmap, not built. You are signed in as a Supervisor.
 5. **"What about warrants and the old screens?"** Warrants are in this build (step 8): the agency's own file of
@@ -68,7 +69,7 @@ Q&A cheat sheet (six likely questions):
 5. Optional, if time allows: open **26-004571** (`10006`, approved) and press **Modify**. Changing an approved report
    asks for a reason. Press Cancel.
 
-### 3. Names (3.5 min)
+### 3. Names (3 min)
 1. Names → **Carter, Marcus James** (`10000`). Show the **Photos** card: two pictures, the primary one large,
    each marked "DEMO - NOT A PHOTO". Show the **Protection orders** card: order #50003, terminated, with the line
    to confirm in TCIC or NCIC before acting.
@@ -88,36 +89,62 @@ Q&A cheat sheet (six likely questions):
    active warrant on file for the arrestee." It says each warrant can be served with the arrest from the arrest's
    page after the arrest is created. Do not create the arrest; leave with Cancel or the sidebar.
    *Why:* the warning arrives before the arrest is written, not after.
-5. Optional, if time allows: the restricted notice. As a Supervisor, Kim (`10011`) shows only **RESTRICTED WARRANT
+5. Optional, +1 min: the restricted notice. As a Supervisor, Kim (`10011`) shows only **RESTRICTED WARRANT
    ON FILE**, "do not release; contact the warrants unit", with no warrant details. The same notice shows under
    the arrestee in a new arrest for Kim. It shows the person is flagged without saying why.
 
-### 4. A citation (2.5 min)
+### 4. A citation (2 min)
 1. Citations → **New citation**. Type "Doyle" in Defendant, choose **Doyle, Kevin Patrick**, and press
    **Create the citation**.
 2. The citation (`10006` on a fresh demo) is **pending**, with a checklist of what it needs before it can
    be issued. *Why:* an incomplete citation cannot be issued.
-3. Open citation `10000` (CT-2026-000001, issued, Brooks, Hannah Lee). Press **Correct issued citation…**, read the
+3. Optional, +1 min: open citation `10000` (CT-2026-000001, issued, Brooks, Hannah Lee). Press **Correct issued citation…**, read the
    warning that the defendant's copy does not change, then **Continue**. **Reason for the correction** is
    required. Press **Release** when done.
    *Why:* a correction to an issued document is kept with its reason in the audit trail.
 4. Return to Home: **My recent work** lists the citation you created, under **My drafts**; records you change
    (for example, a name you edit and save) appear under **Recently created or changed**, marked "Changed".
 
-### 5. Reports and exports (1.5 min)
-1. Arrests → **Carter, Marcus James** (`10000`) → **Print report** (an arrest report PDF).
-2. Incidents, Arrests, Citations, Names and Locations each have **Export to CSV**. Press it on Incidents: a
-   CSV downloads (with a byte-order mark, so Excel opens it).
-   *Why:* the agency's data leaves in a form it can use.
+### 5. Reports (3 min)
+1. **Reports** in the sidebar (under REPORTS). The catalog says "Counts include only the records you may open" and
+   lists an Analytics link and six standard reports: Daily activity, Offenses by period and area, Arrests by
+   charge, Citations by officer, Case workload and aging, Clearance rates. Each is a question ("What are we
+   arresting for?").
+2. Open **Offenses by period and area**. Set **Period** to **Last 28 days**, **Rows** to **Offense**, and press
+   **Run report** (the filters also include comparison, columns, count, owning unit, areas and codes). On a fresh
+   demo it reads "Nov 4, 2026 to Dec 1, 2026 · Offense by period", **5 records counted**: six offense rows, one
+   each of 120 Robbery, 13B Simple Assault, 220 Burglary, 23C Shoplifting, 35A and 35B (the drug incident
+   `26-004102` has two). "How this is counted" is at the bottom, and the page says "Provisional: recent reports
+   are still being written, reviewed and classified." Read it out.
+   *Why:* every figure says how it is counted and what it leaves out.
+3. Drill down: press the **6** in the Total column ("list the records counted"). The rows page names each record
+   ("Incident 26-004512, Nov 25, 2026, 220 Burglary/Breaking & Entering"); a row opens the incident. Use Back.
+   *Why:* a number can be checked against the records behind it.
+4. On the report, press **Print** (a one-page PDF with the filters, "Records counted 5", the notes and the footer
+   "Internal copy. Not a public release... Output P-2026-000002") or **Export to CSV** (columns Offense, Period,
+   Measure, Unit, Value, Same period last year, Change from last year). Each print or export takes the next output
+   number.
+   *Why:* the same figures leave in a form the agency can file.
+5. Optional, +30 seconds: **Daily activity** → **Run report**. For yesterday (Nov 30 on the walk) it lists one
+   incident approved (26-004571), no arrests, one citation issued (CT-2026-000003), one case opened, and "Waiting
+   now: 1 draft report not yet submitted, 2 reports waiting for first review".
+6. **Analytics** (catalog link or sidebar), 30 seconds: tiles for the last 7 days, each with prior period, last
+   year, "How this is counted" and "See the report": 6 incidents entered, 1 violent crime offense, 2 property, 1
+   other, 3 arrests, 3 citations, 7 open cases, 1 with no recent activity. The **Activity map** lists 12 records with
+   coordinates; on the local demo it says "This jurisdiction has no map key, so the records are listed without a
+   map". I did not see the live site: look before the showing, and if it is a list, say the map needs a key.
+   *Why:* the same counts as the reports, at a glance.
+7. Only if asked: **Export to CSV** on Incidents, Arrests, Citations, Names and Locations, and **Print report** on
+   an arrest (Arrests → Carter, Marcus James, `10000`). I walked the incident CSV before this change, not again.
 
-### 6. NIBRS (1.5 min)
+### 6. NIBRS (1 min)
 1. **NIBRS work queue** in the sidebar: three rows. Incidents `10005` and `10000` are "changed since
    acceptance" (Resubmit); `10002` is "deletion needed".
 2. Click a row. It opens the incident's classic page at its **NIBRS reporting** section: the segments and
    the check, and **ORI (DE 1): TXDEMO000**. This is a classic page: say so, and use Back.
    *Why:* the agency learns which accepted reports are out of step with the state.
 
-### 7. Cases (1.5 min)
+### 7. Cases (1 min)
 1. Incidents → **26-004512** (`10000`) again and scroll to the **Case** card at the bottom: "Pending: prosecution",
    investigator Dana Whitfield · Property Crimes, "Task due ... · 2 open tasks", "3 of 10 solvability factors
    present". Press **Open case file**.
@@ -128,7 +155,7 @@ Q&A cheat sheet (six likely questions):
    decision", one log entry not yet disclosed to the prosecutor).
    *Why:* follow-up is managed on the case, not buried in the report.
 
-### 8. Warrants (1.5 min)
+### 8. Warrants (1 min)
 1. **Warrants** in the sidebar. The list shows the five active warrants (the Status filter, then **Search**,
    adds the others): `60000` W-25-03318 (Doyle, Kevin Patrick; badges ARMED AND DANGEROUS and VIOLENT TENDENCIES),
    `60001` CPF-26-01142 (Simmons, a capias pro fine), `60005` MTR-25-00222 (Morales, VALIDATION OVERDUE),
@@ -200,7 +227,14 @@ Q&A cheat sheet (six likely questions):
 - **Shared data on the live site.** Every visitor sees the same seeded reports. Steps 2.3 and 2.4 change `10007`
   and `10013` until the next reset, so do them only after the morning's reset. If they are already submitted or
   approved, use `10012` (26-004590, waiting for review) for the approve step and skip the submit.
-- **Reports and analytics**: switched off on the demo until their screens exist; no builder and no agency-wide
-  counts yet. Say they are planned.
+- **Reports and analytics**: the standard reports and analytics are on; steer away from the custom builder (no
+  screens: say it is planned). The demo data is small: 5 records in the last 28 days, 6 offenses year to date, and
+  "Last year: 0" everywhere, so don't dwell on year-on-year (a percent change shows only against an earlier figure of
+  10 or more). I walked only Offenses by period and area, Daily activity and Analytics; rehearse the other reports
+  before running them live.
+- **"The figures are being refreshed".** Report figures are rebuilt after a start. On the local walk I never saw it:
+  the first run, about 8 seconds after the app reported ready (67 s after the start), already showed figures and
+  "5 records counted". How long it lasts on the live site after the nightly reset, I did not see: run a report after
+  the reset the day before.
 - **Approving a report opens its case**, so **To screen** on the home page goes up by one for each report approved
   (3 to 5 after two approvals on the local walk).

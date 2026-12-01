@@ -107,7 +107,7 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
         await using (var db = Database.CreateAppContext())
         {
             var handlers = new GetWarrantsForNameHandlers(db, Tenant(), new Holding(Permissions.NameRead));
-            var section = await handlers.Handle(new GetWarrantsForNameQuery(w.Subject), CancellationToken.None);
+            var section = (await handlers.Handle(new GetWarrantsForNameQuery(w.Subject), CancellationToken.None))!;
             Assert.Equal(new HashSet<Guid?> { w.Overdue, w.Located, w.Sealed, w.LateRecall, w.OtherAgency }, section.Select(s => s.Id).ToHashSet());
             Assert.DoesNotContain(section.SkipWhile(s => s.IsActive), s => s.IsActive); // active first
 
@@ -121,7 +121,7 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
         await using (var db = ContextFor(p => p != Permissions.WarrantConfidential))
         {
             var handlers = new GetWarrantsForNameHandlers(db, Tenant(), new Holding(Permissions.NameRead));
-            var section = await handlers.Handle(new GetWarrantsForNameQuery(w.Subject), CancellationToken.None);
+            var section = (await handlers.Handle(new GetWarrantsForNameQuery(w.Subject), CancellationToken.None))!;
             var restricted = Assert.Single(section, s => s.Restricted);
             Assert.Null(restricted.Id);
             Assert.Null(restricted.WarrantNumber);

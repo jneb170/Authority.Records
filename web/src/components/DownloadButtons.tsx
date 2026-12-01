@@ -149,19 +149,31 @@ export interface ExportCsvButtonProps {
   /** The list's export route, with the list's filters and sort in the body. */
   exportList: Send;
   fallbackName: string;
+  /** What failed, for an error's title, where the file is not a list: "Could not export the report". */
+  failure?: string;
+  /** Said with the download, as a reminder of what the file holds (or leaves out). */
+  note?: string;
 }
 
 /** Exports the list, as filtered and sorted, every page of it, to CSV. */
-export function ExportCsvButton({ user, readPermission, exportList, fallbackName }: ExportCsvButtonProps) {
+export function ExportCsvButton({
+  user,
+  readPermission,
+  exportList,
+  fallbackName,
+  failure,
+  note,
+}: ExportCsvButtonProps) {
   if (!hasPermission(user, Permissions.recordsExport) || !hasPermission(user, readPermission)) return null;
   return (
     <DownloadButton
       label="Export to CSV"
       icon={<FileDown aria-hidden="true" />}
       busyLabel="Preparing the export…"
-      failure="Could not export the list"
+      failure={failure ?? 'Could not export the list'}
       send={exportList}
       fallbackName={fallbackName}
+      note={note}
     />
   );
 }

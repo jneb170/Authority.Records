@@ -97,7 +97,7 @@ a module switched off, or one its module depends on (cases needs incidents), tak
 the agency, and every guard (requests, page policies, nav links, the sign-in response's permission list) agrees. Rows
 for a core or unknown module are ignored. `Demo:DisabledModules` (comma-separated keys) switches modules off for the
 demo agency on each start, and a bad key stops the start; `DemoModules.WithoutScreens` (server-built modules whose screens
-have not merged: reports for now; warrants left with their screens) are off whatever it says. A new permission area must join a module:
+have not merged; empty since warrants and reports gained their screens) are off whatever it says. A new permission area must join a module:
 `ModuleCatalogTests` fails otherwise, and `RequestRolesBaseline.tsv` records each request's module. A module can also
 be limited to units (`SetAgencyModuleUnitsCommand`, `PUT /api/v1/modules/{key}/units`, `admin.roles`): only members of a
 listed unit, or of a unit beneath one, hold its permissions, so `IsGranted` names the user.
@@ -118,7 +118,9 @@ the exporter holds, as 1.7's list exports do. The builder's back end (1.28, PR 7
 delete custom reports and code groups, and to run a definition that is not saved; a saved report shared with a reader runs
 on `reports.run` alone. It runs under the reader's own permissions: a dimension or filter that needs one they lack
 (`location.read`, `reports.officer`, `restricted.juvenile`, `case.read`, the reads a field derived from another record
-needs) is refused naming it, and a row-level column is left out and named. Sharing is the definition's only, never
+needs) is refused naming it, and a row-level column is left out and named. Reading a saved report withholds the
+values of a filter whose field the reader may not use (an officer's badge or name record, an investigator's user id,
+without `reports.officer`) and names it in `notIncluded`. Sharing is the definition's only, never
 results: private, with units (members of the listed units and those beneath them, by
 `IUserOrganization.UnitsAndAncestors`) or with the agency; `admin.config` may make any report private or delete it, and
 may not share one. A builder report's PDF or CSV is refused until the spec's PR 7b adds it. Public outputs (`reports.public`)

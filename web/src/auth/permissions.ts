@@ -49,6 +49,12 @@ export const Permissions = {
   warrantValidate: 'warrant.validate',
   warrantConfidential: 'warrant.confidential',
   warrantDelete: 'warrant.delete',
+  // Reports (roadmap 1.21, D27): run the standard reports and the analytics page; figures per officer or investigator;
+  // the builder; and outputs released outside the agency.
+  reportsRun: 'reports.run',
+  reportsBuild: 'reports.build',
+  reportsOfficer: 'reports.officer',
+  reportsPublic: 'reports.public',
   adminPicklists: 'admin.picklists',
   adminCharges: 'admin.charges',
   chargeSeed: 'charge.seed',

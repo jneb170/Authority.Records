@@ -1,5 +1,6 @@
 using Bunit;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ProtectionOrders;
@@ -11,8 +12,9 @@ namespace Modules.Records.UI.Tests.Names;
 
 /// <summary>
 /// The classic name page's protection order line (roadmap 1.18): shown, with the count and the most urgent order, only
-/// to a user who may read protection orders; withheld entirely from anyone else, who is never told "none"; and a read
-/// that fails is said, never taken for no orders.
+/// to a user who may read protection orders; withheld entirely from anyone else, who is never told "none"; a read that
+/// fails is said, never taken for no orders; and asked only once the page is interactive, so one view of the name writes
+/// one Search row (the prerendered page asked too, and wrote a second).
 /// </summary>
 public sealed class NameProtectionOrdersTests : IDisposable
 {
@@ -25,6 +27,30 @@ public sealed class NameProtectionOrdersTests : IDisposable
     {
         _context.Services.AddSingleton<ISender>(_sender);
         _context.Services.AddSingleton<ICurrentUserContext>(_user);
+        _context.SetRendererInfo(new RendererInfo("Server", isInteractive: true));
+    }
+
+    [Fact]
+    public void One_view_asks_once_so_the_search_is_audited_once()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
+        _sender.Answer = [Order(1042, "In effect.")];
+
+        // The prerendered page: nothing asked, nothing shown.
+        _context.SetRendererInfo(new RendererInfo("Static", isInteractive: false));
+        var prerendered = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+        Assert.Equal(string.Empty, prerendered.Markup.Trim());
+        Assert.Empty(_sender.Sent);
+
+        // The same view once the circuit starts: asked once, and the line shown.
+        _context.SetRendererInfo(new RendererInfo("Server", isInteractive: true));
+        var interactive = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+        Assert.Contains("1 protection order on record in this agency.", interactive.Find("p[role=note]").TextContent);
+        Assert.Equal(NameId, Assert.IsType<GetProtectionOrdersForNameQuery>(Assert.Single(_sender.Sent)).NameId);
+
+        // Rendering again for the same person asks nothing more.
+        interactive.Render(p => p.Add(c => c.NameId, NameId));
+        Assert.Single(_sender.Sent);
     }
 
     [Fact]
@@ -77,6 +103,23 @@ public sealed class NameProtectionOrdersTests : IDisposable
         Assert.Equal(string.Empty, refused.Markup.Trim());
     }
 
+    [Fact]
+    public void An_answer_for_the_person_before_does_not_overwrite_the_line_of_the_person_now()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
+        var first = new TaskCompletionSource<IReadOnlyList<ProtectionOrderOnNameDto>>();
+        _sender.Pending = first.Task;
+        var line = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+
+        _sender.Pending = null;
+        _sender.Answer = [];
+        line.Render(p => p.Add(c => c.NameId, Guid.NewGuid()));
+        first.SetResult([Order(1042, "In effect.")]);
+
+        line.WaitForAssertion(() => Assert.Contains("No protection orders on record", line.Find("p[role=note]").TextContent));
+        Assert.DoesNotContain("1042", line.Markup);
+    }
+
     public void Dispose() => _context.Dispose();
 
     private static ProtectionOrderOnNameDto Order(long number, string sentence) => new(
@@ -97,14 +140,21 @@ public sealed class NameProtectionOrdersTests : IDisposable
         public List<object> Sent { get; } = [];
         public IReadOnlyList<ProtectionOrderOnNameDto> Answer { get; set; } = [];
         public Exception? Failure { get; set; }
+        /// <summary>When set, the next answers wait on it (a read still out when the page moves on).</summary>
+        public Task<IReadOnlyList<ProtectionOrderOnNameDto>>? Pending { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Sent.Add(request);
+            if (Pending is { } pending)
+                return Later<TResponse>(pending);
             if (Failure is not null)
                 return Task.FromException<TResponse>(Failure);
             return Task.FromResult((TResponse)(object)Answer);
         }
+
+        private static async Task<TResponse> Later<TResponse>(Task<IReadOnlyList<ProtectionOrderOnNameDto>> pending) =>
+            (TResponse)(object)await pending;
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
             throw new NotSupportedException();

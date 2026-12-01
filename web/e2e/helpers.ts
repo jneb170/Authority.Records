@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect } from './test';
 
 /**
@@ -193,4 +193,29 @@ export async function setModule(page: Page, key: string, enabled: boolean): Prom
     expect(response.status(), await response.text()).toBe(200);
   }
   return module.isSwitchedOn;
+}
+
+/**
+ * Scrolls a field into view, waits until that scroll has been delivered to the page, then focuses it. A scroll's
+ * event reaches the page when its next frame is rendered, which on a busy runner can be after the keys that follow
+ * the focus: the picker has opened by then, and React Aria closes a popover when the page under it scrolls, so the
+ * list never shows the answer. (A person cannot type within a frame of a scroll, so this is the test's race only.)
+ */
+export async function focusInView(field: Locator): Promise<void> {
+  await expect(field).toBeVisible();
+  await field.evaluate(async (el) => {
+    const { top, left } = el.getBoundingClientRect();
+    // `scrollend` follows the scroll event, whichever element scrolled. Two frames also do (a scroll's event is
+    // dispatched in the next frame's rendering step, before its animation callbacks), so a missing `scrollend`
+    // cannot hang the test.
+    const ended = new Promise<void>((resolve) =>
+      addEventListener('scrollend', () => resolve(), { once: true, capture: true }),
+    );
+    const frames = new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    // Instant, so the position has moved when it is read back below, whatever the page's scroll-behavior.
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    const now = el.getBoundingClientRect();
+    if (now.top !== top || now.left !== left) await Promise.race([ended, frames]);
+  });
+  await field.focus();
 }

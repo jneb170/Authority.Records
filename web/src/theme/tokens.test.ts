@@ -78,6 +78,8 @@ const ui: [string, string][] = [
   ['--color-warning', '--color-warning-subtle'],
   ['--color-danger', '--color-danger-subtle'],
   ['--color-border-strong', '--color-surface'],
+  // A report's bars (features/reports/reports.module.css) on their chart's surface.
+  ['--color-accent-text', '--color-surface'],
   ['--color-focus', '--color-canvas'],
   ['--color-focus', '--color-surface'],
 ];

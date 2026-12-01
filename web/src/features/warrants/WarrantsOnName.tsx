@@ -44,8 +44,8 @@ export function useWarrantsOnName(nameId: string | null | undefined) {
 }
 
 /**
- * The active warrants to show: a restricted notice once, however many sealed warrants stand behind it (D21: it says only
- * that one is on file, and the name list's marker gives no count of them either), then the others in the server's order.
+ * The active warrants to show: a restricted notice once (D21: it says only that one is on file, and the name list's
+ * marker gives no count of them either; the server sends one at most), then the others in the server's order.
  */
 export function activeToShow(warrants: readonly WarrantOnName[] | undefined): WarrantOnName[] {
   const active = (warrants ?? []).filter((w) => w.isActive);
@@ -118,7 +118,7 @@ export function WarrantsOnName({
   );
 }
 
-/** The active warrants (and restricted notices), as the server orders them: restricted first, then newest received. */
+/** The active warrants (and the restricted notice), as the server orders them: the notice first, then newest received. */
 export function ActiveWarrantList({ warrants }: { warrants: readonly WarrantOnName[] }) {
   return (
     <ul className={styles.onNameList}>
@@ -134,7 +134,8 @@ export function ActiveWarrantList({ warrants }: { warrants: readonly WarrantOnNa
 
 /**
  * One active warrant in the alert style: the cautions first (D12), then the server's status sentence, then the facts an
- * officer acts on. A restricted notice is its sentence alone: no number, type, court, charge, date or link (D21).
+ * officer acts on. A restricted notice is its sentence alone: no number, type, court, charge, date or link (D21). A sealed
+ * warrant reaches only a reader who may see sealed ones (warrant.confidential), and its heading says it is sealed.
  */
 export function ActiveWarrant({ warrant: w }: { warrant: WarrantOnName }) {
   if (w.restricted)
@@ -152,7 +153,7 @@ export function ActiveWarrant({ warrant: w }: { warrant: WarrantOnName }) {
     <div className={styles.onNameAlert}>
       <h3 className={styles.onNameTitle}>
         <AlertTriangle aria-hidden="true" className={styles.titleIcon} />
-        Active warrant
+        {w.isSealed ? 'Active warrant (sealed)' : 'Active warrant'}
       </h3>
       {w.cautions.length > 0 && (
         <p className={styles.onNameCautions}>
@@ -208,7 +209,10 @@ export function ActiveWarrant({ warrant: w }: { warrant: WarrantOnName }) {
   );
 }
 
-/** The closed warrants, folded: each a link, its status and the server's sentence (a late recall or a clear pending). */
+/**
+ * The closed warrants, folded: each a link, its status and the server's sentence (a late recall or a clear pending), and
+ * "Sealed" on a sealed one, which only a reader of sealed warrants is sent.
+ */
 function ClosedWarrants({ warrants }: { warrants: readonly WarrantOnName[] }) {
   return (
     <details className={styles.folded}>
@@ -227,6 +231,7 @@ function ClosedWarrants({ warrants }: { warrants: readonly WarrantOnName[] }) {
                 <span>Warrant #{w.recordNumber}</span>
               )}
               {w.typeLabel && <span>{w.typeLabel}</span>}
+              {w.isSealed && <span>Sealed</span>}
               <WarrantStatusBadge status={w.status} />
             </p>
             <p className={styles.muted}>{w.statusSentence}</p>
