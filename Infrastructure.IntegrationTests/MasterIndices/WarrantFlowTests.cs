@@ -82,6 +82,10 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         await db.SaveChangesAsync();
     }
 
+    /// <summary>The name section for an existing name (null only for a name not in the jurisdiction).</summary>
+    private async Task<IReadOnlyList<WarrantOnNameDto>> OnNameAsync(Guid nameId) =>
+        await Send(new GetWarrantsForNameQuery(nameId)) ?? throw new InvalidOperationException("Name record not found.");
+
     [Fact]
     public async Task A_records_clerk_enters_a_capias_pro_fine_and_it_reads_back_active()
     {
@@ -112,7 +116,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         var created = await CreateWarrantAsync(subject);
 
         ActWith(Officer);
-        var onName = Assert.Single(await Send(new GetWarrantsForNameQuery(subject)));
+        var onName = Assert.Single(await OnNameAsync(subject));
         Assert.Equal(created.Id, onName.Id);
         Assert.True(onName.IsActive);
         Assert.False(onName.Restricted);
@@ -137,14 +141,14 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         ActWith(RecordsClerk);
         Assert.Null(await Send(new GetWarrantByIdQuery(created.Id)));
         Assert.Empty((await Send(new GetWarrantsPageQuery())).Items);
-        Assert.Empty(await Send(new GetWarrantsForNameQuery(subject)));
+        Assert.Empty(await OnNameAsync(subject));
         Assert.Empty(await Send(new GetActiveWarrantsForNamesQuery([subject])));
         await Assert.ThrowsAnyAsync<Exception>(() => Send(new SealWarrantCommand(created.Id, "x")));
 
         ActAs(UserA, AgencyA);
         ActWith(new HashSet<string>(RecordsClerk.Where(p => p != Permissions.WarrantRead)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetWarrantsPageQuery()));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetWarrantsForNameQuery(subject)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => OnNameAsync(subject));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetActiveWarrantsForNamesQuery([subject])));
         var preview = (await Send(new GetNameMergePreviewQuery(await NameNumberAsync(other), await NameNumberAsync(subject))))!;
         Assert.Null(preview.First.Warrants);
@@ -167,7 +171,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
 
         // The records unit sees it.
         Assert.True((await Send(new GetWarrantByIdQuery(created.Id)))!.IsSealed);
-        Assert.Single(await Send(new GetWarrantsForNameQuery(subject)));
+        Assert.Single(await OnNameAsync(subject));
 
         // An officer, a supervisor and the agency administrator do not: not found, absent from every list and count.
         foreach (var role in new[] { Officer, Supervisor, RolePermissions.For(RoleNames.Admin) })
@@ -176,7 +180,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
             Assert.Null(await Send(new GetWarrantByIdQuery(created.Id)));
             Assert.Null(await Send(new GetWarrantByRecordNumberQuery(created.RecordNumber)));
             Assert.Empty((await Send(new GetWarrantsPageQuery())).Items);
-            Assert.Empty(await Send(new GetWarrantsForNameQuery(subject)));
+            Assert.Empty(await OnNameAsync(subject));
             Assert.Empty(await Send(new GetActiveWarrantsForNamesQuery([subject])));
         }
         ActWith(Supervisor);
@@ -194,7 +198,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         await Send(new SealWarrantCommand(created.Id, SealReason));
 
         ActWith(Officer);
-        var item = Assert.Single(await Send(new GetWarrantsForNameQuery(subject)));
+        var item = Assert.Single(await OnNameAsync(subject));
         Assert.True(item.Restricted);
         Assert.Null(item.Id);
         Assert.Null(item.RecordNumber);
@@ -211,7 +215,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
 
         // The records unit sees the warrant itself, not a notice.
         ActWith(RecordsClerk);
-        Assert.False(Assert.Single(await Send(new GetWarrantsForNameQuery(subject))).Restricted);
+        Assert.False(Assert.Single(await OnNameAsync(subject)).Restricted);
     }
 
     [Fact]
@@ -303,14 +307,14 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         ActWith(Supervisor);
         var merge = await Send(new MergeNamesCommand(survivor, retired, [], "Same person"));
         ActWith(Officer);
-        Assert.Equal(created.Id, Assert.Single(await Send(new GetWarrantsForNameQuery(survivor))).Id);
+        Assert.Equal(created.Id, Assert.Single(await OnNameAsync(survivor)).Id);
         Assert.Equal(survivor, Assert.Single(await Send(new GetActiveWarrantsForNamesQuery([survivor]))).NameId);
 
         ActWith(Supervisor);
         await Send(new UnmergeNameCommand(merge.MergeId, "Not the same person"));
         ActWith(Officer);
-        Assert.Equal(created.Id, Assert.Single(await Send(new GetWarrantsForNameQuery(retired))).Id);
-        Assert.Empty(await Send(new GetWarrantsForNameQuery(survivor)));
+        Assert.Equal(created.Id, Assert.Single(await OnNameAsync(retired)).Id);
+        Assert.Empty(await OnNameAsync(survivor));
     }
 
     [Fact]
@@ -509,7 +513,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         var served = (await Send(new GetWarrantByIdQuery(created.Id)))!;
         Assert.Equal(WarrantStatus.Served, served.Status);
         Assert.Equal(arrest, Assert.Single(served.History.Services).Arrest!.Id);
-        Assert.False(Assert.Single(await Send(new GetWarrantsForNameQuery(subject))).IsActive);
+        Assert.False(Assert.Single(await OnNameAsync(subject)).IsActive);
         Assert.Empty(await Send(new GetActiveWarrantsForNamesQuery([subject])));
         Assert.Equal(created.Id, Assert.Single(await Send(new GetWarrantsServedByArrestQuery(arrest))).Id);
 
@@ -624,7 +628,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         foreach (var role in new[] { Officer, Dispatcher })
         {
             ActWith(role);
-            Assert.False(Assert.Single(await Send(new GetWarrantsForNameQuery(child))).Restricted);
+            Assert.False(Assert.Single(await OnNameAsync(child)).Restricted);
             Assert.NotNull(await Send(new GetWarrantByIdQuery(created.Id)));
             Assert.Contains(created.Id, (await Send(new GetWarrantsPageQuery())).Items.Select(i => i.Id));
             Assert.Equal(1, Assert.Single(await Send(new GetActiveWarrantsForNamesQuery([child]))).ActiveCount);
@@ -668,7 +672,7 @@ public sealed class WarrantFlowTests : MasterIndexHarness
         // An officer sees the superseded warrant without any trace of a sealed one.
         ActWith(Officer);
         Assert.Equal(second.Id, (await Send(new GetWarrantByIdQuery(first.Id)))!.History.StatusEntries.Single().SupersededBy!.Id);
-        Assert.DoesNotContain(await Send(new GetWarrantsForNameQuery(subject)), w => w.Id == earlier.Id || w.Id == later.Id);
+        Assert.DoesNotContain(await OnNameAsync(subject), w => w.Id == earlier.Id || w.Id == later.Id);
     }
 
     [Fact]
@@ -787,6 +791,26 @@ public sealed class WarrantFlowTests : MasterIndexHarness
     }
 
     // ---- PR 3, review round 1 ----
+
+    [Fact]
+    public async Task The_name_section_of_a_deleted_name_shows_its_closed_warrants_and_says_null_only_when_it_has_none()
+    {
+        var withClosed = await CreateNameAsync("Sample", "Closed");
+        var created = await CreateWarrantAsync(withClosed);
+        ActWith(RecordsClerk);
+        await Send(new RecordWarrantStatusCommand(created.Id, new(WarrantStatusKind.Recalled, AgencyToday(), AgencyToday(), WarrantSource.Clerk)));
+        var without = await CreateNameAsync("Sample", "Nothing");
+        ActWith(null);
+        await Send(new SoftDeleteNameCommand(withClosed));
+        await Send(new SoftDeleteNameCommand(without));
+
+        ActWith(Officer);
+        Assert.Equal(created.Id, Assert.Single((await Send(new GetWarrantsForNameQuery(withClosed)))!).Id);
+        // Told apart from a name with none without reading the name (no View row): null, a 404 over HTTP.
+        Assert.Null(await Send(new GetWarrantsForNameQuery(without)));
+        Assert.Null(await Send(new GetWarrantsForNameQuery(Guid.NewGuid())));
+        Assert.NotNull(await Send(new GetWarrantsForNameQuery(await CreateNameAsync("Sample", "Present"))));
+    }
 
     [Fact]
     public async Task A_withdrawal_never_makes_a_warrant_active_again_on_a_deleted_name()

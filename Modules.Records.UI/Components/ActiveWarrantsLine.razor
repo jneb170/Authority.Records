@@ -77,7 +77,8 @@
             var warrants = await Sender.Send(new GetWarrantsForNameQuery(nameId));
             if (_loadedFor != nameId)
                 return; // the page moved on to another person while this was read
-            (_lead, _line, _alert) = Describe(warrants);
+            // Null: the name is no longer in the index (deleted since the page read it), so none of its warrants is shown.
+            (_lead, _line, _alert) = Describe(warrants ?? []);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

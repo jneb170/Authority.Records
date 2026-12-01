@@ -176,7 +176,12 @@ public sealed class ActiveWarrantsLineTests : IDisposable
         _sender.Answer = [];
         var none = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, Guid.NewGuid()));
 
-        foreach (var line in new[] { closedOnly, none })
+        // Null: the name was deleted since the page read it, so the server tells it apart from one with none; the line
+        // says the same sentence, not a failure.
+        _sender.Answer = null;
+        var deleted = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, Guid.NewGuid()));
+
+        foreach (var line in new[] { closedOnly, none, deleted })
         {
             var note = line.Find("p[role=note]");
             Assert.Contains("alert-secondary", note.GetAttribute("class"));
@@ -279,7 +284,7 @@ public sealed class ActiveWarrantsLineTests : IDisposable
     private sealed class FakeSender : ISender
     {
         public List<object> Sent { get; } = [];
-        public IReadOnlyList<WarrantOnNameDto> Answer { get; set; } = [];
+        public IReadOnlyList<WarrantOnNameDto>? Answer { get; set; } = [];
         public Exception? Failure { get; set; }
         /// <summary>When set, the next answers wait on it (a read still out when the page moves on).</summary>
         public Task<IReadOnlyList<WarrantOnNameDto>>? Pending { get; set; }
@@ -291,7 +296,7 @@ public sealed class ActiveWarrantsLineTests : IDisposable
                 return Later<TResponse>(pending);
             if (Failure is not null)
                 return Task.FromException<TResponse>(Failure);
-            return Task.FromResult((TResponse)(object)Answer);
+            return Task.FromResult((TResponse)(object?)Answer!);
         }
 
         private static async Task<TResponse> Later<TResponse>(Task<IReadOnlyList<WarrantOnNameDto>> pending) =>

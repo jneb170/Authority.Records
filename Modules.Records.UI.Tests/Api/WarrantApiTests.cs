@@ -385,17 +385,18 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         using var officer = await host.SignedInAsync(officerAccount);
         var subject = await PersonAsync();
 
+        var unknown = Guid.NewGuid();
         Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/names/{subject}/warrants"))).EnumerateArray());
         Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
-            await officer.GetAsync($"/api/v1/names/{Guid.NewGuid()}/warrants"), HttpStatusCode.NotFound)));
+            await officer.GetAsync($"/api/v1/names/{unknown}/warrants"), HttpStatusCode.NotFound)));
 
-        // Each read is the section's own Search row, the person named; neither reads the name, so no View of it is added.
+        // Each read is the section's own Search row, naming the id asked; neither reads the name, so no View of it is added.
         var rows = await host.AuditRowsForAsync(officerAccount.UserId);
         Assert.DoesNotContain(rows, r => r.RequestName == "GetNameByIdQuery");
         var searches = rows.Where(r => r.RequestName == "GetWarrantsForNameQuery").ToList();
         Assert.Equal(2, searches.Count);
-        Assert.Contains(searches, r => r.AggregateId == subject && r.Outcome == "Succeeded");
-        Assert.Contains(searches, r => r.Outcome == "NotFound");
+        Assert.Equal(new HashSet<Guid> { subject, unknown }, searches.Select(r => r.AggregateId).ToHashSet());
+        Assert.All(searches, r => Assert.Equal("Succeeded", r.Outcome));
     }
 
     [Fact]

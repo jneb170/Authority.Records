@@ -390,11 +390,13 @@ public static class WarrantApiEndpoints
     /// <summary>
     /// The agency's warrants on that name id (and the names merged into it), as the list's subjectNameId filter lists
     /// them, so a deleted name's closed warrants still show. When there are none, the query itself tells a name that is
-    /// not there (another jurisdiction's, deleted, or none) apart, a 404, without reading the name: a read here would add
-    /// a View of the person to the access trail for every empty section.
+    /// not there (another jurisdiction's, deleted, or none) apart, null and a 404, without reading the name: a read here
+    /// would add a View of the person to the access trail for every empty section.
     /// </summary>
     private static async Task<IResult> ListForNameAsync(Guid id, ISender sender, CancellationToken ct) =>
-        TypedResults.Ok(await sender.Send(new GetWarrantsForNameQuery(id), ct));
+        await sender.Send(new GetWarrantsForNameQuery(id), ct) is { } warrants
+            ? TypedResults.Ok(warrants)
+            : ApiProblems.NotFound("name", "jurisdiction");
 
     private static async Task<IResult> ListServedByArrestAsync(Guid id, ISender sender, CancellationToken ct) =>
         TypedResults.Ok(await sender.Send(new GetWarrantsServedByArrestQuery(id), ct));

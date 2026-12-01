@@ -103,6 +103,23 @@ public sealed class NameProtectionOrdersTests : IDisposable
         Assert.Equal(string.Empty, refused.Markup.Trim());
     }
 
+    [Fact]
+    public void An_answer_for_the_person_before_does_not_overwrite_the_line_of_the_person_now()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.ProtectionOrderRead];
+        var first = new TaskCompletionSource<IReadOnlyList<ProtectionOrderOnNameDto>>();
+        _sender.Pending = first.Task;
+        var line = _context.Render<NameProtectionOrders>(p => p.Add(c => c.NameId, NameId));
+
+        _sender.Pending = null;
+        _sender.Answer = [];
+        line.Render(p => p.Add(c => c.NameId, Guid.NewGuid()));
+        first.SetResult([Order(1042, "In effect.")]);
+
+        line.WaitForAssertion(() => Assert.Contains("No protection orders on record", line.Find("p[role=note]").TextContent));
+        Assert.DoesNotContain("1042", line.Markup);
+    }
+
     public void Dispose() => _context.Dispose();
 
     private static ProtectionOrderOnNameDto Order(long number, string sentence) => new(
@@ -123,14 +140,21 @@ public sealed class NameProtectionOrdersTests : IDisposable
         public List<object> Sent { get; } = [];
         public IReadOnlyList<ProtectionOrderOnNameDto> Answer { get; set; } = [];
         public Exception? Failure { get; set; }
+        /// <summary>When set, the next answers wait on it (a read still out when the page moves on).</summary>
+        public Task<IReadOnlyList<ProtectionOrderOnNameDto>>? Pending { get; set; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Sent.Add(request);
+            if (Pending is { } pending)
+                return Later<TResponse>(pending);
             if (Failure is not null)
                 return Task.FromException<TResponse>(Failure);
             return Task.FromResult((TResponse)(object)Answer);
         }
+
+        private static async Task<TResponse> Later<TResponse>(Task<IReadOnlyList<ProtectionOrderOnNameDto>> pending) =>
+            (TResponse)(object)await pending;
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
             throw new NotSupportedException();

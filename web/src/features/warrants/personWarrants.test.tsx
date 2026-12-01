@@ -169,6 +169,14 @@ describe('the name profile section', () => {
     expect(headings).toEqual(['Active warrant (sealed)', 'Active warrant']);
   });
 
+  it('marks a closed sealed warrant as sealed in the fold', async () => {
+    user.permissions = [...reader, 'warrant.confidential'];
+    answers.set('GET /api/v1/names/{id}/warrants', [{ ...served, isSealed: true }]);
+    mount(<WarrantsOnName nameId="n1" />);
+    const fold = (await screen.findByText('1 closed warrant')).closest('details') as HTMLElement;
+    expect(within(fold).getByText('Sealed')).toBeInTheDocument();
+  });
+
   // The server sends one restricted item at most; the screen would still show one were there more.
   it('shows one restricted notice however many sealed warrants stand behind it, and no count of them', async () => {
     user.permissions = reader;

@@ -209,7 +209,10 @@ export function ActiveWarrant({ warrant: w }: { warrant: WarrantOnName }) {
   );
 }
 
-/** The closed warrants, folded: each a link, its status and the server's sentence (a late recall or a clear pending). */
+/**
+ * The closed warrants, folded: each a link, its status and the server's sentence (a late recall or a clear pending), and
+ * "Sealed" on a sealed one, which only a reader of sealed warrants is sent.
+ */
 function ClosedWarrants({ warrants }: { warrants: readonly WarrantOnName[] }) {
   return (
     <details className={styles.folded}>
@@ -228,6 +231,7 @@ function ClosedWarrants({ warrants }: { warrants: readonly WarrantOnName[] }) {
                 <span>Warrant #{w.recordNumber}</span>
               )}
               {w.typeLabel && <span>{w.typeLabel}</span>}
+              {w.isSealed && <span>Sealed</span>}
               <WarrantStatusBadge status={w.status} />
             </p>
             <p className={styles.muted}>{w.statusSentence}</p>

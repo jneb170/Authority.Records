@@ -35,7 +35,10 @@ public enum ReportSharing
 /// investigator's, which need <c>reports.officer</c>) keeps its field and loses its values, so a sharee who may not run it
 /// does not learn whom it is about. <paramref name="NotIncluded"/> names each such filter and the permission it needs.
 /// </param>
-/// <param name="MayChange">The reader owns it and may build: they edit, share and delete it.</param>
+/// <param name="MayChange">
+/// The reader owns it, may build, and may read its whole definition: they edit, share and delete it. False while
+/// <paramref name="NotIncluded"/> withholds part of it, since a save of what they read would be refused.
+/// </param>
 /// <param name="MayUnshareOrDelete">The reader may unshare or delete it: its owner, or a holder of <c>admin.config</c>.</param>
 /// <param name="NotIncluded">What the definition withholds from this reader, and why (D11's wording): empty for most.</param>
 public sealed record SavedReportDto(
@@ -292,7 +295,7 @@ internal static class SavedReportChanges
         return new SavedReportDto(
             report.Id, report.Name, report.Description, definition, report.OwnerUserId, mine,
             Enum.Parse<ReportSharing>(report.Sharing), report.SharedUnits, report.ModifiedAt ?? report.CreatedAt, report.ContentVersion,
-            MayChange: mine && reader.Holds(Permissions.ReportsBuild),
+            MayChange: mine && reader.Holds(Permissions.ReportsBuild) && notIncluded.Count == 0,
             MayUnshareOrDelete: (mine && reader.Holds(Permissions.ReportsBuild)) || reader.Holds(Permissions.AdminConfig),
             notIncluded);
     }

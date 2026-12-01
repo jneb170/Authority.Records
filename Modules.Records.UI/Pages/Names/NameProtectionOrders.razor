@@ -34,19 +34,25 @@
         if (!CurrentUser.HasPermission(Permissions.ProtectionOrderRead))
             return;
 
+        var nameId = NameId;
         try
         {
-            _line = Describe(await Sender.Send(new GetProtectionOrdersForNameQuery(NameId)));
+            var orders = await Sender.Send(new GetProtectionOrdersForNameQuery(nameId));
+            if (_loadedFor != nameId)
+                return; // the page moved on to another person while this was read
+            _line = Describe(orders);
         }
         catch (UnauthorizedAccessException)
         {
             // A role that may read orders but not names: the section needs both, so the line is withheld too.
-            _line = null;
+            if (_loadedFor == nameId)
+                _line = null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Never silence it: a reader must not take a failed read for "no orders".
-            _line = "The protection orders on this person could not be loaded.";
+            if (_loadedFor == nameId)
+                _line = "The protection orders on this person could not be loaded.";
         }
     }
 
