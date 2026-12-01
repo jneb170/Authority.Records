@@ -203,7 +203,7 @@ public sealed class ExportReportResultHandler(
         var (plan, run, evaluated) = await BuilderRuns.EvaluateAsync(resolved, request.Parameters!, reader, tenant, users, cancellationToken);
         var result = BuilderRuns.Result(plan, run, evaluated.Evaluation);
         var description = BuilderOutputLayout.Describe(plan, result.Metadata.From, result.Metadata.To, ReportOutputLayout.Compared(result));
-        var filters = await BuilderOutputLayout.FiltersAsync(plan, run, evaluated.Records, cancellationToken);
+        var filters = await StandardReportRuns.Guarded(() => BuilderOutputLayout.FiltersAsync(plan, run, evaluated.Records, cancellationToken));
         var about = BuilderOutputLayout.About(plan, result, filters, printer.Time(result.Metadata.AsOfUtc));
         var rowHeading = plan.Definition.Rows.Count == 0
             ? "Row"
@@ -236,7 +236,8 @@ public sealed class ExportReportResultHandler(
     /// A custom report's list of records (row-level output), as a CSV or a PDF: every row the screen lists, in its order and
     /// with its columns (<see cref="BuilderRows"/>), less every row of a juvenile's record or a child victim, withheld whatever
     /// the exporter holds and counted (D12, <see cref="BuilderJuveniles"/>). It names every record it holds (D32). The cap
-    /// counts the rows before any is withheld, as the daily activity CSV's does, and refuses before a row is written.
+    /// counts the rows before any is withheld, as the daily activity CSV's does, and refuses before a juvenile or a row's
+    /// number is read.
     /// </summary>
     private async Task<ReportExport> BuilderRecordsAsync(
         ExportReportResultCommand request, BuilderDefinition resolved, BuilderReader reader, ReportPrinter printer, CancellationToken cancellationToken)
@@ -247,21 +248,27 @@ public sealed class ExportReportResultHandler(
             var run = await ReportRunContext.CreateAsync(db, tenant, currentUser, modules, users, request.Parameters!, DateTime.UtcNow, cancellationToken);
             return (plan, run, await BuilderRows.ReadAsync(plan, run, cancellationToken));
         });
-        var juveniles = await BuilderJuveniles.DecideAsync(db, tenant.GetAgencyId(), list.Rows, printer.Zone,
-            printer.AdultCriminalAge, printer.State.ChildVictimAge, cancellationToken);
-        var kept = list.Rows.Where(r => !juveniles.Withholds(r)).ToList();
-        var withheld = list.Rows.Count - kept.Count;
-
         var from = run.Period.Current.From;
         var to = run.Period.Current.To;
         var description = BuilderOutputLayout.Describe(plan, from, to, ReportComparison.None);
         var format = request.Format == ReportFileFormat.Csv ? RecordOutputs.Csv : RecordOutputs.Pdf;
-        var (log, reservation, marking) = await ReserveAsync(RecordOutputs.ReportRecords, format, description, list.Rows.Count, cancellationToken);
+        // The cap counts every row before any is withheld, so a file over it is refused, and the refusal logged, before the
+        // juvenile reads run; a file under it takes its number once they have.
+        var (limit, _) = await PrintSettings.ExportSettingsAsync(db, tenant.GetAgencyId(), cancellationToken);
+        if (list.Rows.Count > limit)
+            await ReserveAsync(RecordOutputs.ReportRecords, format, description, list.Rows.Count, cancellationToken);
+
+        // These reads run on the context the run gave the report's timeout, so one past it is report-too-large (D34) too.
+        var juveniles = await StandardReportRuns.Guarded(() => BuilderJuveniles.DecideAsync(db, tenant.GetAgencyId(), list.Rows, printer.Zone,
+            printer.AdultCriminalAge, printer.State.ChildVictimAge, cancellationToken));
+        var kept = list.Rows.Where(r => !juveniles.Withholds(r)).ToList();
+        var withheld = list.Rows.Count - kept.Count;
 
         var rows = await StandardReportRuns.Guarded(() => BuilderRows.RowsAsync(list, kept, run, cancellationToken));
         var records = rows.Select(r => r.GetAuditSubject()).Distinct().ToList();
-        var filters = await BuilderOutputLayout.FiltersAsync(plan, run, list.Rows, cancellationToken);
-        var about = BuilderOutputLayout.RowsAbout(plan, from, to, filters, rows.Count, printer.Time(DateTime.UtcNow));
+        var filters = await StandardReportRuns.Guarded(() => BuilderOutputLayout.FiltersAsync(plan, run, list.Rows, cancellationToken));
+        var (log, reservation, marking) = await ReserveAsync(RecordOutputs.ReportRecords, format, description, list.Rows.Count, cancellationToken);
+        var about = BuilderOutputLayout.RowsAbout(plan, from, to, filters, rows.Count, printer.Time(run.AsOfUtc));
         var captions = BuilderRows.Captions(plan, run);
         var notes = new List<string>();
         if (run.Readiness == Facts.ReportFactsStatus.Refreshing)

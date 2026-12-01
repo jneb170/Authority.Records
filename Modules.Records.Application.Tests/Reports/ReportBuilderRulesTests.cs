@@ -271,17 +271,26 @@ public sealed class ReportBuilderRulesTests
     }
 
     [Fact]
-    public void A_builder_report_is_refused_by_the_export_until_its_files_are_built()
+    public void A_builder_reports_export_takes_one_report_and_the_builders_parameters()
     {
+        // PR 7b: a saved report or a definition exports with the builder's parameters (the period and the comparison), as a
+        // standard report exports with its own; a reference naming two reports, or a standard report's choice, is refused.
         var validator = new ExportReportResultCommandValidator();
         var period = new ReportParameters { Relative = ReportRelativePeriod.YearToDate };
         Assert.DoesNotContain(validator.Validate(new ExportReportResultCommand(new ReportReference(StandardReports.Offenses), ReportFileFormat.Csv, period)).Errors,
             e => e.PropertyName.StartsWith("Report", StringComparison.Ordinal));
         foreach (var builder in new[] { new ReportReference(SavedReportId: Guid.NewGuid()), new ReportReference(Definition: Burglaries) })
         {
-            var errors = validator.Validate(new ExportReportResultCommand(builder, ReportFileFormat.Pdf, period)).Errors;
-            Assert.Equal(["Report"], errors.Select(e => e.PropertyName).Distinct());
+            Assert.Empty(validator.Validate(new ExportReportResultCommand(builder, ReportFileFormat.Pdf, period)).Errors);
+            Assert.Equal(["Parameters.Rows"], validator.Validate(new ExportReportResultCommand(builder, ReportFileFormat.Pdf, period with { Rows = "zip" }))
+                .Errors.Select(e => e.PropertyName).Distinct());
+            Assert.Equal(["Parameters"], validator.Validate(new ExportReportResultCommand(builder, ReportFileFormat.Csv)).Errors.Select(e => e.PropertyName).Distinct());
         }
+        Assert.Equal(["Report"], validator.Validate(new ExportReportResultCommand(
+            new ReportReference(StandardReports.Offenses, Definition: Burglaries), ReportFileFormat.Csv, period)).Errors
+            .Select(e => e.PropertyName).Where(n => n == "Report").Distinct());
+        Assert.Contains(validator.Validate(new ExportReportResultCommand(new ReportReference(SavedReportId: Guid.Empty), ReportFileFormat.Csv, period)).Errors,
+            e => e.PropertyName == "Report.SavedReportId");
     }
 
     [Fact]

@@ -118,7 +118,8 @@ internal static class ExportJuveniles
     /// <item>every known date of birth: the name record the victim segment links, and the copy of that person on the
     /// incident's involvement, at the incident's occurred date (in its own zone, and as the facts date it);</item>
     /// <item>or the age entered on the NIBRS victim segment (DE 26): an age, or the top of a range, under the age, or an
-    /// infant's code.</item>
+    /// infant's code;</item>
+    /// <item>or the age estimated on that person's involvement in the incident, by its top.</item>
     /// </list>
     /// A victim segment that cannot be read to decide (removed since the facts were built) is withheld: the check fails
     /// closed. A victim with no known date of birth and an unknown age is not a child by this test, as 1.7's is not.
@@ -146,9 +147,9 @@ internal static class ExportJuveniles
             ? []
             : await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
                 .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && incidentIds.Contains(x.OwnerId) && nameIds.Contains(x.NameId))
-                .Select(x => new { x.OwnerId, x.NameId, Born = x.Snapshot != null ? x.Snapshot.DateOfBirth : null })
+                .Select(x => new { x.OwnerId, x.NameId, Born = x.Snapshot != null ? x.Snapshot.DateOfBirth : null, x.EstimatedAgeHigh })
                 .ToListAsync(cancellationToken);
-        var involvementBirths = copies.ToLookup(x => (x.OwnerId, x.NameId), x => x.Born);
+        var involvements = copies.ToLookup(x => (x.OwnerId, x.NameId));
         var facts = new LinkedRecordFacts(db);
         await facts.LoadAsync(nameIds.Cast<Guid?>(), incidentIds.Cast<Guid?>(), cancellationToken);
 
@@ -159,9 +160,12 @@ internal static class ExportJuveniles
                 children.Add(victimId);
                 continue;
             }
-            DateTime?[] births = segment.NameId is { } name ? [facts.BirthOf(name), .. involvementBirths[(incidentId, name)]] : [];
+            var involved = segment.NameId is { } name ? involvements[(incidentId, name)].ToList() : [];
+            DateTime?[] births = segment.NameId is { } named ? [facts.BirthOf(named), .. involved.Select(x => x.Born)] : [];
             DateTime?[] at = [facts.OccurredOn(incidentId, agencyZone), dated.ToDateTime(TimeOnly.MinValue)];
-            if (ExportContext.WasJuvenile(births, at, childAge) || ChildByReportedAge(segment.Age, childAge))
+            // An estimated age on the person's involvement is read by its top, as 1.3 and the release copy read it.
+            if (ExportContext.WasJuvenile(births, at, childAge) || ChildByReportedAge(segment.Age, childAge)
+                || involved.Any(x => x.EstimatedAgeHigh is { } high && high < childAge))
                 children.Add(victimId);
         }
         return children;
