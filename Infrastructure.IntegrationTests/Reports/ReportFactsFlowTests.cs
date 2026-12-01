@@ -11,6 +11,7 @@ using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Domain.Common;
@@ -315,6 +316,64 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         before.AssertSameAs(await SnapshotAsync());
         Assert.Equal(0, (await RunWorkerAsync(refresh: true)).RecordsQueuedByRefresh);
         _ = agency;
+    }
+
+    [Fact]
+    public async Task A_record_a_location_queued_whose_build_failed_is_queued_again_by_the_next_refresh()
+    {
+        var agency = await AgencyWithEverythingAsync();
+        await RunWorkerAsync(refresh: true);
+
+        // The correction queues the incident and the arrest at the location, and both builds of the pass fail. The
+        // records themselves have not moved, so only the mark on their rows lets the refresh find them.
+        await CorrectLocationAsync(agency.LocationId, zip: "78799");
+        ReportFactsPass failed;
+        ReportFactBuilder.AfterReadForTests.Value = _ => throw new InvalidOperationException("A build that fails.");
+        try
+        {
+            failed = await RunWorkerAsync();
+        }
+        finally
+        {
+            ReportFactBuilder.AfterReadForTests.Value = null;
+        }
+
+        Assert.Equal(
+            [(ReportFactRecordTypes.Arrest, agency.ArrestId), (ReportFactRecordTypes.Incident, agency.IncidentId)],
+            failed.Failures.Select(f => (f.RecordType, f.RecordId)).OrderBy(f => f.RecordType, StringComparer.Ordinal));
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(ReportFactsWork.FailedBuildRevision, (await db.IncidentFacts.IgnoreQueryFilters().SingleAsync(f => f.IncidentId == agency.IncidentId)).SourceVersion);
+            Assert.Equal(ReportFactsWork.FailedBuildRevision, (await db.ArrestFacts.IgnoreQueryFilters().SingleAsync(f => f.ArrestId == agency.ArrestId)).SourceVersion);
+        }
+
+        var refreshed = await RunWorkerAsync(refresh: true);
+
+        Assert.Empty(refreshed.Failures);
+        Assert.Equal(2, refreshed.RecordsQueuedByRefresh);
+        await using (var check = CreateDb())
+        {
+            Assert.Equal("78799", (await check.IncidentFacts.IgnoreQueryFilters().SingleAsync(f => f.IncidentId == agency.IncidentId)).AreaZip);
+            Assert.Equal("78799", (await check.ArrestFacts.IgnoreQueryFilters().SingleAsync(f => f.ArrestId == agency.ArrestId)).AreaZip);
+        }
+    }
+
+    [Fact]
+    public async Task A_supplement_written_on_the_incident_moves_its_cases_last_activity_in_the_save()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        await using (var db = CreateDb())
+            Assert.Null((await db.CaseFacts.SingleAsync(f => f.CaseId == caseId)).LastActivityDate);
+
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Follow-up supplement", "Interviewed the witness."));
+
+        await using (var db = CreateDb())
+            Assert.NotNull((await db.CaseFacts.SingleAsync(f => f.CaseId == caseId)).LastActivityDate);
+        var projected = await SnapshotAsync();
+        await WipeFactsAsync();
+        await RunWorkerAsync();
+        projected.AssertSameAs(await SnapshotAsync());
     }
 
     [Fact]

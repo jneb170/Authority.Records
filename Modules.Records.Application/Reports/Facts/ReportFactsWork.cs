@@ -86,9 +86,11 @@ public static class ReportFactsWork
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // Logged by the worker. The record's stored revision is now behind it (or it has no rows), so the
-                    // next refresh queues it again.
+                    // Logged by the worker. A record queued by a location, a charge or a setting has not moved itself,
+                    // so its rows still carry its revision: they are marked built from none, and the next refresh
+                    // queues it again (as it does a record with no rows).
                     failures.Add(new ReportFactsFailure(record.RecordType, record.RecordId, ex));
+                    await MarkStaleAsync(db, record.RecordType, record.RecordId, cancellationToken);
                 }
             }
 
@@ -101,6 +103,43 @@ public static class ReportFactsWork
 
         var completed = await CompleteFirstFillsAsync(db, jurisdictionId, nowUtc, cancellationToken);
         return new ReportFactsPass(started, refresh, queuedByRefresh, built, failures, completed);
+    }
+
+    /// <summary>The revision a record's main row says it was built from when its build failed: none, so the refresh finds it.</summary>
+    internal const long FailedBuildRevision = -1;
+
+    /// <summary>
+    /// Marks the main row of a record whose build failed as built from <see cref="FailedBuildRevision"/>, so the next
+    /// refresh queues it even though the record itself has not moved. Its rows stay readable as they were.
+    /// </summary>
+    private static async Task MarkStaleAsync(IApplicationDbContext db, string recordType, Guid recordId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            switch (recordType)
+            {
+                case ReportFactRecordTypes.Incident:
+                    await db.IncidentFacts.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(f => f.IncidentId == recordId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(f => f.SourceVersion, FailedBuildRevision), cancellationToken);
+                    break;
+                case ReportFactRecordTypes.Arrest:
+                    await db.ArrestFacts.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(f => f.ArrestId == recordId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(f => f.SourceVersion, FailedBuildRevision), cancellationToken);
+                    break;
+                case ReportFactRecordTypes.Citation:
+                    await db.CitationFacts.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(f => f.CitationId == recordId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(f => f.SourceVersion, FailedBuildRevision), cancellationToken);
+                    break;
+                case ReportFactRecordTypes.Case:
+                    await db.CaseFacts.IgnoreQueryFilters([QueryFilterNames.Agency]).Where(f => f.CaseId == recordId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(f => f.SourceVersion, FailedBuildRevision), cancellationToken);
+                    break;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The build's own failure is logged already; a record whose mark failed too waits for its next change.
+        }
     }
 
     private static IQueryable<ReportFactsQueueEntry> Queue(IApplicationDbContext db) =>

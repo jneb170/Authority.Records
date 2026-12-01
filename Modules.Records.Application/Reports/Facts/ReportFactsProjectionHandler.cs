@@ -17,7 +17,8 @@ namespace Modules.Records.Application.Reports.Facts;
 /// case.</item>
 /// <item>An arrest's or a citation's changes rebuild it and every incident it is linked to (clearance, D7); a link made,
 /// removed or changed rebuilds the incident on its side.</item>
-/// <item>A case's events, its activity log among them, rebuild the case.</item>
+/// <item>A case's events, its activity log among them, rebuild the case. So does a supplement (a narrative) linked to,
+/// unlinked from, deleted from or restored to its incident: it is the case's last activity, as on the case list.</item>
 /// <item>What can reach thousands of records is only queued for <c>ReportFactsWorker</c> (D34), so the save does not
 /// wait for them: a name merge's moved arrests and citations, a charge of the catalog changed, a location corrected,
 /// and a change to the agency's time zone, adult age or state.</item>
@@ -72,6 +73,10 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<CaseFilingDiscardedDomainEvent>,
     INotificationHandler<CaseFiledDomainEvent>,
     INotificationHandler<CaseFilingDecidedDomainEvent>,
+    INotificationHandler<NarrativeLinkedToOwnerDomainEvent>,
+    INotificationHandler<NarrativeUnlinkedFromOwnerDomainEvent>,
+    INotificationHandler<NarrativeSoftDeletedDomainEvent>,
+    INotificationHandler<NarrativeRestoredDomainEvent>,
     INotificationHandler<NameLinkMovedDomainEvent>,
     INotificationHandler<ChargeUpdatedDomainEvent>,
     INotificationHandler<ChargeNibrsMappingAppliedDomainEvent>,
@@ -199,6 +204,20 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     public Task Handle(CaseFiledDomainEvent notification, CancellationToken cancellationToken) => CaseAsync(notification.CaseId, cancellationToken);
     public Task Handle(CaseFilingDecidedDomainEvent notification, CancellationToken cancellationToken) => CaseAsync(notification.CaseId, cancellationToken);
 
+    // A supplement written on the incident since the case opened is the case's last activity (CaseActivityClock), and
+    // none of these moves the case itself, so the refresh would never find the row behind.
+    public Task Handle(NarrativeLinkedToOwnerDomainEvent notification, CancellationToken cancellationToken)
+        => notification.OwnerType == NarrativeOwnerTypes.Incident ? IncidentCaseAsync(notification.OwnerId, cancellationToken) : Task.CompletedTask;
+
+    public Task Handle(NarrativeUnlinkedFromOwnerDomainEvent notification, CancellationToken cancellationToken)
+        => notification.OwnerType == NarrativeOwnerTypes.Incident ? IncidentCaseAsync(notification.OwnerId, cancellationToken) : Task.CompletedTask;
+
+    public Task Handle(NarrativeSoftDeletedDomainEvent notification, CancellationToken cancellationToken)
+        => NarrativeCasesAsync(notification.NarrativeId, cancellationToken);
+
+    public Task Handle(NarrativeRestoredDomainEvent notification, CancellationToken cancellationToken)
+        => NarrativeCasesAsync(notification.NarrativeId, cancellationToken);
+
     // ---- Queued for the worker (D33, D34) ----
 
     // A merge, an unmerge or a relink moves an arrest's or a citation's person, the facts' distinct arrestee.
@@ -289,12 +308,28 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     {
         await ReportFactBuilder.BuildIncidentAsync(db, incidentId, cancellationToken);
         // The case counts only while its incident is reportable (D2): a void, a delete or a restore moves it.
+        await IncidentCaseAsync(incidentId, cancellationToken);
+    }
+
+    private async Task IncidentCaseAsync(Guid incidentId, CancellationToken cancellationToken)
+    {
         var caseId = await db.Cases.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
             .Where(c => c.IncidentId == incidentId)
             .Select(c => (Guid?)c.Id)
             .FirstOrDefaultAsync(cancellationToken);
         if (caseId is { } id)
             await ReportFactBuilder.BuildCaseAsync(db, id, cancellationToken);
+    }
+
+    private async Task NarrativeCasesAsync(Guid narrativeId, CancellationToken cancellationToken)
+    {
+        var incidentIds = await db.NarrativeLinks.AsNoTracking()
+            .Where(l => l.NarrativeId == narrativeId && l.OwnerType == NarrativeOwnerTypes.Incident)
+            .Select(l => l.OwnerId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        foreach (var incidentId in incidentIds)
+            await IncidentCaseAsync(incidentId, cancellationToken);
     }
 
     private async Task ArrestAsync(Guid arrestId, CancellationToken cancellationToken)
