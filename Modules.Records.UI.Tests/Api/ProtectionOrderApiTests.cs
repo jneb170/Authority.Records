@@ -512,6 +512,9 @@ public sealed class ProtectionOrderApiTests(ApiTestHost host) : IClassFixture<Ap
         var replaced = await Problem.ReadAsync(
             await clerk.PutAsync($"/api/v1/protection-orders/{id}/links", Links(other, null)), HttpStatusCode.UnprocessableEntity);
         Assert.DoesNotContain(incident.ToString(), replaced.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        var replacedArrest = await Problem.ReadAsync(await clerk.PutAsync($"/api/v1/protection-orders/{id}/links",
+            Links(null, await CreateArrestAsync(supervisor))), HttpStatusCode.UnprocessableEntity);
+        Assert.DoesNotContain(arrest.ToString(), replacedArrest.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
         // The supervisor, who may see the restricted incident, still reads it; the arrest comes back with its restore.
         var kept = await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}"));
@@ -521,8 +524,20 @@ public sealed class ProtectionOrderApiTests(ApiTestHost host) : IClassFixture<Ap
         Assert.Equal(arrest, (await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}")))
             .GetProperty("linkedArrest").GetProperty("id").GetGuid());
 
+        // A deleted incident is hidden from every reader, the supervisor too (its read model keeps the row, marked deleted):
+        // the link is kept whatever is sent for it, and comes back with the restore.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/protection-orders/{id}/links", Links(other, arrest))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{other}")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}"))).GetProperty("linkedIncident").ValueKind);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/protection-orders/{id}/links", Links(null, arrest))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await supervisor.PutAsync($"/api/v1/protection-orders/{id}/links", Links(incident, arrest))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.PostAsync($"/api/v1/incidents/{other}/restore")).StatusCode);
+        Assert.Equal(other, (await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}")))
+            .GetProperty("linkedIncident").GetProperty("id").GetGuid());
+
         // A link the writer can see is still theirs to clear.
-        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/protection-orders/{id}/links", Links(incident, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/protection-orders/{id}/links", Links(other, null))).StatusCode);
         Assert.Equal(JsonValueKind.Null, (await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}"))).GetProperty("linkedArrest").ValueKind);
     }
 

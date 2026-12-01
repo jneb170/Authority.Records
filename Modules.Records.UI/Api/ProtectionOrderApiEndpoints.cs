@@ -137,9 +137,9 @@ public static class ProtectionOrderApiEndpoints
         orders.MapPut("/{id:guid}/links", LinkRecordsAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Set the incident and the arrest the order arose from, either one or neither")
             .WithDescription("Replaces both links; one left out is cleared. Each is a record of the agency you may read; one that is not "
-                + "there is a 422. Naming one of a kind your roles may not read is a 403. A link the order does not show you (linkedIncident "
-                + "or linkedArrest null: a kind you may not read, a record restricted from you, or a deleted one) is kept whatever you send "
-                + "for it, and naming another record in its place is a 422.");
+                + "there is a 422. Naming one of a kind your roles may not read is a 403, and its link, if any, is kept. A link to a record "
+                + "the order does not show you (linkedIncident or linkedArrest null: restricted from you, or deleted) is kept whether you "
+                + "send null or its id, and naming another record in its place is a 422.");
 
         var onName = api.MapGroup("/names/{id:guid}/protection-orders").WithTags("Protection orders");
         onName.MapGet("/", ListForNameAsync).Produces<IReadOnlyList<ProtectionOrderOnNameDto>>()

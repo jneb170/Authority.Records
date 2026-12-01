@@ -67,7 +67,8 @@ public sealed record UnlinkRelatedProtectionOrderCommand(Guid ProtectionOrderId,
 /// <summary>
 /// Records the incident and the arrest the order arose from. Each named record must be one the caller may read (naming
 /// one of a type they may not read is refused). A link the caller cannot see (a type they may not read, or a record
-/// restricted from them or deleted) is kept as it is, never cleared or replaced by them: send null, or its id, to keep it.
+/// restricted from them or deleted) is kept as it is, never cleared or replaced by them: send null to keep it (or, for a
+/// record restricted from them or deleted, its id).
 /// </summary>
 [RequiresPermission(Permissions.ProtectionOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.ProtectionOrder, SubjectKey = nameof(ProtectionOrderId))]
