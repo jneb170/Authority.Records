@@ -1,11 +1,13 @@
 # Keeps NuGet packages, GitHub Actions and the container base images current (issue #102).
+# Version-update PRs are off (open-pull-requests-limit: 0, the owner, 1 December 2026); security-update
+# PRs still open, since that limit does not apply to them.
 version: 2
 updates:
   - package-ecosystem: nuget
     directory: "/"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     groups:
       # EF Core and ASP.NET Core packages must move together.
       microsoft-dotnet:
@@ -28,11 +30,13 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
 
   - package-ecosystem: docker
     directory: "/"
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     ignore:
       # The SDK/runtime images must match the target framework and global.json, so a
       # major bump (dotnet/sdk 10.0 -> 11.0) is part of a deliberate .NET upgrade. The
