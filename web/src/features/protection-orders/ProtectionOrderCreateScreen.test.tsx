@@ -20,7 +20,13 @@ vi.mock('../../auth/session', () => ({
 }));
 
 const settings = { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' };
-const options: ProtectionOrderOptions = { types: [], conditions: [], relationships: [], serviceMethods: [] };
+const options: ProtectionOrderOptions = {
+  types: [],
+  conditions: [],
+  relationships: [],
+  serviceMethods: [],
+  expiringSoonDays: 30,
+};
 let failing = false;
 vi.mock('../../api/agency', async () => {
   const { useQuery } = await import('@tanstack/react-query');
