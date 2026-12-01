@@ -1,0 +1,190 @@
+/* The analytics page (roadmap 1.21, D20 and D21). Tokens only (web/src/theme/tokens.css). */
+.note {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.section {
+  margin: 0 0 var(--space-6, 2rem);
+}
+
+.sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--font-size-500);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.plainList {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.tileTitle {
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.tileValue {
+  margin: 0;
+  font-size: var(--font-size-300);
+}
+
+.tileFigure {
+  font-size: var(--font-size-700);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.tileComparisons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.tileNote {
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.howCounted {
+  font-size: var(--font-size-200);
+}
+
+.howCounted summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  cursor: pointer;
+}
+
+.howCounted p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.tileLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--touch-target);
+  margin-top: auto;
+  font-weight: 600;
+}
+
+.tileLink svg {
+  width: 1em;
+  height: 1em;
+}
+
+.layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+.layers legend {
+  float: left;
+  margin-right: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+  line-height: var(--touch-target);
+}
+
+.mapBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+.mapCanvas {
+  width: 100%;
+  height: 28rem;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.chosen {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.chosen h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-300);
+}
+
+.chosen ul {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.chosen a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
+
+.listCard {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-3);
+}
+
+.listCard > nav {
+  margin-top: var(--space-2);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-200);
+}

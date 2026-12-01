@@ -1,0 +1,348 @@
+// The analytics page (roadmap 1.21, D20 and D21; spec "UI (React)", /app/analytics): the agency-wide counts as defined
+// measures, for 7 days (the default), 28 days, the month or the year to date, each with the prior period and the same
+// period last year, its unit, period, as-of time and "How this is counted", and a link to the standard report that
+// counts it the same way; then the activity map of the records the reader may open, with type layers and a window, and
+// the list of those records, which is the map's data view. A tile or a layer of a type the reader cannot read is absent
+// and named (D11). Nothing refreshes on its own: each read is audited.
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link as AriaLink } from 'react-aria-components';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { ArrowRight, RefreshCw } from 'lucide-react';
+import { useAgencySettings, type AgencySettings } from '../../api/agency';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { DataTable, type DataColumn } from '../../components/DataTable';
+import { CheckboxField, SelectField } from '../../components/fields';
+import { PageHeader } from '../../components/PageHeader';
+import { Pager } from '../../components/Pager';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { mapSettingsQuery } from '../../maps/mapSettings';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
+import { ActivityMap } from './ActivityMap';
+import { analyticsMapQuery, analyticsSummaryQuery, type AnalyticsMapMarker, type AnalyticsTile } from './api';
+import { periodLabels, periods, windowLabels, windows, type AnalyticsSearch } from './analyticsSearch';
+import { markerTitle, recordPath, recordTypes, typeLabels, type MappedType } from './mapLabels';
+import { comparison, figure, reportSearchOf, unitText } from './tiles';
+import styles from './analytics.module.css';
+
+export function AnalyticsScreen({ search }: { search: AnalyticsSearch }) {
+  const navigate = useNavigate({ from: '/analytics' });
+  const user = useCurrentUser();
+  const { data: settings, error: settingsError } = useAgencySettings();
+  const period = search.period ?? 'Last7Days';
+  const summary = useQuery(analyticsSummaryQuery(period));
+
+  useEffect(() => {
+    document.title = 'Analytics — Authority Records';
+  }, []);
+
+  const meta = summary.data?.metadata;
+  const asOf = (utc: string) =>
+    settings ? formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat) : '…';
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Reports"
+        title="Analytics"
+        meta={
+          meta ? `${periodLabels[period]}: ${formatDate(meta.from)} to ${formatDate(meta.to)}` : periodLabels[period]
+        }
+      />
+      <p className={styles.note}>
+        Counts include only the records you may open. Each figure says how it is counted, and links to the report that
+        counts it the same way.
+      </p>
+      {settingsError !== undefined && settingsError !== null && (
+        <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
+      )}
+      <section aria-labelledby="analytics-figures" className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <h2 id="analytics-figures" className={styles.sectionTitle}>
+            The figures
+          </h2>
+          <div className={styles.controls}>
+            <SelectField
+              label="Period"
+              options={periods.map((p) => ({ id: p, label: periodLabels[p] }))}
+              selectedKey={period}
+              onSelectionChange={(p) =>
+                void navigate({
+                  search: (prev: AnalyticsSearch) => ({
+                    ...prev,
+                    period: p === 'Last7Days' ? undefined : (p as AnalyticsSearch['period']),
+                  }),
+                })
+              }
+            />
+            <Button variant="quiet" onPress={() => void summary.refetch()} isPending={summary.isFetching}>
+              <RefreshCw aria-hidden="true" />
+              Refresh
+            </Button>
+          </div>
+        </div>
+        {summary.error ? (
+          <ProblemMessage error={summary.error} action="Could not load the figures" />
+        ) : !summary.data ? (
+          <p role="status" className={styles.note}>
+            Counting…
+          </p>
+        ) : (
+          <div aria-busy={summary.isFetching || undefined}>
+            <p className={styles.note}>As of {asOf(summary.data.metadata.asOfUtc)}</p>
+            {summary.data.metadata.refreshing && (
+              <StatusMessage kind="info" title="The figures are being refreshed">
+                Changes made in the last few minutes may not show yet.
+              </StatusMessage>
+            )}
+            {summary.data.metadata.provisional && (
+              <p className={styles.note}>
+                Provisional: recent reports are still being written, reviewed and classified.
+              </p>
+            )}
+            <NotIncluded items={summary.data.metadata.notIncluded ?? []} />
+            <ul className={styles.tiles}>
+              {summary.data.tiles.map((t) => (
+                <Tile key={t.key} tile={t} />
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+      {hasPermission(user, Permissions.locationRead) ? (
+        <ActivitySection search={search} settings={settings} />
+      ) : (
+        <section aria-labelledby="analytics-map" className={styles.section}>
+          <h2 id="analytics-map" className={styles.sectionTitle}>
+            Activity map
+          </h2>
+          <p className={styles.note}>
+            The activity map needs permission to read locations, which your role does not have.
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
+
+function Tile({ tile }: { tile: AnalyticsTile }) {
+  const id = `tile-${tile.key}`;
+  return (
+    <li className={styles.tile} aria-labelledby={id}>
+      <h3 id={id} className={styles.tileTitle}>
+        {tile.title}
+      </h3>
+      <p className={styles.tileValue}>
+        <span className={styles.tileFigure}>{figure(tile.value)}</span> <span>{unitText(tile)}</span>
+      </p>
+      {(tile.priorPeriod || tile.samePeriodLastYear) && (
+        <ul className={styles.tileComparisons}>
+          {tile.priorPeriod && <li>{comparison('Prior period', tile.priorPeriod)}</li>}
+          {tile.samePeriodLastYear && <li>{comparison('Same period last year', tile.samePeriodLastYear)}</li>}
+        </ul>
+      )}
+      {!tile.priorPeriod && !tile.samePeriodLastYear && <p className={styles.tileNote}>Now, at the time of reading.</p>}
+      <details className={styles.howCounted}>
+        <summary>How this is counted</summary>
+        <p>{tile.howCounted}</p>
+      </details>
+      {tile.report && (
+        <Link
+          to="/reports/standard/$key"
+          params={{ key: tile.report.key }}
+          search={reportSearchOf(tile.report.parameters)}
+          className={styles.tileLink}
+        >
+          See the report
+          <span className="sr-only"> for {tile.title.toLowerCase()}</span>
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      )}
+    </li>
+  );
+}
+
+function NotIncluded({ items }: { items: { what: string; reason: string }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <StatusMessage kind="warning" title="Not included">
+      <ul className={styles.plainList}>
+        {items.map((n) => (
+          <li key={n.what}>
+            {n.what}: {n.reason}
+          </li>
+        ))}
+      </ul>
+    </StatusMessage>
+  );
+}
+
+function ActivitySection({ search, settings }: { search: AnalyticsSearch; settings: AgencySettings | undefined }) {
+  const navigate = useNavigate({ from: '/analytics' });
+  const window = search.window ?? 'Last7Days';
+  const map = useQuery(analyticsMapQuery(window));
+  const { data: mapSettings } = useQuery(mapSettingsQuery);
+  const [hidden, setHidden] = useState<MappedType[]>([]);
+  // The records at the marker last chosen on the map, listed with their links.
+  const [chosen, setChosen] = useState<AnalyticsMapMarker[]>([]);
+  const all = map.data?.markers ?? [];
+  const shown = all.filter((m) => !hidden.includes(m.recordType as MappedType));
+  const page = search.page ?? 1;
+  const size = search.size ?? 50;
+  const pageRows = shown.slice((page - 1) * size, page * size);
+  const layers = recordTypes.filter((t) => !map.data?.notIncluded.some((n) => n.what === typeLabels[t]));
+
+  const when = (m: AnalyticsMapMarker) =>
+    m.atUtc && settings
+      ? formatInstant(utcInstant(m.atUtc), settings.timeZoneId, settings.timeDisplayFormat)
+      : `${formatDate(m.date)}, time not entered`;
+
+  const columns: DataColumn<AnalyticsMapMarker>[] = [
+    { id: 'record', header: 'Record', isRowHeader: true, phone: 'title', cell: (m) => markerTitle(m) },
+    { id: 'when', header: 'When', cell: when },
+    {
+      id: 'where',
+      header: 'Coordinates',
+      cell: (m) => (
+        <span className={styles.mono}>
+          {m.lat.toFixed(5)}, {m.lng.toFixed(5)}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <section aria-labelledby="analytics-map" className={styles.section}>
+      <div className={styles.sectionHeader}>
+        <h2 id="analytics-map" className={styles.sectionTitle}>
+          Activity map
+        </h2>
+        <div className={styles.controls}>
+          <SelectField
+            label="Window"
+            options={windows.map((w) => ({ id: w, label: windowLabels[w] }))}
+            selectedKey={window}
+            onSelectionChange={(w) =>
+              void navigate({
+                search: (prev: AnalyticsSearch) => ({
+                  ...prev,
+                  window: w === 'Last7Days' ? undefined : (w as AnalyticsSearch['window']),
+                  page: undefined,
+                }),
+              })
+            }
+          />
+          <Button variant="quiet" onPress={() => void map.refetch()} isPending={map.isFetching}>
+            <RefreshCw aria-hidden="true" />
+            Refresh
+          </Button>
+        </div>
+      </div>
+      <p className={styles.note}>
+        Reportable incidents, arrests and citations you may open, at their locations. Drafts and voided records are
+        never mapped, nor a record whose location has no coordinates.
+        {window === 'Last24Hours'
+          ? ' The last 24 hours place each record by its time; one with no time entered is left out.'
+          : ' Each record is placed by its own date.'}
+      </p>
+      {map.error ? (
+        <ProblemMessage error={map.error} action="Could not load the activity map" />
+      ) : !map.data ? (
+        <p role="status" className={styles.note}>
+          Loading the map's records…
+        </p>
+      ) : (
+        <div aria-busy={map.isFetching || undefined}>
+          {map.data.refreshing && (
+            <StatusMessage kind="info" title="The figures are being refreshed">
+              Changes made in the last few minutes may not show yet.
+            </StatusMessage>
+          )}
+          <NotIncluded items={map.data.notIncluded} />
+          <fieldset className={styles.layers}>
+            <legend>Show</legend>
+            {layers.map((t) => (
+              <CheckboxField
+                key={t}
+                label={`${typeLabels[t]} (${all.filter((m) => m.recordType === t).length.toLocaleString()})`}
+                isSelected={!hidden.includes(t)}
+                onChange={(on) => {
+                  setHidden((h) => (on ? h.filter((x) => x !== t) : [...h, t]));
+                  void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
+                }}
+              />
+            ))}
+          </fieldset>
+          <p className={styles.note}>
+            {formatDate(map.data.from)} to {formatDate(map.data.to)} · {shown.length.toLocaleString()}{' '}
+            {shown.length === 1 ? 'record' : 'records'} · as of{' '}
+            {settings
+              ? formatInstant(utcInstant(map.data.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat)
+              : '…'}
+          </p>
+          {mapSettings?.mapsApiKey ? (
+            <ActivityMap
+              apiKey={mapSettings.mapsApiKey}
+              start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
+              markers={shown}
+              label={`Map of ${shown.length} records, ${windowLabels[window].toLowerCase()}`}
+              onSelect={setChosen}
+            />
+          ) : (
+            mapSettings && (
+              <p className={styles.note}>This jurisdiction has no map key, so the records are listed without a map.</p>
+            )
+          )}
+          {chosen.length > 0 && (
+            <section className={styles.chosen} aria-labelledby="analytics-chosen">
+              <h3 id="analytics-chosen">
+                {chosen.length === 1 ? 'The record chosen on the map' : `${chosen.length} records at the place chosen`}
+              </h3>
+              <ul>
+                {chosen.map((m) => (
+                  <li key={`${m.recordType}:${m.recordId}`}>
+                    <AriaLink href={`/app/${recordPath(m.recordType)}/${m.recordId}`}>{markerTitle(m)}</AriaLink> ·{' '}
+                    {when(m)}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <div className={styles.listCard}>
+            <DataTable
+              label={`Records on the activity map, ${windowLabels[window].toLowerCase()}`}
+              columns={columns}
+              rows={pageRows}
+              rowKey={(m) => `${m.recordType}:${m.recordId}`}
+              rowHref={(m) => `/app/${recordPath(m.recordType)}/${m.recordId}`}
+              empty="No records to map in this window."
+            />
+            {shown.length > 0 && (
+              <Pager
+                label="Records on the activity map pages"
+                page={page}
+                pageSize={size}
+                totalCount={shown.length}
+                onPageChange={(p) => void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: p }) })}
+                onPageSizeChange={(n) =>
+                  void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, size: n, page: undefined }) })
+                }
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Nov 25, 2026" for an agency-local date. */
+function formatDate(value: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return m ? `${months[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : value;
+}

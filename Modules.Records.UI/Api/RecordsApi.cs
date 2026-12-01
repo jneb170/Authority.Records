@@ -118,6 +118,7 @@ public static class RecordsApi
             });
             options.AddDocumentTransformer((document, _, _) =>
             {
+                ReportApiEndpoints.DropNullFromReportEnums(document);
                 document.Info.Title = "Authority.Records API";
                 document.Info.Version = "v1";
                 document.Info.Description =

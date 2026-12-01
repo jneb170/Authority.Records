@@ -13,7 +13,7 @@ import { TextField } from '../../../components/fields';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { mapSettingsQuery } from '../api';
 import { parseCoordinates } from '../locationForm';
-import { loadGoogleMaps, MapsKeyChangedError, onMapsAuthFailure } from './loadGoogleMaps';
+import { loadGoogleMaps, MapsKeyChangedError, onMapsAuthFailure } from '../../../maps/loadGoogleMaps';
 import type { PickedPlace, PlaceComponent } from './placeFields';
 import styles from '../locations.module.css';
 
