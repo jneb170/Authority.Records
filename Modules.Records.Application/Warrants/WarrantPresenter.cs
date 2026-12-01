@@ -367,6 +367,8 @@ internal sealed class WarrantPresenter
         warrant.Id,
         warrant.RecordNumber,
         Restricted: false,
+        // Only a holder of warrant.confidential reads a sealed warrant (WhereVisibleTo), so only they are told (D21).
+        warrant.IsSealed,
         warrant.WarrantStatus,
         warrant.IsActive(),
         SentenceFor(warrant),
@@ -380,9 +382,12 @@ internal sealed class WarrantPresenter
         ExtraditionCodes.Describe(warrant.Extradition),
         warrant.Level);
 
-    /// <summary>A sealed active warrant under <c>RestrictedNotice</c> (D21): that it exists, nothing more.</summary>
+    /// <summary>
+    /// The sealed active warrants under <c>RestrictedNotice</c> (D21): that at least one exists, nothing more, and never how
+    /// many. <paramref name="warrantId"/> is one of them, for the audit trail only.
+    /// </summary>
     public static WarrantOnNameDto Restricted(Guid warrantId) => new(
-        null, null, Restricted: true, WarrantStatus.Active, IsActive: true,
+        null, null, Restricted: true, IsSealed: false, WarrantStatus.Active, IsActive: true,
         "Restricted warrant on file: do not release; contact the warrants unit. Per this agency's records: confirm before acting.",
         null, null, null, null, [], [], null, null, null)
     {

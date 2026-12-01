@@ -183,12 +183,19 @@ public sealed record WarrantListItemDto(
 
 /// <summary>
 /// A warrant on a person's name record (D29): cautions first. A restricted item (<see cref="Restricted"/>, D21 under the
-/// <c>RestrictedNotice</c> setting) carries no id, number, type, court, charge or date: only that it exists.
+/// <c>RestrictedNotice</c> setting) carries no id, number, type, court, charge or date: only that at least one sealed
+/// warrant is on file. The name section sends one at most, however many sealed warrants stand behind it, so no count of
+/// them is in the answer.
 /// </summary>
+/// <param name="IsSealed">
+/// The warrant is sealed (D21). Only a holder of <c>warrant.confidential</c> ever reads a sealed warrant's facts, so it is
+/// true only for them; a restricted item carries no fact of a warrant, this one included, and says false.
+/// </param>
 public sealed record WarrantOnNameDto(
     Guid? Id,
     long? RecordNumber,
     bool Restricted,
+    bool IsSealed,
     WarrantStatus Status,
     bool IsActive,
     string StatusSentence,
@@ -203,13 +210,26 @@ public sealed record WarrantOnNameDto(
     WarrantLevel? Level) : IAuditSubject
 {
     /// <summary>
-    /// The warrant the item stands for, for the audit trail only: a restricted item's id is never sent to the reader,
-    /// but the access is recorded against the sealed warrant (the law's floor: access to restricted records is audited).
-    /// Not public, so it is never serialized.
+    /// One of the sealed warrants a restricted item stands for, for the audit trail only: its id is never sent to the
+    /// reader. The answer that holds the item (<see cref="WarrantsOnName"/>) names every one of them on the access row (the
+    /// law's floor: access to restricted records is audited). Not public, so it is never serialized.
     /// </summary>
     internal Guid AuditWarrantId { get; init; }
 
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Warrant, Id ?? AuditWarrantId);
+}
+
+/// <summary>
+/// The name section's answer (D29): the warrants on the person the reader may read, after at most one restricted item
+/// (D21). Serialized as the list it is. The access row names every warrant the answer stands for, each sealed one behind
+/// the restricted item by its id, which never reaches the reader; so the row's count is of warrants, not of items.
+/// </summary>
+internal sealed class WarrantsOnName(IList<WarrantOnNameDto> items, IReadOnlyList<Guid> sealedWarrantIds)
+    : System.Collections.ObjectModel.ReadOnlyCollection<WarrantOnNameDto>(items), IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        sealedWarrantIds.Select(id => AuditSubject.ById(AuditSubjects.Warrant, id))
+            .Concat(this.Where(w => !w.Restricted).Select(w => w.GetAuditSubject()));
 }
 
 /// <summary>A name with active warrants the caller can see (D29), for the marker in a name list.</summary>

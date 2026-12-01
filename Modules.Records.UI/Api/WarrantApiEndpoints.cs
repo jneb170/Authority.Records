@@ -7,7 +7,6 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Paging;
-using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Application.Warrants.Commands;
 using Modules.Records.Application.Warrants.Queries;
@@ -210,9 +209,11 @@ public static class WarrantApiEndpoints
 
         var onName = api.MapGroup("/names/{id:guid}/warrants").WithTags("Warrants");
         onName.MapGet("/", ListForNameAsync).Produces<IReadOnlyList<WarrantOnNameDto>>()
-            .WithSummary("The agency's warrants on the person, for their name record: restricted notices first, then active ones, cautions first on each")
+            .WithSummary("The agency's warrants on the person, for their name record: a restricted notice first, then active ones, cautions first on each")
             .WithDescription("Needs warrant.read and name.read. Follows the person's merges. A restricted item (restricted: true, the agency's "
-                + "RestrictedNotice setting for a sealed warrant you may not read) carries no id, number, type, court, charge or date.");
+                + "RestrictedNotice setting for the sealed warrants you may not read) carries no id, number, type, court, charge or date, and "
+                + "there is at most one, however many stand behind it. isSealed is true on a sealed warrant you may read (warrant.confidential). "
+                + "A name not in your jurisdiction is a 404.");
 
         var onArrest = api.MapGroup("/arrests/{id:guid}/warrants").WithTags("Warrants");
         onArrest.MapGet("/", ListServedByArrestAsync).Produces<IReadOnlyList<WarrantListItemDto>>()
@@ -386,18 +387,14 @@ public static class WarrantApiEndpoints
         ActiveWarrantsForNamesRequest request, ISender sender, CancellationToken ct) =>
         sender.Send(new GetActiveWarrantsForNamesQuery(request.NameIds!), ct);
 
-    private static async Task<IResult> ListForNameAsync(Guid id, ISender sender, CancellationToken ct)
-    {
-        // The section first, so a caller without its permissions is refused before anything else is read. It lists the
-        // agency's warrants on that name id (and the names merged into it), as the list's subjectNameId filter does, so a
-        // deleted name's closed warrants still show; only an empty answer asks for the name, and the API says 404 for one
-        // that is not there (another jurisdiction's, or none), as for the protection orders on a name. Both need name.read.
-        var warrants = await sender.Send(new GetWarrantsForNameQuery(id), ct);
-        if (warrants.Count == 0 && await sender.Send(new GetNameByIdQuery(id), ct) is null)
-            return ApiProblems.NotFound("name", "jurisdiction");
-
-        return TypedResults.Ok(warrants);
-    }
+    /// <summary>
+    /// The agency's warrants on that name id (and the names merged into it), as the list's subjectNameId filter lists
+    /// them, so a deleted name's closed warrants still show. When there are none, the query itself tells a name that is
+    /// not there (another jurisdiction's, deleted, or none) apart, a 404, without reading the name: a read here would add
+    /// a View of the person to the access trail for every empty section.
+    /// </summary>
+    private static async Task<IResult> ListForNameAsync(Guid id, ISender sender, CancellationToken ct) =>
+        TypedResults.Ok(await sender.Send(new GetWarrantsForNameQuery(id), ct));
 
     private static async Task<IResult> ListServedByArrestAsync(Guid id, ISender sender, CancellationToken ct) =>
         TypedResults.Ok(await sender.Send(new GetWarrantsServedByArrestQuery(id), ct));

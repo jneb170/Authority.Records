@@ -71,7 +71,10 @@ public static class WarrantSortFields
 /// <summary>
 /// The warrants of the caller's agency on a person, for their name record (D29): active first, cautions first on each.
 /// Needs <see cref="Permissions.NameRead"/> as well (checked in the handler). Follows the person's merges. Under the
-/// <c>RestrictedNotice</c> setting a sealed active warrant the caller may not read is one restricted item (D21).
+/// <c>RestrictedNotice</c> setting the sealed active warrants the caller may not read are one restricted item, first,
+/// however many there are (D21), so the answer counts none of them; the access row names each by its id. A name not in
+/// the jurisdiction (another's, deleted, or none) is "Name record not found." when the answer would be empty, told
+/// apart here rather than by reading the name, which would add a View of it to the access trail.
 /// </summary>
 [RequiresPermission(Permissions.WarrantRead)]
 [Audited(AuditKind.Search, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
@@ -332,16 +335,35 @@ public sealed class GetWarrantsForNameHandlers :
         var agency = await WarrantAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
         var restricted = await RestrictedAsync(agency, nameIds, cancellationToken);
         if (warrants.Count == 0 && restricted.Count == 0)
+        {
+            await EnsureNameAsync(request.NameId, cancellationToken);
             return [];
+        }
 
         var presenter = await WarrantPresenter.LoadAsync(_db, agency, warrants, DateTime.UtcNow, cancellationToken, withLinks: false);
-        return restricted.Select(r => WarrantPresenter.Restricted(r.Id))
-            .Concat(warrants
+        // D21: one restricted item stands for every sealed warrant behind it, so the answer gives no count of them.
+        var sealedIds = restricted.Select(r => r.Id).Order().ToList();
+        WarrantOnNameDto[] notice = sealedIds.Count == 0 ? [] : [WarrantPresenter.Restricted(sealedIds[0])];
+        return new WarrantsOnName(
+            notice.Concat(warrants
                 .OrderByDescending(w => w.IsActive())
                 .ThenByDescending(w => w.ReceivedOn)
                 .ThenByDescending(w => w.RecordNumber)
                 .Select(presenter.ToOnName))
-            .ToList();
+                .ToList(),
+            sealedIds);
+    }
+
+    /// <summary>
+    /// For an empty answer: the name is in the caller's jurisdiction and not deleted, as reading it would find it, or
+    /// "Name record not found." (a 404 over HTTP). Read to decide: only whether it exists leaves this method, and the
+    /// request's own row (a Search naming the person) is the only one written, never a View of the name.
+    /// </summary>
+    private async Task EnsureNameAsync(Guid nameId, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenant.GetJurisdictionId();
+        if (!await _db.Names.AsNoTracking().AnyAsync(n => n.Id == nameId && n.JurisdictionId == jurisdictionId, cancellationToken))
+            throw new InvalidOperationException("Name record not found.");
     }
 
     public async Task<IReadOnlyList<ActiveWarrantMarkerDto>> Handle(GetActiveWarrantsForNamesQuery request, CancellationToken cancellationToken)

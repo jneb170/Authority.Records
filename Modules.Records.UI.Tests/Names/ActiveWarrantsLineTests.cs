@@ -134,7 +134,8 @@ public sealed class ActiveWarrantsLineTests : IDisposable
 
         var note = line.Find("p[role=note]");
         Assert.Contains("alert-danger", note.GetAttribute("class"));
-        // Two sealed warrants: one sentence, and the count is of the warrants the reader may see.
+        // The server sends one restricted item at most; were there two, the line would still say it once, and the count is
+        // of the warrants the reader may see.
         Assert.Equal("Active warrant in this agency's file.", line.Find("strong").TextContent);
         Assert.Contains(
             "Restricted warrant on file: do not release; contact the warrants unit. Per this agency's records: confirm before acting. "
@@ -147,6 +148,22 @@ public sealed class ActiveWarrantsLineTests : IDisposable
         Assert.Empty(onlyRestricted.FindAll("strong"));
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(onlyRestricted.Find("p[role=note]").TextContent, "Restricted warrant on file"));
         Assert.DoesNotMatch("[0-9]", onlyRestricted.Find("p[role=note]").TextContent);
+    }
+
+    [Fact]
+    public void A_sealed_warrant_the_reader_may_read_says_it_is_sealed()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.WarrantRead, Permissions.WarrantConfidential];
+        _sender.Answer =
+        [
+            Active(60021, "Warrant of arrest", "Active warrant. Per this agency's records: confirm before acting.", isSealed: true),
+            Active(60022, "Capias", "Active warrant. Per this agency's records: confirm before acting."),
+        ];
+
+        var note = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, NameId)).Find("p[role=note]");
+
+        Assert.Contains("Warrant #60021, Warrant of arrest (sealed): Active warrant.", note.TextContent);
+        Assert.Contains("Warrant #60022, Capias: Active warrant.", note.TextContent);
     }
 
     [Fact]
@@ -233,18 +250,21 @@ public sealed class ActiveWarrantsLineTests : IDisposable
 
     public void Dispose() => _context.Dispose();
 
-    private static WarrantOnNameDto Active(long number, string type, string sentence, params WarrantCautionDto[] cautions) => new(
-        Guid.NewGuid(), number, Restricted: false, WarrantStatus.Active, IsActive: true, sentence, type, "CPF-26-01142",
+    private static WarrantOnNameDto Active(long number, string type, string sentence, params WarrantCautionDto[] cautions) =>
+        Active(number, type, sentence, isSealed: false, cautions);
+
+    private static WarrantOnNameDto Active(long number, string type, string sentence, bool isSealed, params WarrantCautionDto[] cautions) => new(
+        Guid.NewGuid(), number, Restricted: false, isSealed, WarrantStatus.Active, IsActive: true, sentence, type, "CPF-26-01142",
         "Plano Municipal Court", new DateOnly(2026, 11, 1), cautions, ["Failure to appear"],
         new WarrantBondDto(WarrantBondKind.Amount, 412m, null, "Cash", null), "Pickup within the state only", WarrantLevel.Misdemeanor);
 
     private static WarrantOnNameDto Closed(long number, string sentence) => new(
-        Guid.NewGuid(), number, Restricted: false, WarrantStatus.Served, IsActive: false, sentence, "Warrant of arrest", "W-26-00871",
+        Guid.NewGuid(), number, Restricted: false, IsSealed: false, WarrantStatus.Served, IsActive: false, sentence, "Warrant of arrest", "W-26-00871",
         "Demo County District Court", new DateOnly(2026, 10, 1), [], ["Burglary of a building"], null, "Full extradition",
         WarrantLevel.Felony);
 
     private static WarrantOnNameDto Restricted() => new(
-        null, null, Restricted: true, WarrantStatus.Active, IsActive: true,
+        null, null, Restricted: true, IsSealed: false, WarrantStatus.Active, IsActive: true,
         "Restricted warrant on file: do not release; contact the warrants unit. Per this agency's records: confirm before acting.",
         null, null, null, null, [], [], null, null, null);
 

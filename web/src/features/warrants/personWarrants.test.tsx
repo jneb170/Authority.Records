@@ -68,6 +68,7 @@ const active = (overrides: Partial<WarrantOnName> = {}): WarrantOnName => ({
   id: 'w1',
   recordNumber: 60012,
   restricted: false,
+  isSealed: false,
   status: 'Active',
   isActive: true,
   statusSentence:
@@ -87,6 +88,7 @@ const restricted: WarrantOnName = {
   id: null,
   recordNumber: null,
   restricted: true,
+  isSealed: false,
   status: 'Active',
   isActive: true,
   statusSentence:
@@ -155,6 +157,19 @@ describe('the name profile section', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('tells a reader of sealed warrants which of them is sealed', async () => {
+    user.permissions = [...reader, 'warrant.confidential'];
+    answers.set('GET /api/v1/names/{id}/warrants', [
+      active({ isSealed: true }),
+      active({ id: 'w2', recordNumber: 60013 }),
+    ]);
+    mount(<WarrantsOnName nameId="n1" />);
+    const section = await screen.findByRole('region', { name: 'Warrants' });
+    const headings = (await within(section).findAllByRole('heading', { level: 3 })).map((h) => h.textContent);
+    expect(headings).toEqual(['Active warrant (sealed)', 'Active warrant']);
+  });
+
+  // The server sends one restricted item at most; the screen would still show one were there more.
   it('shows one restricted notice however many sealed warrants stand behind it, and no count of them', async () => {
     user.permissions = reader;
     answers.set('GET /api/v1/names/{id}/warrants', [restricted, restricted, active()]);
