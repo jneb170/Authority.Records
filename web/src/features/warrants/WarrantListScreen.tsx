@@ -197,15 +197,16 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
   );
 }
 
-type FilterValues = Pick<WarrantListParams, 'q' | 'status' | 'needs' | 'typeId' | 'owner'>;
+type FilterValues = Pick<WarrantListParams, 'q' | 'status' | 'needs' | 'typeId' | 'owner' | 'nameId'>;
 
 /** The filters as one value, blank and absent alike, to tell the form's own search from outside navigation. */
 function filterKey(p: FilterValues) {
-  return JSON.stringify([p.q || null, p.status, p.needs ?? null, p.typeId ?? null, p.owner ?? null]);
+  return JSON.stringify([p.q || null, p.status, p.needs ?? null, p.typeId ?? null, p.owner ?? null, p.nameId ?? null]);
 }
 
 function hasFilters(p: FilterValues) {
-  return Boolean(p.q || p.status !== 'Active' || p.needs || p.typeId || p.owner);
+  // A person's warrants (nameId, from a link) count: Clear drops it, and the empty list does not say the file is empty.
+  return Boolean(p.q || p.status !== 'Active' || p.needs || p.typeId || p.owner || p.nameId);
 }
 
 const statusOptions: { id: StatusChoice; label: string }[] = [
@@ -229,6 +230,7 @@ function Filters({
     needs: params.needs,
     typeId: params.typeId,
     owner: params.owner,
+    nameId: params.nameId,
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -242,6 +244,7 @@ function Filters({
       needs: undefined,
       typeId: undefined,
       owner: undefined,
+      nameId: undefined,
     };
     setValues(empty);
     onApply(empty);
@@ -270,7 +273,15 @@ function Filters({
         label="Needs"
         options={[{ id: '', label: 'Anything' }, ...needsChoices]}
         selectedKey={values.needs ?? ''}
-        onSelectionChange={(needs) => setValues((v) => ({ ...v, needs: (needs || undefined) as NeedsChoice }))}
+        onSelectionChange={(needs) =>
+          setValues((v) => ({
+            ...v,
+            needs: (needs || undefined) as NeedsChoice,
+            // These worklists reach past active warrants (a closing whose state file clear is pending, a late recall on
+            // a served one): left on the default "Active", "clear" would always be empty.
+            status: (needs === 'clear' || needs === 'attention') && v.status === 'Active' ? 'All' : v.status,
+          }))
+        }
       />
       <SelectField
         label="Type"

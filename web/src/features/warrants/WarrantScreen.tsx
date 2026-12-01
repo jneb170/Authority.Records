@@ -2,7 +2,7 @@
 // style, then the facts, subject, charges, bond, extradition, links, the pack check, the history in date order and the
 // state file entries, the lock banner, and the actions the reader's permissions allow. The server works out the status
 // and every flag for the agency's today and writes the sentence; the screen only shows them.
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useAgencySettings } from '../../api/agency';
@@ -43,9 +43,13 @@ export function WarrantScreen({ id }: { id: string }) {
     enabled: hasPermission(user, Permissions.recordsRead) && userIds.length > 0,
   });
 
-  // What the create answered (a possible duplicate), shown once on the page the new warrant opens on.
+  // What the create answered (a possible duplicate), shown once on the page the new warrant opens on: taken when the
+  // page opens and dropped from the cache, so a later visit does not show it again.
   const queryClient = useQueryClient();
-  const created = queryClient.getQueryData<Warrant['advisories']>(createdAdvisoriesKey(id));
+  const [created] = useState(() => queryClient.getQueryData<Warrant['advisories']>(createdAdvisoriesKey(id)));
+  useEffect(() => {
+    queryClient.removeQueries({ queryKey: createdAdvisoriesKey(id), exact: true });
+  }, [queryClient, id]);
 
   useEffect(() => {
     document.title = warrant ? `Warrant #${warrant.recordNumber} — Authority Records` : 'Warrant — Authority Records';

@@ -128,7 +128,8 @@ export function ValidationWorklistScreen({ search }: { search: WorklistSearch })
                     <div className={styles.actions}>
                       <Button
                         variant="secondary"
-                        isDisabled={opening === w.id}
+                        // The dialog needs the agency's zone and the lists: until they load, Validate would open nothing.
+                        isDisabled={opening === w.id || !settings || !options}
                         onPress={() => void validate(w)}
                         aria-label={`Validate warrant #${w.recordNumber}`}
                       >

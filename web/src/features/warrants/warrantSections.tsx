@@ -63,6 +63,13 @@ export function Fact({ label, mono, children }: { label: string; mono?: boolean;
 export const userText = (names: Names, id: string | null | undefined) =>
   id ? (names?.[id] ?? 'a user of the agency') : undefined;
 
+/** The catalog's offense level as words ("FirstDegreeFelony" reads "first degree felony"). */
+export const offenseLevelText = (level: string) =>
+  level
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+    .toLowerCase();
+
 const when = (utc: string, clock: Clock) => formatInstant(utcInstant(utc), clock.timeZoneId, clock.timeDisplayFormat);
 
 /** The cautions, first on the page, in the alert style; nothing when there are none. */
@@ -162,7 +169,7 @@ export function Charges({ warrant }: { warrant: Warrant }) {
             <strong>{c.chargeLabel ?? c.offenseText ?? 'Charge not found'}</strong>
             {c.counts > 1 && `, ${c.counts} counts`}
             {c.statute && `, ${c.statute}`}
-            {c.offenseLevel && ` (${c.offenseLevel})`}
+            {c.offenseLevel && ` (${offenseLevelText(c.offenseLevel)})`}
             {c.ncicOffenseCode && <span className={styles.mono}> · NCIC {c.ncicOffenseCode}</span>}
             {c.originalCaseNumber && <span className={styles.mono}> · case {c.originalCaseNumber}</span>}
           </li>

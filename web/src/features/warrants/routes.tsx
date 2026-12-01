@@ -76,7 +76,8 @@ const detail = createRoute({
   beforeLoad: readable,
   component: function WarrantRoute() {
     const { warrantId } = detail.useParams();
-    return <WarrantScreen id={warrantId} />;
+    // Keyed by the warrant: what one page held (the create's advisories) never carries over to the next.
+    return <WarrantScreen key={warrantId} id={warrantId} />;
   },
 });
 

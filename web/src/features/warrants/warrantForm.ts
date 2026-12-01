@@ -347,9 +347,11 @@ export function toDetails(v: WarrantFormValues): WarrantDetails {
  * misdemeanor when any is chosen from the catalog; undefined when none is (the clerk chooses).
  */
 export function levelFromCharges(charges: readonly ChargeValues[]): Level | undefined {
-  const levels = charges.filter((c) => c.chargeId).map((c) => c.chargeLevel.toLowerCase());
+  // The picker gives the catalog's "Felony" or "Misdemeanor"; a correction's lines carry the offense level's name
+  // ("FirstDegreeFelony", "StateJailFelony", "ClassAMisdemeanor"). A line whose level is unknown decides nothing.
+  const levels = charges.filter((c) => c.chargeId && c.chargeLevel.trim()).map((c) => c.chargeLevel.toLowerCase());
   if (levels.length === 0) return undefined;
-  return levels.some((l) => l.startsWith('felony')) ? 'Felony' : 'Misdemeanor';
+  return levels.some((l) => l.includes('felony')) ? 'Felony' : 'Misdemeanor';
 }
 
 /**

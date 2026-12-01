@@ -100,6 +100,14 @@ describe('the warrant form', () => {
     expect(levelFromCharges([misdemeanor, felony])).toBe('Felony');
     expect(levelFromCharges([misdemeanor])).toBe('Misdemeanor');
     expect(levelFromCharges([emptyCharge()])).toBeUndefined();
+    // A correction's lines carry the offense level's name.
+    const stored = { ...emptyCharge(), chargeId: 'z', chargeLevel: 'FirstDegreeFelony' };
+    const stateJail = { ...emptyCharge(), chargeId: 'w', chargeLevel: 'StateJailFelony' };
+    const classA = { ...emptyCharge(), chargeId: 'v', chargeLevel: 'ClassAMisdemeanor' };
+    expect(levelFromCharges([stored, misdemeanor])).toBe('Felony');
+    expect(levelFromCharges([classA, stateJail])).toBe('Felony');
+    expect(levelFromCharges([classA])).toBe('Misdemeanor');
+    expect(levelFromCharges([{ ...emptyCharge(), chargeId: 'u' }])).toBeUndefined();
   });
 
   it('puts the server’s field errors on their fields', () => {
