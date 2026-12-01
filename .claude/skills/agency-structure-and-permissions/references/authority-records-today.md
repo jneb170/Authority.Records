@@ -112,7 +112,13 @@ roles that hold it, nor reset their users' sign-in (`UserRoleAssignmentRule`). P
 (`GrantNewPermissionsToEditedRoles`, above) gave edited Admin roles `reports.run` and `reports.build` with the other
 permissions their default gained, and edited Command roles `reports.public`. The standard reports, drill-down, daily
 activity and the analytics tiles and map (PR 4) need `reports.run`; officer and investigator figures also need
-`reports.officer`. The builder (`reports.build`) and public outputs (`reports.public`) come with the spec's later PRs.
+`reports.officer`. The builder's back end (1.28, PR 7) uses `reports.build` to save, share and delete custom reports and
+code groups, and to run a definition that is not saved; a saved report shared with a reader runs on `reports.run` alone. It
+runs under the reader's own permissions: a dimension or filter that needs one they lack (`location.read`, `reports.officer`,
+`restricted.juvenile`, `case.read`, the reads a field derived from another record needs) is refused naming it, and a
+row-level column is left out and named. Sharing is the definition's only, never results: private, with units (members of the
+listed units and those beneath them, by `IUserOrganization.UnitsAndAncestors`) or with the agency; `admin.config` may make
+any report private or delete it, and may not share one. Public outputs (`reports.public`) come with the spec's PR 9.
 
 **Agency structure (1.3).** Units form a tree per agency (`OrgUnit`, kinds `Division` and `Unit`, a materialised
 `Path`), with shifts (`Shift`) and dated assignments (`Personnel` with owned `UnitAssignment`: member or supervisor,

@@ -40,6 +40,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - NIBRS
 - the signed-in user's own work (`/me/recent-work`, the React home page)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)
+- the custom report builder (1.28: `/reports/run`, `/reports/rows`, `/reports/saved`, `/reports/code-groups`)
 
 ## Adding an endpoint: the checklist
 
