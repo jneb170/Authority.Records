@@ -62,7 +62,11 @@ exactly the access the old role lists gave (migration step 2); `Command` (the re
 goes to Admin, Command, Supervisor, Records and Analyst. The 1.7 migration `AddRecordOutputLog` added
 `records.print` to every role an agency had already edited that held `incident.read`, `arrest.read`,
 `case.read` or `name.read` (`RecordsPrintGrant`): a migration may grant a new permission to stored roles only
-where it keeps what they could already do. `records.export` was not added to edited roles. From 1.7 PR 4 the
+where it keeps what they could already do. `records.export` was not added to edited roles. The 1.21 PR 4 migration
+`GrantNewPermissionsToEditedRoles` (`EditedRoleGrant`, approved by the owner on 1 December 2026) gave every edited Admin
+role the permissions its default gained since roles became editable (`reports.run`, `records.export` and 26 others), but
+none the agency's audit trail shows it removed from that role, so an edited Admin can still give every default role; and
+every edited Command role `reports.public`. From 1.7 PR 4 the
 name print page (`/names/{n}/print`) needs `records.print` as well as `name.read`; the citation form prints
 with `citation.read` alone (printing it is part of issuing it), and is logged all the same. A record print
 checks the record's read permission in its handler and each section's own permission, leaving out and naming a

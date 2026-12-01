@@ -156,6 +156,10 @@ public sealed class GetAnalyticsMapHandler(
                 };
                 markers.Add(new MapMarkerDto(p.Type, p.Id, p.Number, label, $"/{path}/{p.Number}", lat, lng, p.When));
             }
+            // Audited as a List naming every record mapped (D21): no more than the audit row names, refused rather than cut.
+            if (markers.Count > Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects)
+                throw new ReportTooLargeException(
+                    $"This map would show {markers.Count:N0} records; the most it shows is {Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects:N0}. Choose a shorter window.");
             return new AnalyticsMapDto(request.Window, range.From, range.To, now, markers, notIncluded);
         });
     }

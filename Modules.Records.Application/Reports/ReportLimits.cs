@@ -26,6 +26,12 @@ public static class ReportLimits
     /// <summary>The longest code: a NIBRS offense code, a charge's code, or a DPS offense code (D44).</summary>
     public const int MaxCodeLength = 20;
 
+    /// <summary>The earliest day a period may start on: room before it for its comparisons.</summary>
+    public static readonly DateOnly EarliestDate = new(1900, 1, 1);
+
+    /// <summary>The latest day a period may end on: room after it for its last grouping period (a fiscal year included).</summary>
+    public static readonly DateOnly LatestDate = new(2199, 12, 31);
+
     /// <summary>The longest choice of rows, columns, measure or split (<see cref="ReportParameters.Rows"/>).</summary>
     public const int MaxChoiceLength = 40;
 

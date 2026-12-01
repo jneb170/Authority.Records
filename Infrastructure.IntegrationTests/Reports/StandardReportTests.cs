@@ -267,25 +267,32 @@ public sealed class StandardReportTests : MasterIndexHarness
         Assert.Equal([nameof(CaseStatus.Unassigned), nameof(CaseStatus.Active), nameof(CaseStatus.PendingLab), nameof(CaseStatus.PendingWarrant),
             nameof(CaseStatus.PendingProsecution), ReportTable.TotalColumn], status.Columns.Select(c => c.Key));
         // Suspended and closed cases are not open (D9).
-        Assert.Equal([1m, 1m, 0m, 0m, 0m, 2m], status.Total!.Cells.Select(c => c.Value));
+        Assert.Equal([1m, 3m, 0m, 0m, 0m, 4m], status.Total!.Cells.Select(c => c.Value));
         Assert.Equal(["Patrol", "No unit assigned"], status.Rows.Select(r => r.Label));
 
         var age = await RunAsync(StandardReports.CaseWorkload, recent with { Columns = ReportDimensions.AgeBand });
-        Assert.Equal([1m, 1m, 0m, 0m, 0m, 2m], age.Total!.Cells.Select(c => c.Value));
+        Assert.Equal([2m, 2m, 0m, 0m, 0m, 4m], age.Total!.Cells.Select(c => c.Value));
 
         var summary = await RunAsync(StandardReports.CaseWorkload, recent with { Columns = ReportDimensions.Summary });
         decimal? Figure(string measure) => summary.Total!.Cells.Single(c => c.Measure == measure).Value;
-        Assert.Equal(2m, Figure(M.CasesOpen));
+        Assert.Equal(4m, Figure(M.CasesOpen));
+        // Only the case quiet for 45 days since its assignment: not the unassigned one, nor the one handed over
+        // yesterday after a quiet spell (the Cases list's Stalled queue).
         Assert.Equal(1m, Figure(M.CasesStalled));
+        var stalled = await DrillAsync(StandardReports.CaseWorkload, recent with { Columns = ReportDimensions.Summary }, M.CasesStalled, null, null);
+        Assert.Equal([45m], stalled.Items.Select(i => i.Value));
         Assert.Equal(25m, Figure(M.CasesAge));
         Assert.Equal(1m, Figure(M.CasesSuspended));
         Assert.Equal(5m, Figure(M.CasesSuspendedAge));
         Assert.Equal(1m, Figure(M.CasesOpened));
         Assert.Equal(1m, Figure(M.CasesClosed));
         Assert.Equal(2m, Figure(M.CasesFirstActivity));
-        Assert.Equal(0m, Figure(M.CasesFirstActivityNone));
+        Assert.Equal(1m, Figure(M.CasesFirstActivityNone));
         var ages = await DrillAsync(StandardReports.CaseWorkload, recent with { Columns = ReportDimensions.Summary }, M.CasesAge, null, null);
-        Assert.Equal([10m, 40m], ages.Items.Select(i => i.Value).Order());
+        Assert.Equal([1m, 10m, 40m, 45m], ages.Items.Select(i => i.Value).Order());
+        // A figure at the time of the run has no comparison to drill into.
+        await Assert.ThrowsAsync<ReportCellNotFoundException>(() => DrillAsync(StandardReports.CaseWorkload,
+            recent with { Columns = ReportDimensions.Summary, Comparison = ReportComparison.Both }, M.CasesOpen, null, null, ReportCellPeriod.PriorPeriod));
 
         var closed = await RunAsync(StandardReports.CaseWorkload, recent with { Columns = ReportDimensions.Disposition });
         Assert.Equal(1m, closed.Total!.Cells.Single(c => c.Column == CaseDispositions.ClearedByArrest).Value);
@@ -450,6 +457,14 @@ public sealed class StandardReportTests : MasterIndexHarness
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             Send(new GetDailyActivityQuery(null, new DateTime(2026, 3, 5, 6, 0, 0), new DateTime(2026, 3, 6, 7, 0, 0))));
+
+        // A shift: the arrest at 10:00 agency time on 5 March is in the morning shift and not in the afternoon one.
+        ActWith(Officer);
+        var morning = await Send(new GetDailyActivityQuery(null, new DateTime(2026, 3, 5, 6, 0, 0), new DateTime(2026, 3, 5, 14, 0, 0)));
+        Assert.Equal([f.A1], morning.Arrests!.Select(a => a.ArrestId));
+        Assert.Null(morning.Date);
+        var afternoon = await Send(new GetDailyActivityQuery(null, new DateTime(2026, 3, 5, 14, 0, 0), new DateTime(2026, 3, 5, 22, 0, 0)));
+        Assert.Empty(afternoon.Arrests!);
     }
 
     [Fact]
@@ -470,7 +485,8 @@ public sealed class StandardReportTests : MasterIndexHarness
         // The officer may not run citations by officer, so that tile names no report.
         Assert.Null(summary.Tiles.Single(t => t.Key == "citations").Report);
         Assert.Equal(StandardReports.Offenses, summary.Tiles.Single(t => t.Key == "offenses-violent").Report!.Key);
-        Assert.Equal(2m, summary.Tiles.Single(t => t.Key == "cases-open").Value);
+        Assert.Equal(4m, summary.Tiles.Single(t => t.Key == "cases-open").Value);
+        Assert.Equal(1m, summary.Tiles.Single(t => t.Key == "cases-stalled").Value);
 
         ActWith(Without(Officer, Permissions.CitationRead));
         var withheld = await Send(new GetAnalyticsSummaryQuery());
@@ -488,6 +504,9 @@ public sealed class StandardReportTests : MasterIndexHarness
         Assert.Equal(f.Today, marker.RecordId);
         Assert.Equal(30.27, marker.Lat, 3);
         Assert.Contains(map.GetAuditSubjects(), s => s.RecordId == f.Today);
+        // Today's incident is in every window; March's, at a location with no coordinates, in none.
+        foreach (var window in new[] { AnalyticsMapWindow.Last24Hours, AnalyticsMapWindow.Last28Days, AnalyticsMapWindow.Last90Days })
+            Assert.Equal([f.Today], (await Send(new GetAnalyticsMapQuery(window))).Markers.Select(m => m.RecordId));
 
         ActWith(Without(Officer, Permissions.LocationRead));
         var refused = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetAnalyticsMapQuery()));
@@ -501,7 +520,7 @@ public sealed class StandardReportTests : MasterIndexHarness
     private static ReportParameters Spring => new() { From = March1, To = April30 };
 
     private sealed record Fixture(
-        Guid I1, Guid I2, Guid I3, Guid I4, Guid I5, Guid Today, string Number1, Guid ChargeRobbery);
+        Guid I1, Guid I2, Guid I3, Guid I4, Guid I5, Guid Today, string Number1, Guid ChargeRobbery, Guid A1);
 
     /// <summary>
     /// The fixture agency (the spec's Testing Plan), with real records so visibility is the lists' own rule, and fact rows
@@ -545,6 +564,7 @@ public sealed class StandardReportTests : MasterIndexHarness
         var i5 = await JuvenileRestrictedIncidentAsync();
         ActAs(UserA, AgencyA);
         var iToday = await CreateIncidentAsync();
+        var i6 = await CreateIncidentAsync();
         await CreateIncidentAsync(open: false); // a draft, for the daily activity's counts
         ActAs(UserB, AgencyB);
         var iB = await CreateIncidentAsync();
@@ -573,6 +593,8 @@ public sealed class StandardReportTests : MasterIndexHarness
         var k2 = await Send(new OpenCaseCommand(i2));
         var k3 = await Send(new OpenCaseCommand(i3));
         var k4 = await Send(new OpenCaseCommand(i4));
+        var k5 = await Send(new OpenCaseCommand(iToday));
+        var k6 = await Send(new OpenCaseCommand(i6));
         var investigator = Guid.NewGuid();
         UserNames[investigator] = "Det. Rivera";
 
@@ -647,7 +669,14 @@ public sealed class StandardReportTests : MasterIndexHarness
                 Case(k4, i4, N(i4), CaseStatus.Closed, opened: today.AddDays(-100)) with
                 {
                     ClosedDate = today.AddDays(-1), Disposition = CaseDispositions.ClearedByArrest,
-                });
+                },
+                // Handed over yesterday after 100 quiet days: not stalled, as on the Cases list; nothing logged since.
+                Case(k5, iToday, N(iToday), CaseStatus.Active, opened: today.AddDays(-120)) with
+                {
+                    AssignedDate = today.AddDays(-1), LastActivityDate = today.AddDays(-100),
+                },
+                // Assigned 45 days ago and quiet since: stalled.
+                Case(k6, i6, N(i6), CaseStatus.Active, opened: today.AddDays(-50)) with { AssignedDate = today.AddDays(-45) });
 
             var state = new ReportFactsState(JurisdictionId, AgencyA, DateTime.UtcNow, ReportFactBuilder.Version);
             if (complete)
@@ -656,7 +685,7 @@ public sealed class StandardReportTests : MasterIndexHarness
             await db.SaveChangesAsync();
 
             return new Fixture(i1, i2, i3, i4, i5, iToday,
-                await db.Incidents.Where(i => i.Id == i1).Select(i => i.IncidentNum).SingleAsync(), robbery);
+                await db.Incidents.Where(i => i.Id == i1).Select(i => i.IncidentNum).SingleAsync(), robbery, a1);
         }
     }
 

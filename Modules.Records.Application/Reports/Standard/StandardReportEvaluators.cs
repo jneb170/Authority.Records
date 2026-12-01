@@ -378,10 +378,16 @@ internal static class StandardReportEvaluators
                     {
                         Add(M.CasesOpen, null, null);
                         Add(M.CasesAge, null, null, age, $"{age} days");
-                        var quietSince = (c.LastActivityDate ?? c.AssignedDate ?? c.OpenedDate).DayNumber;
-                        // As the Cases list marks a case stalled: quiet for the setting's days or more.
-                        if (today - quietSince >= stalledAfter)
-                            Add(M.CasesStalled, null, null, today - quietSince, $"No activity for {today - quietSince} days");
+                        // As the Cases list's Stalled queue (CaseListMapper.QuietSince): a case being worked (not unassigned),
+                        // quiet since the later of its last activity and its assignment, for the setting's days or more. A case
+                        // handed over yesterday is not stalled because the previous investigator went quiet.
+                        if (CaseStatuses.IsWorking(status))
+                        {
+                            var start = (c.AssignedDate ?? c.OpenedDate).DayNumber;
+                            var quietSince = c.LastActivityDate is { } last && last.DayNumber > start ? last.DayNumber : start;
+                            if (today - quietSince >= stalledAfter)
+                                Add(M.CasesStalled, null, null, today - quietSince, $"No activity for {today - quietSince} days");
+                        }
                     }
                     else if (status == CaseStatus.Suspended)
                     {

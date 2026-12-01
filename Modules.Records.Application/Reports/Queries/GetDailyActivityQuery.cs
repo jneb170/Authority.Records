@@ -100,6 +100,9 @@ public sealed class GetDailyActivityQueryValidator : AbstractValidator<GetDailyA
         RuleFor(q => q).Must(q => (q.From is null) == (q.To is null))
             .OverridePropertyName(nameof(GetDailyActivityQuery.From))
             .WithMessage("Give both ends of the window.");
+        RuleFor(q => q.Date).InclusiveBetween(ReportLimits.EarliestDate, ReportLimits.LatestDate).When(q => q.Date is not null);
+        RuleFor(q => q.From).Must(f => DateOnly.FromDateTime(f!.Value) >= ReportLimits.EarliestDate && DateOnly.FromDateTime(f.Value) <= ReportLimits.LatestDate)
+            .When(q => q.From is not null).WithMessage("Give a time within the years reports cover.");
         RuleFor(q => q.To)
             .Must((q, to) => to > q.From && to!.Value - q.From!.Value <= DailyActivity.MaxWindow)
             .When(q => q.From is not null && q.To is not null)
@@ -148,6 +151,12 @@ public sealed class GetDailyActivityHandler(
                 ? await CasesAsync(run, caseFrom, caseTo, cancellationToken)
                 : Withheld<DailyCaseRow>(notIncluded, "Cases", Permissions.CaseRead);
             var drafts = access.CanReadIncidents ? await DraftsAsync(cancellationToken) : null;
+
+            // Audited as a List naming every record shown (D31): no more than the audit row names, refused rather than cut.
+            var shown = (incidents?.Count ?? 0) + (arrests?.Count ?? 0) + (citations?.Count ?? 0) + (cases?.Count ?? 0);
+            if (shown > Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects)
+                throw new ReportTooLargeException(
+                    $"This list would show {shown:N0} records; the most it shows is {Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects:N0}. Choose a shorter window.");
 
             var captions = new List<string> { ReportLabels.InternalLine };
             if (request.From is not null)

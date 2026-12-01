@@ -304,7 +304,7 @@ public static class ReportMeasures
         new()
         {
             Key = CasesStalled, Title = "Open cases with no recent activity", Unit = "Case", Source = ReportSources.Cases,
-            Classification = "Open cases with no activity logged for the agency's CaseStalledAfterDays (from assignment, or opening when unassigned, if none was logged).",
+            Classification = "Cases being worked (assigned, and neither suspended nor closed) with no activity logged for the agency's CaseStalledAfterDays or more, counted from the later of the last activity and the assignment, as the Cases list's Stalled queue counts them.",
             StatusRule = CaseStatus, Comparison = "None: a figure at the time of the report.",
         },
         new()

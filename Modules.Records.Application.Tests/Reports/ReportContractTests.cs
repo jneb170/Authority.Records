@@ -87,8 +87,9 @@ public sealed class ReportContractTests
     }
 
     [Fact]
-    public void A_period_starting_near_the_end_of_the_calendar_is_checked_without_throwing()
-        => Assert.True(Validator.Validate(new ReportParameters { From = new DateOnly(9995, 1, 1), To = new DateOnly(9999, 12, 31) }).IsValid);
+    public void A_period_near_the_end_of_the_calendar_is_refused_without_throwing()
+        // A run would group and compare past the calendar's end (PR 4): refused as a validation error, never a 500.
+        => Assert.False(Validator.Validate(new ReportParameters { From = new DateOnly(9995, 1, 1), To = new DateOnly(9999, 12, 31) }).IsValid);
 
     [Fact]
     public void A_choice_outside_its_list_is_refused()

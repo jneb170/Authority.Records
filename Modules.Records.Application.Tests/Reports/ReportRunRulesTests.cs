@@ -161,6 +161,25 @@ public sealed class ReportRunRulesTests
     }
 
     [Fact]
+    public async Task A_read_past_the_timeout_is_refused_as_too_large()
+    {
+        var refused = await Assert.ThrowsAsync<ReportTooLargeException>(() =>
+            StandardReportRuns.Guarded<int>(() => throw new InvalidOperationException("The command failed.", new TimeoutException())));
+        Assert.Equal(ReportTooLargeException.ErrorCode, refused.Code);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => StandardReportRuns.Guarded<int>(() => throw new InvalidOperationException("Other.")));
+    }
+
+    [Theory]
+    [InlineData("1899-12-31", "1900-01-31")]
+    [InlineData("9999-12-01", "9999-12-31")]
+    [InlineData("2199-12-01", "2200-01-31")]
+    public void A_period_stays_far_from_the_calendars_ends(string from, string to)
+    {
+        var result = new ReportParametersValidator().Validate(new ReportParameters { From = DateOnly.Parse(from), To = DateOnly.Parse(to) });
+        Assert.False(result.IsValid);
+    }
+
+    [Fact]
     public void The_texas_quota_caption_is_cited_for_texas_only()
     {
         Assert.Contains("720.002", Modules.Records.Domain.Common.StateProfile.Texas.TrafficCitationQuotaCaption);
