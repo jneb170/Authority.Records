@@ -97,17 +97,20 @@ public sealed class ExportReportResultCommandValidator : AbstractValidator<Expor
         When(x => x.Report is not null && x.Report.StandardKey == StandardReports.DailyActivity, () =>
         {
             RuleFor(x => x.Parameters).Null().WithMessage("The daily activity report takes a date or a window, not a standard report's parameters.");
+            // Named as the daily report names them (Date, From, To): the fields of the export's body and of
+            // GET /reports/daily-activity, so a window is refused under the same names whichever check refuses it.
             RuleFor(x => x.Window!).Custom((window, context) =>
             {
                 var checks = new GetDailyActivityQueryValidator().Validate(new GetDailyActivityQuery(window.Date, window.From, window.To));
                 foreach (var failure in checks.Errors)
-                    context.AddFailure($"{nameof(ExportReportResultCommand.Window)}.{failure.PropertyName}", failure.ErrorMessage);
+                    context.AddFailure(failure.PropertyName, failure.ErrorMessage);
             }).When(x => x.Window is not null);
         });
 
         When(x => x.Report is not null && StandardReports.Find(x.Report.StandardKey) is not null, () =>
         {
-            RuleFor(x => x.Window).Null().WithMessage("A date or a window is for the daily activity report only.");
+            RuleFor(x => x.Window).Null().OverridePropertyName(nameof(DailyActivityWindow.Date))
+                .WithMessage("A date or a window is for the daily activity report only.");
             RuleFor(x => x.Parameters).NotNull().SetValidator(new ReportParametersValidator()!);
             StandardReportRuns.AddChoiceRules(this, x => x.Report?.StandardKey ?? "", x => x.Parameters!);
         });
@@ -196,16 +199,18 @@ public sealed class ExportReportResultHandler(
             if (withheld > 0)
                 notes.Add($"{withheld.ToString("#,##0", CultureInfo.InvariantCulture)} {(withheld == 1 ? "row" : "rows")} of a juvenile's record withheld from this file: a person under {printer.AdultCriminalAge} at the time by any known date of birth, or a record restricted as juvenile.");
             return await CsvAsync(RecordOutputs.DailyActivity, prefix, description, headers, kept.Select(r => r.Cells).ToList(),
-                kept.Select(r => r.Record).ToList(), withheld,
+                kept.Select(r => r.Record).Distinct().ToList(), withheld,
                 Trailer("Daily activity", about, report.Captions, notes, notIncluded, howCounted), cancellationToken);
         }
 
         var tables = ReportOutputLayout.DailyTables(report, juveniles, withAddresses, printer.Time);
         // The PDF lists every record shown, juveniles marked rather than withheld (D15), and names them all (D31).
+        // A case opened and closed in the window is two rows and one record: named once.
         var records = (report.Incidents ?? []).Select(i => OutputRecord.Incident(i.IncidentId, i.RecordNumber))
             .Concat((report.Arrests ?? []).Select(a => OutputRecord.Arrest(a.ArrestId, a.RecordNumber)))
             .Concat((report.Citations ?? []).Select(c => OutputRecord.Citation(c.CitationId, c.RecordNumber)))
             .Concat((report.Cases ?? []).Select(k => OutputRecord.Case(k.CaseId, k.IncidentRecordNumber)))
+            .Distinct()
             .ToList();
         return await PdfAsync(RecordOutputs.DailyActivity, prefix, description, tables.Sum(t => t.Rows.Count), records,
             containsJuvenile: juveniles.Any, printer, header => new ReportDocument(

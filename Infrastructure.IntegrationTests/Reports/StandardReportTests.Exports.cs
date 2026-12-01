@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
@@ -306,7 +307,11 @@ public sealed partial class StandardReportTests
             var numbers = await db.Citations.Where(c => ours.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.RecordNumber);
             db.CitationFacts.AddRange(ours.Select(id => Citation<CitationFact>(id, numbers[id], june15, null)));
             var i5 = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == f.I5).Select(i => i.RecordNumber).SingleAsync();
-            db.CaseFacts.Add(Case(caseOnI5, f.I5, i5, CaseStatus.Unassigned, opened: june15));
+            // Opened and closed the same day: two rows of the report, one record.
+            db.CaseFacts.Add(Case(caseOnI5, f.I5, i5, CaseStatus.Closed, opened: june15) with
+            {
+                ClosedDate = june15, ClosedDay = june15.DayNumber, Disposition = CaseDispositions.ClearedByArrest,
+            });
             db.Set<RestrictedRecord>().Add(new RestrictedRecord(restricted, JurisdictionId, AgencyA, RestrictableRecordTypes.Citation,
                 RecordRestrictions.Juvenile, DateTime.UtcNow));
             await db.SaveChangesAsync();
@@ -314,23 +319,60 @@ public sealed partial class StandardReportTests
 
         var day = await Send(new GetDailyActivityQuery(june15));
         Assert.Equal(3, day.Citations!.Count);
-        Assert.Equal([caseOnI5], day.Cases!.Select(c => c.CaseId));
+        Assert.Equal([caseOnI5, caseOnI5], day.Cases!.Select(c => c.CaseId));
 
         var csv = await Send(ExportDay(june15, ReportFileFormat.Csv));
-        Assert.Equal((1, 3), (csv.RowCount, csv.WithheldCount));
+        Assert.Equal((1, 4), (csv.RowCount, csv.WithheldCount));
         Assert.Equal([adults], csv.Records.Select(r => r.RecordId));
         var lines = Lines(csv);
         Assert.Single(lines, l => l.StartsWith("Citation,", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.StartsWith("Case ", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.StartsWith("\"3 rows of a juvenile's record withheld from this file", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("\"4 rows of a juvenile's record withheld from this file", StringComparison.Ordinal));
 
         // The PDF marks exactly the rows the CSV withholds.
         var pdf = await Send(ExportDay(june15, ReportFileFormat.Pdf));
         var citations = pdf.Document!.Tables.Single(t => t.Title == "Citations issued").Rows.Select(r => r.Cells[0]!).ToList();
         Assert.Equal(2, citations.Count(c => c.EndsWith("(JUVENILE)", StringComparison.Ordinal)));
         Assert.Single(citations, c => c.StartsWith("CT-A", StringComparison.Ordinal) && !c.EndsWith("(JUVENILE)", StringComparison.Ordinal));
-        Assert.EndsWith("(JUVENILE)", Assert.Single(pdf.Document.Tables.Single(t => t.Title == "Cases opened and closed").Rows).Cells[0]);
+        var cases = pdf.Document.Tables.Single(t => t.Title == "Cases opened and closed").Rows;
+        Assert.Equal(2, cases.Count);
+        Assert.All(cases, r => Assert.EndsWith("(JUVENILE)", r.Cells[0]));
+        // Three citations and the case, which is named once though it is on two rows (1.4 D5).
         Assert.Equal(4, pdf.Records.Count);
+        Assert.Single(pdf.Records, r => r.RecordId == caseOnI5);
+    }
+
+    [Fact]
+    public async Task The_daily_activity_csv_withholds_an_arrest_of_a_person_who_was_a_juvenile_when_the_offense_occurred()
+    {
+        await FixtureAsync();
+        // Born 1 July 2009: 16 when the incident occurred on 15 June 2026, and 17, an adult under the agency's (Texas's)
+        // adult criminal age, at the arrest on 20 August. Juvenile status follows the age at the conduct (1.7's test).
+        var person = await CreateNameAsync("LATE", "ARREST", new DateTime(2009, 7, 1));
+        var incident = await CreateIncidentAsync();
+        await using (var db = CreateDb())
+        {
+            var row = await db.Incidents.SingleAsync(i => i.Id == incident);
+            db.Entry(row).Property(i => i.OccurredOn).CurrentValue = new DateTime(2026, 6, 15, 17, 0, 0, DateTimeKind.Utc);
+            await db.SaveChangesAsync();
+        }
+        var number = await Send(new CreateArrestCommand(person, new DateTime(2026, 8, 20, 10, 0, 0), [], "AR-LATE", PrimaryIncidentId: incident));
+        var august20 = new DateOnly(2026, 8, 20);
+        await using (var db = CreateDb())
+        {
+            var arrest = await db.Arrests.Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
+            await db.ArrestFacts.IgnoreQueryFilters().Where(a => a.ArrestId == arrest).ExecuteDeleteAsync();
+            db.ArrestFacts.Add(Arrest<ArrestFact>(arrest, number, august20, null, person, null, null));
+            // Whatever the restriction stamper decided, only the age at the conduct is left to withhold the row.
+            await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => r.RecordId == arrest).ExecuteDeleteAsync();
+            await db.SaveChangesAsync();
+        }
+        ActWith(new HashSet<string>(Officer) { Permissions.RecordsExport });
+        Assert.Single((await Send(new GetDailyActivityQuery(august20))).Arrests!);
+
+        var csv = await Send(ExportDay(august20, ReportFileFormat.Csv));
+
+        Assert.Equal((0, 1), (csv.RowCount, csv.WithheldCount));
     }
 
     [Fact]
@@ -388,11 +430,11 @@ public sealed partial class StandardReportTests
             Send(new ExportReportResultCommand(new ReportReference(StandardReports.Offenses), ReportFileFormat.Csv, Spring, new DailyActivityWindow(March1))));
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             Send(new ExportReportResultCommand(new ReportReference("no-such-report"), ReportFileFormat.Csv, Spring)));
-        // The window's own rules: at most 24 hours.
+        // The window's own rules: at most 24 hours, refused under the daily report's own field names.
         var window = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             Send(new ExportReportResultCommand(daily, ReportFileFormat.Pdf, Window: new DailyActivityWindow(null,
                 new DateTime(2026, 3, 5, 6, 0, 0), new DateTime(2026, 3, 6, 7, 0, 0)))));
-        Assert.Contains(window.Errors, e => e.PropertyName == "Window.To");
+        Assert.Contains(window.Errors, e => e.PropertyName == "To");
         // A report's choices are checked as its run checks them.
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             Send(Export(StandardReports.Offenses, ReportFileFormat.Csv, Spring with { Codes = ["999"] })));

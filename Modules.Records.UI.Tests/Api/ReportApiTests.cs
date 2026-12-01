@@ -253,16 +253,22 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var withoutToken = await supervisor.SendAsync(HttpMethod.Post, "/api/v1/reports/export", figures, withToken: false);
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(withoutToken, HttpStatusCode.BadRequest)));
 
-        var offset = await supervisor.PostAsync("/api/v1/reports/export", new
+        // Every refusal of a window names the body's own field, whichever check refuses it.
+        async Task<string[]> RefusedFieldsAsync(object body)
         {
-            report = new { standardKey = "daily-activity" }, format = "pdf", from = "2026-11-30T22:00Z", to = "2026-12-01T06:00",
-        });
-        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(offset, HttpStatusCode.BadRequest)));
-        var both = await supervisor.PostAsync("/api/v1/reports/export", new
-        {
-            report = new { standardKey = "daily-activity" }, format = "pdf", date = "2026-11-30", parameters = new { relative = "YearToDate" },
-        });
-        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(both, HttpStatusCode.BadRequest)));
+            var problem = await Problem.ReadAsync(await supervisor.PostAsync("/api/v1/reports/export", body), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(problem));
+            return problem.GetProperty("errors").EnumerateObject().Select(e => e.Name).ToArray();
+        }
+        var daily = new { standardKey = "daily-activity" };
+        Assert.Equal(["From"], await RefusedFieldsAsync(new { report = daily, format = "pdf", from = "2026-11-30T22:00Z", to = "2026-12-01T06:00" }));
+        Assert.Equal(["To"], await RefusedFieldsAsync(new { report = daily, format = "pdf", from = "2026-11-30T06:00", to = "2026-12-01T07:00" }));
+        Assert.Equal(["Date"], await RefusedFieldsAsync(new { report = daily, format = "pdf", date = "2026-11-30", from = "2026-11-30T06:00", to = "2026-11-30T07:00" }));
+        Assert.Equal(["Parameters"], await RefusedFieldsAsync(new { report = daily, format = "pdf", date = "2026-11-30", parameters = new { relative = "YearToDate" } }));
+        Assert.Equal(["Date"], await RefusedFieldsAsync(new { report = figures.report, format = "pdf", parameters = figures.parameters, date = "2026-11-30" }));
+        // A format left out is refused, never taken for a CSV.
+        var noFormat = await supervisor.PostAsync("/api/v1/reports/export", new { report = figures.report, parameters = figures.parameters });
+        Assert.Equal(HttpStatusCode.BadRequest, noFormat.StatusCode);
     }
 
     private static async Task<byte[]> FileAsync(HttpResponseMessage response, string mediaType)

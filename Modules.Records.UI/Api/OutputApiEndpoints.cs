@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
@@ -121,8 +122,8 @@ public static class OutputApiEndpoints
                 "yesterday. Needs reports.run and the report's reads, and records.print for a PDF or records.export for a CSV " +
                 "(403 report-needs-permission). The report runs again for you, so the file counts and lists only what you may open. " +
                 "A standard report's file is figures only and names no record. The daily activity CSV withholds every row of a " +
-                "juvenile's record (a person under the agency's adult criminal age at the time, or a record restricted as juvenile), " +
-                "whatever you may open, and counts them; its PDF marks them JUVENILE. A file over the agency's ExportMaxRows is a " +
+                "juvenile's record (a record restricted as juvenile, a case whose incident is, or an arrest or citation of a person " +
+                "under the agency's adult criminal age at the time), whatever you may open, and counts them; its PDF marks them JUVENILE. A file over the agency's ExportMaxRows is a " +
                 "422 `refused`, and the refusal is logged. Every PDF page carries the output number it is logged under and the agency's " +
                 "marking, and the PDF ends with how the report counts; the CSV ends with all three. 503 report-facts-building and 422 " +
                 "report-too-large as the run.");
@@ -188,14 +189,14 @@ public static class OutputApiEndpoints
 
 /// <summary>The body of <c>POST /reports/export</c> (roadmap 1.21, D32).</summary>
 /// <param name="Report">The report: a standard report's key, or <c>daily-activity</c>.</param>
-/// <param name="Format">Csv or Pdf.</param>
+/// <param name="Format">Csv or Pdf; required, so a body without one is refused rather than taken for a CSV.</param>
 /// <param name="Parameters">A standard report's run, as <c>POST /reports/standard/{key}/run</c> takes it.</param>
 /// <param name="Date">The daily activity report's agency-local date; with neither this nor a window, yesterday.</param>
 /// <param name="From">The daily activity report's window start, a wall-clock time in the agency's zone (2026-11-30T22:00).</param>
 /// <param name="To">The window's end, not included, at most 24 hours after its start.</param>
 public sealed record ReportExportRequest(
     ReportReference Report,
-    ReportFileFormat Format,
+    [property: JsonRequired] ReportFileFormat Format,
     ReportParameters? Parameters = null,
     DateOnly? Date = null,
     string? From = null,
