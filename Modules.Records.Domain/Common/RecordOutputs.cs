@@ -62,16 +62,22 @@ public static class RecordOutputs
     public const string CaseList = "CaseList";
 
     /// <summary>
-    /// A report's result (roadmap 1.21, D32): a standard report's figures as a PDF or CSV. An aggregate file, which names
-    /// no record.
+    /// A report's result (roadmap 1.21, D32): a standard or custom report's figures as a PDF or CSV. An aggregate file,
+    /// which names no record.
     /// </summary>
     public const string ReportResult = "ReportResult";
+
+    /// <summary>
+    /// A custom report's list of records (roadmap 1.28, D12, D32): its row-level output as a PDF or CSV, a file of records
+    /// in bulk, which names every record it holds and withholds a juvenile's rows.
+    /// </summary>
+    public const string ReportRecords = "ReportRecords";
 
     /// <summary>The daily activity report (roadmap 1.21, D15, D32): one day's or one shift's records, as a PDF or CSV.</summary>
     public const string DailyActivity = "DailyActivity";
 
     public static readonly IReadOnlyList<string> ExportTypes =
-        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, ReportResult, DailyActivity];
+        [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, ReportResult, ReportRecords, DailyActivity];
 
     // ---- Formats ----
 
@@ -111,6 +117,7 @@ public static class RecordOutputs
         LocationList => "Location list",
         CaseList => "Case list",
         ReportResult => "Report result",
+        ReportRecords => "Report list of records",
         DailyActivity => "Daily activity report",
         _ => outputType,
     };

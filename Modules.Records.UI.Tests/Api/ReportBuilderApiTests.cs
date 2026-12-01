@@ -293,14 +293,63 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
         var save = await officer.PostAsync("/api/v1/reports/saved", new { name = "Mine", definition = Definition() });
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(save, HttpStatusCode.Forbidden)));
 
-        // A builder report's PDF and CSV are not built yet: the export refuses its reference rather than reading a
-        // missing standard key.
+        // A definition's file takes the builder's parameters only: a standard report's choice is refused on the body's own name.
         var export = await Problem.ReadAsync(await analyst.PostAsync("/api/v1/reports/export", new
         {
-            report = new { definition = Definition() }, format = "Csv", parameters = ThisYear,
+            report = new { definition = Definition() }, format = "Csv", parameters = new { relative = "YearToDate", rows = "fbi-category" },
         }), HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(export));
-        Assert.True(export.GetProperty("errors").TryGetProperty("Report", out _));
+        Assert.True(export.GetProperty("errors").TryGetProperty("Parameters.Rows", out _));
+    }
+
+    [Fact]
+    public async Task A_custom_reports_files_are_served_its_list_naming_every_record_it_holds_and_its_figures_none()
+    {
+        var agency = await NewAgencyAsync();
+        var account = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        using var supervisor = await host.SignedInAsync(account);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incident = await CreateCompleteIncidentAsync(supervisor);
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{incident}/open"));
+        await host.BuildReportFactsAsync();
+        var list = new { definition = new { source = "incidents", output = "Rows", rowFields = new[] { "status", "owning-unit" } } };
+
+        // The list as a CSV: every record it holds is named on the export's access row (D32), and logged as a list of records.
+        var csv = await supervisor.PostAsync("/api/v1/reports/export", new { report = list, format = "csv", parameters = ThisYear });
+        Assert.True(csv.StatusCode == HttpStatusCode.OK, await csv.Content.ReadAsStringAsync());
+        Assert.Equal("text/csv", csv.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", csv.Content.Headers.ContentDisposition?.DispositionType);
+        var text = await csv.Content.ReadAsStringAsync();
+        Assert.Contains("Record type,Record,Number,Date (occurred),Status,Owning unit", text);
+        Assert.Contains("\r\nIncident,", text);
+        var rows = await host.AuditRowsForAsync(account.UserId);
+        var exported = Assert.Single(rows, r => r.RequestName == "ExportReportResultCommand");
+        Assert.Equal((AuditOutcomes.Succeeded, AuditKind.Export.ToString()), (exported.Outcome, exported.Category));
+        Assert.Contains(await NamedAsync(exported), s => s.Type == "Incident" && s.Id == incident);
+        Assert.Contains(rows, r => r.Message.StartsWith("Report list of records export prepared (CSV, ", StringComparison.Ordinal)
+            && r.Message.Contains("custom report (not saved);", StringComparison.Ordinal));
+
+        // Its figures as a PDF name no record.
+        var pdf = await supervisor.PostAsync("/api/v1/reports/export", new { report = new { definition = Definition() }, format = "pdf", parameters = ThisYear });
+        Assert.True(pdf.StatusCode == HttpStatusCode.OK, await pdf.Content.ReadAsStringAsync());
+        Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("custom-report-P-", pdf.Content.Headers.ContentDisposition?.FileNameStar ?? pdf.Content.Headers.ContentDisposition?.FileName);
+        var printed = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == "ExportReportResultCommand").OrderBy(r => r.OccurredOnUtc).Last();
+        Assert.Empty(await NamedAsync(printed));
+
+        // An officer prints but does not export records in bulk: the list as a PDF names the permission it needs (D32).
+        var saved = await JsonAsync(await supervisor.PostAsync("/api/v1/reports/saved", new { name = "Incidents listed", definition = list.definition }), HttpStatusCode.Created);
+        await JsonAsync(await supervisor.PutAsync($"/api/v1/reports/saved/{saved.GetProperty("id").GetGuid()}/sharing",
+            new { sharing = "Agency", expectedVersion = saved.GetProperty("version").GetGuid() }));
+        var refused = await Problem.ReadAsync(await officer.PostAsync("/api/v1/reports/export", new
+        {
+            report = new { savedReportId = saved.GetProperty("id").GetGuid() }, format = "pdf", parameters = ThisYear,
+        }), HttpStatusCode.Forbidden);
+        Assert.Equal("report-needs-permission", Problem.Code(refused));
+        Assert.Equal(Permissions.RecordsExport, refused.GetProperty("permission").GetString());
+        // A saved report the officer may not run is not found.
+        var missing = await officer.PostAsync("/api/v1/reports/export", new { report = new { savedReportId = Guid.NewGuid() }, format = "pdf", parameters = ThisYear });
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(missing, HttpStatusCode.NotFound)));
     }
 
     [Fact]

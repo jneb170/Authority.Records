@@ -118,6 +118,7 @@ public sealed class RecordOutputTests
 
     [Theory]
     [InlineData(RecordOutputs.ReportResult, RecordOutputs.Pdf, "Report result")]
+    [InlineData(RecordOutputs.ReportRecords, RecordOutputs.Pdf, "Report list of records")]
     [InlineData(RecordOutputs.DailyActivity, RecordOutputs.Csv, "Daily activity report")]
     public void A_reports_file_is_an_export_with_a_name_of_its_own(string outputType, string format, string label)
     {

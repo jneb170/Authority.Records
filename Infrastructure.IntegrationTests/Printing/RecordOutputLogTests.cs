@@ -148,9 +148,10 @@ public sealed class RecordOutputLogTests : IDisposable
     }
 
     [Fact]
-    public async Task A_reports_files_are_audited_as_figures_or_as_the_days_records()
+    public async Task A_reports_files_are_audited_as_figures_or_as_the_records_they_list()
     {
-        // Roadmap 1.21, D32: a report's result is figures and names no record; the daily activity report is records.
+        // Roadmap 1.21, D32: a report's result is figures and names no record; the daily activity report and a custom report's
+        // list are records.
         await using (var db = CreateContext())
         {
             var log = Log(db);
@@ -158,6 +159,9 @@ public sealed class RecordOutputLogTests : IDisposable
                 "Offenses by period and area v1; 2026-03-01 to 2026-04-30", 4, 0);
             log.AddExport(await log.ReserveAsync(CancellationToken.None), RecordOutputs.DailyActivity, RecordOutputs.Csv,
                 "Daily activity v1; 2026-03-10", 12, 1);
+            // A custom report's list of records (1.28) is records in bulk, audited as a list export.
+            log.AddExport(await log.ReserveAsync(CancellationToken.None), RecordOutputs.ReportRecords, RecordOutputs.Pdf,
+                "custom report (not saved); 2026-03-01 to 2026-04-30; source offenses; list of offense-code; dated by occurred", 4, 2);
             await db.SaveChangesAsync();
         }
 
@@ -168,6 +172,9 @@ public sealed class RecordOutputLogTests : IDisposable
             StringComparison.Ordinal));
         Assert.Contains(audit, a => a.Message.Contains(
             "Daily activity report exported (CSV, 12 rows, 1 juvenile row withheld; Daily activity v1; 2026-03-10).", StringComparison.Ordinal));
+        Assert.Contains(audit, a => a.Message.Contains(
+            "Report list of records exported (PDF, 4 rows, 2 juvenile rows withheld; custom report (not saved); 2026-03-01 to 2026-04-30; " +
+            "source offenses; list of offense-code; dated by occurred).", StringComparison.Ordinal));
     }
 
     [Fact]

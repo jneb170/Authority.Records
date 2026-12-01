@@ -39,12 +39,15 @@ internal static class ReportRecordNumbers
         if (cases.Count > 0)
         {
             var numbers = cases.Select(c => c.Number).Distinct().ToList();
-            var byNumber = await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => numbers.Contains(i.RecordNumber))
-                .Select(i => new { i.RecordNumber, i.IncidentNum }).ToListAsync(cancellationToken);
+            // By the incident's number: a file lists up to the agency's export cap of cases, so each is found in one step.
+            var byNumber = (await db.Incidents.AsNoTracking().WhereVisibleTo(access).Where(i => numbers.Contains(i.RecordNumber))
+                    .Select(i => new { i.RecordNumber, i.IncidentNum }).ToListAsync(cancellationToken))
+                .GroupBy(i => i.RecordNumber)
+                .ToDictionary(g => g.Key, g => g.First().IncidentNum);
             foreach (var c in cases)
             {
-                if (byNumber.FirstOrDefault(i => i.RecordNumber == c.Number) is { } incident)
-                    result[c] = incident.IncidentNum;
+                if (byNumber.TryGetValue(c.Number, out var incidentNum))
+                    result[c] = incidentNum;
             }
         }
         return result;

@@ -25,7 +25,7 @@ namespace Infrastructure.IntegrationTests.Reports;
 /// pipeline on SQLite, over a fixture whose figures can be counted by hand: real records, so visibility is the lists' own
 /// rule (D10), and fact rows written here. Every figure is checked with its drill-down, which lists what it counted (D19).
 /// </summary>
-public sealed class ReportBuilderTests : MasterIndexHarness
+public sealed partial class ReportBuilderTests : MasterIndexHarness
 {
     private static readonly IReadOnlySet<string> Officer = RolePermissions.For(RoleNames.Officer);
     private static readonly IReadOnlySet<string> Analyst = RolePermissions.For(RoleNames.Analyst);

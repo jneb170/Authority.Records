@@ -111,22 +111,31 @@ public static class OutputApiEndpoints
                 "6 Closed, 8 Screening, 9 Approvals, 10 Filing (7, all, is not offered: the page lists the tabs). " +
                 "At most 500 cases, as the queue shows them. " + ExportNotes);
 
-        // A report's result or the daily activity report (roadmap 1.21, D32): the export command reruns it for the reader.
+        // A report's result, the daily activity report or a custom report (roadmap 1.21, D32; 1.28): the export command
+        // reruns it for the reader.
         api.MapPost("/reports/export", (ReportExportRequest body, ISender sender, CancellationToken ct) => ReportFileAsync(sender, body, ct))
             .WithTags(tag)
             .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf, Csv)
-            .WithSummary("Print or export a report: a standard report's figures, or the daily activity report (PDF or CSV)")
-            .WithDescription("`report` names the report (`standardKey`: a standard report's key, or `daily-activity`); `format` is Csv or Pdf. " +
-                "A standard report takes `parameters`, as its run does; the daily activity report takes `date` (an agency-local date) " +
+            .WithSummary("Print or export a report: a standard report's figures, the daily activity report, or a custom report (PDF or CSV)")
+            .WithDescription("`report` names one report: `standardKey` (a standard report's key, or `daily-activity`), `savedReportId` " +
+                "(a saved report shared with you) or `definition` (a custom report's definition, as `POST /reports/run` takes it; needs " +
+                "reports.build). `format` is Csv or Pdf. A standard or custom report takes `parameters`, as its run does (a custom " +
+                "report only the period and the comparison); the daily activity report takes `date` (an agency-local date) " +
                 "or `from` and `to` (a window of up to 24 hours, as wall-clock times in the agency's zone, 2026-11-30T22:00), else " +
-                "yesterday. Needs reports.run and the report's reads, and records.print for a PDF or records.export for a CSV " +
+                "yesterday. Needs reports.run and the report's reads, and records.print for a PDF of figures or of the daily activity " +
+                "report, or records.export for a CSV and for a custom report's list of records in either format " +
                 "(403 report-needs-permission). The report runs again for you, so the file counts and lists only what you may open. " +
-                "A standard report's file is figures only and names no record. The daily activity CSV withholds every row of a " +
-                "juvenile's record (a record restricted as juvenile, a case whose incident is, or an arrest or citation of a person " +
-                "under the agency's adult criminal age at the time), whatever you may open, and counts them; its PDF marks them JUVENILE. A file over the agency's ExportMaxRows is a " +
-                "422 `refused`, and the refusal is logged. Every PDF page carries the output number it is logged under and the agency's " +
-                "marking, and the PDF ends with how the report counts; the CSV ends with all three. 503 report-facts-building and 422 " +
-                "report-too-large as the run.");
+                "A file of figures (a standard report's, or a custom report's table or chart) names no record. A file that lists " +
+                "records withholds every row of a juvenile's record (a record restricted as juvenile, a case whose incident is, or an " +
+                "arrest or citation of a person under the agency's adult criminal age at the time, by any known date of birth or the " +
+                "age on its NIBRS arrestee segment), whatever you may open, and counts " +
+                "them: the daily activity CSV (its PDF marks them JUVENILE), and a custom report's list of records as a CSV or a PDF, " +
+                "which also withholds a victim's row when the victim was under the larger of that age and the state's child victim age, " +
+                "by any known date of birth, the age on the NIBRS victim segment or an age estimated for them (an age entered as a " +
+                "range by its youngest). A saved report not shared with you is a 404. " +
+                "A file over the agency's ExportMaxRows is a 422 `refused`, and the refusal is logged. Every PDF page carries the " +
+                "output number it is logged under and the agency's marking, and the PDF ends with how the report counts; the CSV ends " +
+                "with all three. 503 report-facts-building and 422 report-too-large as the run.");
 
         return api;
     }
@@ -187,10 +196,10 @@ public static class OutputApiEndpoints
     internal static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
 
-/// <summary>The body of <c>POST /reports/export</c> (roadmap 1.21, D32).</summary>
-/// <param name="Report">The report: a standard report's key (<c>standardKey</c>), or <c>daily-activity</c>. A saved report or a definition is refused (400) until a builder report's files are added.</param>
+/// <summary>The body of <c>POST /reports/export</c> (roadmap 1.21, D32; 1.28).</summary>
+/// <param name="Report">The report: a standard report's key (<c>standardKey</c>) or <c>daily-activity</c>, a saved report (<c>savedReportId</c>), or a custom report's <c>definition</c>.</param>
 /// <param name="Format">Csv or Pdf; required, so a body without one is refused rather than taken for a CSV.</param>
-/// <param name="Parameters">A standard report's run, as <c>POST /reports/standard/{key}/run</c> takes it.</param>
+/// <param name="Parameters">A standard report's run, as <c>POST /reports/standard/{key}/run</c> takes it, or a custom report's, as <c>POST /reports/run</c> takes it.</param>
 /// <param name="Date">The daily activity report's agency-local date; with neither this nor a window, yesterday.</param>
 /// <param name="From">The daily activity report's window start, a wall-clock time in the agency's zone (2026-11-30T22:00).</param>
 /// <param name="To">The window's end, not included, at most 24 hours after its start.</param>

@@ -9,7 +9,9 @@ using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Queries;
+using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -34,24 +36,28 @@ public enum ReportFileFormat
 public sealed record DailyActivityWindow(DateOnly? Date = null, DateTime? From = null, DateTime? To = null);
 
 /// <summary>
-/// Prints or exports a report through 1.7 (roadmap 1.21, D32): a standard report's result, or the daily activity report, as
-/// a PDF or a CSV. The report is run again for the reader, through the request the screen sends (its own permission,
-/// validation and visibility), so a file never holds more than the reader may see. Then:
+/// Prints or exports a report through 1.7 (roadmap 1.21, D32): a standard report's result, the daily activity report, or a
+/// custom report (1.28, a saved report or a definition sent with the request), as a PDF or a CSV. The report is run again
+/// for the reader, by the code the screen's request runs (its own permissions, validation, visibility and limits), so a file
+/// never holds more than the reader may see. Then:
 /// <list type="bullet">
-/// <item>the file's own permission, beside <c>reports.run</c>: <c>records.print</c> for a PDF, <c>records.export</c> for a
-/// CSV (refused as <c>report-needs-permission</c>, before anything is logged);</item>
-/// <item>a CSV of the daily activity report withholds every row of a juvenile's record whatever the exporter holds, and
-/// counts them (D12); its PDF marks them <c>JUVENILE</c> (D15). A standard report's file is aggregate and counts juveniles
-/// under visibility, as the screen does;</item>
+/// <item>the file's own permission, beside <c>reports.run</c>: <c>records.print</c> for a PDF of figures or of the daily
+/// activity report, <c>records.export</c> for a CSV and for a custom report's list of records as a PDF, which is records in
+/// bulk (refused as <c>report-needs-permission</c>, before anything is logged);</item>
+/// <item>a file that lists records withholds every row of a juvenile's record whatever the exporter holds, and counts them
+/// (D12): the daily activity report's CSV (its PDF marks them <c>JUVENILE</c>, D15), and a custom report's list of records
+/// in either format, a victim's row against the child victim age as well. A file of figures is aggregate and counts
+/// juveniles under visibility, as the screen does;</item>
 /// <item>a file over the agency's <c>ExportMaxRows</c> is refused, and the refusal logged, as 1.7 does;</item>
-/// <item>the output is logged (<see cref="RecordOutputs.ReportResult"/> or <see cref="RecordOutputs.DailyActivity"/>, kind
-/// Export) under the number every page or the file's end carries, with the filter in words built here.</item>
+/// <item>the output is logged (<see cref="RecordOutputs.ReportResult"/>, <see cref="RecordOutputs.ReportRecords"/> or
+/// <see cref="RecordOutputs.DailyActivity"/>, kind Export) under the number every page or the file's end carries, with the
+/// filter in words built here.</item>
 /// </list>
-/// Audited as an Export: the daily activity report names every record its file holds; a standard report's names none.
+/// Audited as an Export: a file that lists records names every record it holds; a file of figures names none.
 /// </summary>
-/// <param name="Report">The report: a standard report's key, or <c>daily-activity</c>. A saved report or a definition is refused until a builder report's files are added.</param>
-/// <param name="Parameters">A standard report's run, as <see cref="RunStandardReportQuery"/> takes it; null for daily activity.</param>
-/// <param name="Window">The daily activity report's day or shift; null for yesterday, and for a standard report.</param>
+/// <param name="Report">The report: a standard report's key or <c>daily-activity</c>; a saved report's id; or a custom report's definition.</param>
+/// <param name="Parameters">The run, as the report's run takes it: a standard report's, or a custom report's period and comparison; null for daily activity.</param>
+/// <param name="Window">The daily activity report's day or shift; null for yesterday, and for any other report.</param>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.Export)]
 public sealed record ExportReportResultCommand(
@@ -62,12 +68,12 @@ public sealed record ExportReportResultCommand(
 
 /// <summary>
 /// A report's file, logged under its output number: a CSV's bytes, or a PDF's print model, which the UI draws
-/// (<c>ReportPdfDocument</c>). It names the records the file holds for its audit row: none for a standard report's figures.
+/// (<c>ReportPdfDocument</c>). It names the records the file holds for its audit row: none for a file of figures.
 /// </summary>
 /// <param name="Content">A CSV's bytes; null for a PDF.</param>
 /// <param name="Document">A PDF's print model; null for a CSV.</param>
 /// <param name="RowCount">The rows the file holds: a CSV's lines of data, or the printed rows.</param>
-/// <param name="WithheldCount">Rows of a juvenile's record withheld from a CSV (D12).</param>
+/// <param name="WithheldCount">Rows of a juvenile's record withheld from the file (D12).</param>
 public sealed record ReportExport(
     ReportFileFormat Format,
     string FileName,
@@ -88,12 +94,10 @@ public sealed class ExportReportResultCommandValidator : AbstractValidator<Expor
     public ExportReportResultCommandValidator()
     {
         RuleFor(x => x.Report).NotNull();
-        // A builder report (1.28) names a saved report or carries a definition; its files, with D12's withholding for a
-        // row-level one, are not built yet, so it is refused here rather than read as a standard key that is missing.
         RuleFor(x => x.Report)
-            .Must(r => r.SavedReportId is null && r.Definition is null)
+            .Must(r => (r.StandardKey is not null ? 1 : 0) + (r.SavedReportId is not null ? 1 : 0) + (r.Definition is not null ? 1 : 0) == 1)
             .When(x => x.Report is not null)
-            .WithMessage("A custom report's PDF and CSV are not built yet: export a standard report or the daily activity report.");
+            .WithMessage("Name one report: a standardKey, a savedReportId or a definition.");
         RuleFor(x => x.Report.StandardKey)
             .Must(key => key == StandardReports.DailyActivity || StandardReports.Find(key) is not null)
             .When(x => x.Report is not null && x.Report.SavedReportId is null && x.Report.Definition is null)
@@ -120,6 +124,17 @@ public sealed class ExportReportResultCommandValidator : AbstractValidator<Expor
             RuleFor(x => x.Parameters).NotNull().SetValidator(new ReportParametersValidator()!);
             StandardReportRuns.AddChoiceRules(this, x => x.Report?.StandardKey ?? "", x => x.Parameters!);
         });
+
+        // A custom report (1.28): a saved report or a definition, run with its period and comparison as the builder's run
+        // takes them; its definition is checked against the catalog as a run's is (D24).
+        When(x => x.Report is not null && x.Report.StandardKey is null && (x.Report.SavedReportId is not null || x.Report.Definition is not null), () =>
+        {
+            RuleFor(x => x.Report.SavedReportId).NotEqual(Guid.Empty).When(x => x.Report.SavedReportId is not null);
+            RuleFor(x => x.Report.Definition!).SetValidator(new ReportDefinitionValidator()).When(x => x.Report.Definition is not null);
+            RuleFor(x => x.Window).Null().OverridePropertyName(nameof(DailyActivityWindow.Date))
+                .WithMessage("A date or a window is for the daily activity report only.");
+            RuleFor(x => x.Parameters).NotNull().SetValidator(new BuilderParametersValidator()!);
+        });
     }
 }
 
@@ -132,21 +147,158 @@ public sealed class ExportReportResultHandler(
     IAgencyTimeZoneProvider timeZones,
     ICaseAssigneeDirectory directory,
     IUserLookupService users,
-    IMugshotStorageService storage) : IRequestHandler<ExportReportResultCommand, ReportExport>
+    IMugshotStorageService storage,
+    IUserOrganization organization) : IRequestHandler<ExportReportResultCommand, ReportExport>
 {
     public async Task<ReportExport> Handle(ExportReportResultCommand request, CancellationToken cancellationToken)
     {
+        if (!request.Report.IsStandard)
+            return await BuilderAsync(request, cancellationToken);
+
         // D32: the file's own permission sits beside reports.run, checked before the report runs or anything is logged.
-        var permission = request.Format == ReportFileFormat.Csv ? Permissions.RecordsExport : Permissions.RecordsPrint;
-        if (!currentUser.HasPermission(permission))
-            throw ReportRefusal.Needs(modules, tenant.GetAgencyId(), permission);
-
-        var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
-        await printer.LoadAsync(cancellationToken);
-
+        Require(request.Format == ReportFileFormat.Csv ? Permissions.RecordsExport : Permissions.RecordsPrint);
+        var printer = await PrinterAsync(cancellationToken);
         return request.Report.StandardKey == StandardReports.DailyActivity
             ? await DailyActivityAsync(request, printer, cancellationToken)
             : await StandardAsync(request, printer, cancellationToken);
+    }
+
+    private void Require(string permission)
+    {
+        if (!currentUser.HasPermission(permission))
+            throw ReportRefusal.Needs(modules, tenant.GetAgencyId(), permission);
+    }
+
+    private async Task<ReportPrinter> PrinterAsync(CancellationToken cancellationToken)
+    {
+        var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
+        await printer.LoadAsync(cancellationToken);
+        return printer;
+    }
+
+    /// <summary>
+    /// A custom report's file (1.28). The definition is resolved once, as its run resolves it (a saved report the reader may
+    /// run, else not found; a definition sent with the request, which needs <c>reports.build</c>), so the file and the words
+    /// describing it are of one version of a saved report. The file's own permission follows what it holds (D32): a list of
+    /// records is records in bulk, so it needs <c>records.export</c> as a PDF too.
+    /// </summary>
+    private async Task<ReportExport> BuilderAsync(ExportReportResultCommand request, CancellationToken cancellationToken)
+    {
+        var reader = await BuilderReader.CreateAsync(db, tenant, currentUser, modules, organization, cancellationToken);
+        var resolved = await BuilderRuns.ResolveAsync(request.Report, reader, cancellationToken);
+        var lists = resolved.Definition.Output == ReportOutput.Rows;
+        Require(request.Format == ReportFileFormat.Csv || lists ? Permissions.RecordsExport : Permissions.RecordsPrint);
+        var printer = await PrinterAsync(cancellationToken);
+        return lists
+            ? await BuilderRecordsAsync(request, resolved, reader, printer, cancellationToken)
+            : await BuilderFiguresAsync(request, resolved, reader, printer, cancellationToken);
+    }
+
+    /// <summary>A custom report's figures (a table or a chart's table): an aggregate file, naming no record, as a standard report's.</summary>
+    private async Task<ReportExport> BuilderFiguresAsync(
+        ExportReportResultCommand request, BuilderDefinition resolved, BuilderReader reader, ReportPrinter printer, CancellationToken cancellationToken)
+    {
+        // The run's own code (RunReportDefinitionQuery, RunSavedReportQuery): its plan checks the reader's permissions for
+        // every field (D25), and its evaluation counts only what they may open (D10), within D34's limits.
+        var (plan, run, evaluated) = await BuilderRuns.EvaluateAsync(resolved, request.Parameters!, reader, tenant, users, cancellationToken);
+        var result = BuilderRuns.Result(plan, run, evaluated.Evaluation);
+        var description = BuilderOutputLayout.Describe(plan, result.Metadata.From, result.Metadata.To, ReportOutputLayout.Compared(result));
+        var filters = await StandardReportRuns.Guarded(() => BuilderOutputLayout.FiltersAsync(plan, run, evaluated.Records, cancellationToken));
+        var about = BuilderOutputLayout.About(plan, result, filters, printer.Time(result.Metadata.AsOfUtc));
+        var rowHeading = plan.Definition.Rows.Count == 0
+            ? "Row"
+            : string.Join(" · ", plan.Definition.Rows.Select(r => plan.Source.Field(r)?.Label ?? r));
+        var columnHeading = plan.Definition.Columns is { } c && c != Domain.Common.SavedReports.PeriodDimension
+            ? plan.Source.Field(c)?.Label ?? c
+            : "Period";
+        var title = BuilderOutputLayout.Title(plan);
+        const string prefix = "custom-report";
+
+        if (request.Format == ReportFileFormat.Csv)
+        {
+            var (headers, rows) = ReportOutputLayout.Csv(result, rowHeading, columnHeading);
+            return await CsvAsync(RecordOutputs.ReportResult, prefix, description, headers, rows, records: [], withheld: 0,
+                Trailer(title, about, result.Metadata.Captions, ReportOutputLayout.Notes(result, csv: true),
+                    ReportOutputLayout.NotIncluded(result.Metadata.NotIncluded), ReportOutputLayout.HowCounted(result.Metadata.HowCounted)),
+                cancellationToken, ReportOutputLayout.CsvNumericColumns(headers));
+        }
+
+        var tables = ReportOutputLayout.Tables(result, rowHeading);
+        return await PdfAsync(RecordOutputs.ReportResult, prefix, description, ReportOutputLayout.PrintedRows(result), records: [], withheld: 0,
+            containsJuvenile: false, printer, header => new ReportDocument(
+                header, title, about, result.Metadata.Captions, ReportOutputLayout.Notes(result),
+                ReportOutputLayout.NotIncluded(result.Metadata.NotIncluded), tables, ReportOutputLayout.HowCounted(result.Metadata.HowCounted),
+                ReportOutputLayout.Wide(tables), FileName(prefix, header.OutputNumber, "pdf")),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// A custom report's list of records (row-level output), as a CSV or a PDF: every row the screen lists, in its order and
+    /// with its columns (<see cref="BuilderRows"/>), less every row of a juvenile's record or a child victim, withheld whatever
+    /// the exporter holds and counted (D12, <see cref="BuilderJuveniles"/>). It names every record it holds (D32). The cap
+    /// counts the rows before any is withheld, as the daily activity CSV's does, and refuses before a juvenile or a row's
+    /// number is read.
+    /// </summary>
+    private async Task<ReportExport> BuilderRecordsAsync(
+        ExportReportResultCommand request, BuilderDefinition resolved, BuilderReader reader, ReportPrinter printer, CancellationToken cancellationToken)
+    {
+        var (plan, run, list) = await StandardReportRuns.Guarded(async () =>
+        {
+            var plan = await BuilderRuns.PlanAsync(resolved, reader, cancellationToken);
+            var run = await ReportRunContext.CreateAsync(db, tenant, currentUser, modules, users, request.Parameters!, DateTime.UtcNow, cancellationToken);
+            return (plan, run, await BuilderRows.ReadAsync(plan, run, cancellationToken));
+        });
+        var from = run.Period.Current.From;
+        var to = run.Period.Current.To;
+        var description = BuilderOutputLayout.Describe(plan, from, to, ReportComparison.None);
+        var format = request.Format == ReportFileFormat.Csv ? RecordOutputs.Csv : RecordOutputs.Pdf;
+        // The cap counts every row before any is withheld, so a file over it is refused, and the refusal logged, before the
+        // juvenile reads run; a file under it takes its number once they have.
+        var (limit, _) = await PrintSettings.ExportSettingsAsync(db, tenant.GetAgencyId(), cancellationToken);
+        if (list.Rows.Count > limit)
+            await ReserveAsync(RecordOutputs.ReportRecords, format, description, list.Rows.Count, cancellationToken);
+
+        // These reads run on the context the run gave the report's timeout, so one past it is report-too-large (D34) too.
+        var juveniles = await StandardReportRuns.Guarded(() => BuilderJuveniles.DecideAsync(db, tenant.GetAgencyId(), list.Rows, printer.Zone,
+            printer.AdultCriminalAge, printer.State.ChildVictimAge, cancellationToken));
+        var kept = list.Rows.Where(r => !juveniles.Withholds(r)).ToList();
+        var withheld = list.Rows.Count - kept.Count;
+
+        var rows = await StandardReportRuns.Guarded(() => BuilderRows.RowsAsync(list, kept, run, cancellationToken));
+        var records = rows.Select(r => r.GetAuditSubject()).Distinct().ToList();
+        var filters = await StandardReportRuns.Guarded(() => BuilderOutputLayout.FiltersAsync(plan, run, list.Rows, cancellationToken));
+        var (log, reservation, marking) = await ReserveAsync(RecordOutputs.ReportRecords, format, description, list.Rows.Count, cancellationToken);
+        var about = BuilderOutputLayout.RowsAbout(plan, from, to, filters, rows.Count, printer.Time(run.AsOfUtc));
+        var captions = BuilderRows.Captions(plan, run);
+        var notes = new List<string>();
+        if (run.Readiness == Facts.ReportFactsStatus.Refreshing)
+            notes.Add(ReportOutputLayout.RefreshingNote);
+        if (withheld > 0)
+            notes.Add(BuilderOutputLayout.WithheldNote(plan, withheld, printer.AdultCriminalAge, Math.Max(printer.AdultCriminalAge, printer.State.ChildVictimAge)));
+        var notIncluded = ReportOutputLayout.NotIncluded(plan.NotIncluded);
+        IReadOnlyList<ReportDocumentCounting> howCounted = [BuilderOutputLayout.RowsCounted(plan)];
+        var title = BuilderOutputLayout.Title(plan);
+        const string prefix = "custom-report";
+
+        if (request.Format == ReportFileFormat.Csv)
+        {
+            var (headers, lines) = BuilderOutputLayout.RowsCsv(plan, rows);
+            var content = Csv.Write(headers, lines,
+                [.. Trailer(title, about, captions, notes, notIncluded, howCounted), $"Output {reservation.DisplayNumber}. {marking}"]);
+            log.AddExport(reservation, RecordOutputs.ReportRecords, RecordOutputs.Csv, description, rows.Count, withheld);
+            await db.SaveChangesAsync(cancellationToken);
+            return new ReportExport(ReportFileFormat.Csv, FileName(prefix, reservation.DisplayNumber, "csv"), reservation.DisplayNumber, content,
+                null, rows.Count, withheld, records);
+        }
+
+        log.AddExport(reservation, RecordOutputs.ReportRecords, RecordOutputs.Pdf, description, rows.Count, withheld);
+        await db.SaveChangesAsync(cancellationToken);
+        // Its juvenile rows are withheld, not marked, so the PDF holds none to mark.
+        var header = await printer.HeaderAsync(reservation, recipient: null, containsJuvenile: false, cancellationToken);
+        var tables = BuilderOutputLayout.RowsTables(plan, rows);
+        var document = new ReportDocument(header, title, about, captions, notes, notIncluded, tables, howCounted,
+            ReportOutputLayout.Wide(tables), FileName(prefix, header.OutputNumber, "pdf"));
+        return new ReportExport(ReportFileFormat.Pdf, document.FileName, reservation.DisplayNumber, null, document, rows.Count, withheld, records);
     }
 
     private async Task<ReportExport> StandardAsync(ExportReportResultCommand request, ReportPrinter printer, CancellationToken cancellationToken)
@@ -172,7 +324,7 @@ public sealed class ExportReportResultHandler(
         var tables = ReportOutputLayout.Tables(result, report);
         var about = ReportOutputLayout.About(result, report, parameters, await UnitNamesAsync(parameters, cancellationToken),
             printer.Time(result.Metadata.AsOfUtc));
-        return await PdfAsync(RecordOutputs.ReportResult, prefix, description, ReportOutputLayout.PrintedRows(result), records: [],
+        return await PdfAsync(RecordOutputs.ReportResult, prefix, description, ReportOutputLayout.PrintedRows(result), records: [], withheld: 0,
             containsJuvenile: false, printer, header => new ReportDocument(
                 header, result.Metadata.Title, about, result.Metadata.Captions, ReportOutputLayout.Notes(result),
                 ReportOutputLayout.NotIncluded(result.Metadata.NotIncluded), tables, ReportOutputLayout.HowCounted(result.Metadata.HowCounted),
@@ -203,7 +355,7 @@ public sealed class ExportReportResultHandler(
             var withheld = rows.Count - kept.Count;
             var notes = ReportOutputLayout.DailyNotes(report).ToList();
             if (withheld > 0)
-                notes.Add($"{withheld.ToString("#,##0", CultureInfo.InvariantCulture)} {(withheld == 1 ? "row" : "rows")} of a juvenile's record withheld from this file: a person under {printer.AdultCriminalAge} at the time by any known date of birth, or a record restricted as juvenile.");
+                notes.Add($"{withheld.ToString("#,##0", CultureInfo.InvariantCulture)} {(withheld == 1 ? "row" : "rows")} of a juvenile's record withheld from this file: a person under {printer.AdultCriminalAge} at the time by any known date of birth or the age entered on the record, or a record restricted as juvenile.");
             return await CsvAsync(RecordOutputs.DailyActivity, prefix, description, headers, kept.Select(r => r.Cells).ToList(),
                 kept.Select(r => r.Record).Distinct().ToList(), withheld,
                 Trailer("Daily activity", about, report.Captions, notes, notIncluded, howCounted), cancellationToken);
@@ -218,7 +370,7 @@ public sealed class ExportReportResultHandler(
             .Concat((report.Cases ?? []).Select(k => OutputRecord.Case(k.CaseId, k.IncidentRecordNumber)))
             .Distinct()
             .ToList();
-        return await PdfAsync(RecordOutputs.DailyActivity, prefix, description, tables.Sum(t => t.Rows.Count), records,
+        return await PdfAsync(RecordOutputs.DailyActivity, prefix, description, tables.Sum(t => t.Rows.Count), records, withheld: 0,
             containsJuvenile: juveniles.Any, printer, header => new ReportDocument(
                 header, "Daily activity", about, report.Captions, ReportOutputLayout.DailyNotes(report), notIncluded, tables, howCounted,
                 ReportOutputLayout.Wide(tables), FileName(prefix, header.OutputNumber, "pdf")),
@@ -255,15 +407,15 @@ public sealed class ExportReportResultHandler(
 
     /// <summary>Logs a PDF (1.7) and builds its print model with the header that carries its number.</summary>
     private async Task<ReportExport> PdfAsync(
-        string outputType, string prefix, string description, int rowCount, IReadOnlyList<OutputRecord> records, bool containsJuvenile,
-        ReportPrinter printer, Func<ReportHeader, ReportDocument> build, CancellationToken cancellationToken)
+        string outputType, string prefix, string description, int rowCount, IReadOnlyList<OutputRecord> records, int withheld,
+        bool containsJuvenile, ReportPrinter printer, Func<ReportHeader, ReportDocument> build, CancellationToken cancellationToken)
     {
-        var (log, reservation, _) = await ReserveAsync(outputType, RecordOutputs.Pdf, description, rowCount, cancellationToken);
-        log.AddExport(reservation, outputType, RecordOutputs.Pdf, description, rowCount, withheldCount: 0);
+        var (log, reservation, _) = await ReserveAsync(outputType, RecordOutputs.Pdf, description, rowCount + withheld, cancellationToken);
+        log.AddExport(reservation, outputType, RecordOutputs.Pdf, description, rowCount, withheld);
         await db.SaveChangesAsync(cancellationToken);
         var header = await printer.HeaderAsync(reservation, recipient: null, containsJuvenile, cancellationToken);
         var document = build(header);
-        return new ReportExport(ReportFileFormat.Pdf, document.FileName, reservation.DisplayNumber, null, document, rowCount, 0,
+        return new ReportExport(ReportFileFormat.Pdf, document.FileName, reservation.DisplayNumber, null, document, rowCount, withheld,
             records.Select(r => r.Subject).ToList());
     }
 

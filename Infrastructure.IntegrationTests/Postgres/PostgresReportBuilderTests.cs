@@ -5,6 +5,7 @@ using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Measures;
+using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Application.Reports.Queries;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Saved;
@@ -131,6 +132,52 @@ public sealed class PostgresReportBuilderTests : IDisposable
         }
     }
 
+    [PostgresFact]
+    public async Task A_custom_reports_list_of_records_reads_and_withholds_on_postgres_for_every_source()
+    {
+        await SeedAsync();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)));
+        var year = new ReportParameters { From = today.AddDays(-364), To = today };
+        var zone = AgencyTimeZone.FromConfigValue(null);
+        foreach (var source in C.Sources)
+        {
+            // The file's reads (1.28, D12, D32): every row in order, the juvenile tests read to decide (the restrictions, an
+            // arrest's and a victim's dates of birth and the victim segment's age), the rows' numbers and addresses, and the
+            // filters' labels, as ExportReportResultCommand reads them.
+            var rowFields = source.Fields.Where(f => f.Uses.HasFlag(ReportFieldUses.Row)).Select(f => f.Key).Take(12).ToList();
+            var definition = new ReportDefinition
+            {
+                Source = source.Key, Output = ReportOutput.Rows, RowFields = rowFields,
+                Filters = source.Fields.Any(f => f.Key == C.OwningUnit) ? [new ReportFilter(C.OwningUnit, [ReportFieldDefinition.None])] : [],
+            };
+            await using var app = Database.CreateAppContext();
+            var reader = await BuilderReader.CreateAsync(app, Tenant, Reader, new AllModules(), new NoOrganization(), default);
+            var plan = await BuilderRuns.PlanAsync(new BuilderDefinition(definition, null), reader, default);
+            var run = await ReportRunContext.CreateAsync(app, Tenant, Reader, new AllModules(), Users, year, DateTime.UtcNow, default);
+            var list = await BuilderRows.ReadAsync(plan, run, default);
+            var juveniles = await BuilderJuveniles.DecideAsync(app, Database.AgencyId, list.Rows, zone, 17, 18, default);
+            var kept = list.Rows.Where(r => !juveniles.Withholds(r)).ToList();
+            var rows = await BuilderRows.RowsAsync(list, kept, run, default);
+            Assert.All(rows, r => Assert.Equal(rowFields.Count, r.Values.Count));
+            Assert.Equal(definition.Filters.Count, (await BuilderOutputLayout.FiltersAsync(plan, run, list.Rows, default)).Count);
+
+            switch (source.Key)
+            {
+                case C.Victims:
+                    // Two victims of the assault: the child is withheld by the name record's date of birth, the adult kept.
+                    Assert.Equal((2, 1), (list.Rows.Count, kept.Count));
+                    break;
+                case C.Offenses:
+                    Assert.Equal((2, 2), (list.Rows.Count, kept.Count));
+                    break;
+                case C.Arrests:
+                    // An arrest of nobody known: no date of birth says a juvenile, and it is not restricted.
+                    Assert.Equal((1, 1), (list.Rows.Count, kept.Count));
+                    break;
+            }
+        }
+    }
+
     /// <summary>A value each filter takes: its first listed value, or one of the seed's for an open field.</summary>
     private string SampleValue(ReportFieldDefinition field, Guid group) => field.Key switch
     {
@@ -170,6 +217,13 @@ public sealed class PostgresReportBuilderTests : IDisposable
                     Weapons = [new NibrsWeapon("40")],
                 }, context);
             }
+            // Two victims of the assault: an adult by the age entered, and a child by the name record's date of birth, whom a
+            // custom report's list of victims withholds from its file (D12).
+            var child = new Name(Database.TenantId, Database.AgencyId, NameTypes.Person, "VICTIM" + Guid.NewGuid().ToString("N")[..10], "CHILD",
+                null, null, null, DateTime.UtcNow.Date.AddYears(-15), null, null, null, null, null, null, null, null, null, null, null, true, null);
+            app.Names.Add(child);
+            incident.AddVictim(new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "40", Sex = "F", Race = "W", Injuries = ["N"] }, context);
+            incident.AddVictim(new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], NameId = child.Id, Sex = "M", Race = "W", Injuries = ["N"] }, context);
             app.Incidents.Add(incident);
             app.Entry(incident).Property(i => i.Status).CurrentValue = RecordStatus.Open;
             var zone = AgencyTimeZone.FromConfigValue(null);
