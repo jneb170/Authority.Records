@@ -21,8 +21,8 @@ import { BarChart, type BarItem } from './BarChart';
 import { drillsDown, formatFigure, formatPeriod, measureKinds } from './format';
 import { ReportFilters } from './ReportFilters';
 import { ReportNotes } from './ReportNotes';
-import { cellLink, toParameters, type ReportSearch } from './reportSearch';
-import { ReportTables, type CellTarget } from './ReportTable';
+import { cellLink, defaultComparison, toParameters, type CellTarget, type ReportSearch } from './reportSearch';
+import { ReportTables } from './ReportTable';
 import styles from './reports.module.css';
 
 /** The agency's units, for the unit filter (config.read; the cases screens read the same route). */
@@ -37,7 +37,7 @@ export function StandardReportScreen({ reportKey, search }: { reportKey: string;
   const user = useCurrentUser();
   const { data: catalog, error: catalogError } = useQuery(reportCatalogQuery);
   const report = catalog?.standard.find((r) => r.key === reportKey && r.route === 'standard');
-  const parameters = toParameters(search);
+  const parameters = toParameters(search, reportKey);
   const run = useQuery({ ...reportRunQuery(reportKey, parameters), enabled: !!report });
   const canReadUnits = hasPermission(user, Permissions.configRead);
   const { data: units } = useQuery({ ...unitsQuery, enabled: canReadUnits });
@@ -70,7 +70,13 @@ export function StandardReportScreen({ reportKey, search }: { reportKey: string;
   }
 
   const runWith = (next: ReportSearch) => {
-    submitted.current = JSON.stringify(next);
+    const nextKey = JSON.stringify(next);
+    // Run with the filters unchanged runs the report again; otherwise the new URL is the run.
+    if (nextKey === searchKey) {
+      void run.refetch();
+      return;
+    }
+    submitted.current = nextKey;
     void navigate({ search: next });
   };
 
@@ -99,6 +105,7 @@ export function StandardReportScreen({ reportKey, search }: { reportKey: string;
                 readPermission={Permissions.reportsRun}
                 exportList={exportReport(report.key, 'Csv', parameters)}
                 fallbackName={`${slug}.csv`}
+                failure="Could not export the report"
               />
             </>
           )
@@ -108,6 +115,7 @@ export function StandardReportScreen({ reportKey, search }: { reportKey: string;
         key={formKey}
         report={report}
         search={search}
+        defaultCompare={defaultComparison(report.key)}
         onRun={runWith}
         canFilterAreas={hasPermission(user, Permissions.locationRead)}
         units={units?.map((u) => ({ id: u.id, label: u.name }))}
@@ -172,7 +180,7 @@ function ReportOutcome({
     <Link
       to="/reports/standard/$key/rows"
       params={{ key: report.key }}
-      search={cellLink(search, target)}
+      search={cellLink(search, target, meta)}
       className={className}
     >
       {children}
@@ -189,10 +197,7 @@ function ReportOutcome({
           label: row.label,
           value,
           text: cell?.suppressed ? 'Withheld' : formatFigure(value, kind),
-          link:
-            drillsDown(kind) && (value ?? 0) > 0
-              ? ({ className, children }) => linkTo(target, className, children)
-              : undefined,
+          link: drillsDown(kind, value) ? ({ className, children }) => linkTo(target, className, children) : undefined,
         };
       })
     : [];
@@ -210,10 +215,9 @@ function ReportOutcome({
               label: c.label,
               value,
               text: cell?.suppressed ? 'Withheld' : formatFigure(value, kind),
-              link:
-                drillsDown(kind) && (value ?? 0) > 0
-                  ? ({ className, children }) => linkTo(target, className, children)
-                  : undefined,
+              link: drillsDown(kind, value)
+                ? ({ className, children }) => linkTo(target, className, children)
+                : undefined,
             };
           })
       : [];
@@ -241,6 +245,7 @@ function ReportOutcome({
           waitingForReview={meta.waitingForReview ?? 0}
           dateEstimated={meta.dateEstimated ?? 0}
           notIncluded={meta.notIncluded ?? []}
+          notes={figureNotes(result, kinds)}
         />
         {(meta.captions ?? []).map((c) => (
           <p key={c} className={styles.caption}>
@@ -251,11 +256,15 @@ function ReportOutcome({
       {measure && byRow.length > 0 && (
         <BarChart
           title={`${measure.title} by ${lowerFirst(rowsLabel)}`}
-          subtitle={`${period}. The table below holds every figure.`}
-          items={byRow}
+          subtitle={
+            byRow.length > maxBars
+              ? `${period}. The first ${maxBars} of ${byRow.length.toLocaleString()} rows, in the report's order; the table below holds every one.`
+              : `${period}. The table below holds every figure.`
+          }
+          items={byRow.slice(0, maxBars)}
         />
       )}
-      {measure && byPeriod.length > 1 && (
+      {measure && byPeriod.length > 1 && byPeriod.length <= maxBars && (
         <BarChart
           title={`${measure.title}, every row, by period`}
           subtitle={`${period}. The table below holds every figure.`}
@@ -281,12 +290,15 @@ export function ReportStatus({
   waitingForReview,
   dateEstimated,
   notIncluded,
+  notes = [],
 }: {
   refreshing: boolean;
   provisional: boolean;
   waitingForReview: number;
   dateEstimated: number;
   notIncluded: { what: string; reason: string }[];
+  /** What the figures' kinds and rows mean for reading them (figureNotes). */
+  notes?: string[];
 }) {
   return (
     <>
@@ -306,7 +318,7 @@ export function ReportStatus({
           </ul>
         </StatusMessage>
       )}
-      {(provisional || waitingForReview > 0 || dateEstimated > 0) && (
+      {(provisional || waitingForReview > 0 || dateEstimated > 0 || notes.length > 0) && (
         <ul className={styles.facts}>
           {provisional && <li>Provisional: recent reports are still being written, reviewed and classified.</li>}
           {waitingForReview > 0 && (
@@ -321,10 +333,32 @@ export function ReportStatus({
               entered, since when it occurred is unknown.
             </li>
           )}
+          {notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
         </ul>
       )}
     </>
   );
+}
+
+/** The most bars a chart draws; a report of more rows (ZIP codes, officers) leaves the rest to its table. */
+const maxBars = 30;
+
+/**
+ * The notes the printed report carries about reading its figures (ReportOutputLayout.Notes, D4, D6): rows that overlap,
+ * how a rate reads, and when a percent change is shown.
+ */
+export function figureNotes(result: ReportResult, kinds: ReturnType<typeof measureKinds>): string[] {
+  const notes: string[] = [];
+  if (result.metadata.rowsOverlap)
+    notes.push('A record can sit in more than one row, so the rows add up to more than the records counted.');
+  if ((result.measures ?? []).some((m) => kinds.get(m.key) === 'Rate'))
+    notes.push('A rate is its first count as a share of its second; n/a where nothing was counted below the line.');
+  const cells = [...(result.rows ?? []), ...(result.total ? [result.total] : [])].flatMap((r) => r.cells);
+  if (cells.some((c) => c.priorPeriod || c.samePeriodLastYear))
+    notes.push('A percent change is shown only against an earlier figure of 10 or more.');
+  return notes;
 }
 
 /** "FBI category" stays as it is, "Most serious charge" reads "most serious charge" inside a sentence. */

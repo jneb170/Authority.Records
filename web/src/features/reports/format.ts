@@ -37,8 +37,15 @@ export function measureKinds(measures: readonly ReportMeasure[] | undefined): Ma
   return new Map((measures ?? []).map((m) => [m.key, m.kind]));
 }
 
-/** Whether a figure of this kind counts records a drill-down can list: counts, not rates or medians. */
-export const drillsDown = (kind: MeasureKind | undefined) => kind === 'Count' || kind === 'DistinctCount';
+/**
+ * Whether a figure lists the records behind it (D19): a count above 0, or a median or 90th percentile of something
+ * counted (each row with its value). A rate lists its two counts instead (`ReportCellPart`), and a zero lists nothing.
+ */
+export function drillsDown(kind: MeasureKind | undefined, value: number | null | undefined): boolean {
+  if (kind === 'Count' || kind === 'DistinctCount') return (value ?? 0) > 0;
+  if (kind === 'Median' || kind === 'Percentile90') return value !== null && value !== undefined;
+  return false;
+}
 
 /** "Jan 1, 2026" for an agency-local date ("2026-01-01"). */
 export function formatDate(value: string | null | undefined): string {

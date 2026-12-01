@@ -31,6 +31,7 @@ export type ReportPeriodGrouping = components['schemas']['ReportPeriodGrouping']
 export type ReportRelativePeriod = components['schemas']['ReportRelativePeriod'];
 export type ReportComparison = components['schemas']['ReportComparison'];
 export type ReportCellPeriod = components['schemas']['ReportCellPeriod'];
+export type ReportCellPart = components['schemas']['ReportCellPart'];
 export type MeasureKind = components['schemas']['MeasureKind'];
 
 /** What a run of the daily activity report asks for: a date, or a window of up to 24 hours (agency wall-clock times). */

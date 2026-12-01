@@ -184,7 +184,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   const navigate = useNavigate({ from: '/analytics' });
   const window = search.window ?? 'Last7Days';
   const map = useQuery(analyticsMapQuery(window));
-  const { data: mapSettings } = useQuery(mapSettingsQuery);
+  const { data: mapSettings, error: mapSettingsError } = useQuery(mapSettingsQuery);
   const [hidden, setHidden] = useState<MappedType[]>([]);
   // The records at the marker last chosen on the map, listed with their links.
   const [chosen, setChosen] = useState<AnalyticsMapMarker[]>([]);
@@ -201,9 +201,11 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   const layers = recordTypes.filter((t) => !map.data?.notIncluded.some((n) => n.what === typeLabels[t]));
 
   const when = (m: AnalyticsMapMarker) =>
-    m.atUtc && settings
-      ? formatInstant(utcInstant(m.atUtc), settings.timeZoneId, settings.timeDisplayFormat)
-      : `${formatDate(m.date)}, time not entered`;
+    m.dateEstimated
+      ? `${formatDate(m.date)}, entered (when it occurred is unknown)`
+      : m.atUtc && settings
+        ? formatInstant(utcInstant(m.atUtc), settings.timeZoneId, settings.timeDisplayFormat)
+        : `${formatDate(m.date)}, time not entered`;
 
   const columns: DataColumn<AnalyticsMapMarker>[] = [
     { id: 'record', header: 'Record', isRowHeader: true, phone: 'title', cell: (m) => markerTitle(m) },
@@ -294,9 +296,12 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
               markers={shown}
               label={`Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[window].toLowerCase()}`}
-              fitKey={window}
+              // The window the records shown are of: the map refits once the new window's records come.
+              fitKey={map.data.window}
               onSelect={setChosen}
             />
+          ) : mapSettingsError ? (
+            <p className={styles.note}>The map settings could not be read, so the records are listed without a map.</p>
           ) : (
             mapSettings && (
               <p className={styles.note}>This jurisdiction has no map key, so the records are listed without a map.</p>

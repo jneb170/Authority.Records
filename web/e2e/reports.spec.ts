@@ -35,7 +35,7 @@ test('a standard report runs from its URL, and a figure lists exactly the rows i
   expect(counted).toBeGreaterThan(0);
   await figure.click();
   await expect(page.getByRole('heading', { level: 1, name: /^Offenses: / })).toBeVisible();
-  await expect(page.getByText(new RegExp(`^${counted} offense rows? ·`))).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${counted.toLocaleString('en-US')} offense rows? ·`))).toBeVisible();
   const rows = page.getByRole('grid', { name: /^Offenses: / }).locator('[role="row"][data-href]');
   await expect(rows).toHaveCount(Math.min(counted, 50));
   await expect(rows.first()).toHaveAttribute('data-href', /^\/app\/incidents\/[0-9a-f-]{36}$/);

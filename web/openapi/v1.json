@@ -509,6 +509,9 @@
             "format": "date",
             "type": "string"
           },
+          "dateEstimated": {
+            "type": "boolean"
+          },
           "label": {
             "type": "string"
           },
@@ -540,7 +543,8 @@
           "lat",
           "lng",
           "date",
-          "atUtc"
+          "atUtc",
+          "dateEstimated"
         ],
         "type": "object"
       },

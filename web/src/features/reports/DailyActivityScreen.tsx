@@ -88,6 +88,9 @@ export function DailyActivityScreen({ search }: { search: DailySearch }) {
                 readPermission={Permissions.reportsRun}
                 exportList={exportDailyActivity('Csv', fileWindow)}
                 fallbackName="daily-activity.csv"
+                failure="Could not export the report"
+                // D12: the CSV withholds a juvenile's rows whatever the exporter holds; the screen and the PDF show them.
+                note="The file leaves out every row of a juvenile's record."
               />
             </>
           )

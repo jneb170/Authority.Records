@@ -28,6 +28,8 @@ export interface UnitOption {
 export interface ReportFiltersProps {
   report: StandardReport;
   search: ReportSearch;
+  /** The comparison the report makes when the URL names none (D18). */
+  defaultCompare: ReportSearch['compare'] & string;
   onRun: (search: ReportSearch) => void;
   /** The reader holds location.read: the area filter is offered (the server refuses it otherwise). */
   canFilterAreas: boolean;
@@ -47,7 +49,7 @@ const splitList = (text: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-export function ReportFilters({ report, search, onRun, canFilterAreas, units }: ReportFiltersProps) {
+export function ReportFilters({ report, search, defaultCompare, onRun, canFilterAreas, units }: ReportFiltersProps) {
   const [draft, setDraft] = useState<ReportSearch>(search);
   const [period, setPeriod] = useState<string>(search.from && search.to ? custom : (search.period ?? defaultPeriod));
   const [areas, setAreas] = useState(joinList(search.areas));
@@ -114,8 +116,8 @@ export function ReportFilters({ report, search, onRun, canFilterAreas, units }: 
         <SelectField
           label="Compare with"
           options={comparisons.map((c) => ({ id: c, label: comparisonLabels[c] }))}
-          selectedKey={draft.compare ?? 'None'}
-          onSelectionChange={(c) => set({ compare: c === 'None' ? undefined : (c as ReportSearch['compare']) })}
+          selectedKey={draft.compare ?? defaultCompare}
+          onSelectionChange={(c) => set({ compare: c === defaultCompare ? undefined : (c as ReportSearch['compare']) })}
         />
         {report.rows.length > 1 && (
           <SelectField
@@ -146,10 +148,14 @@ export function ReportFilters({ report, search, onRun, canFilterAreas, units }: 
             label="Count"
             options={report.measures.map((m) => ({ id: m.key, label: m.label }))}
             selectedKey={draft.measure ?? report.measures[0]?.key}
-            onSelectionChange={(measure) => set({ measure })}
+            // The split applies to the report's own measure only (the server refuses it with another): choosing another
+            // clears it.
+            onSelectionChange={(measure) =>
+              set(measure === report.measures[0]?.key ? { measure } : { measure, split: undefined })
+            }
           />
         )}
-        {report.splits.length > 0 && (
+        {report.splits.length > 0 && (draft.measure ?? report.measures[0]?.key) === report.measures[0]?.key && (
           <SelectField
             label="Split"
             options={[{ id: noSplit, label: 'No split' }, ...report.splits.map((s) => ({ id: s.key, label: s.label }))]}

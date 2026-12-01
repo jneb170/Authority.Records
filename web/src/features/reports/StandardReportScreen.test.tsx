@@ -173,13 +173,27 @@ it('shows the figures, links a count to its rows, and a rate or a zero to none',
   expect(link.getAttribute('href')).toContain('cellRow=Violent');
   expect(within(violent).getByText('25.0%')).toBeInTheDocument();
   expect(within(violent).getByText('Prior: 10 (+20.0%)')).toBeInTheDocument();
+  // The run's own dates go with the link, so the rows listed are those of the figure clicked.
+  expect(link.getAttribute('href')).toContain('runFrom=2026-01-01');
+  // A rate lists its two counts.
+  expect(within(violent).getByRole('link', { name: 'First count, list its records' }).getAttribute('href')).toContain(
+    'cellPart=Numerator',
+  );
+  expect(within(violent).getByRole('link', { name: 'second count, list its records' }).getAttribute('href')).toContain(
+    'cellPart=Denominator',
+  );
+  // A zero lists nothing, and neither does a rate with nothing counted; the prior period's 3 lists its rows.
   const property = within(table).getByRole('row', { name: /Property crime/ });
-  expect(within(property).queryByRole('link')).toBeNull();
   expect(within(property).getByText('n/a')).toBeInTheDocument();
-  expect(within(property).getByText('Prior: 3')).toBeInTheDocument();
+  const links = within(property).getAllByRole('link');
+  expect(links).toHaveLength(1);
+  expect(links[0]).toHaveAccessibleName('Prior: 3, list the records counted');
+  expect(links[0]?.getAttribute('href')).toContain('cellPeriod=PriorPeriod');
   // The total row's figure lists every row's records.
   const total = within(table).getByRole('row', { name: /Total/ });
-  expect(within(total).getByRole('link').getAttribute('href')).not.toContain('cellRow');
+  expect(within(total).getByRole('link', { name: '12, list the records counted' }).getAttribute('href')).not.toContain(
+    'cellRow',
+  );
   expect((await axe(container)).violations).toEqual([]);
 });
 
@@ -191,6 +205,12 @@ it('says what it leaves out and how it counts', async () => {
   expect(screen.getByText(/Provisional/)).toBeInTheDocument();
   expect(screen.getByText(/1 counted report is waiting for review again/)).toBeInTheDocument();
   expect(screen.getByText(/2 counted records are dated by when entered/)).toBeInTheDocument();
+  // The notes the printed report carries about reading its figures.
+  expect(screen.getByText(/A rate is its first count as a share of its second/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/A percent change is shown only against an earlier figure of 10 or more/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/A record can sit in more than one row/)).toBeNull();
   const notes = screen.getByRole('region', { name: 'How this is counted' });
   expect(within(notes).getByText('Counts offenses, Group A only.')).toBeInTheDocument();
   // The chart is of the first measure by row, with the drill-down on its bars.

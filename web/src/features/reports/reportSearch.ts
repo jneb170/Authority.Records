@@ -5,6 +5,7 @@
 // are ZIP codes or city names, the codes NIBRS codes and the units ids, each a code the audit row keeps (D30).
 import { z } from 'zod';
 import type {
+  ReportCellPart,
   ReportCellPeriod,
   ReportCellReference,
   ReportComparison,
@@ -41,6 +42,7 @@ export const cellPeriods = [
   'PriorPeriod',
   'SamePeriodLastYear',
 ] as const satisfies readonly ReportCellPeriod[];
+export const cellParts = ['Numerator', 'Denominator'] as const satisfies readonly ReportCellPart[];
 
 export const relativeLabels: Record<ReportRelativePeriod, string> = {
   Last7Days: 'Last 7 days',
@@ -74,10 +76,10 @@ export const groupingLabels: Record<ReportPeriodGrouping, string> = {
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** A short code or choice key (the server's keys are short; the audit row keeps them whole). */
-const key = z.string().trim().min(1).max(100);
-/** A list from the URL: a bad entry drops the whole list, so nothing half-read is sent. */
-const list = (item: z.ZodType<string>) => z.array(item).max(50).optional().catch(undefined);
+/** A choice key, as long as the server takes one (ReportLimits.MaxChoiceLength). */
+const key = z.string().trim().min(1).max(40);
+/** A list from the URL, as long as the server takes it (ReportLimits): a bad entry drops the whole list. */
+const list = (item: z.ZodType<string>, max: number) => z.array(item).max(max).optional().catch(undefined);
 
 export const reportSearch = z.object({
   period: z.enum(relativePeriods).optional().catch(undefined),
@@ -90,9 +92,9 @@ export const reportSearch = z.object({
   split: key.optional().catch(undefined),
   basis: z.enum(dateBases).optional().catch(undefined),
   grouping: z.enum(groupings).optional().catch(undefined),
-  areas: list(z.string().trim().min(1).max(100)),
-  units: list(z.string().regex(uuid)),
-  codes: list(z.string().trim().min(1).max(10)),
+  areas: list(z.string().trim().min(1).max(100), 30),
+  units: list(z.string().regex(uuid), 50),
+  codes: list(z.string().trim().min(1).max(10), 50),
 });
 
 export type ReportSearch = z.infer<typeof reportSearch>;
@@ -100,14 +102,21 @@ export type ReportSearch = z.infer<typeof reportSearch>;
 /** The period a report runs over when the URL names none: the year to date (D18's "the selected year"). */
 export const defaultPeriod: ReportRelativePeriod = 'YearToDate';
 
-/** The parameters a view sends: the URL's, with the period defaulted. Both dates, or else a relative period. */
-export function toParameters(s: ReportSearch): ReportParameters {
+/**
+ * The comparison a report makes when the URL names none: offenses by period and area compare with the same months last
+ * year (D18, the CompStat shape); the others with nothing. The catalog carries no default comparison, so it is named here.
+ */
+export const defaultComparison = (reportKey: string): ReportComparison =>
+  reportKey === 'offenses-by-period-and-area' ? 'SamePeriodLastYear' : 'None';
+
+/** The parameters a view sends: the URL's, with the period and comparison defaulted. Both dates, or else a relative period. */
+export function toParameters(s: ReportSearch, reportKey: string): ReportParameters {
   const custom = s.from !== undefined && s.to !== undefined;
   return {
     from: custom ? s.from : null,
     to: custom ? s.to : null,
     relative: custom ? null : (s.period ?? defaultPeriod),
-    comparison: s.compare ?? 'None',
+    comparison: s.compare ?? defaultComparison(reportKey),
     rows: s.rows ?? null,
     columns: s.columns ?? null,
     measure: s.measure ?? null,
@@ -120,17 +129,33 @@ export function toParameters(s: ReportSearch): ReportParameters {
   };
 }
 
-/** A drill-down's search: the run's own parameters, and the cell. */
+/**
+ * A drill-down's search: the run's own parameters, the dates the run resolved them to, and the cell. The run's dates
+ * (`runFrom`, `runTo`) hold a relative period still, so the rows listed after midnight are still those of the figure
+ * clicked (D19); the report's own search, for the way back, keeps the period as the user chose it.
+ */
 export const cellSearch = reportSearch.extend({
+  runFrom: z.string().regex(isoDate).optional().catch(undefined),
+  runTo: z.string().regex(isoDate).optional().catch(undefined),
   cellMeasure: key.optional().catch(undefined),
-  cellRow: z.string().max(200).optional().catch(undefined),
-  cellColumn: z.string().max(200).optional().catch(undefined),
+  cellRow: z.string().max(100).optional().catch(undefined),
+  cellColumn: z.string().max(100).optional().catch(undefined),
   cellPeriod: z.enum(cellPeriods).optional().catch(undefined),
+  cellPart: z.enum(cellParts).optional().catch(undefined),
   page: z.number().int().min(1).optional().catch(undefined),
   size: z.number().int().min(1).max(200).optional().catch(undefined),
 });
 
 export type CellSearch = z.infer<typeof cellSearch>;
+
+/** A figure of a run: its measure, row (null for the total row), column, and which period and part of a rate. */
+export interface CellTarget {
+  measure: string;
+  row: string | null;
+  column: string | null;
+  period?: ReportCellPeriod;
+  part?: ReportCellPart;
+}
 
 /** The cell a drill-down's URL names, or undefined when it names no measure. A row or column left out is the total's. */
 export function toCell(s: CellSearch): ReportCellReference | undefined {
@@ -140,22 +165,33 @@ export function toCell(s: CellSearch): ReportCellReference | undefined {
     row: s.cellRow ?? null,
     column: s.cellColumn ?? null,
     period: s.cellPeriod ?? 'Current',
+    part: s.cellPart ?? null,
   };
 }
 
-/** A drill-down's URL for a cell of a run made with `search`. */
-export function cellLink(search: ReportSearch, cell: { measure: string; row: string | null; column: string | null }) {
-  return {
-    ...search,
-    cellMeasure: cell.measure,
-    cellRow: cell.row ?? undefined,
-    cellColumn: cell.column ?? undefined,
-  } satisfies CellSearch;
+/** The parameters a drill-down sends: the run's, over the dates the run resolved. */
+export function toCellParameters(s: CellSearch, reportKey: string): ReportParameters {
+  const p = toParameters(withoutCell(s), reportKey);
+  return s.runFrom && s.runTo ? { ...p, from: s.runFrom, to: s.runTo, relative: null } : p;
 }
 
-/** The report's own search, without the cell and paging of a drill-down. */
+/** A drill-down's URL for a figure of a run made with `search`, which covered `from` to `to`. */
+export function cellLink(search: ReportSearch, target: CellTarget, run: { from: string; to: string }): CellSearch {
+  return {
+    ...search,
+    runFrom: run.from,
+    runTo: run.to,
+    cellMeasure: target.measure,
+    cellRow: target.row ?? undefined,
+    cellColumn: target.column ?? undefined,
+    cellPeriod: target.period && target.period !== 'Current' ? target.period : undefined,
+    cellPart: target.part ?? undefined,
+  };
+}
+
+/** The report's own search, without the run's dates, the cell and the paging of a drill-down. */
 export function withoutCell(s: CellSearch): ReportSearch {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- picked out to leave the report's own parameters
-  const { cellMeasure, cellRow, cellColumn, cellPeriod, page, size, ...report } = s;
+  const { runFrom, runTo, cellMeasure, cellRow, cellColumn, cellPeriod, cellPart, page, size, ...report } = s;
   return report;
 }

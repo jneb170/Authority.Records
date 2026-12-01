@@ -62,6 +62,7 @@ public sealed record AnalyticsMapDto(
 /// citation issued, on the record's calendar (D3).</param>
 /// <param name="AtUtc">The instant on that date, or null where no time was entered: the facts keep a placeholder midnight
 /// for such a record, which is not a time it happened.</param>
+/// <param name="DateEstimated">An incident whose occurrence is unknown, placed by the date it was entered (D3, NIBRS DE 3).</param>
 public sealed record AnalyticsMapMarker(
     string RecordType,
     Guid RecordId,
@@ -70,7 +71,8 @@ public sealed record AnalyticsMapMarker(
     double Lat,
     double Lng,
     DateOnly Date,
-    DateTime? AtUtc) : IAuditSubject
+    DateTime? AtUtc,
+    bool DateEstimated) : IAuditSubject
 {
     public AuditSubject GetAuditSubject() => new(AuditSubjects.FromOwnerType(RecordType), RecordId, RecordNumber);
 }
@@ -115,7 +117,7 @@ public sealed class GetAnalyticsMapHandler(
             IReadOnlyList<ReportDateRange> ranges = [range];
 
             // When orders the points; AtUtc is null where no time was entered (the facts' placeholder midnight, D3).
-            var points = new List<(string Type, Guid Id, long Number, Guid LocationId, DateTime When, DateOnly Date, DateTime? AtUtc)>();
+            var points = new List<(string Type, Guid Id, long Number, Guid LocationId, DateTime When, DateOnly Date, DateTime? AtUtc, bool Estimated)>();
             var notIncluded = new List<ReportWithheld>();
             if (access.CanReadIncidents)
             {
@@ -125,9 +127,9 @@ public sealed class GetAnalyticsMapHandler(
                 // A record with no time entered keeps a placeholder midnight instant with no hour (D3): left out of hours.
                 if (hours)
                     incidents = incidents.Where(f => f.OccurredHour != null && f.OccurredAtUtc != null && f.OccurredAtUtc >= since);
-                foreach (var f in await FactRows.ReadAsync(incidents.Select(f => new { f.IncidentId, f.RecordNumber, f.LocationId, f.OccurredAtUtc, f.OccurredHour, f.OccurredDate, f.EnteredAtUtc }), cancellationToken))
+                foreach (var f in await FactRows.ReadAsync(incidents.Select(f => new { f.IncidentId, f.RecordNumber, f.LocationId, f.OccurredAtUtc, f.OccurredHour, f.OccurredDate, f.OccurredEstimated, f.EnteredAtUtc }), cancellationToken))
                     points.Add((AuditSubjects.Incident, f.IncidentId, f.RecordNumber, f.LocationId!.Value, f.OccurredAtUtc ?? f.EnteredAtUtc,
-                        f.OccurredDate, f.OccurredHour != null ? f.OccurredAtUtc : null));
+                        f.OccurredDate, f.OccurredHour != null ? f.OccurredAtUtc : null, f.OccurredEstimated));
             }
             else
             {
@@ -142,7 +144,7 @@ public sealed class GetAnalyticsMapHandler(
                     arrests = arrests.Where(f => f.ArrestHour != null && f.ArrestedAtUtc != null && f.ArrestedAtUtc >= since);
                 foreach (var f in await FactRows.ReadAsync(arrests.Select(f => new { f.ArrestId, f.RecordNumber, f.LocationId, f.ArrestedAtUtc, f.ArrestHour, f.ArrestDate }), cancellationToken))
                     points.Add((AuditSubjects.Arrest, f.ArrestId, f.RecordNumber, f.LocationId!.Value, f.ArrestedAtUtc ?? Midnight(f.ArrestDate, run),
-                        f.ArrestDate, f.ArrestHour != null ? f.ArrestedAtUtc : null));
+                        f.ArrestDate, f.ArrestHour != null ? f.ArrestedAtUtc : null, false));
             }
             else
             {
@@ -157,7 +159,7 @@ public sealed class GetAnalyticsMapHandler(
                     citations = citations.Where(f => f.IssueHour != null && f.IssuedAtUtc != null && f.IssuedAtUtc >= since);
                 foreach (var f in await FactRows.ReadAsync(citations.Select(f => new { f.CitationId, f.RecordNumber, f.LocationId, f.IssuedAtUtc, f.IssueHour, f.IssueDate }), cancellationToken))
                     points.Add((AuditSubjects.Citation, f.CitationId, f.RecordNumber, f.LocationId!.Value, f.IssuedAtUtc ?? Midnight(f.IssueDate, run),
-                        f.IssueDate, f.IssueHour != null ? f.IssuedAtUtc : null));
+                        f.IssueDate, f.IssueHour != null ? f.IssuedAtUtc : null, false));
             }
             else
             {
@@ -180,7 +182,7 @@ public sealed class GetAnalyticsMapHandler(
                 if (!coordinates.TryGetValue(p.LocationId, out var stored) || !MarkerCoordinates.TryParse(stored, out var lat, out var lng))
                     continue;
                 var label = labels.GetValueOrDefault((p.Type, p.Id)) is { Length: > 0 } number ? number : $"#{p.Number}";
-                markers.Add(new AnalyticsMapMarker(p.Type, p.Id, p.Number, label, lat, lng, p.Date, p.AtUtc));
+                markers.Add(new AnalyticsMapMarker(p.Type, p.Id, p.Number, label, lat, lng, p.Date, p.AtUtc, p.Estimated));
             }
             // Audited as a List naming every record mapped (D21): no more than the audit row names, refused rather than cut.
             if (markers.Count > Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects)

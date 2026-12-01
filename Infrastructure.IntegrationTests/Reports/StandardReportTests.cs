@@ -572,6 +572,7 @@ public sealed partial class StandardReportTests : MasterIndexHarness
         // A record with a time entered carries it, and its date.
         Assert.NotNull(marker.AtUtc);
         Assert.InRange(marker.Date, map.From, map.To);
+        Assert.False(marker.DateEstimated);
         Assert.Contains(map.GetAuditSubjects(), s => s.RecordId == f.Today);
         // Today's incident is in every window; March's, at a location with no coordinates, in none.
         foreach (var window in new[] { AnalyticsMapWindow.Last24Hours, AnalyticsMapWindow.Last28Days, AnalyticsMapWindow.Last90Days })
@@ -621,8 +622,10 @@ public sealed partial class StandardReportTests : MasterIndexHarness
         {
             var todayAt = Midnight(today);
             var march15At = Midnight(new DateOnly(2026, 3, 15));
+            // Today's incident with its occurrence unknown, as the builder keeps one: dated by its entry (D3).
             await db.IncidentFacts.Where(x => x.IncidentId == f.Today).ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.OccurredHour, (int?)null).SetProperty(x => x.OccurredAtUtc, (DateTime?)todayAt));
+                .SetProperty(x => x.OccurredHour, (int?)null).SetProperty(x => x.OccurredAtUtc, (DateTime?)todayAt)
+                .SetProperty(x => x.OccurredEstimated, true));
             await db.IncidentFacts.Where(x => x.IncidentId == f.I1).ExecuteUpdateAsync(set => set
                 .SetProperty(x => x.OccurredHour, (int?)null).SetProperty(x => x.OccurredAtUtc, (DateTime?)march15At));
             await db.ArrestFacts.Where(x => x.ArrestId == f.A1).ExecuteUpdateAsync(set => set
@@ -649,6 +652,8 @@ public sealed partial class StandardReportTests : MasterIndexHarness
         // Each is placed on its date, with no time: never the placeholder midnight (spec Review "PR 4", item 19).
         Assert.All(week.Markers, m => Assert.Null(m.AtUtc));
         Assert.All(week.Markers.Where(m => m.RecordType != "Incident"), m => Assert.Equal(today, m.Date));
+        // Only the incident's date is estimated; an arrest's or a citation's date is its own.
+        Assert.Equal(["Incident"], week.Markers.Where(m => m.DateEstimated).Select(m => m.RecordType));
 
         // A shift from midnight holds neither the arrest nor the citation, though their placeholder instants fall in it.
         Assert.Empty((await Send(new GetDailyActivityQuery(null, march5.ToDateTime(TimeOnly.MinValue), march5.ToDateTime(new TimeOnly(8, 0))))).Arrests!);

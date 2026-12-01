@@ -115,6 +115,7 @@ const map: AnalyticsMap = {
       lng: -96.7,
       date: '2026-11-30',
       atUtc: '2026-11-30T15:30:00',
+      dateEstimated: false,
     },
     {
       recordType: 'Arrest',
@@ -125,6 +126,18 @@ const map: AnalyticsMap = {
       lng: -96.71,
       date: '2026-11-29',
       atUtc: null,
+      dateEstimated: false,
+    },
+    {
+      recordType: 'Incident',
+      recordId: '33333333-3333-3333-3333-333333333333',
+      recordNumber: 10003,
+      label: '26-000003',
+      lat: 33.04,
+      lng: -96.72,
+      date: '2026-11-28',
+      atUtc: null,
+      dateEstimated: true,
     },
   ],
 };
@@ -187,6 +200,7 @@ it('lists the mapped records, a date-only one by its date, and hides a layer', a
   const list = await screen.findByRole('grid', { name: /Records on the activity map/ });
   expect(within(list).getByText('Nov 30, 2026, 09:30 CST')).toBeInTheDocument();
   expect(within(list).getByText('Nov 29, 2026, time not entered')).toBeInTheDocument();
+  expect(within(list).getByText('Nov 28, 2026, entered (when it occurred is unknown)')).toBeInTheDocument();
   expect(screen.getByText(/This jurisdiction has no map key/)).toBeInTheDocument();
   await user.click(screen.getByRole('checkbox', { name: 'Arrests (1)' }));
   expect(within(list).queryByText('Arrest AR-2026-000002')).toBeNull();

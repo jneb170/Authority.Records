@@ -14,7 +14,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { reportCatalogQuery, reportCellRowsQuery, type ReportCellRow } from './api';
 import { formatDate, formatFigure, formatPeriod, measureKinds } from './format';
 import { recordHref } from './recordLinks';
-import { toCell, toParameters, withoutCell, type CellSearch } from './reportSearch';
+import { toCell, toCellParameters, withoutCell, type CellSearch } from './reportSearch';
 import styles from './reports.module.css';
 
 const defaultSize = 50;
@@ -26,7 +26,7 @@ export function ReportCellRowsScreen({ reportKey, search }: { reportKey: string;
   const cell = toCell(search);
   const page = search.page ?? 1;
   const size = search.size ?? defaultSize;
-  const parameters = toParameters(withoutCell(search));
+  const parameters = toCellParameters(search, reportKey);
   const rows = useQuery({
     ...reportCellRowsQuery(reportKey, parameters, cell ?? { measure: '', row: null, column: null }, page, size),
     enabled: !!cell,
@@ -34,7 +34,21 @@ export function ReportCellRowsScreen({ reportKey, search }: { reportKey: string;
   const data = rows.data;
   const kind = data ? measureKinds(catalog?.measures).get(data.measure) : undefined;
 
-  const where = data ? [data.rowLabel ?? 'Every row', data.columnLabel].filter(Boolean).join(', ') : undefined;
+  // Which figure: its row and column, the period it is of, and for a rate which of its counts.
+  const where = data
+    ? [
+        data.rowLabel ?? 'Every row',
+        data.columnLabel,
+        data.period === 'PriorPeriod' ? 'prior period' : data.period === 'SamePeriodLastYear' ? 'last year' : undefined,
+        data.part === 'Numerator'
+          ? "the rate's first count"
+          : data.part === 'Denominator'
+            ? "the rate's second count"
+            : undefined,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : undefined;
   const title = data ? `${data.measureTitle}: ${where}` : 'Records counted';
   useEffect(() => {
     document.title = `${title} — Authority Records`;

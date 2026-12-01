@@ -145,7 +145,7 @@
 .bars {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: calc(var(--space-1) / 2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -182,7 +182,7 @@ a.barRow:hover .barLabel {
   display: flex;
   align-items: center;
   min-width: 0;
-  border-left: 1px solid var(--color-border-strong);
+  border-left: var(--border-width) solid var(--color-border-strong);
 }
 
 /* The bars' scale: the track less room for the longest value, which sits past the tip. */
@@ -196,7 +196,7 @@ a.barRow:hover .barLabel {
   display: block;
   flex: none;
   height: 1.25rem;
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
   background: var(--color-accent-text);
 }
 
@@ -274,7 +274,7 @@ a.barRow:hover .barLabel {
 
 .totalRow th,
 .totalRow td {
-  border-top: 2px solid var(--color-border-strong);
+  border-top: calc(var(--border-width) * 2) solid var(--color-border-strong);
 }
 
 .figure {

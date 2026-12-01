@@ -1,19 +1,13 @@
 // A report's figures as tables (spec "UI (React)": a data table for each chart, and a cell is a link to its
 // drill-down, D19). A result with columns (periods, areas, statuses) is one table per measure, as the PDF prints it
 // (Review "PR 5", item 5); one without columns is one table with a column per measure (the clearance report). Each figure
-// shows its comparisons beneath it where it has one (D4), and "n/a" where there is none, never 0 (D11).
+// shows its comparisons beneath it where it has one (D4), and "n/a" where there is none, never 0 (D11). Every figure the
+// server can list links to its rows: a count and its comparisons, a median, and a rate's two counts.
 import type { ReactNode } from 'react';
-import type { MeasureKind, ReportCell, ReportResult, ReportRow } from './api';
+import type { MeasureKind, ReportCell, ReportComparisonValue, ReportResult, ReportRow } from './api';
 import { drillsDown, formatComparison, formatFigure } from './format';
+import type { CellTarget } from './reportSearch';
 import styles from './reports.module.css';
-
-export interface CellTarget {
-  measure: string;
-  /** The row's key, or null for the total row. */
-  row: string | null;
-  /** The column's key, or null where the result has no columns. */
-  column: string | null;
-}
 
 export interface ReportTableProps {
   result: ReportResult;
@@ -31,32 +25,62 @@ export function ReportTables({ result, kinds, cellLink, title, rowsLabel }: Repo
   const columns = result.columns ?? [];
   const rows = [...(result.rows ?? []), ...(result.total ? [result.total] : [])];
 
+  const listed = <span className="sr-only">, list the records counted</span>;
   const figure = (row: ReportRow, cell: ReportCell | undefined, isTotal: boolean) => {
     if (!cell) return <span className={styles.none}>—</span>;
     const kind = kinds.get(cell.measure);
-    const text = cell.suppressed ? 'Withheld' : formatFigure(cell.value, kind);
     const target: CellTarget = { measure: cell.measure, row: isTotal ? null : row.key, column: cell.column ?? null };
-    const value =
-      !cell.suppressed && drillsDown(kind) && (cell.value ?? 0) > 0 ? (
-        cellLink(
-          target,
-          <>
-            {text}
-            <span className="sr-only">, list the records counted</span>
-          </>,
-        )
-      ) : (
-        <span>{text}</span>
+    if (cell.suppressed) return <span>Withheld</span>;
+    const text = formatFigure(cell.value, kind);
+    const comparison = (label: string, c: ReportComparisonValue, period: CellTarget['period']) => {
+      const words = formatComparison(label, c, kind);
+      return (
+        <span className={styles.comparison}>
+          {drillsDown(kind, c.value)
+            ? cellLink(
+                { ...target, period },
+                <>
+                  {words}
+                  {listed}
+                </>,
+              )
+            : words}
+        </span>
       );
+    };
     return (
       <span className={styles.figure}>
-        {value}
-        {cell.priorPeriod && (
-          <span className={styles.comparison}>{formatComparison('Prior', cell.priorPeriod, kind)}</span>
+        {drillsDown(kind, cell.value) ? (
+          cellLink(
+            target,
+            <>
+              {text}
+              {listed}
+            </>,
+          )
+        ) : (
+          <span>{text}</span>
         )}
-        {cell.samePeriodLastYear && (
-          <span className={styles.comparison}>{formatComparison('Last year', cell.samePeriodLastYear, kind)}</span>
+        {kind === 'Rate' && cell.value !== null && cell.value !== undefined && (
+          // A rate is its first count as a share of its second: each lists its own rows.
+          <span className={styles.comparison}>
+            {cellLink(
+              { ...target, part: 'Numerator' },
+              <>
+                First count<span className="sr-only">, list its records</span>
+              </>,
+            )}
+            {' · '}
+            {cellLink(
+              { ...target, part: 'Denominator' },
+              <>
+                second count<span className="sr-only">, list its records</span>
+              </>,
+            )}
+          </span>
         )}
+        {cell.priorPeriod && comparison('Prior', cell.priorPeriod, 'PriorPeriod')}
+        {cell.samePeriodLastYear && comparison('Last year', cell.samePeriodLastYear, 'SamePeriodLastYear')}
       </span>
     );
   };

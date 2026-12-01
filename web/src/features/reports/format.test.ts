@@ -27,11 +27,14 @@ describe('comparisons', () => {
   });
 });
 
-it('lists the records only of counts', () => {
-  expect(drillsDown('Count')).toBe(true);
-  expect(drillsDown('DistinctCount')).toBe(true);
-  expect(drillsDown('Rate')).toBe(false);
-  expect(drillsDown('Median')).toBe(false);
+it('lists the records of a count above 0 and of a median, and of a rate only through its counts', () => {
+  expect(drillsDown('Count', 3)).toBe(true);
+  expect(drillsDown('DistinctCount', 1)).toBe(true);
+  expect(drillsDown('Count', 0)).toBe(false);
+  expect(drillsDown('Median', 4.5)).toBe(true);
+  expect(drillsDown('Percentile90', 0)).toBe(true);
+  expect(drillsDown('Median', null)).toBe(false);
+  expect(drillsDown('Rate', 0.25)).toBe(false);
 });
 
 it('reads a period', () => {
