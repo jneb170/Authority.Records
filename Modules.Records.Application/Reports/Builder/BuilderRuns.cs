@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
@@ -163,10 +164,10 @@ internal static class BuilderRuns
                 }
                 case C.CodeGroup:
                     groups = await CodeGroupsAsync(filter.Values, source, resolved, reader, at, failures, cancellationToken);
-                    filters[filter.Field] = filter.Values;
+                    filters[filter.Field] = Canonical(filter.Field, filter.Values);
                     break;
                 default:
-                    filters[filter.Field] = filter.Values;
+                    filters[filter.Field] = Canonical(filter.Field, filter.Values);
                     break;
             }
         }
@@ -187,6 +188,40 @@ internal static class BuilderRuns
             SavedReportVersion = resolved.Saved is { } saved ? (int)Math.Min(saved.Version, int.MaxValue) : null,
             SavedReportName = resolved.Saved?.Name,
         };
+    }
+
+    /// <summary>
+    /// A filter's values as the facts and <see cref="BuilderFields"/> spell them, each once. The validator accepts an open
+    /// value in any spelling its check takes (a NIBRS code in lower case or with spaces, an id in upper case, a number
+    /// with leading zeros, a badge in lower case), while the rows are matched exactly; so each is written as the rows hold it.
+    /// </summary>
+    internal static IReadOnlyList<string> Canonical(string field, IReadOnlyList<string> values) =>
+        values.Select(v => Canonical(field, v)).Distinct(StringComparer.Ordinal).ToList();
+
+    private static string Canonical(string field, string value)
+    {
+        var text = value.Trim();
+        if (text == ReportFieldDefinition.None)
+            return text;
+        switch (field)
+        {
+            case C.OffenseCode or C.NibrsCode or C.NibrsArrestOffense or C.MostSeriousNibrsCode:
+                return NibrsOffenses.Find(text)?.Code ?? text;
+            case C.Court or C.Charge or C.MostSeriousCharge or C.Investigator or C.CodeGroup:
+                return Guid.TryParse(text, out var id) ? id.ToString("D") : text;
+            case C.Solvability or C.ViolationCount:
+                return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+                    ? number.ToString(CultureInfo.InvariantCulture)
+                    : text;
+            case C.Officer when text.StartsWith("name:", StringComparison.Ordinal) && Guid.TryParse(text[5..], out var name):
+                return "name:" + name.ToString("D");
+            case C.ChargeLevel or C.MostSeriousLevel or C.DpsCode:
+                return text.ToUpperInvariant();
+            case C.Officer when text.StartsWith("badge:", StringComparison.Ordinal):
+                return "badge:" + text[6..].Trim().ToUpperInvariant().Replace(BuilderEvaluation.KeySeparator, '/');
+            default:
+                return value;
+        }
     }
 
     /// <summary>

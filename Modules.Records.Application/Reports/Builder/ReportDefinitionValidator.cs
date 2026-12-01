@@ -18,6 +18,12 @@ public sealed class ReportDefinitionValidator : AbstractValidator<ReportDefiniti
             .Must(s => ReportFieldCatalog.Find(s) is not null)
             .WithMessage($"Choose a source: {string.Join(", ", ReportFieldCatalog.Sources.Select(s => s.Key))}.");
 
+        // A list sent as null is refused here, rather than read as empty by these checks and failing in the run.
+        RuleFor(d => d.Rows).NotNull().WithMessage("Give the rows as a list (empty for none).");
+        RuleFor(d => d.Measures).NotNull().WithMessage("Give the measures as a list (empty for a list of records).");
+        RuleFor(d => d.Filters).NotNull().WithMessage("Give the filters as a list (empty for none).");
+        RuleFor(d => d.RowFields).NotNull().WithMessage("Give the row-level columns as a list (empty unless the output is Rows).");
+
         RuleFor(d => d).Custom((definition, context) =>
         {
             if (ReportFieldCatalog.Find(definition.Source) is not { } source)

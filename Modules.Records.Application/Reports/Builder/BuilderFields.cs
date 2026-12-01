@@ -210,7 +210,8 @@ internal static class BuilderFields
     {
         C.Court => Id(c.CourtId),
         C.NeedsCorrection => YesNo(lookups.NeedingCorrection.Contains(c.CitationId)),
-        C.Officer => One(c.OfficerKey),
+        // A badge is typed text: the row key's separator is spelt '/' in it, as a statute's is.
+        C.Officer => One(c.OfficerKey?.Replace(BuilderEvaluation.KeySeparator, '/')),
         C.OwningUnit => Id(c.OwningUnitId),
         C.ViolationCount => [c.ViolationCount.ToString(CultureInfo.InvariantCulture)],
         _ => throw new ArgumentOutOfRangeException(nameof(field), field, "Not a field of a citation's rows."),

@@ -390,7 +390,7 @@ internal sealed class BuilderLabels
         {
             var citations = records.Select(r => r.Fact).OfType<CitationFactColumns>().Select(c => c.CitationId);
             foreach (var (key, label) in await StandardReportEvaluators.OfficerLabelsAsync(run, citations, cancellationToken))
-                labels._labels[(C.Officer, key)] = label;
+                labels._labels[(C.Officer, key.Replace(BuilderEvaluation.KeySeparator, '/'))] = label;
         }
         if (shown.Contains(C.Investigator))
         {

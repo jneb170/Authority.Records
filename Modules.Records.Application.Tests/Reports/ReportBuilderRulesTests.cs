@@ -209,6 +209,26 @@ public sealed class ReportBuilderRulesTests
     }
 
     [Fact]
+    public void A_list_sent_as_null_is_refused_not_read_as_empty()
+    {
+        Assert.Contains(Errors(Burglaries with { Filters = null! }), e => e.StartsWith("Filters:", StringComparison.Ordinal));
+        Assert.Contains(Errors(Burglaries with { Rows = null! }), e => e.StartsWith("Rows:", StringComparison.Ordinal));
+        Assert.Contains(Errors(Burglaries with { Measures = null! }), e => e.StartsWith("Measures:", StringComparison.Ordinal));
+        Assert.Contains(Errors(Burglaries with { RowFields = null! }), e => e.StartsWith("RowFields:", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(C.CodeGroup, "5D9A0E2B-6D52-4C4E-9B1E-3F0C2A1B7E10", "5d9a0e2b-6d52-4c4e-9b1e-3f0c2a1b7e10")]
+    [InlineData(C.Court, " 5D9A0E2B-6D52-4C4E-9B1E-3F0C2A1B7E10 ", "5d9a0e2b-6d52-4c4e-9b1e-3f0c2a1b7e10")]
+    [InlineData(C.ViolationCount, "02", "2")]
+    [InlineData(C.Officer, "badge:abc|12", "badge:ABC/12")]
+    [InlineData(C.ChargeLevel, "f2", "F2")]
+    [InlineData(C.Status, "Open", "Open")]
+    [InlineData(C.Hour, ReportFieldDefinition.None, ReportFieldDefinition.None)]
+    public void A_filter_value_is_matched_as_the_rows_spell_it(string field, string given, string matched) =>
+        Assert.Equal([matched], BuilderRuns.Canonical(field, [given]));
+
+    [Fact]
     public void A_builder_run_takes_only_the_period_and_the_comparison()
     {
         var validator = new BuilderParametersValidator();

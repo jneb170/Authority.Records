@@ -404,7 +404,6 @@ internal static class ReportFactBuilder
     /// <summary>A bias motivation other than 88 (none) or 99 (unknown), DE 8A.</summary>
     private static bool HasBias(IncidentOffense offense) => offense.BiasMotivationCodes.Any(c => c is not "88" and not "99");
 
-    /// <summary>A firearm among DE 13's weapons: 11 to 15.</summary>
     /// <summary>NIBRS codes as an offense row keeps them: space-separated, each once, in the order entered; null for none.</summary>
     private static string? Codes(IEnumerable<string> codes)
     {
@@ -412,6 +411,7 @@ internal static class ReportFactBuilder
         return list.Count == 0 ? null : string.Join(' ', list);
     }
 
+    /// <summary>A firearm among DE 13's weapons: 11 to 15.</summary>
     private static bool UsedFirearm(IncidentOffense offense) => offense.WeaponList.Any(w => w.Code is "11" or "12" or "13" or "14" or "15");
 
     private static DateTime? OccurredLocal(Incident incident, TimeZoneInfo agencyZone)
