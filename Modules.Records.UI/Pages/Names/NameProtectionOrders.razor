@@ -40,7 +40,8 @@
             var orders = await Sender.Send(new GetProtectionOrdersForNameQuery(nameId));
             if (_loadedFor != nameId)
                 return; // the page moved on to another person while this was read
-            _line = Describe(orders);
+            // Null: the name is no longer there for this user (deleted since the page read it), so none is on record.
+            _line = Describe(orders ?? []);
         }
         catch (UnauthorizedAccessException)
         {

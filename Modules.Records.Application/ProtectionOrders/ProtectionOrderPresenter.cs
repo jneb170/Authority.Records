@@ -325,21 +325,7 @@ internal sealed record LinkedRecords(
     public static async Task<LinkedRecords> LoadAsync(
         IApplicationDbContext db, IReadOnlyCollection<ProtectionOrder> orders, CancellationToken cancellationToken)
     {
-        var incidentIds = orders.Where(o => o.IncidentId is not null).Select(o => o.IncidentId!.Value).Distinct().ToList();
-        var incidents = incidentIds.Count == 0
-            ? new Dictionary<Guid, long>()
-            : await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(db.Access)
-                .Where(i => !i.IsDeleted && incidentIds.Contains(i.Id)) // the read model has no soft-delete filter
-                .Select(i => new { i.Id, i.RecordNumber })
-                .ToDictionaryAsync(i => i.Id, i => i.RecordNumber, cancellationToken);
-
-        var arrestIds = orders.Where(o => o.ArrestId is not null).Select(o => o.ArrestId!.Value).Distinct().ToList();
-        var arrests = arrestIds.Count == 0
-            ? new Dictionary<Guid, long>()
-            : await db.ArrestReadModels.AsNoTracking().WhereVisibleTo(db.Access)
-                .Where(a => arrestIds.Contains(a.Id))
-                .Select(a => new { a.Id, a.RecordNumber })
-                .ToDictionaryAsync(a => a.Id, a => a.RecordNumber, cancellationToken);
+        var (incidents, arrests) = await LoadRecordLinksAsync(db, orders, cancellationToken);
 
         var orderIds = orders.Select(o => o.Id).ToList();
         // A collection projection rather than SelectMany, which SQLite cannot translate (no APPLY).
@@ -370,6 +356,35 @@ internal sealed record LinkedRecords(
                 .ToDictionaryAsync(o => o.Id, o => o.RecordNumber, cancellationToken);
 
         return new LinkedRecords(incidents, arrests, numbers, incoming);
+    }
+
+    /// <summary>
+    /// The incidents and arrests the orders link to that the caller is shown, by id with their record numbers: none of a
+    /// type they may not read, none restricted from them, and no deleted one (a deleted incident keeps its read model
+    /// row; a deleted arrest has none). A link absent here reads as null on the order, so the link write
+    /// (<c>LinkProtectionOrderRecordsHandler</c>) keeps it rather than let a view that did not show it clear it.
+    /// </summary>
+    public static async Task<(IReadOnlyDictionary<Guid, long> Incidents, IReadOnlyDictionary<Guid, long> Arrests)> LoadRecordLinksAsync(
+        IApplicationDbContext db, IReadOnlyCollection<ProtectionOrder> orders, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        var incidentIds = orders.Where(o => o.IncidentId is not null).Select(o => o.IncidentId!.Value).Distinct().ToList();
+        var incidents = incidentIds.Count == 0
+            ? new Dictionary<Guid, long>()
+            : await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(access)
+                .Where(i => !i.IsDeleted && incidentIds.Contains(i.Id)) // the read model has no soft-delete filter
+                .Select(i => new { i.Id, i.RecordNumber })
+                .ToDictionaryAsync(i => i.Id, i => i.RecordNumber, cancellationToken);
+
+        var arrestIds = orders.Where(o => o.ArrestId is not null).Select(o => o.ArrestId!.Value).Distinct().ToList();
+        var arrests = arrestIds.Count == 0
+            ? new Dictionary<Guid, long>()
+            : await db.ArrestReadModels.AsNoTracking().WhereVisibleTo(access)
+                .Where(a => arrestIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.RecordNumber })
+                .ToDictionaryAsync(a => a.Id, a => a.RecordNumber, cancellationToken);
+
+        return (incidents, arrests);
     }
 }
 

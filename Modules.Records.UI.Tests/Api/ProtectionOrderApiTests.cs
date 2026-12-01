@@ -484,6 +484,86 @@ public sealed class ProtectionOrderApiTests(ApiTestHost host) : IClassFixture<Ap
     }
 
     [Fact]
+    public async Task ALinkTheWriterCannotSee_IsKept_WhateverTheySendForIt()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var (restrained, victim) = await PartiesAsync();
+        var id = await CreateOrderAsync(clerk, restrained, victim);
+        var incident = await CreateIncidentAsync(clerk);
+        var other = await CreateIncidentAsync(clerk);
+        var arrest = await CreateArrestAsync(supervisor);
+        object Links(Guid? incidentId, Guid? arrestId) => new { incidentId, arrestId };
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PutAsync($"/api/v1/protection-orders/{id}/links", Links(incident, arrest))).StatusCode);
+
+        // The incident is restricted from the clerk (sensitive, which a records clerk does not hold, and no part in it),
+        // and the arrest is deleted, hidden from every reader: the order shows the clerk neither link.
+        await host.RestrictRecordAsync(incident, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: true);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{arrest}")).StatusCode);
+        var shown = await JsonAsync(await clerk.GetAsync($"/api/v1/protection-orders/{id}"));
+        Assert.Equal(JsonValueKind.Null, shown.GetProperty("linkedIncident").ValueKind);
+        Assert.Equal(JsonValueKind.Null, shown.GetProperty("linkedArrest").ValueKind);
+
+        // Sending back what it shows (none) keeps both, as does naming the hidden incident by its id; naming another
+        // incident in its place is refused as about the body, saying nothing of the one kept.
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PutAsync($"/api/v1/protection-orders/{id}/links", Links(null, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PutAsync($"/api/v1/protection-orders/{id}/links", Links(incident, null))).StatusCode);
+        var replaced = await Problem.ReadAsync(
+            await clerk.PutAsync($"/api/v1/protection-orders/{id}/links", Links(other, null)), HttpStatusCode.UnprocessableEntity);
+        Assert.DoesNotContain(incident.ToString(), replaced.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        var replacedArrest = await Problem.ReadAsync(await clerk.PutAsync($"/api/v1/protection-orders/{id}/links",
+            Links(null, await CreateArrestAsync(supervisor))), HttpStatusCode.UnprocessableEntity);
+        Assert.DoesNotContain(arrest.ToString(), replacedArrest.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
+        // The supervisor, who may see the restricted incident, still reads it; the arrest comes back with its restore.
+        var kept = await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}"));
+        Assert.Equal(incident, kept.GetProperty("linkedIncident").GetProperty("id").GetGuid());
+        Assert.Equal(JsonValueKind.Null, kept.GetProperty("linkedArrest").ValueKind);
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.PostAsync($"/api/v1/arrests/{arrest}/restore")).StatusCode);
+        Assert.Equal(arrest, (await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}")))
+            .GetProperty("linkedArrest").GetProperty("id").GetGuid());
+
+        // A deleted incident is hidden from every reader, the supervisor too (its read model keeps the row, marked deleted):
+        // the link is kept whatever is sent for it, and comes back with the restore.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/protection-orders/{id}/links", Links(other, arrest))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/incidents/{other}")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}"))).GetProperty("linkedIncident").ValueKind);
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/protection-orders/{id}/links", Links(null, arrest))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await supervisor.PutAsync($"/api/v1/protection-orders/{id}/links", Links(incident, arrest))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.PostAsync($"/api/v1/incidents/{other}/restore")).StatusCode);
+        Assert.Equal(other, (await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}")))
+            .GetProperty("linkedIncident").GetProperty("id").GetGuid());
+
+        // A link the writer can see is still theirs to clear.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/protection-orders/{id}/links", Links(other, null))).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await supervisor.GetAsync($"/api/v1/protection-orders/{id}"))).GetProperty("linkedArrest").ValueKind);
+    }
+
+    [Fact]
+    public async Task AnEmptyNameSection_AddsNoViewOfTheName_AndAnUnknownNameIsNotFound()
+    {
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid());
+        using var officer = await host.SignedInAsync(officerAccount);
+        var (person, _) = await PartiesAsync();
+
+        var unknown = Guid.NewGuid();
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/names/{person}/protection-orders"))).EnumerateArray());
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await officer.GetAsync($"/api/v1/names/{unknown}/protection-orders"), HttpStatusCode.NotFound)));
+
+        // Each read is the section's own Search row, naming the id asked; neither reads the name, so no View of it is added.
+        // The unknown name's row says it was not found, as the View it replaces did.
+        var rows = await host.AuditRowsForAsync(officerAccount.UserId);
+        Assert.DoesNotContain(rows, r => r.RequestName == "GetNameByIdQuery");
+        var searches = rows.Where(r => r.RequestName == "GetProtectionOrdersForNameQuery").ToDictionary(r => r.AggregateId, r => r.Outcome);
+        Assert.Equal(2, searches.Count);
+        Assert.Equal("Succeeded", searches[person]);
+        Assert.Equal("NotFound", searches[unknown]);
+    }
+
+    [Fact]
     public async Task TheDocument_ListsTheRoutes_WithTheEnumerationsAsStrings()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
@@ -496,6 +576,14 @@ public sealed class ProtectionOrderApiTests(ApiTestHost host) : IClassFixture<Ap
             "/api/v1/protection-orders/{id}/service", "/api/v1/protection-orders/{id}/links", "/api/v1/names/{id}/protection-orders",
         })
             Assert.True(paths.TryGetProperty(path, out _), path);
+
+        // The create's 201 is the full result (id, record number, advisories), which the screen needs to open the new
+        // order: one schema, never the record-number-only body a second 201 would put in its place.
+        var created = paths.GetProperty("/api/v1/protection-orders").GetProperty("post").GetProperty("responses").GetProperty("201")
+            .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString();
+        Assert.EndsWith("/CreateProtectionOrderResult", created);
+        var result = document.GetProperty("components").GetProperty("schemas").GetProperty("CreateProtectionOrderResult");
+        Assert.Contains(result.GetProperty("required").EnumerateArray(), r => r.GetString() == "id");
 
         var status = document.GetProperty("components").GetProperty("schemas").GetProperty("ProtectionOrderStatus");
         Assert.Contains(status.GetProperty("enum").EnumerateArray(), v => v.GetString() == "Terminated");

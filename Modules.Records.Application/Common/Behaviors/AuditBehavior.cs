@@ -106,7 +106,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
 
         stopwatch.Stop();
         // A view or print that found nothing, or a search about one record that answers null rather than a list because
-        // that record is not there (a name's warrants, a vehicle's or an item's cross-references), found nothing too.
+        // that record is not there (a name's warrants or protection orders, a vehicle's or an item's cross-references),
+        // found nothing too.
         var succeeded = rule.Kind is AuditKind.View or AuditKind.Print or AuditKind.Search && response is null
             ? AuditOutcomes.NotFound
             : AuditOutcomes.Succeeded;

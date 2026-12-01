@@ -269,8 +269,9 @@ public sealed partial class ProtectionOrder
     }
 
     /// <summary>
-    /// Records the incident and the arrest the order arose from, either one or neither; the caller has checked each
-    /// is a record of the agency the user may read. Returns false when nothing changed.
+    /// Records the incident and the arrest the order arose from, either one or neither; the caller has checked that each
+    /// record newly named is one of the agency the user may read, and passes a link the user cannot see through unchanged.
+    /// Returns false when nothing changed.
     /// </summary>
     public bool LinkRecords(Guid? incidentId, Guid? arrestId, IModificationContext context)
     {
