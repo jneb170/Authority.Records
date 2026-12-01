@@ -9,7 +9,9 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
@@ -32,8 +34,13 @@ function mountAt(initialPath: string, permissions: string[] = ['records.read', '
   });
   const home = createRoute({ getParentRoute: () => root, path: '/', component: () => <h1>Home</h1> });
   const names = createRoute({ getParentRoute: () => root, path: '/names', component: () => <h1>Names</h1> });
+  const incident = createRoute({
+    getParentRoute: () => root,
+    path: '/incidents/by-number/$n',
+    component: () => <h1>Opening incident</h1>,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([home, names]),
+    routeTree: root.addChildren([home, names, incident]),
     basepath: '/app',
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   });
@@ -49,11 +56,12 @@ function mountAt(initialPath: string, permissions: string[] = ['records.read', '
   } as unknown as CurrentUser);
   client.setQueryData(agencySettingsQuery.queryKey, { agencyName: 'Demo PD' } as never);
   client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return { router, ...view };
 }
 
 describe('AppShell navigation current-page indicator', () => {
@@ -93,5 +101,47 @@ describe('AppShell classic-view markers', () => {
     // A screen in this app has no marker.
     expect(within(nav).getByRole('link', { name: 'Names' })).toBeInTheDocument();
     expect(within(nav).queryByRole('link', { name: 'Names (classic view)' })).toBeNull();
+  });
+});
+
+describe('command palette', () => {
+  it('opens with Ctrl+K, offers only the screens the sidebar shows, and jumps to one', async () => {
+    const user = userEvent.setup();
+    const { router } = mountAt('/app/', ['records.read', 'name.read']);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await user.keyboard('{Control>}k{/Control}');
+    const box = await screen.findByRole('combobox', { name: /Go to a screen/ });
+    expect(box).toHaveFocus();
+    const options = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['Home', 'Names']);
+    await user.type(box, 'nam');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/names'));
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('opens a record by number only for a type the user may read, and closes on Escape', async () => {
+    const user = userEvent.setup();
+    const { router } = mountAt('/app/', ['records.read', 'incident.read']);
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await user.keyboard('{Meta>}k{/Meta}');
+    const box = await screen.findByRole('combobox');
+    await user.type(box, '10001');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Open incident 10001by number']);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/by-number/10001'));
+    await user.keyboard('{Control>}k{/Control}');
+    await screen.findByRole('combobox');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  });
+
+  it('has no accessibility violations while open', async () => {
+    const user = userEvent.setup();
+    mountAt('/app/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await user.keyboard('{Control>}k{/Control}');
+    await screen.findByRole('combobox');
+    expect((await axe(document.body)).violations).toEqual([]);
   });
 });
