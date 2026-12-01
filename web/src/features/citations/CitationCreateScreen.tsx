@@ -43,6 +43,7 @@ import {
   type NewCitationValues,
 } from './citationForm';
 import styles from './citations.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 const formId = 'new-citation';
 const incidentLabel = (i: { incidentNum: string; recordNumber: number }) =>
@@ -217,7 +218,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
         inFlight.current = false;
         setCreatedNote(`Citation #${answer.recordNumber} created.`);
         say(`Citation #${answer.recordNumber} created. Enter the next one.`);
-        requestAnimationFrame(() => document.getElementById(fieldId(formId, 'issueDate'))?.focus());
+        focusWhenPresent(() => document.getElementById(fieldId(formId, 'issueDate')));
         return;
       }
       setLeaving(true);
@@ -448,7 +449,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                   setDefendant(undefined);
                   setValue('defendantNameId', '', { shouldDirty: true, shouldValidate: formState.isSubmitted });
                   say(`${defendant.label} is no longer the defendant.`);
-                  requestAnimationFrame(() => document.getElementById(fieldId(formId, 'defendantNameId'))?.focus());
+                  focusWhenPresent(() => document.getElementById(fieldId(formId, 'defendantNameId')));
                 }}
               >
                 <Trash2 aria-hidden="true" />
@@ -556,7 +557,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                         onPress={() => {
                           setIncidents((all) => all.filter((x) => x.id !== i.id));
                           say(`${incidentLabel(i)} will not be linked.`);
-                          requestAnimationFrame(() => document.getElementById(`${formId}-incident-search`)?.focus());
+                          focusWhenPresent(() => document.getElementById(`${formId}-incident-search`));
                         }}
                       >
                         <Trash2 aria-hidden="true" />
@@ -600,7 +601,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                         onPress={() => {
                           setCharges((cs) => cs.filter((x) => x.id !== c.id));
                           say(`${c.offenseName} will not be added.`);
-                          requestAnimationFrame(() => document.getElementById(`${formId}-charge-search`)?.focus());
+                          focusWhenPresent(() => document.getElementById(`${formId}-charge-search`));
                         }}
                       >
                         <Trash2 aria-hidden="true" />

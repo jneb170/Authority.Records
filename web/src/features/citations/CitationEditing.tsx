@@ -44,6 +44,7 @@ import {
   type CitationFormValues,
 } from './citationForm';
 import styles from './citations.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 export const citationFormId = 'citation';
 
@@ -207,7 +208,7 @@ export function useCitationEditing(
           setConflict(true);
           void lock.stopEditing();
           void queryClient.invalidateQueries({ queryKey: citationKeys.all });
-          requestAnimationFrame(() => document.getElementById('citation-version-conflict')?.focus());
+          focusWhenPresent(() => document.getElementById('citation-version-conflict'));
           return;
         }
         const { handled, unplaced: rest } = applyServerErrors(
@@ -251,7 +252,7 @@ export function useCitationEditing(
   const showNewest = () => {
     reset(defaults, citation.version ?? null);
     setConflict(false);
-    requestAnimationFrame(() => document.getElementById('citation-details-title')?.focus());
+    focusWhenPresent(() => document.getElementById('citation-details-title'));
   };
   const [confirmNewest, setConfirmNewest] = useState(false);
 
