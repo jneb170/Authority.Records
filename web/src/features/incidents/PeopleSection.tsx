@@ -209,7 +209,8 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
             onActivity={onActivity}
             onCancel={() => {
               setAdding(false);
-              focusWhenPresent(() => addButton.current ?? document.getElementById(headingId));
+              // Back to Add once it is rendered; to the section heading only where the rules no longer offer Add.
+              focusWhenPresent(() => addButton.current ?? (rules.canAdd ? null : document.getElementById(headingId)));
             }}
             onAdded={async (label, involvementId, linkedToExisting) => {
               const fresh = await reread();
@@ -224,7 +225,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
                   : { kind: 'success', text: `${label} added to the report${entry ? ` as ${roleText(entry)}` : ''}.` },
               );
               if (entry) setFocusEntry(entry.involvementId);
-              else requestAnimationFrame(() => addButton.current?.focus());
+              else focusWhenPresent(() => addButton.current);
             }}
           />
         ) : (
@@ -385,7 +386,7 @@ function PersonCard({
           onActivity={onActivity}
           onCancel={() => {
             setEditing(false);
-            requestAnimationFrame(() => heading.current?.focus());
+            focusWhenPresent(() => heading.current);
           }}
           onSaved={async (entryId) => {
             await onChanged(`${personName(p)} saved.`, entryId);

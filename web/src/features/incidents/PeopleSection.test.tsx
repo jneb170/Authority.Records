@@ -428,6 +428,31 @@ describe('changing the people', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 
+  it('gives the focus back to Add person on Cancel even when the first frame comes before the commit', async () => {
+    // The first animation frame fires before React has rendered the Add button again (a slow device): a one-frame
+    // focus, or one that falls back to the heading at once, misses it.
+    const raf = window.requestAnimationFrame.bind(window);
+    let early = false;
+    const spy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      if (early) {
+        early = false;
+        cb(0);
+        return 0;
+      }
+      return raf(cb);
+    });
+    try {
+      show(all);
+      await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+      const cancel = screen.getByRole('button', { name: 'Cancel' });
+      early = true;
+      await userEvent.click(cancel);
+      await waitFor(() => expect(screen.getByRole('button', { name: /Add person/ })).toHaveFocus());
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('says what is wrong with the row before sending it, in the summary', async () => {
     persons = {
       people: [
