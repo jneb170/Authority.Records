@@ -149,6 +149,8 @@ public sealed partial class Incident
             ChangeStatus(RecordStatus.Open, context, lifecyclePolicy);
 
         var now = Clock.UtcNow;
+        if (openedReport)
+            FirstOpenedAtUtc ??= now;
         pending.Decide(ReviewOutcomes.Approved, context.UserId, now, text, isAuthor);
         ReviewStatus     = ReviewStatuses.Approved;
         ApprovedAtUtc    = now;

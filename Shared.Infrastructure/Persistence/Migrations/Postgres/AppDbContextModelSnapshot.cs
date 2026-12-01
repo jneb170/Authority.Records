@@ -1557,6 +1557,1178 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("VehicleReadModels", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.ArrestChargeFact", b =>
+                {
+                    b.Property<Guid>("ArrestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ChargeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgeBand")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AreaCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("AreaZip")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateOnly>("ArrestDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ArrestDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ArrestHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ArrestMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ArrestType")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int>("ArrestYear")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ArrestedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ChargeCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CrimeAgainst")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("DpsOffenseCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Ethnicity")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("FbiCategory")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("HundredBlock")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Level")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("MostSeriousChargeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("MostSeriousLevel")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("MostSeriousNibrsCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("NibrsArrestOffenseCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("NibrsCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PersonNameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Race")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<long>("RecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Sex")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.HasKey("ArrestId", "ChargeId");
+
+                    b.HasIndex("ChargeId");
+
+                    b.HasIndex("AgencyId", "ArrestDate");
+
+                    b.HasIndex("AgencyId", "NibrsCode", "ArrestDate");
+
+                    b.ToTable("ArrestChargeFacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.ArrestFact", b =>
+                {
+                    b.Property<Guid>("ArrestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgeBand")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AreaCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("AreaZip")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateOnly>("ArrestDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ArrestDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ArrestHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ArrestMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ArrestType")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int>("ArrestYear")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ArrestedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ChargeCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Ethnicity")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("HundredBlock")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("MostSeriousChargeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("MostSeriousLevel")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("MostSeriousNibrsCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("NibrsArrestOffenseCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PersonNameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Race")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<long>("RecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Sex")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("SourceContentVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("SourceVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.HasKey("ArrestId");
+
+                    b.HasIndex("AgencyId", "ArrestDate");
+
+                    b.HasIndex("AgencyId", "NibrsArrestOffenseCode", "ArrestDate");
+
+                    b.ToTable("ArrestFacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.CaseFact", b =>
+                {
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("AssignedDate")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("AssignedDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("AssignedMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("AssignedUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("AssignedYear")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("ClosedDate")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("ClosedDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ClosedMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ClosedYear")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Disposition")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateOnly?>("FirstActivityDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("IncidentRecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("InvestigatorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("LastActivityDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("LatestFilingStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly?>("NextTaskDueOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("OpenTaskCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("OpenedDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("OpenedDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OpenedMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OpenedYear")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ScreeningDecision")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("SolvabilityFactorCount")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("SourceVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateOnly>("StatusChangedDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("CaseId");
+
+                    b.HasIndex("IncidentId")
+                        .IsUnique();
+
+                    b.HasIndex("AgencyId", "OpenedDate");
+
+                    b.HasIndex("AgencyId", "Status");
+
+                    b.ToTable("CaseFacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.CitationFact", b =>
+                {
+                    b.Property<Guid>("CitationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgeBand")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AreaCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("AreaZip")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid?>("CourtId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Ethnicity")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("HundredBlock")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateOnly>("IssueDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("IssueDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("IssueHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("IssueMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("IssueYear")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("IssuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OfficerKey")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PersonNameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Race")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<long>("RecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Sex")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("SourceContentVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("SourceVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("ViolationCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("CitationId");
+
+                    b.HasIndex("AgencyId", "IssueDate");
+
+                    b.HasIndex("AgencyId", "OfficerKey", "IssueDate");
+
+                    b.ToTable("CitationFacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.ClearanceFact", b =>
+                {
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("ClearedDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ClearedDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ClearedMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ClearedYear")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("IncidentId", "SourceId");
+
+                    b.HasIndex("SourceId");
+
+                    b.HasIndex("AgencyId", "ClearedDate");
+
+                    b.ToTable("ClearanceFacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.IncidentFact", b =>
+                {
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AllOffensesUnfounded")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("ApprovedDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ApprovedDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApprovedHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApprovedMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApprovedYear")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AreaCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("AreaZip")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<bool>("AwaitingReview")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("BiasMotivation")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("EnteredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("EnteredDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("EnteredDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnteredHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnteredMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnteredYear")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ExceptionalClearance")
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)");
+
+                    b.Property<DateOnly?>("ExceptionalClearanceDate")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("ExceptionalClearanceDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ExceptionalClearanceMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ExceptionalClearanceYear")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("FamilyViolence")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("FirearmUsed")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HasCfsNumber")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HasGroupAOffense")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("HundredBlock")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("OccurredDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("OccurredDay")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("OccurredEstimated")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("OccurredHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OccurredMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OccurredYear")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("RecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("SourceContentVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("SourceVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.HasKey("IncidentId");
+
+                    b.HasIndex("AgencyId", "ApprovedDate");
+
+                    b.HasIndex("AgencyId", "EnteredDate");
+
+                    b.HasIndex("AgencyId", "OccurredDate");
+
+                    b.ToTable("IncidentFacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.OffenseFact", b =>
+                {
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OffenseCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("ApprovedDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ApprovedDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApprovedHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApprovedMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApprovedYear")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AreaCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("AreaZip")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<bool>("Attempted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AwaitingReview")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("BiasMotivation")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("CrimeAgainst")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("EnteredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("EnteredDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("EnteredDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnteredHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnteredMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnteredYear")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ExceptionalClearance")
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)");
+
+                    b.Property<DateOnly?>("ExceptionalClearanceDate")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("ExceptionalClearanceDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ExceptionalClearanceMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ExceptionalClearanceYear")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("FamilyViolence")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("FbiCategory")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<bool>("FirearmUsed")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("HundredBlock")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LocationType")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("MethodOfEntry")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateTime?>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("OccurredDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("OccurredDay")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("OccurredEstimated")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("OccurredHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OccurredMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OccurredYear")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("RecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<bool>("Unfounded")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("IncidentId", "OffenseCode");
+
+                    b.HasIndex("AgencyId", "EnteredDate");
+
+                    b.HasIndex("AgencyId", "OccurredDate");
+
+                    b.HasIndex("AgencyId", "OffenseCode", "OccurredDate");
+
+                    b.ToTable("OffenseFacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.ReportFactsQueueEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("QueuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "QueuedAtUtc");
+
+                    b.ToTable("ReportFactsQueue", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.ReportFactsState", b =>
+                {
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("FirstFillCompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("FirstFillQueuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LastRefreshAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("AgencyId");
+
+                    b.HasIndex("JurisdictionId");
+
+                    b.ToTable("ReportFactsState", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.VictimFact", b =>
+                {
+                    b.Property<Guid>("VictimId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OffenseCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("AgeBand")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("ApprovedDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ApprovedDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApprovedHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApprovedMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ApprovedYear")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AreaCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("AreaZip")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<bool>("Attempted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AwaitingReview")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("CrimeAgainst")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("EnteredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("EnteredDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("EnteredDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnteredHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnteredMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EnteredYear")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Ethnicity")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("ExceptionalClearance")
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)");
+
+                    b.Property<DateOnly?>("ExceptionalClearanceDate")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("ExceptionalClearanceDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ExceptionalClearanceMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ExceptionalClearanceYear")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("FamilyViolence")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("FbiCategory")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("HundredBlock")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("IncidentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("InjuryPresent")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("OccurredDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("OccurredDay")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("OccurredEstimated")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("OccurredHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OccurredMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("OccurredYear")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Race")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<long>("RecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RelationshipCategory")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("ResidentStatus")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Sex")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<bool>("Unfounded")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("VictimType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.HasKey("VictimId", "OffenseCode");
+
+                    b.HasIndex("IncidentId");
+
+                    b.HasIndex("AgencyId", "EnteredDate");
+
+                    b.HasIndex("AgencyId", "OccurredDate");
+
+                    b.HasIndex("AgencyId", "OffenseCode", "OccurredDate");
+
+                    b.ToTable("VictimFacts", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Application.Reports.Facts.ViolationFact", b =>
+                {
+                    b.Property<Guid>("CitationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ChargeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgeBand")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AreaCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("AreaZip")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid?>("CourtId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CrimeAgainst")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("DpsOffenseCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Ethnicity")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("FbiCategory")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("HundredBlock")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateOnly>("IssueDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("IssueDay")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("IssueHour")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("IssueMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("IssueYear")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("IssuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Level")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NibrsCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("OfficerKey")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PersonNameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Race")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<long>("RecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Sex")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("ViolationCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("CitationId", "ChargeId");
+
+                    b.HasIndex("ChargeId");
+
+                    b.HasIndex("AgencyId", "IssueDate");
+
+                    b.HasIndex("AgencyId", "NibrsCode", "IssueDate");
+
+                    b.ToTable("ViolationFacts", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Common.Implementations.AgencySequenceCounter", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3772,6 +4944,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<DateOnly?>("ExceptionalClearanceDate")
                         .HasColumnType("date");
+
+                    b.Property<DateTime?>("FirstOpenedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("IncidentNum")
                         .IsRequired()
