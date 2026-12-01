@@ -325,6 +325,11 @@ work in the shell the same way, read from the jurisdiction's bindings in
 `/agency/settings` (they are per jurisdiction, `HotkeyConfigService`), and are listed in a
 shortcut panel.
 
+The command palette (roadmap 2.5) opens on `Ctrl+K`, or `Cmd+K` on a Mac, and is listed on the header's "Go to…" button. It
+jumps to a screen the sidebar shows, or opens an incident, arrest, citation or protection order by a typed number
+(the by-number routes). A jurisdiction's own binding of the same key wins, and a key pressed inside another dialog is
+left to it (`web/src/layout/CommandPalette.tsx`).
+
 ## Theme prototypes
 
 Three directions for the incident list and an incident entry form, over fixture data, at
@@ -389,6 +394,6 @@ session:
 
 ## Not in the shell
 
-Moving name search (the next item), offline entry (3.10), a command palette, saved views,
+Moving name search (the next item), offline entry (3.10), saved views,
 autosaved drafts, enrolment and password change in React, a SignalR hub, per-agency client
 credentials, and removing any Blazor page.

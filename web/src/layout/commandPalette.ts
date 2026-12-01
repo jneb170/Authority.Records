@@ -14,10 +14,10 @@ export interface PaletteItem {
 
 /** Record types with a `/app/<area>/by-number/{n}` route, by the area's navigation route. */
 export const byNumberTypes = [
-  { area: '/incidents', singular: 'incident' },
-  { area: '/arrests', singular: 'arrest' },
-  { area: '/citations', singular: 'citation' },
-  { area: '/protection-orders', singular: 'protection order' },
+  { area: '/incidents', singular: 'incident', numberName: 'ID' },
+  { area: '/arrests', singular: 'arrest', numberName: 'number' },
+  { area: '/citations', singular: 'citation', numberName: 'number' },
+  { area: '/protection-orders', singular: 'protection order', numberName: 'number' },
 ] as const;
 
 /** The number's longest form: more digits would not survive as a JavaScript number (as the by-number screens check). */
@@ -33,7 +33,7 @@ export function paletteItems(sections: readonly NavSection[], text: string): Pal
       if (entries.some((e) => e.to === type.area))
         items.push({
           key: `record:${type.area}`,
-          label: `Open ${type.singular} ${number}`,
+          label: `Open ${type.singular} ${type.numberName} ${number}`,
           to: `${type.area}/by-number/${number}`,
           kind: 'record',
         });
@@ -46,15 +46,16 @@ export function paletteItems(sections: readonly NavSection[], text: string): Pal
   return items;
 }
 
-/** Is the key Ctrl+K, or Cmd+K on a Mac (and nothing else with it)? */
-export function isPaletteKey(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>) {
-  return (
-    event.key.toLowerCase() === 'k' &&
-    (event.ctrlKey || event.metaKey) &&
-    !(event.ctrlKey && event.metaKey) &&
-    !event.altKey &&
-    !event.shiftKey
-  );
+/**
+ * Is the key Cmd+K on a Mac, Ctrl+K elsewhere (and nothing else with it)? Ctrl+K stays the Mac's own "delete to the end
+ * of the line" in a text field.
+ */
+export function isPaletteKey(
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  mac = isMac(),
+) {
+  const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return event.key.toLowerCase() === 'k' && modifier && !event.altKey && !event.shiftKey;
 }
 
 /** How the shortcut is shown in a <kbd>. */

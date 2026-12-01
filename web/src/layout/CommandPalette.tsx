@@ -8,7 +8,7 @@ import { Dialog, Heading, Input, Label, Modal, ModalOverlay, TextField } from 'r
 import { useAgencySettings } from '../api/agency';
 import { Button } from '../components/Button';
 import { isMac, isPaletteKey, paletteHint, paletteItems } from './commandPalette';
-import { matchesBinding } from './shortcuts';
+import { leftToControl, matchesBinding } from './shortcuts';
 import type { NavSection } from './navigation';
 import styles from './CommandPalette.module.css';
 
@@ -20,7 +20,9 @@ export function CommandPalette({ sections }: { sections: readonly NavSection[] }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isPaletteKey(event)) return;
+      if (event.defaultPrevented || event.repeat || !isPaletteKey(event)) return;
+      // Another dialog or picker has the focus: leave the key to it (the palette's own dialog may close itself).
+      if (leftToControl(event) && !(event.target instanceof Element && event.target.closest('[data-palette]'))) return;
       // The agency's own hotkeys win: Ctrl+K stays theirs if they bound it.
       if (hotkeys && Object.values(hotkeys).some((b) => matchesBinding(event, b))) return;
       event.preventDefault();
@@ -39,7 +41,7 @@ export function CommandPalette({ sections }: { sections: readonly NavSection[] }
       </Button>
       <ModalOverlay isOpen={open} onOpenChange={setOpen} isDismissable className={styles.overlay}>
         <Modal className={styles.modal}>
-          <Dialog className={styles.dialog} aria-label="Go to">
+          <Dialog className={styles.dialog} data-palette aria-label="Go to">
             <PaletteBody sections={sections} onClose={() => setOpen(false)} hint={hint} />
           </Dialog>
         </Modal>
@@ -78,6 +80,8 @@ function PaletteBody({
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
+    // A key that belongs to an input method's composition (the Enter that commits it, an arrow in its candidates).
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'ArrowDown' && items.length) setActive((current + 1) % items.length);
     else if (event.key === 'ArrowUp' && items.length) setActive((current - 1 + items.length) % items.length);
     else if (event.key === 'Enter') go(current);
@@ -105,7 +109,7 @@ function PaletteBody({
           // eslint-disable-next-line jsx-a11y/no-autofocus
           autoFocus
           role="combobox"
-          aria-expanded="true"
+          aria-expanded={items.length > 0}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={items.length ? optionId(current) : undefined}
@@ -133,11 +137,12 @@ function PaletteBody({
           </div>
         ))}
       </div>
-      {items.length === 0 && (
-        <p role="status" className={styles.empty}>
-          Nothing matches. Type part of a screen name, or a record number.
-        </p>
-      )}
+      {/* Always mounted, so a screen reader announces the text when it appears. */}
+      <p role="status" className={items.length === 0 ? styles.empty : 'sr-only'}>
+        {items.length === 0
+          ? 'Nothing matches. Type part of a screen name, or a record number.'
+          : `${items.length} ${items.length === 1 ? 'choice' : 'choices'}`}
+      </p>
       <p className={styles.help}>
         <kbd className={styles.kbd}>{hint}</kbd> opens this anywhere. Up and Down choose, Enter opens, Escape closes.
       </p>

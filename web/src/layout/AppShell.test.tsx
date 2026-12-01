@@ -9,7 +9,7 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
@@ -24,7 +24,11 @@ vi.mock('../theme/preferences', () => ({
 
 const { AppShell } = await import('./AppShell');
 
-function mountAt(initialPath: string, permissions: string[] = ['records.read', 'name.read']) {
+function mountAt(
+  initialPath: string,
+  permissions: string[] = ['records.read', 'name.read'],
+  hotkeys?: Record<string, string>,
+) {
   const root = createRootRoute({
     component: () => (
       <AppShell>
@@ -54,7 +58,7 @@ function mountAt(initialPath: string, permissions: string[] = ['records.read', '
     isDemoUser: false,
     switchedOffModules: [],
   } as unknown as CurrentUser);
-  client.setQueryData(agencySettingsQuery.queryKey, { agencyName: 'Demo PD' } as never);
+  client.setQueryData(agencySettingsQuery.queryKey, { agencyName: 'Demo PD', hotkeys } as never);
   client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
   const view = render(
     <QueryClientProvider client={client}>
@@ -124,16 +128,44 @@ describe('command palette', () => {
     const user = userEvent.setup();
     const { router } = mountAt('/app/', ['records.read', 'incident.read']);
     await screen.findByRole('heading', { level: 1, name: 'Home' });
-    await user.keyboard('{Meta>}k{/Meta}');
+    await user.keyboard('{Control>}k{/Control}');
     const box = await screen.findByRole('combobox');
     await user.type(box, '10001');
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Open incident 10001by number']);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Open incident ID 10001by number']);
     await user.keyboard('{Enter}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/by-number/10001'));
     await user.keyboard('{Control>}k{/Control}');
     await screen.findByRole('combobox');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  });
+
+  it('leaves Ctrl+K to an agency hotkey bound to it', async () => {
+    const user = userEvent.setup();
+    mountAt('/app/', ['records.read'], { new: 'Ctrl+K', modify: 'F2', save: 'F3', release: 'Escape' });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('closes on a second Ctrl+K and returns focus to the button', async () => {
+    const user = userEvent.setup();
+    mountAt('/app/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await user.keyboard('{Control>}k{/Control}');
+    await screen.findByRole('combobox');
+    await user.keyboard('{Control>}k{/Control}');
+    await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  });
+
+  it('does not act on the Enter that commits an input method composition', async () => {
+    const user = userEvent.setup();
+    mountAt('/app/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    await user.keyboard('{Control>}k{/Control}');
+    const box = await screen.findByRole('combobox');
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true, keyCode: 229 });
+    expect(screen.getByRole('combobox')).toBeInTheDocument();
   });
 
   it('has no accessibility violations while open', async () => {

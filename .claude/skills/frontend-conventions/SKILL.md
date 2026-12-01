@@ -35,7 +35,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
 | `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `Tabs` (a labelled tab list over one panel, manual activation, the selection the screen's: a queue's tab in the URL), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
-| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
+| `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `CommandPalette` (Ctrl+K), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
 | `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
@@ -306,6 +306,10 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
 inside a dialog, menu or listbox is left to it, so Escape closes that first, and Escape typed in a combobox (a
 `SearchComboBox` picker) is left to it too: Release is Escape by default, and closing a list must not release the lock
 (`leftToControl`). Offer only the actions the screen currently allows (`IncidentScreen.tsx`).
+
+**The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `commandPalette.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,
+and the header's "Go to…" button. It offers only the entries of `visibleNavigation` and, for a typed number, the types with
+a `/by-number/{n}` route (add a type to `byNumberTypes` when its by-number route lands). An agency hotkey bound to the same key wins.
 
 **Pickers** over server results are `SearchComboBox` (`web/src/components/SearchComboBox.tsx`): the screen owns the
 typed text and a query keyed on it (debounced with `components/useDebounced.ts`), the component owns the keyboard.

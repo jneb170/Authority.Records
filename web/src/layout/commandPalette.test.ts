@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Permissions } from '../auth/permissions';
 import { visibleNavigation } from './navigation';
-import { isPaletteKey, paletteItems } from './commandPalette';
+import { isPaletteKey, paletteHint, paletteItems } from './commandPalette';
 
 const all = visibleNavigation(Object.values(Permissions), false);
 const some = visibleNavigation([Permissions.recordsRead, Permissions.incidentRead], false);
@@ -33,11 +33,18 @@ describe('paletteItems', () => {
 
 describe('isPaletteKey', () => {
   const e = (o: object) => ({ key: 'k', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o });
-  it('is Ctrl+K or Cmd+K only', () => {
-    expect(isPaletteKey(e({ ctrlKey: true }))).toBe(true);
-    expect(isPaletteKey(e({ metaKey: true, key: 'K' }))).toBe(true);
-    expect(isPaletteKey(e({}))).toBe(false);
-    expect(isPaletteKey(e({ ctrlKey: true, shiftKey: true }))).toBe(false);
-    expect(isPaletteKey(e({ ctrlKey: true, key: 'j' }))).toBe(false);
+  it('is Ctrl+K, or Cmd+K on a Mac, and nothing else', () => {
+    expect(isPaletteKey(e({ ctrlKey: true }), false)).toBe(true);
+    expect(isPaletteKey(e({ metaKey: true, key: 'K' }), false)).toBe(false);
+    expect(isPaletteKey(e({ metaKey: true, key: 'K' }), true)).toBe(true);
+    expect(isPaletteKey(e({ ctrlKey: true }), true)).toBe(false);
+    expect(isPaletteKey(e({}), false)).toBe(false);
+    expect(isPaletteKey(e({ ctrlKey: true, shiftKey: true }), false)).toBe(false);
+    expect(isPaletteKey(e({ ctrlKey: true, key: 'j' }), false)).toBe(false);
   });
+});
+
+it('shows the key as the platform has it', () => {
+  expect(paletteHint(true)).toBe('⌘ K');
+  expect(paletteHint(false)).toBe('Ctrl K');
 });
