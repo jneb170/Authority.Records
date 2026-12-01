@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Warrants;
 
 namespace Modules.Records.Application.Common.Behaviors;
 
@@ -46,6 +48,8 @@ public sealed class LockExpiryBehavior<TRequest, TResponse>(IServiceProvider ser
             NameDto d => (await resolver.ApplyAsync([d], cancellationToken))[0],
             LocationDto d => (await resolver.ApplyAsync([d], cancellationToken))[0],
             NarrativeDto d => (await resolver.ApplyAsync([d], cancellationToken))[0],
+            ProtectionOrderDto d => (await resolver.ApplyAsync([d], cancellationToken))[0],
+            WarrantDto d => (await resolver.ApplyAsync([d], cancellationToken))[0],
             IReadOnlyList<IncidentDto> l => await resolver.ApplyAsync(l, cancellationToken),
             IReadOnlyList<ArrestDto> l => await resolver.ApplyAsync(l, cancellationToken),
             IReadOnlyList<CitationDto> l => await resolver.ApplyAsync(l, cancellationToken),

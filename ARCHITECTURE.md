@@ -445,7 +445,7 @@ New code reads settings through `AgencySettings` (`ReadAsync`, then `Effective(k
 
 `ValidationBehavior<TRequest, TResponse>` — MediatR open pipeline behavior. Collects all registered `IValidator<TRequest>` implementations and throws `ValidationException` if any fail. Registered globally via `cfg.AddOpenBehavior(typeof(ValidationBehavior<,>))`.
 
-`LockExpiryBehavior<TRequest, TResponse>` — innermost behavior. For queries returning an incident, arrest, citation, name, location or narrative DTO (or a list of them), reports the lock as it stands now, so an expired lock reads as not held (`Common/Locks/RecordLockStateResolver`).
+`LockExpiryBehavior<TRequest, TResponse>` — innermost behavior. For queries returning an incident, arrest, citation, name, location, narrative, protection order or warrant DTO (or a list of the first six), reports the lock as it stands now, so an expired lock reads as not held (`Common/Locks/RecordLockStateResolver`).
 
 ### Assembly Registration (`AssemblyReference.cs`)
 
