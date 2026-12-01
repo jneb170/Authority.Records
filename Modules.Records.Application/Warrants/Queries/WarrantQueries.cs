@@ -71,11 +71,15 @@ public static class WarrantSortFields
 /// <summary>
 /// The warrants of the caller's agency on a person, for their name record (D29): active first, cautions first on each.
 /// Needs <see cref="Permissions.NameRead"/> as well (checked in the handler). Follows the person's merges. Under the
-/// <c>RestrictedNotice</c> setting a sealed active warrant the caller may not read is one restricted item (D21).
+/// <c>RestrictedNotice</c> setting the sealed active warrants the caller may not read are one restricted item, first,
+/// however many there are (D21), so the answer counts none of them; the access row names each by its id. Null when the
+/// answer would be empty and the name is not in the jurisdiction (another's, deleted, or none): told apart here rather
+/// than by reading the name, which would add a View of it to the access trail. The HTTP route answers null with a 404;
+/// a classic page, which shows a name it has already read, says no warrant is shown.
 /// </summary>
 [RequiresPermission(Permissions.WarrantRead)]
 [Audited(AuditKind.Search, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
-public sealed record GetWarrantsForNameQuery(Guid NameId) : IRequest<IReadOnlyList<WarrantOnNameDto>>;
+public sealed record GetWarrantsForNameQuery(Guid NameId) : IRequest<IReadOnlyList<WarrantOnNameDto>?>;
 
 /// <summary>
 /// Which of up to 100 names have an active warrant the caller can see (the marker in a name list, D29). Needs
@@ -301,7 +305,7 @@ public sealed class GetWarrantsServedByArrestHandler : IRequestHandler<GetWarran
 }
 
 public sealed class GetWarrantsForNameHandlers :
-    IRequestHandler<GetWarrantsForNameQuery, IReadOnlyList<WarrantOnNameDto>>,
+    IRequestHandler<GetWarrantsForNameQuery, IReadOnlyList<WarrantOnNameDto>?>,
     IRequestHandler<GetActiveWarrantsForNamesQuery, IReadOnlyList<ActiveWarrantMarkerDto>>
 {
     /// <summary>The longest chain of merges followed back (A into B, B into C ...), as <c>ActiveNames</c> follows forward.</summary>
@@ -318,7 +322,7 @@ public sealed class GetWarrantsForNameHandlers :
         _user = user;
     }
 
-    public async Task<IReadOnlyList<WarrantOnNameDto>> Handle(GetWarrantsForNameQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<WarrantOnNameDto>?> Handle(GetWarrantsForNameQuery request, CancellationToken cancellationToken)
     {
         WarrantRules.EnsurePermission(_user, Permissions.NameRead);
         var personOf = await MergedNamesAsync([request.NameId], cancellationToken);
@@ -332,16 +336,31 @@ public sealed class GetWarrantsForNameHandlers :
         var agency = await WarrantAgency.ReadAsync(_db, _tenant.GetAgencyId(), cancellationToken);
         var restricted = await RestrictedAsync(agency, nameIds, cancellationToken);
         if (warrants.Count == 0 && restricted.Count == 0)
-            return [];
+            return await NameExistsAsync(request.NameId, cancellationToken) ? [] : null;
 
         var presenter = await WarrantPresenter.LoadAsync(_db, agency, warrants, DateTime.UtcNow, cancellationToken, withLinks: false);
-        return restricted.Select(r => WarrantPresenter.Restricted(r.Id))
-            .Concat(warrants
+        // D21: one restricted item stands for every sealed warrant behind it, so the answer gives no count of them.
+        var sealedIds = restricted.Select(r => r.Id).Order().ToList();
+        WarrantOnNameDto[] notice = sealedIds.Count == 0 ? [] : [WarrantPresenter.Restricted(sealedIds[0])];
+        return new WarrantsOnName(
+            notice.Concat(warrants
                 .OrderByDescending(w => w.IsActive())
                 .ThenByDescending(w => w.ReceivedOn)
                 .ThenByDescending(w => w.RecordNumber)
                 .Select(presenter.ToOnName))
-            .ToList();
+                .ToList(),
+            sealedIds);
+    }
+
+    /// <summary>
+    /// For an empty answer: whether the name is in the caller's jurisdiction and not deleted, as reading it would find it.
+    /// Read to decide: only that leaves this method, and the request's own row (a Search naming the person) is the only one
+    /// written, never a View of the name.
+    /// </summary>
+    private Task<bool> NameExistsAsync(Guid nameId, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenant.GetJurisdictionId();
+        return _db.Names.AsNoTracking().AnyAsync(n => n.Id == nameId && n.JurisdictionId == jurisdictionId, cancellationToken);
     }
 
     public async Task<IReadOnlyList<ActiveWarrantMarkerDto>> Handle(GetActiveWarrantsForNamesQuery request, CancellationToken cancellationToken)

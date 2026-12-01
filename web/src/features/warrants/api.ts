@@ -60,8 +60,9 @@ export type WarrantOnName = Schemas['WarrantOnNameDto'];
 export type WarrantMarker = Schemas['ActiveWarrantMarkerDto'];
 
 /**
- * The agency's warrants on a person (D29), as their name record shows them: restricted notices first, then the active
- * ones, cautions first on each, then the closed ones. Needs warrant.read and name.read; a screen asks only with both.
+ * The agency's warrants on a person (D29), as their name record shows them: a restricted notice first (one at most,
+ * however many sealed warrants stand behind it), then the active ones, cautions first on each, then the closed ones. Needs
+ * warrant.read and name.read; a screen asks only with both.
  */
 export const warrantsOnNameQuery = (nameId: string) =>
   queryOptions({

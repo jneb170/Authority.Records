@@ -18963,6 +18963,12 @@
           "name": {
             "type": "string"
           },
+          "notIncluded": {
+            "items": {
+              "$ref": "#/components/schemas/ReportWithheld"
+            },
+            "type": "array"
+          },
           "ownerUserId": {
             "format": "uuid",
             "type": "string"
@@ -18994,7 +19000,8 @@
           "lastChangedUtc",
           "version",
           "mayChange",
-          "mayUnshareOrDelete"
+          "mayUnshareOrDelete",
+          "notIncluded"
         ],
         "type": "object"
       },
@@ -22918,6 +22925,9 @@
           "isActive": {
             "type": "boolean"
           },
+          "isSealed": {
+            "type": "boolean"
+          },
           "issuedOn": {
             "format": "date",
             "type": [
@@ -22980,6 +22990,7 @@
           "id",
           "recordNumber",
           "restricted",
+          "isSealed",
           "status",
           "isActive",
           "statusSentence",
@@ -34302,7 +34313,7 @@
     },
     "/api/v1/names/{id}/warrants": {
       "get": {
-        "description": "Needs warrant.read and name.read. Follows the person's merges. A restricted item (restricted: true, the agency's RestrictedNotice setting for a sealed warrant you may not read) carries no id, number, type, court, charge or date.",
+        "description": "Needs warrant.read and name.read. Follows the person's merges. A restricted item (restricted: true, the agency's RestrictedNotice setting for the sealed warrants you may not read) carries no id, number, type, court, charge or date, and there is at most one, however many stand behind it. isSealed is true on a sealed warrant you may read (warrant.confidential). A name not in your jurisdiction is a 404.",
         "parameters": [
           {
             "in": "path",
@@ -34329,7 +34340,7 @@
             "description": "OK"
           }
         },
-        "summary": "The agency's warrants on the person, for their name record: restricted notices first, then active ones, cautions first on each",
+        "summary": "The agency's warrants on the person, for their name record: a restricted notice first, then active ones, cautions first on each",
         "tags": [
           "Warrants"
         ]
@@ -36934,7 +36945,7 @@
             "description": "Created"
           }
         },
-        "summary": "Save a new custom report (also Save as: a copy of a report you may run)",
+        "summary": "Save a new custom report (also Save as: a copy of a report you may run and read whole)",
         "tags": [
           "Reports"
         ]
@@ -36975,7 +36986,7 @@
         ]
       },
       "get": {
-        "description": "Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404.",
+        "description": "Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404. A filter on a field whose permission you lack (an officer's or investigator's, without reports.officer) comes with no values, named in notIncluded; mayChange is then false, since such a definition cannot be saved back.",
         "parameters": [
           {
             "in": "path",

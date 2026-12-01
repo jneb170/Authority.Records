@@ -177,7 +177,7 @@ public static class ReportApiEndpoints
         reports.MapPost("/saved", async (SaveReportRequest request, ISender sender, CancellationToken ct) =>
                 TypedResults.Created((string?)null, await sender.Send(request.ToCommand(null), ct)))
             .Produces<SavedReportDto>(StatusCodes.Status201Created)
-            .WithSummary("Save a new custom report (also Save as: a copy of a report you may run)")
+            .WithSummary("Save a new custom report (also Save as: a copy of a report you may run and read whole)")
             .WithDescription("Needs reports.build and reports.run, and every permission the definition needs: you cannot save a report you "
                 + "could not run. " + definition + "name is 1 to 100 characters and description at most 500; others will read both, so "
                 + "name no person. The report is private until you share it. expectedVersion is not taken.");
@@ -185,7 +185,9 @@ public static class ReportApiEndpoints
         reports.MapGet("/saved/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetSavedReportQuery(id), ct))
             .Produces<SavedReportDto>()
             .WithSummary("A saved report's definition")
-            .WithDescription("Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404.");
+            .WithDescription("Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404. "
+                + "A filter on a field whose permission you lack (an officer's or investigator's, without reports.officer) comes with no "
+                + "values, named in notIncluded; mayChange is then false, since such a definition cannot be saved back.");
 
         reports.MapPut("/saved/{id:guid}", (Guid id, SaveReportRequest request, ISender sender, CancellationToken ct) =>
                 sender.Send(request.ToCommand(id), ct))

@@ -2,7 +2,8 @@
    the person's active warrants in this agency's file, cautions first, each in the server's own status sentence, linking
    to the person's profile in the new app, where they are listed. Shown only to a user who may read warrants and names
    (the query needs both): anyone else sees nothing at all and nothing is asked, so no refusal is audited, never "none".
-   A restricted warrant (D21) is its sentence alone, said once however many there are and never counted; with no active
+   A restricted warrant (D21) is its sentence alone, said once and never counted (the server sends one at most); a sealed
+   warrant the reader may read (warrant.confidential) says it is sealed; with no active
    warrant shown, the line says D21's sentence, the same whatever is hidden. It asks only once the page is interactive:
    the prerendered page would ask too, and the access audit would record the search twice. *@
 @using MediatR
@@ -76,7 +77,8 @@
             var warrants = await Sender.Send(new GetWarrantsForNameQuery(nameId));
             if (_loadedFor != nameId)
                 return; // the page moved on to another person while this was read
-            (_lead, _line, _alert) = Describe(warrants);
+            // Null: the name is no longer in the index (deleted since the page read it), so none of its warrants is shown.
+            (_lead, _line, _alert) = Describe(warrants ?? []);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -92,7 +94,7 @@
     }
 
     /// <summary>
-    /// The active warrants in the server's order (restricted notices first) and words: the cautions first on each (D12),
+    /// The active warrants in the server's order (the restricted notice first) and words: the cautions first on each (D12),
     /// then its number, type and status sentence, which carries every "do not act" flag. No active warrant: D21's sentence.
     /// </summary>
     internal static (string? Lead, string Line, bool Alert) Describe(IReadOnlyList<WarrantOnNameDto> warrants)
@@ -119,7 +121,9 @@
     {
         var cautions = warrant.Cautions.Count == 0 ? "" : $"Caution: {string.Join("; ", warrant.Cautions.Select(Caution))}. ";
         var type = string.IsNullOrWhiteSpace(warrant.TypeLabel) ? "" : $", {warrant.TypeLabel}";
-        return $"{cautions}Warrant #{warrant.RecordNumber}{type}: {warrant.StatusSentence}";
+        // D21: only a holder of warrant.confidential reads a sealed warrant; they are told it is sealed before acting on it.
+        var seal = warrant.IsSealed ? " (sealed)" : "";
+        return $"{cautions}Warrant #{warrant.RecordNumber}{type}{seal}: {warrant.StatusSentence}";
     }
 
     /// <summary>A caution as the warrant page shows it: the NCIC code after its words, where it is one.</summary>
