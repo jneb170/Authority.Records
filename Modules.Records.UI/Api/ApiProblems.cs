@@ -12,6 +12,9 @@ using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Application.Reports.Running;
 using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.UI.Api;
@@ -32,6 +35,9 @@ namespace Modules.Records.UI.Api;
 /// <item><term>403</term><description><see cref="UnauthorizedAccessException"/> from <c>AuthorizationBehavior</c>
 /// (<c>forbidden</c>) (including a lock takeover the agency's <c>LockTakeoverRoles</c> setting does not allow the caller's roles),
 /// or a session that has not passed a required second factor (<c>mfa-required</c>).</description></item>
+/// <item><term>403</term><description>A report, or a part of one, that needs a permission the reader lacks (roadmap 1.21:
+/// <c>report-needs-permission</c>, with <c>permission</c>): an area needs <c>location.read</c>, officer figures
+/// <c>reports.officer</c>, the juvenile split <c>restricted.juvenile</c>.</description></item>
 /// <item><term>404</term><description>No such record, or one in another agency or jurisdiction (<c>not-found</c>):
 /// the tenant query filters hide it, so the API cannot tell the two apart and does not try. The Texas DPS NIBRS
 /// segments for an agency whose state has no addendum (<c>nibrs.texas.unavailable</c>, roadmap 1.2): they do not exist
@@ -47,6 +53,8 @@ namespace Modules.Records.UI.Api;
 /// import whose agency changed after its preview (<c>configuration-changed</c>).</description></item>
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
 /// file over 1 MB.</description></item>
+/// <item><term>422</term><description>A report over the fixed limits (roadmap 1.21, D34: <c>report-too-large</c>): more
+/// than 5,000 figures, more than 100,000 rows, or reads past the 30-second timeout.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
 /// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A link
 /// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries
@@ -58,6 +66,8 @@ namespace Modules.Records.UI.Api;
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
 /// <item><term>503</term><description>A read (view, search, list, print, export, audit read) whose access audit row
 /// could not be written, so it was refused (<c>audit-unavailable</c>, roadmap 1.4). The client may retry.</description></item>
+/// <item><term>503</term><description>A report, tile or map read before the agency's report facts have been built for the
+/// first time (roadmap 1.21, D34: <c>report-facts-building</c>, "Figures are being prepared"), never zeros. Retry later.</description></item>
 /// </list>
 /// </remarks>
 public static class ApiProblems
@@ -92,6 +102,11 @@ public static class ApiProblems
     public const string PropertyPossibleDuplicateCode = "property.possible-duplicate";
     public const string LockTakeoverConflictCode = "record.lock.takeover.conflict";
     public const string ConfigurationChangedCode = ImportAgencyConfigurationCommand.ConfigurationChangedCode;
+
+    /// <summary>The agency's report facts are not built yet (roadmap 1.21, D34): 503, never zeros.</summary>
+    public const string ReportFactsBuildingCode = ReportFactsReadiness.BuildingCode;
+    public const string ReportTooLargeCode = ReportTooLargeException.ErrorCode;
+    public const string ReportNeedsPermissionCode = ReportNeedsPermissionException.ErrorCode;
 
     /// <summary>A problem response with a code and the trace id.</summary>
     public static IResult Problem(int status, string code, string title, string? detail = null,
@@ -166,6 +181,11 @@ public static class ApiProblems
                 ["dependsOnName"] = off.Cause.Key == off.Module.Key ? null : off.Cause.Name,
             }),
 
+        // A report, or a part of one, that needs a permission the reader lacks (roadmap 1.21, D11): which one, so a screen
+        // can say so instead of "forbidden".
+        ReportNeedsPermissionException needs => Problem(StatusCodes.Status403Forbidden, needs.Code, "Forbidden", needs.Message,
+            new Dictionary<string, object?> { ["permission"] = needs.Permission }),
+
         // AuthorizationBehavior's message is for the user; one the framework throws (file access) may name a path.
         UnauthorizedAccessException denied => Problem(StatusCodes.Status403Forbidden, ForbiddenCode, "Forbidden",
             IsOurs(denied) ? denied.Message : "You don't have permission to do this."),
@@ -216,6 +236,12 @@ public static class ApiProblems
             string.Join(" ", many.Errors.Select(e => e.Message))),
 
         DomainException domain => Problem(StatusCodes.Status422UnprocessableEntity, domain.Code, "Refused", domain.Message),
+
+        // Reports (roadmap 1.21, D34): not built yet is not the client's fault and passes; too large is narrowed by the client.
+        ReportFactsBuildingException building => Problem(StatusCodes.Status503ServiceUnavailable, building.Code,
+            "Figures are being prepared", building.Message),
+        ReportTooLargeException tooLarge => Problem(StatusCodes.Status422UnprocessableEntity, tooLarge.Code, "Report too large", tooLarge.Message),
+        ReportCellNotFoundException => NotFound("report cell"),
 
         InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid) => NotFoundFrom(invalid.Message),
 

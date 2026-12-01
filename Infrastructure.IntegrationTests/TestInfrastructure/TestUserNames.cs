@@ -10,4 +10,8 @@ public sealed class TestUserNames(IReadOnlyDictionary<Guid, string> names) : IUs
 
     public Task<Dictionary<Guid, string>> GetDisplayNamesAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken = default)
         => Task.FromResult(userIds.Distinct().Where(names.ContainsKey).ToDictionary(id => id, id => names[id]));
+
+    public Task<Dictionary<Guid, string>> GetNamesInJurisdictionAsync(
+        IEnumerable<Guid> userIds, Guid jurisdictionId, CancellationToken cancellationToken = default)
+        => GetDisplayNamesAsync(userIds, cancellationToken);
 }

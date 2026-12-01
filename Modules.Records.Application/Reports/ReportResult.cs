@@ -99,6 +99,28 @@ public sealed record ReportMetadata
 
     /// <summary>What the result leaves out, and why: a record type the reader cannot read is withheld, never shown as zero (D11).</summary>
     public IReadOnlyList<ReportWithheld> NotIncluded { get; init; } = [];
+
+    /// <summary>
+    /// The lines every output of the run carries, in order: the internal line every internal output carries for every
+    /// reader ("Counts include only the records you may open.", D10), then what the report itself must say (D7's mixed
+    /// cohorts, D16's caption).
+    /// </summary>
+    public IReadOnlyList<string> Captions { get; init; } = [];
+
+    /// <summary>What the rows are, as the run applied the report's choice (<see cref="ReportParameters.Rows"/>).</summary>
+    public string? Rows { get; init; }
+
+    /// <summary>What the columns are, as applied (<see cref="ReportParameters.Columns"/>); "none" for one column per measure.</summary>
+    public string? Columns { get; init; }
+
+    /// <summary>The period grouping the columns use, when they are periods (D3).</summary>
+    public ReportPeriodGrouping? Grouping { get; init; }
+
+    /// <summary>Which date places a record in the period, as applied (D3); null for a figure at the time of the run.</summary>
+    public ReportDateBasis? DateBasis { get; init; }
+
+    /// <summary>The rows overlap (one record in several rows), so they sum to more than the total, and the output says so.</summary>
+    public bool RowsOverlap { get; init; }
 }
 
 /// <summary>One measure's "How this is counted" text (D1).</summary>

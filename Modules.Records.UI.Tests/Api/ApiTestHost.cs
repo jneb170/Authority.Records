@@ -570,6 +570,25 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>
+    /// Builds the jurisdiction's report facts as the facts worker's passes do (roadmap 1.21, D34): the host runs no
+    /// background service, so until this runs every report answers <c>report-facts-building</c>.
+    /// </summary>
+    public async Task BuildReportFactsAsync()
+    {
+        for (var pass = 0; pass < 3; pass++)
+        {
+            await using var connection = new SqliteConnection(AppConnection);
+            await connection.OpenAsync();
+            await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+                new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                    .UseSqlite(connection).Options,
+                new FixedTenant(JurisdictionId, Guid.Empty),
+                new NoDispatch());
+            await Modules.Records.Application.Reports.Facts.ReportFactsWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, refresh: true, CancellationToken.None);
+        }
+    }
+
+    /// <summary>
     /// Replays every domain event stored in the outbox through the app's outbox processor, as after a restart that
     /// finds them unprocessed: the projections run again over what they already applied.
     /// </summary>
