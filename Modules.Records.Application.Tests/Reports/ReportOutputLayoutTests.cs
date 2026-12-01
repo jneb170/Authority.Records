@@ -1,0 +1,87 @@
+using System.Text;
+using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Measures;
+using Modules.Records.Application.Reports.Outputs;
+using Modules.Records.Application.Reports.Standard;
+
+namespace Modules.Records.Application.Tests.Reports;
+
+/// <summary>
+/// How a report's figures read in a file (roadmap 1.21 PR 5, D4, D11, D32): a count, a median and a rate in print, n/a for
+/// a figure there is none of (never 0), the comparisons with their dates, and the CSV one figure per line.
+/// </summary>
+public sealed class ReportOutputLayoutTests
+{
+    [Theory]
+    [InlineData(1234, MeasureKind.Count, "1,234")]
+    [InlineData(12.5, MeasureKind.Median, "12.5")]
+    [InlineData(30, MeasureKind.Percentile90, "30")]
+    [InlineData(0.2512, MeasureKind.Rate, "25.1%")]
+    public void A_figure_prints_by_its_kind(double value, MeasureKind kind, string printed) =>
+        Assert.Equal(printed, ReportOutputLayout.PrintValue((decimal)value, kind));
+
+    [Theory]
+    [InlineData(MeasureKind.Count)]
+    [InlineData(MeasureKind.Rate)]
+    [InlineData(MeasureKind.Median)]
+    public void A_figure_there_is_none_of_prints_as_na_never_zero(MeasureKind kind) =>
+        Assert.Equal("n/a", ReportOutputLayout.PrintValue(null, kind));
+
+    [Fact]
+    public void A_comparison_names_the_dates_it_covers()
+    {
+        // A period of 61 days: the prior period is the 61 days before it; last year keeps the month and day (D4).
+        Assert.Equal("the prior period (12/30/2025 to 02/28/2026) and the same period last year (03/01/2025 to 04/30/2025)",
+            ReportOutputLayout.ComparisonLabel(ReportComparison.Both, new DateOnly(2026, 3, 1), new DateOnly(2026, 4, 30)));
+        Assert.Equal("the same period last year", ReportOutputLayout.ComparisonLabel(ReportComparison.SamePeriodLastYear, null, null));
+    }
+
+    [Fact]
+    public void A_csv_holds_one_figure_per_line_with_a_rate_as_its_fraction_and_no_percent_change_under_ten()
+    {
+        var report = StandardReports.Find(StandardReports.Clearance)!;
+        var result = new ReportResult
+        {
+            Metadata = new ReportMetadata
+            {
+                Title = report.Title, AsOfUtc = DateTime.UtcNow, From = new DateOnly(2026, 1, 1), To = new DateOnly(2026, 3, 31),
+                Comparison = ReportComparison.PriorPeriod, Rows = report.DefaultRows, Columns = "none",
+            },
+            Measures =
+            [
+                new ReportMeasureColumn(ReportMeasures.Clearances, "Offenses cleared", "Offense"),
+                new ReportMeasureColumn(ReportMeasures.ClearancesRate, "Clearance rate", "Offense"),
+            ],
+            Rows =
+            [
+                new ReportRow("violent", "Violent crime", [
+                    new ReportCell(ReportMeasures.Clearances, null, 12m) { PriorPeriod = new ReportComparisonValue(10m, 20.0m) },
+                    new ReportCell(ReportMeasures.ClearancesRate, null, 0.25m),
+                ]),
+                new ReportRow("property", "Property crime", [
+                    new ReportCell(ReportMeasures.Clearances, null, 2m) { PriorPeriod = new ReportComparisonValue(1m, null) },
+                    new ReportCell(ReportMeasures.ClearancesRate, null, null),
+                ]),
+            ],
+        };
+
+        var (headers, rows) = ReportOutputLayout.Csv(result, report);
+
+        Assert.Equal(["FBI category", "Measure", "Unit", "Value", "Prior period", "Change from prior period (%)"], headers);
+        Assert.Equal(["Violent crime", "Offenses cleared", "Offense", "12", "10", "20.0"], rows[0]);
+        Assert.Equal(["Violent crime", "Clearance rate", "Offense", "0.25", "", ""], rows[1]);
+        Assert.Equal(["Property crime", "Offenses cleared", "Offense", "2", "1", ""], rows[2]);
+        // A rate with nothing below the line is n/a, never 0 (D4).
+        Assert.Equal(["Property crime", "Clearance rate", "Offense", "n/a", "", ""], rows[3]);
+        var text = Encoding.UTF8.GetString(Csv.Write(headers, rows));
+        Assert.StartsWith("﻿FBI category,Measure,Unit,Value,", text);
+
+        Assert.Contains(ReportOutputLayout.RateNote, ReportOutputLayout.Notes(result));
+        Assert.Contains(ReportOutputLayout.ChangeNote, ReportOutputLayout.Notes(result));
+        var table = Assert.Single(ReportOutputLayout.Tables(result, report));
+        Assert.Equal(["FBI category", "Offenses cleared", "Clearance rate"], table.Headers);
+        Assert.Equal(["Violent crime", "12\nPrior: 10 (+20.0%)", "25.0%"], table.Rows[0].Cells);
+        Assert.Equal(["Property crime", "2\nPrior: 1", "n/a"], table.Rows[1].Cells);
+    }
+}

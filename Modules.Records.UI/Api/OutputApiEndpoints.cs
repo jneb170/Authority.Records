@@ -9,6 +9,9 @@ using Modules.Records.Application.Locations.Queries.GetLocationsPage;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Outputs;
+using Modules.Records.Application.Reports.Queries;
 using Modules.Records.UI.Printing;
 using Microsoft.Net.Http.Headers;
 using QuestPDF.Fluent;
@@ -107,7 +110,33 @@ public static class OutputApiEndpoints
                 "6 Closed, 8 Screening, 9 Approvals, 10 Filing (7, all, is not offered: the page lists the tabs). " +
                 "At most 500 cases, as the queue shows them. " + ExportNotes);
 
+        // A report's result or the daily activity report (roadmap 1.21, D32): the export command reruns it for the reader.
+        api.MapPost("/reports/export", (ReportExportRequest body, ISender sender, CancellationToken ct) => ReportFileAsync(sender, body, ct))
+            .WithTags(tag)
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf, Csv)
+            .WithSummary("Print or export a report: a standard report's figures, or the daily activity report (PDF or CSV)")
+            .WithDescription("`report` names the report (`standardKey`: a standard report's key, or `daily-activity`); `format` is Csv or Pdf. " +
+                "A standard report takes `parameters`, as its run does; the daily activity report takes `date` (an agency-local date) " +
+                "or `from` and `to` (a window of up to 24 hours, as wall-clock times in the agency's zone, 2026-11-30T22:00), else " +
+                "yesterday. Needs reports.run and the report's reads, and records.print for a PDF or records.export for a CSV " +
+                "(403 report-needs-permission). The report runs again for you, so the file counts and lists only what you may open. " +
+                "A standard report's file is figures only and names no record. The daily activity CSV withholds every row of a " +
+                "juvenile's record (a person under the agency's adult criminal age at the time, or a record restricted as juvenile), " +
+                "whatever you may open, and counts them; its PDF marks them JUVENILE. A file over the agency's ExportMaxRows is a " +
+                "422 `refused`, and the refusal is logged. Every PDF page, and the CSV's end, carries the output number it is logged " +
+                "under, the agency's marking and how the report counts. 503 report-facts-building and 422 report-too-large as the run.");
+
         return api;
+    }
+
+    private static async Task<IResult> ReportFileAsync(ISender sender, ReportExportRequest body, CancellationToken ct)
+    {
+        if (body.ToCommand(out var refused) is not { } command)
+            return refused!;
+        var export = await sender.Send(command, ct);
+        return export.Document is { } document
+            ? TypedResults.File(new ReportPdfDocument(document).GeneratePdf(), Pdf, document.FileName)
+            : TypedResults.File(export.Content!, Csv, export.FileName);
     }
 
     private static RouteHandlerBuilder Report(RouteHandlerBuilder route, string tag) => route
@@ -154,6 +183,39 @@ public static class OutputApiEndpoints
         p.Sort ?? LocationListSortFields.RecordNumber, p.Descending ?? true);
 
     internal static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}
+
+/// <summary>The body of <c>POST /reports/export</c> (roadmap 1.21, D32).</summary>
+/// <param name="Report">The report: a standard report's key, or <c>daily-activity</c>.</param>
+/// <param name="Format">Csv or Pdf.</param>
+/// <param name="Parameters">A standard report's run, as <c>POST /reports/standard/{key}/run</c> takes it.</param>
+/// <param name="Date">The daily activity report's agency-local date; with neither this nor a window, yesterday.</param>
+/// <param name="From">The daily activity report's window start, a wall-clock time in the agency's zone (2026-11-30T22:00).</param>
+/// <param name="To">The window's end, not included, at most 24 hours after its start.</param>
+public sealed record ReportExportRequest(
+    ReportReference Report,
+    ReportFileFormat Format,
+    ReportParameters? Parameters = null,
+    DateOnly? Date = null,
+    string? From = null,
+    string? To = null)
+{
+    /// <summary>
+    /// The export command, with the window's ends read as the daily activity endpoint reads them: wall-clock times in the
+    /// agency's zone, an offset or <c>Z</c> refused rather than moved into another zone.
+    /// </summary>
+    public ExportReportResultCommand? ToCommand(out IResult? refused)
+    {
+        DailyActivityWindow? window = null;
+        refused = null;
+        if (Date is not null || !string.IsNullOrWhiteSpace(From) || !string.IsNullOrWhiteSpace(To))
+        {
+            if (new ReportApiEndpoints.DailyActivityParameters(Date, From, To).ToQuery(out refused) is not { } query)
+                return null;
+            window = new DailyActivityWindow(query.Date, query.From, query.To);
+        }
+        return new ExportReportResultCommand(Report, Format, Parameters, window);
+    }
 }
 
 /// <summary>What to print. Both optional.</summary>

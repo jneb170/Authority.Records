@@ -40,6 +40,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - NIBRS
 - the signed-in user's own work (`/me/recent-work`, the React home page)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)
+- a report's PDF or CSV (1.21 PR 5: `POST /reports/export`, in `OutputApiEndpoints` with the other prints and exports)
 
 ## Adding an endpoint: the checklist
 

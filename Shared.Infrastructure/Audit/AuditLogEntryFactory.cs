@@ -967,6 +967,7 @@ internal static partial class AuditLogEntryFactory
     /// <summary>
     /// "Incident report (record 12) printed (PDF; front, persons, narratives) for Harris County DA. Output P-2026-000045."
     /// or "Incident list exported (CSV, 214 rows, 3 juvenile rows withheld; status Open). Output P-2026-000046."
+    /// or "Report result exported (PDF, 5 rows of figures, naming no record; Offenses by period and area; …)."
     /// A refused export is a warning. Cut to the column, since the filter description and recipient are free-ish text.
     /// </summary>
     private static AuditLogMetadata DescribeOutput(RecordOutputRecordedDomainEvent e)
@@ -1002,6 +1003,14 @@ internal static partial class AuditLogEntryFactory
         {
             return new AuditLogMetadata("Warning", "Export", "ExportRefused",
                 Truncate($"{label} export refused: {e.RowCount} rows is over the agency's limit ({format}{filter}). Output {number}.", AuditMessageMaxLength));
+        }
+
+        // A report's result is figures, never records (roadmap 1.21, D32): its rows are the table's, and it names none.
+        if (e.OutputType == RecordOutputs.ReportResult)
+        {
+            return new AuditLogMetadata("Information", "Export", "Exported",
+                Truncate($"{label} {(prepared ? "export prepared" : "exported")} ({format}, {e.RowCount} {(e.RowCount == 1 ? "row" : "rows")} of figures, " +
+                         $"naming no record{filter}). Output {number}.", AuditMessageMaxLength));
         }
 
         var withheld = e.WithheldCount is > 0 ? $", {e.WithheldCount} juvenile {(e.WithheldCount == 1 ? "row" : "rows")} withheld" : "";

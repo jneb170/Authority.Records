@@ -112,7 +112,10 @@ roles that hold it, nor reset their users' sign-in (`UserRoleAssignmentRule`). P
 (`GrantNewPermissionsToEditedRoles`, above) gave edited Admin roles `reports.run` and `reports.build` with the other
 permissions their default gained, and edited Command roles `reports.public`. The standard reports, drill-down, daily
 activity and the analytics tiles and map (PR 4) need `reports.run`; officer and investigator figures also need
-`reports.officer`. The builder (`reports.build`) and public outputs (`reports.public`) come with the spec's later PRs.
+`reports.officer`. A report's PDF needs `records.print` and its CSV `records.export` as well (PR 5, D32), checked in
+`ExportReportResultCommand`'s handler beside `reports.run`; the daily activity CSV withholds a juvenile's rows whatever
+the exporter holds, as 1.7's list exports do. The builder (`reports.build`) and public outputs (`reports.public`) come
+with the spec's later PRs.
 
 **Agency structure (1.3).** Units form a tree per agency (`OrgUnit`, kinds `Division` and `Unit`, a materialised
 `Path`), with shifts (`Shift`) and dated assignments (`Personnel` with owned `UnitAssignment`: member or supervisor,
