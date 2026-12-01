@@ -69,6 +69,9 @@ public sealed class EditedRoleGrantTests
         var deleted = await AddRoleAsync(database, Guid.NewGuid(), RoleNames.Admin, "admin.roles", isDeleted: true);
         // A name that only contains a permission's is not that permission.
         var partial = await AddRoleAsync(database, Guid.NewGuid(), RoleNames.Command, "xreports.public reports.publicx");
+        // An administrator who took warrant.delete and records.export off their role on the Roles page keeps them off.
+        var narrowed = await AddRoleAsync(database, Guid.NewGuid(), RoleNames.Admin, "admin.roles admin.users");
+        await AddRoleChangeAuditAsync(database, narrowed, removed: ["warrant.delete", "records.export"]);
 
         await using (var db = database.CreateAppContext())
             await db.Database.MigrateAsync();
@@ -82,11 +85,16 @@ public sealed class EditedRoleGrantTests
         Assert.Null(Stored(database, reset));
         Assert.Equal("admin.roles", Stored(database, deleted));
         Assert.Equal("reports.public reports.publicx xreports.public", Stored(database, partial));
+        var narrowedNow = Stored(database, narrowed)!.Split(' ');
+        Assert.DoesNotContain("warrant.delete", narrowedNow);
+        Assert.DoesNotContain("records.export", narrowedNow);
+        Assert.Contains("reports.run", narrowedNow);
+        Assert.Contains("warrant.validate", narrowedNow);
 
         // One audit row for each role changed, shaped as a change on the Roles page is, naming what it added.
         var audited = database.Query(
             "SELECT \"AggregateId\"::text FROM \"AuditTrailEntries\" WHERE \"EventType\" = 'AgencyRolePermissionsChanged' ORDER BY 1");
-        Assert.Equal(new[] { admin, command, partial }.Select(id => id.ToString()).Order(StringComparer.Ordinal), audited);
+        Assert.Equal(new[] { admin, command, partial, narrowed, narrowed }.Select(id => id.ToString()).Order(StringComparer.Ordinal), audited);
         var row = database.Query(
             "SELECT \"RecordType\" || '|' || \"ActionType\" || '|' || \"Severity\" || '|' || \"Category\" || '|' || \"Outcome\" || '|' || \"Source\" || '|' || " +
             "\"AgencyId\"::text || '|' || coalesce(\"UserId\"::text, 'nobody') FROM \"AuditTrailEntries\" " +
@@ -120,7 +128,7 @@ public sealed class EditedRoleGrantTests
             await db.Database.ExecuteSqlRawAsync(EditedRoleGrant.Audit.Replace("{", "{{").Replace("}", "}}"));
             await db.Database.ExecuteSqlRawAsync(EditedRoleGrant.Grant.Replace("{", "{{").Replace("}", "}}"));
         }
-        Assert.Equal(3, database.Query("SELECT count(*)::text FROM \"AuditTrailEntries\"").Select(count => int.Parse(count!)).Single());
+        Assert.Equal(5, database.Query("SELECT count(*)::text FROM \"AuditTrailEntries\"").Select(count => int.Parse(count!)).Single());
         Assert.Equal(string.Join(' ', expectedAdmin), Stored(database, admin));
     }
 
@@ -142,6 +150,27 @@ public sealed class EditedRoleGrantTests
         command.Parameters.AddWithValue("row", Guid.NewGuid().ToByteArray());
         await command.ExecuteNonQueryAsync();
         return id;
+    }
+
+    /// <summary>A change on the Roles page, as the application audits it (the event serialised as the payload).</summary>
+    private static async Task AddRoleChangeAuditAsync(PostgresTestDatabase database, Guid roleId, string[] removed)
+    {
+        await using var connection = new NpgsqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "INSERT INTO \"AuditTrailEntries\" (\"Id\", \"EventId\", \"EventType\", \"Severity\", \"OccurredOnUtc\", \"JurisdictionId\", \"AgencyId\", " +
+            "\"AggregateId\", \"AggregateVersion\", \"RecordType\", \"ActionType\", \"UserId\", \"UserDisplayName\", \"Message\", \"Payload\", " +
+            "\"Category\", \"Outcome\", \"Source\") VALUES (gen_random_uuid(), gen_random_uuid(), 'AgencyRolePermissionsChanged', 'Warning', now(), " +
+            "@jurisdiction, NULL, @role, 4, 'Role', 'PermissionsChanged', gen_random_uuid(), 'An administrator', 'Role Admin changed.', @payload, " +
+            "'Change', 'Succeeded', 'Ui')", connection);
+        command.Parameters.AddWithValue("jurisdiction", database.TenantId);
+        command.Parameters.AddWithValue("role", roleId);
+        command.Parameters.AddWithValue("payload", JsonSerializer.Serialize(new
+        {
+            AgencyRoleId = roleId, JurisdictionId = database.TenantId, AgencyId = Guid.NewGuid(), RoleName = "Admin",
+            Added = Array.Empty<string>(), Removed = removed, FollowsDefault = false,
+        }));
+        await command.ExecuteNonQueryAsync();
     }
 
     private static string? Stored(PostgresTestDatabase database, Guid roleId) =>

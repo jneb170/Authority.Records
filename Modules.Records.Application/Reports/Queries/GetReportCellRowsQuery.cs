@@ -138,17 +138,14 @@ public sealed class GetReportCellRowsHandler(
         var numbers = await NumbersAsync(pageRows.Select(r => r.Item.Record).ToList(), cancellationToken);
 
         var columns = table.Columns(run.Period, run.Settings);
-        var range = cell.Period switch
-        {
-            ReportCellPeriod.PriorPeriod => run.Period.Current.ShiftDays(run.Period.Current.Days),
-            ReportCellPeriod.SamePeriodLastYear => run.Period.Current.YearEarlier(),
-            _ => run.Period.Current,
-        };
+        // The days of the cell's own column (a month of a period breakdown), not the whole period's.
+        var range = table.CellRange(counted.Key, cell.Column, cell.Period, run.Period, run.Settings);
+        var row = table.RowKey(cell.Row);
         return new ReportCellRows(
             counted.Key,
             counted.Title,
             counted.Unit,
-            cell.Row is null ? "Total" : table.Rows.FirstOrDefault(r => r.Key == cell.Row)?.Label,
+            row is null ? "Total" : table.Rows.FirstOrDefault(r => r.Key == row)?.Label,
             cell.Column is null ? null : columns.FirstOrDefault(c => c.Key == cell.Column)?.Label,
             cell.Period,
             cell.Part,

@@ -136,6 +136,11 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var longWindow = await supervisor.GetAsync("/api/v1/reports/daily-activity?from=2026-11-30T06:00&to=2026-12-01T07:00");
         Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(longWindow, HttpStatusCode.BadRequest)));
         await JsonAsync(await supervisor.GetAsync("/api/v1/reports/daily-activity?from=2026-11-30T22:00&to=2026-12-01T06:00"));
+        // 2:30 on the second Sunday of March does not exist in Central time: refused, never a server error.
+        var skipped = await supervisor.GetAsync("/api/v1/reports/daily-activity?from=2027-03-14T02:30&to=2027-03-14T10:00");
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(skipped, HttpStatusCode.BadRequest)));
+        var nullAreas = await supervisor.PostAsync("/api/v1/reports/standard/clearance/run", new { relative = "YearToDate", areas = (string[]?)null });
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(nullAreas, HttpStatusCode.BadRequest)));
     }
 
     [Fact]

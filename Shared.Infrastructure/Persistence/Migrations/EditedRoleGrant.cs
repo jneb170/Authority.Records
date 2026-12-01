@@ -18,8 +18,10 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// <item>an edited Command role gets <c>reports.public</c> if it lacks it: a restricted-access permission that only Command
 /// holds by default, so an agency whose Command role was edited had nobody who held it or could give it.</item>
 /// </list>
-/// It adds only what the role's default holds and never removes a permission. A permission that was in the Admin default
-/// before roles became editable and is missing from an edited role was taken off by the agency, and is not given back.
+/// It adds only what the role's default holds and never removes a permission. A permission the agency took off the role
+/// itself is not given back: one that was in the Admin default before roles became editable and is missing from an edited
+/// role, and one whose removal from that role the audit trail records (its <c>AgencyRolePermissionsChanged</c> row names
+/// it among <c>Removed</c>).
 /// A role reset to its default (<c>Permissions</c> null) follows the default already, and a deleted role is left alone.
 /// This step overrides the specification's D28 ("no data migration") for this one step, as the owner approved.
 /// </para>
@@ -71,6 +73,12 @@ internal static class EditedRoleGrant
          WHERE r."IsDeleted" = false
            AND r."Permissions" IS NOT NULL
            AND (' ' || r."Permissions" || ' ') NOT LIKE ('% ' || p.name || ' %')
+           -- Never one the agency took off this role on its Roles page: the change's audit row names it among "Removed".
+           AND NOT EXISTS (
+                SELECT 1 FROM "AuditTrailEntries" AS a
+                WHERE a."AggregateId" = r."Id"
+                  AND a."EventType" = 'AgencyRolePermissionsChanged'
+                  AND strpos(coalesce(substring(a."Payload" from '"Removed":\[[^\]]*\]'), ''), '"' || p.name || '"') > 0)
          GROUP BY r."Id")
         """;
 

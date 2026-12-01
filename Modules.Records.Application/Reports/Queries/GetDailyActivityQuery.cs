@@ -128,8 +128,8 @@ public sealed class GetDailyActivityHandler(
                 new ReportParameters { Relative = ReportRelativePeriod.Last7Days }, now, cancellationToken);
             var zone = run.Settings.TimeZone;
             var date = request.From is null ? request.Date ?? run.Period.Today.AddDays(-1) : (DateOnly?)null;
-            DateTime? fromUtc = request.From is { } f ? TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(f, DateTimeKind.Unspecified), zone) : null;
-            DateTime? toUtc = request.To is { } t ? TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(t, DateTimeKind.Unspecified), zone) : null;
+            var fromUtc = ToUtc(request.From, zone, nameof(GetDailyActivityQuery.From));
+            var toUtc = ToUtc(request.To, zone, nameof(GetDailyActivityQuery.To));
             // Cases keep dates only: a window takes the cases of every local day it touches.
             var caseFrom = date ?? DateOnly.FromDateTime(request.From!.Value);
             var caseTo = date ?? DateOnly.FromDateTime(request.To!.Value.AddTicks(-1));
@@ -157,6 +157,28 @@ public sealed class GetDailyActivityHandler(
                 incidents, arrests, citations, cases, drafts, notIncluded, captions,
                 [new ReportCountingNote(ReportMeasures.IncidentsApproved, ReportMeasures.Get(ReportMeasures.IncidentsApproved).HowCounted)]);
         });
+    }
+
+    /// <summary>
+    /// A window's end as an instant: a wall-clock time the agency's clocks skip (the spring-forward hour) or one outside
+    /// the calendar once moved to UTC is refused as a validation error, never a server error.
+    /// </summary>
+    private static DateTime? ToUtc(DateTime? local, TimeZoneInfo zone, string property)
+    {
+        if (local is not { } value)
+            return null;
+        var wallClock = DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
+        if (zone.IsInvalidTime(wallClock))
+            throw new ValidationException([new FluentValidation.Results.ValidationFailure(property,
+                "That time does not exist in the agency's time zone: the clocks skip it. Give another.")]);
+        try
+        {
+            return TimeZoneInfo.ConvertTimeToUtc(wallClock, zone);
+        }
+        catch (ArgumentException)
+        {
+            throw new ValidationException([new FluentValidation.Results.ValidationFailure(property, "Give a time within the calendar.")]);
+        }
     }
 
     private static List<T>? Withheld<T>(List<ReportWithheld> notIncluded, string what, string permission)

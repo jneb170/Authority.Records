@@ -95,7 +95,7 @@ public sealed class GetAnalyticsMapHandler(
                     .Where(f => f.LocationId != null)
                     .Where(FactRows.InRanges<IncidentFact>(f => f.OccurredDay, ranges));
                 if (hours)
-                    incidents = incidents.Where(f => (f.OccurredAtUtc ?? f.EnteredAtUtc) >= since);
+                    incidents = incidents.Where(f => f.OccurredAtUtc != null && f.OccurredAtUtc >= since);
                 foreach (var f in await FactRows.ReadAsync(incidents.Select(f => new { f.IncidentId, f.RecordNumber, f.LocationId, f.OccurredAtUtc, f.EnteredAtUtc }), cancellationToken))
                     points.Add((AuditSubjects.Incident, f.IncidentId, f.RecordNumber, f.LocationId!.Value, f.OccurredAtUtc ?? f.EnteredAtUtc));
             }

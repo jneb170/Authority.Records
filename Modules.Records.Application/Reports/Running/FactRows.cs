@@ -99,11 +99,17 @@ internal static class FactRows
         return await ReadAsync(rows, cancellationToken);
     }
 
-    /// <summary>Incident rows the reader may open, dated by <paramref name="basis"/>; with no ranges, every one (a figure at the run).</summary>
+    /// <summary>
+    /// Incident rows the reader may open, dated by <paramref name="basis"/>; with no ranges, every one (a figure at the run),
+    /// or with <paramref name="status"/> only those in it, so a figure at the run reads only what it counts.
+    /// </summary>
     public static async Task<IReadOnlyList<IncidentRow>> IncidentsAsync(
-        ReportRunContext run, IReadOnlyList<ReportDateRange>? ranges, ReportDateBasis basis, CancellationToken cancellationToken)
+        ReportRunContext run, IReadOnlyList<ReportDateRange>? ranges, ReportDateBasis basis, CancellationToken cancellationToken,
+        string? status = null)
     {
         var query = run.Db.IncidentFacts.AsNoTracking().WhereVisibleTo(run.Db, run.Access);
+        if (status is not null)
+            query = query.Where(f => f.Status == status);
         query = WhereUnits(query, run, f => f.OwningUnitId);
         if (run.Areas.Count > 0)
             query = query.Where(f => (f.AreaZip != null && run.Areas.Contains(f.AreaZip)) || (f.AreaCity != null && run.Areas.Contains(f.AreaCity)));

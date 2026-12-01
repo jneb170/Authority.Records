@@ -111,7 +111,8 @@ public sealed class GetAnalyticsSummaryHandler(
                         AsOne(offenses.Table.Items.Where(i => i.Row == category.Key), M.Offenses), link, category.Key));
                 }
 
-                var open = await FactRows.IncidentsAsync(run, null, ReportDateBasis.Entered, cancellationToken);
+                // Only the open ones are read: every incident the agency ever reported would pass the read limit.
+                var open = await FactRows.IncidentsAsync(run, null, ReportDateBasis.Entered, cancellationToken, nameof(RecordStatus.Open));
                 tiles.Add(Tile("incidents-open", "Open incidents", M.IncidentsOpenNow,
                     open.Where(i => i.Status == nameof(RecordStatus.Open))
                         .Select(i => Item(M.IncidentsOpenNow, ReportLabels.Incident(i.IncidentId, i.RecordNumber), null)).ToList(), null));

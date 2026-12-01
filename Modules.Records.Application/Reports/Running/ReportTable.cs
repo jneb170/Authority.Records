@@ -95,26 +95,44 @@ internal sealed class ReportTable
         string measure, string? row, string? column, ReportCellPeriod which, ReportPeriod period, ReportSettings settings)
     {
         var definition = ReportMeasures.Get(measure);
-        var columns = ColumnWindows(period, settings);
-        var window = column is null || column == TotalColumn
-            ? new ColumnWindow(new ReportHeading(TotalColumn, "Total"), null, period.Current)
-            : columns.FirstOrDefault(c => c.Heading.Key == column) ?? throw new ReportCellNotFoundException();
+        var window = WindowOf(column, period, settings);
+        row = RowKey(row);
         if (row is not null && Rows.All(r => r.Key != row))
             throw new ReportCellNotFoundException();
 
-        var range = which switch
-        {
-            ReportCellPeriod.Current => window.Range,
-            ReportCellPeriod.PriorPeriod when period.Prior is not null && !definition.AtRunTime => window.Range.ShiftDays(period.Current.Days),
-            ReportCellPeriod.SamePeriodLastYear when period.LastYear is not null && !definition.AtRunTime => window.Range.YearEarlier(),
-            _ => throw new ReportCellNotFoundException(),
-        };
+        var range = RangeOf(window, definition, which, period);
         return Items
             .Where(i => i.Measure == measure && (row is null || i.Row == row))
             .Where(i => window.Category is null || i.Column == window.Category)
             .Where(i => definition.AtRunTime ? i.Date is null : i.Date is { } d && range.Contains(d))
             .ToList();
     }
+
+    /// <summary>
+    /// The days a cell's drill-down lists, for <paramref name="column"/>'s window (the whole period for null or
+    /// <see cref="TotalColumn"/>) in the period or the comparison asked for.
+    /// </summary>
+    public ReportDateRange CellRange(string measure, string? column, ReportCellPeriod which, ReportPeriod period, ReportSettings settings) =>
+        RangeOf(WindowOf(column, period, settings), ReportMeasures.Get(measure), which, period);
+
+    /// <summary>
+    /// A drill-down's row: null for the total row, which a result names <see cref="TotalColumn"/> (unless a row of the
+    /// report's own has that key).
+    /// </summary>
+    public string? RowKey(string? row) => row == TotalColumn && Rows.All(r => r.Key != row) ? null : row;
+
+    private ColumnWindow WindowOf(string? column, ReportPeriod period, ReportSettings settings) =>
+        column is null || column == TotalColumn
+            ? new ColumnWindow(new ReportHeading(TotalColumn, "Total"), null, period.Current)
+            : ColumnWindows(period, settings).FirstOrDefault(c => c.Heading.Key == column) ?? throw new ReportCellNotFoundException();
+
+    private static ReportDateRange RangeOf(ColumnWindow window, MeasureDefinition definition, ReportCellPeriod which, ReportPeriod period) => which switch
+    {
+        ReportCellPeriod.Current => window.Range,
+        ReportCellPeriod.PriorPeriod when period.Prior is not null && !definition.AtRunTime => window.Range.ShiftDays(period.Current.Days),
+        ReportCellPeriod.SamePeriodLastYear when period.LastYear is not null && !definition.AtRunTime => window.Range.YearEarlier(),
+        _ => throw new ReportCellNotFoundException(),
+    };
 
     private sealed record ColumnWindow(ReportHeading Heading, string? Category, ReportDateRange Range);
 

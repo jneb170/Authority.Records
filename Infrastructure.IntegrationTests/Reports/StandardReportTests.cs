@@ -63,6 +63,11 @@ public sealed class StandardReportTests : MasterIndexHarness
         Assert.Equal(3, officer.Metadata.RecordsCounted);
         Assert.False(officer.Metadata.Provisional);
 
+        // The total row, by the key the result gives it, and a month's cell, whose days the drill-down names.
+        var total = await DrillAsync(StandardReports.Offenses, Spring, M.Offenses, officer.Total!.Key, "202604");
+        Assert.Equal([f.I3], total.Items.Select(i => i.RecordId));
+        Assert.Equal((new DateOnly(2026, 4, 1), April30), (total.From, total.To));
+
         var violent = await DrillAsync(StandardReports.Offenses, Spring, M.Offenses, NibrsOffenseGroups.Violent, null);
         Assert.Equal(2, violent.TotalCount);
         Assert.Equal([f.I1, f.I3], violent.Items.Select(i => i.RecordId));

@@ -218,14 +218,18 @@ internal static class StandardReportRuns
                     : $"Choose a date basis from: {string.Join(", ", report.DateBases)}.");
             if (p.Grouping is not null && (p.Columns ?? report.DefaultColumns) != ReportDimensions.Period)
                 Fail(nameof(p.Grouping), "A grouping applies only when the columns are periods.");
-            if (p.Areas.Count > 0 && !report.TakesAreas)
+            // A null list or a blank code is ReportParametersValidator's failure, which runs beside this rule: not read here.
+            if (p.Areas is { Count: > 0 } && !report.TakesAreas)
                 Fail(nameof(p.Areas), "This report takes no area filter.");
-            if (p.Codes.Count > 0 && report.CodesAre is null)
+            if (p.Codes is { Count: > 0 } && report.CodesAre is null)
                 Fail(nameof(p.Codes), "This report takes no code filter.");
-            else if (p.Codes.Count > 0)
+            else if (p.Codes is { Count: > 0 })
             {
                 var groupAOnly = report.Key is StandardReports.Offenses or StandardReports.Clearance;
-                var unknown = p.Codes.Where(c => !(groupAOnly ? ReportLabels.IsGroupA(c.Trim().ToUpperInvariant()) : NibrsOffenses.IsKnown(c.Trim().ToUpperInvariant()))).ToList();
+                var unknown = p.Codes
+                    .Where(c => !string.IsNullOrWhiteSpace(c))
+                    .Where(c => !(groupAOnly ? ReportLabels.IsGroupA(c.Trim().ToUpperInvariant()) : NibrsOffenses.IsKnown(c.Trim().ToUpperInvariant())))
+                    .ToList();
                 if (unknown.Count > 0)
                     Fail(nameof(p.Codes), $"Not {report.CodesAre}: {string.Join(", ", unknown)}.");
             }
