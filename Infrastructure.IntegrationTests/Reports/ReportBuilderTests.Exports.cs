@@ -195,7 +195,8 @@ public sealed partial class ReportBuilderTests
         // person of 17 by their name record's date of birth (an adult offender in Texas, at 17, but a child victim until 18:
         // D12 takes the larger age); and a person whose age is unknown, which says nothing.
         var incident = await CreateIncidentAsync(open: false);
-        var seventeen = await CreateNameAsync("VICTIM", "SEVENTEEN", new DateTime(2009, 1, 1));
+        // Born 1 June 2008: 17 at the assault in March 2026, and 18 since June, so only the age at the event withholds them.
+        var seventeen = await CreateNameAsync("VICTIM", "SEVENTEEN", new DateTime(2008, 6, 1));
         await Send(new SaveIncidentOffenseCommand(incident, null, "13B", new IncidentOffenseDetails
         {
             AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "20", Weapons = [new NibrsWeapon("40")],
