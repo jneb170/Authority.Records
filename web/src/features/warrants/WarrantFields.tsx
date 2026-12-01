@@ -1,0 +1,367 @@
+// The warrant's fields, for entry and for correction under the lock (Documents/specs/1.16-warrants.md, "Screens"):
+// the subject chosen with the name picker, charges from the agency's catalog or written out, server validation on its
+// fields. Descriptors stay on the name record (D9): only the name and date of birth as written on the warrant are
+// typed here.
+import { useController, useFieldArray, type Control, type FieldPath, type UseFormReturn } from 'react-hook-form';
+import { Plus, Trash2 } from 'lucide-react';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
+import { CheckboxField, SelectField, TextField } from '../../components/fields';
+import { FormTextField, fieldId } from '../../components/form';
+import { NameSearch } from '../arrests/ArresteePicker';
+import type { WarrantOptions } from './api';
+import { bondKindLabel, levelLabel, ownerLabel, owners } from './labels';
+import { emptyCharge, levelFromCharges, Limits, type WarrantFormValues } from './warrantForm';
+import styles from './warrants.module.css';
+
+type Form = UseFormReturn<WarrantFormValues>;
+
+function FormSelect({
+  formId,
+  name,
+  control,
+  label,
+  options,
+  isReadOnly,
+  description,
+}: {
+  formId: string;
+  name: FieldPath<WarrantFormValues>;
+  control: Control<WarrantFormValues>;
+  label: string;
+  options: { id: string; label: string }[];
+  isReadOnly?: boolean;
+  description?: string;
+}) {
+  const { field, fieldState } = useController({ name, control });
+  const value = (field.value as string | null | undefined) ?? '';
+  // Read mode keeps the value in the tab order and selectable (the skill: isReadOnly, not disabled).
+  if (isReadOnly)
+    return (
+      <TextField
+        id={fieldId(formId, name)}
+        label={label}
+        value={options.find((o) => o.id === value)?.label ?? value}
+        isReadOnly
+      />
+    );
+  return (
+    <SelectField
+      id={fieldId(formId, name)}
+      label={label}
+      {...(description ? { description } : {})}
+      {...(fieldState.error?.message ? { error: fieldState.error.message } : {})}
+      options={options}
+      selectedKey={value}
+      onSelectionChange={field.onChange}
+    />
+  );
+}
+
+export interface WarrantFieldsProps {
+  form: Form;
+  formId: string;
+  options: WarrantOptions;
+  isReadOnly: boolean;
+  onActivity?: () => void;
+}
+
+export function WarrantFields({ form, formId, options, isReadOnly, onActivity }: WarrantFieldsProps) {
+  const user = useCurrentUser();
+  const { control, watch, setValue, getFieldState, formState } = form;
+  const charges = useFieldArray({ control, name: 'charges' });
+  const subject = watch('subject');
+  const bondKind = watch('bondKind');
+  const owner = watch('stateFileOwner');
+  const cautionIds = watch('cautionIds');
+  const issuedOn = watch('issuedOn');
+  const errors = formState.errors;
+  const field = (name: FieldPath<WarrantFormValues>, label: string, extra: Record<string, unknown> = {}) => (
+    <FormTextField formId={formId} name={name} control={control} label={label} isReadOnly={isReadOnly} {...extra} />
+  );
+  // The catalog picker searches charge.read's catalog; without it, charges are written out.
+  const canSearchCharges = hasPermission(user, Permissions.chargeRead);
+
+  const typeOptions = [{ id: '', label: 'Choose a type' }, ...options.types.map((t) => ({ id: t.id, label: t.label }))];
+  const extraditionOptions = [
+    { id: '', label: 'Choose the extradition limits' },
+    ...options.extradition.map((e) => ({
+      id: e.value,
+      label: `${e.label} (EXL ${e.felonyCode} / ${e.misdemeanorCode})`,
+    })),
+  ];
+
+  /** After a catalog charge is added or removed, the level follows the charges until the clerk sets it (D10). */
+  const followLevel = () => {
+    if (getFieldState('level').isDirty) return;
+    const level = levelFromCharges(form.getValues('charges'));
+    if (level) setValue('level', level, { shouldValidate: formState.isSubmitted });
+  };
+
+  const toggleCaution = (id: string, on: boolean) => {
+    const next = on ? [...cautionIds, id] : cautionIds.filter((c) => c !== id);
+    setValue('cautionIds', next, { shouldDirty: true, shouldValidate: formState.isSubmitted });
+    onActivity?.();
+  };
+
+  return (
+    <div className={styles.stack}>
+      <section className={styles.card} aria-labelledby={`${formId}-facts`}>
+        <h2 id={`${formId}-facts`} className={styles.cardTitle}>
+          The warrant
+        </h2>
+        <div className={styles.grid}>
+          <FormSelect
+            formId={formId}
+            name="typeId"
+            control={control}
+            label="Type (required)"
+            options={typeOptions}
+            isReadOnly={isReadOnly}
+          />
+          {field('warrantNumber', 'Warrant #', { isRequired: true, maxLength: Limits.warrantNumber, mono: true })}
+          {field('courtCaseNumber', 'Court case #', { maxLength: Limits.courtCaseNumber, mono: true })}
+          {field('issuingCourtName', 'Issuing court', { isRequired: true, maxLength: Limits.courtName })}
+          {field('issuingCourtOri', 'Court ORI', { maxLength: Limits.ori, mono: true })}
+          {field('issuingState', 'Issuing state', { maxLength: 2, description: 'Two letters.' })}
+          {field('judgeName', 'Judge or magistrate', { maxLength: Limits.judgeName })}
+          {field('issuedOn', 'Issued', { type: 'date', isRequired: true })}
+          {field('receivedOn', 'Received', { type: 'date', isRequired: true })}
+          {field('expiresOn', 'Stated expiry', {
+            type: 'date',
+            description: "Only when the warrant states one. It is shown, never applied: closing is a person's act.",
+          })}
+          <FormSelect
+            formId={formId}
+            name="level"
+            control={control}
+            label="Level (required)"
+            description="Follows the charges from the catalog until you choose."
+            options={[
+              { id: '', label: 'Choose the level' },
+              { id: 'Felony', label: levelLabel('Felony') },
+              { id: 'Misdemeanor', label: levelLabel('Misdemeanor') },
+            ]}
+            isReadOnly={isReadOnly}
+          />
+        </div>
+      </section>
+
+      <section className={styles.card} aria-labelledby={`${formId}-subject`}>
+        <h2 id={`${formId}-subject`} className={styles.cardTitle}>
+          Wanted person
+        </h2>
+        <p className={styles.note}>
+          The person from the name index. Their description stays on their name record; complete it there.
+        </p>
+        {subject ? (
+          <p className={styles.order}>
+            <strong>{subject.nameLabel}</strong>
+            {!isReadOnly && (
+              <Button variant="quiet" onPress={() => setValue('subject', null, { shouldDirty: true })}>
+                Choose another person
+              </Button>
+            )}
+          </p>
+        ) : (
+          !isReadOnly && (
+            <NameSearch
+              id={fieldId(formId, 'subject')}
+              label="Find the wanted person in the name index"
+              fieldError={errors.subject?.message}
+              onActivity={onActivity}
+              onChoose={(n) =>
+                setValue('subject', { nameId: n.id, nameLabel: n.label }, { shouldDirty: true, shouldValidate: true })
+              }
+            />
+          )
+        )}
+        <div className={styles.grid}>
+          {field('subjectNameAsOnWarrant', 'Name as on the warrant', {
+            isRequired: true,
+            maxLength: Limits.subjectName,
+          })}
+          {field('subjectDateOfBirthOnWarrant', 'Date of birth as on the warrant', { type: 'date' })}
+        </div>
+      </section>
+
+      <section className={styles.card} aria-labelledby={`${formId}-charges`}>
+        <h2 id={`${formId}-charges`} className={styles.cardTitle}>
+          Charges
+        </h2>
+        {errors.charges?.message && (
+          <p className={styles.fieldError} id={fieldId(formId, 'charges')}>
+            {errors.charges.message}
+          </p>
+        )}
+        <ul className={styles.list}>
+          {charges.fields.map((c, i) => (
+            <li key={c.id} className={styles.entry}>
+              <p className={styles.order}>
+                <strong>Charge {i + 1}</strong>
+                {c.chargeId && <span>{c.chargeLabel}</span>}
+                {!isReadOnly && charges.fields.length > 1 && (
+                  <Button
+                    variant="quiet"
+                    onPress={() => {
+                      charges.remove(i);
+                      followLevel();
+                    }}
+                    aria-label={`Remove charge ${i + 1}`}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Remove
+                  </Button>
+                )}
+              </p>
+              <div className={styles.grid}>
+                {!c.chargeId &&
+                  field(`charges.${i}.offenseText`, 'Offense as written', {
+                    isRequired: true,
+                    maxLength: Limits.offenseText,
+                  })}
+                {field(`charges.${i}.counts`, 'Counts', { maxLength: 2 })}
+                {field(`charges.${i}.ncicOffenseCode`, 'NCIC offense code', {
+                  maxLength: 4,
+                  mono: true,
+                  description: 'Four digits, as entered.',
+                })}
+                {field(`charges.${i}.originalCaseNumber`, 'Original case, cause or citation #', {
+                  maxLength: Limits.originalCaseNumber,
+                  mono: true,
+                })}
+              </div>
+            </li>
+          ))}
+        </ul>
+        {!isReadOnly && charges.fields.length < Limits.maxCharges && (
+          <div className={styles.actions}>
+            {canSearchCharges && (
+              <ChargePicker
+                id={fieldId(formId, 'charge-search')}
+                label="Add a charge from the catalog"
+                effectiveOn={issuedOn || undefined}
+                isChosen={(id) => form.getValues('charges').some((x) => x.chargeId === id)}
+                onChoose={(ch) => {
+                  // An empty written-out line (the form's first) gives way to the chosen charge.
+                  const lines = form.getValues('charges');
+                  const emptyAt = lines.findIndex((l) => !l.chargeId && !l.offenseText.trim());
+                  const line = {
+                    ...emptyCharge(),
+                    chargeId: ch.id,
+                    chargeLabel: [ch.offenseName, chargeSummary(ch)].filter(Boolean).join(', '),
+                    chargeLevel: ch.chargeLevel,
+                  };
+                  if (emptyAt >= 0) charges.update(emptyAt, line);
+                  else charges.append(line);
+                  followLevel();
+                  onActivity?.();
+                }}
+              />
+            )}
+            <Button variant="secondary" onPress={() => charges.append(emptyCharge())}>
+              <Plus aria-hidden="true" />
+              Add a charge written out
+            </Button>
+          </div>
+        )}
+      </section>
+
+      <section className={styles.card} aria-labelledby={`${formId}-bond`}>
+        <h2 id={`${formId}-bond`} className={styles.cardTitle}>
+          Bond, cautions and extradition
+        </h2>
+        <div className={styles.grid}>
+          <FormSelect
+            formId={formId}
+            name="bondKind"
+            control={control}
+            label="Bond"
+            options={(['NotStated', 'NoBond', 'Amount'] as const).map((k) => ({ id: k, label: bondKindLabel(k) }))}
+            isReadOnly={isReadOnly}
+          />
+          {bondKind === 'Amount' && field('bondAmount', 'Amount in dollars', { isRequired: true, maxLength: 14 })}
+          {bondKind === 'Amount' && (
+            <FormSelect
+              formId={formId}
+              name="bondTypeId"
+              control={control}
+              label="Bond type"
+              options={[
+                { id: '', label: 'Not recorded' },
+                ...options.bondTypes.map((b) => ({ id: b.id, label: b.label })),
+              ]}
+              isReadOnly={isReadOnly}
+            />
+          )}
+          {field('bondNote', 'Bond note', { maxLength: Limits.bondNote })}
+        </div>
+        <h3 className={styles.subTitle} id={fieldId(formId, 'cautionIds')}>
+          Cautions and medical conditions
+        </h3>
+        {errors.cautionIds?.message && <p className={styles.fieldError}>{errors.cautionIds.message}</p>}
+        <div className={styles.grid} role="group" aria-labelledby={fieldId(formId, 'cautionIds')}>
+          {options.cautions.map((c) => (
+            <CheckboxField
+              key={c.id}
+              label={c.value && /^\d\d$/.test(c.value) ? `${c.label} (CMC ${c.value})` : c.label}
+              isSelected={cautionIds.includes(c.id)}
+              onChange={(on) => toggleCaution(c.id, on)}
+              isReadOnly={isReadOnly}
+            />
+          ))}
+        </div>
+        <div className={styles.grid}>
+          {field('cautionNote', 'Caution note', {
+            maxLength: Limits.cautionNote,
+            description: 'Required with "other".',
+          })}
+        </div>
+        <h3 className={styles.subTitle}>Extradition</h3>
+        <div className={styles.grid}>
+          <FormSelect
+            formId={formId}
+            name="extradition"
+            control={control}
+            label="Extradition (required)"
+            options={extraditionOptions}
+            isReadOnly={isReadOnly}
+          />
+          {field('extraditionLimits', 'Extradition limits', {
+            maxLength: Limits.extraditionLimits,
+            description: 'Required where NCIC carries the limits in its remarks.',
+          })}
+        </div>
+      </section>
+
+      <section className={styles.card} aria-labelledby={`${formId}-state`}>
+        <h2 id={`${formId}-state`} className={styles.cardTitle}>
+          State file and paper
+        </h2>
+        <div className={styles.grid}>
+          <FormSelect
+            formId={formId}
+            name="stateFileOwner"
+            control={control}
+            label="Entered in the state file by"
+            options={owners.map((o) => ({ id: o, label: ownerLabel(o) }))}
+            isReadOnly={isReadOnly}
+          />
+          {owner === 'OtherAgency' &&
+            field('ownerAgencyName', 'Entering agency', { isRequired: true, maxLength: Limits.ownerAgencyName })}
+          {owner === 'OtherAgency' &&
+            field('ownerAgencyOri', "Entering agency's ORI", { maxLength: Limits.ori, mono: true })}
+          {owner === 'NotEntered' &&
+            field('notEnteredReason', 'Why it is not entered', {
+              isRequired: true,
+              maxLength: Limits.notEnteredReason,
+            })}
+          {field('paperLocation', 'Where the paper is', { maxLength: Limits.paperLocation })}
+        </div>
+        {field('notes', 'Notes', { multiline: true, maxLength: Limits.notes })}
+      </section>
+    </div>
+  );
+}

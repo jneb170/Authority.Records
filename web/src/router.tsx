@@ -18,6 +18,7 @@ import { nameRoutes } from './features/names/routes';
 import { nibrsRoutes } from './features/nibrs/routes';
 import { protectionOrderRoutes } from './features/protection-orders/routes';
 import { propertyRoutes } from './features/property/routes';
+import { warrantRoutes } from './features/warrants/routes';
 import { rootRoute, signInRoute, signedInRoute } from './routes/base';
 
 const homeRoute = createRoute({
@@ -48,6 +49,7 @@ const routeTree = rootRoute.addChildren([
     ...agencyRoutes,
     ...caseRoutes,
     ...protectionOrderRoutes,
+    ...warrantRoutes,
     ...nibrsRoutes,
     // Each area's routes go here, one line each.
   ]),

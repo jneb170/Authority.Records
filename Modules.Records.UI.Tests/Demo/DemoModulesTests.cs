@@ -34,9 +34,17 @@ public sealed class DemoModulesTests
     public void A_module_without_screens_is_off_whatever_is_configured(string? value)
     {
         var disabled = DemoModules.Disabled(value);
-        Assert.Contains(ModuleCatalog.Warrants, disabled);
+        Assert.All(DemoModules.WithoutScreens, key => Assert.Contains(key, disabled));
         Assert.Equal(disabled.Count, disabled.Distinct().Count());
         Assert.All(DemoModules.Parse(value), key => Assert.Contains(key, disabled));
+    }
+
+    /// <summary>Warrants have their React screens (roadmap 1.16, PR 5), so the demo shows them unless configured off.</summary>
+    [Fact]
+    public void Warrants_are_on_for_the_demo_unless_configured_off()
+    {
+        Assert.DoesNotContain(ModuleCatalog.Warrants, DemoModules.Disabled(null));
+        Assert.Contains(ModuleCatalog.Warrants, DemoModules.Disabled("warrants"));
     }
 
     [Fact]
