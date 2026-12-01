@@ -1,0 +1,95 @@
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Builder;
+using Modules.Records.Application.Reports.Outputs;
+using Modules.Records.Domain.Common;
+using C = Modules.Records.Application.Reports.Builder.ReportFieldCatalog;
+using M = Modules.Records.Application.Reports.Measures.ReportMeasures;
+
+namespace Modules.Records.Application.Tests.Reports;
+
+/// <summary>
+/// How a custom report's file names what ran (roadmap 1.28, D32; 1.7): the output log's filter in words says precisely what
+/// ran by the catalog's keys, counts the values of a filter on identifiers rather than naming them, and counts every
+/// filter's values rather than being cut when listing them would pass the log's column; and the age on a NIBRS victim
+/// segment that makes a victim's row a child's (D12).
+/// </summary>
+public sealed class BuilderOutputLayoutTests
+{
+    private static readonly DateOnly From = new(2026, 3, 1);
+    private static readonly DateOnly To = new(2026, 4, 30);
+
+    private static BuilderPlan Plan(ReportDefinition definition, string? savedName = null, int? version = null)
+    {
+        var source = C.Find(definition.Source)!;
+        return new BuilderPlan
+        {
+            Source = source,
+            Definition = definition,
+            DateField = source.DateField(definition.DateField)!,
+            Filters = definition.Filters.ToDictionary(f => f.Field, f => f.Values),
+            UnitFilters = new Dictionary<string, BuilderUnits>(),
+            CodeGroups = [],
+            RowFields = definition.RowFields,
+            NotIncluded = [],
+            SavedReportName = savedName,
+            SavedReportVersion = version,
+            SavedReportId = savedName is null ? null : Guid.NewGuid(),
+        };
+    }
+
+    [Fact]
+    public void The_log_names_a_saved_report_and_what_ran_and_counts_a_filter_on_identifiers()
+    {
+        var unit = Guid.NewGuid();
+        var investigator = Guid.NewGuid();
+        var plan = Plan(new ReportDefinition
+        {
+            Source = C.Cases, Rows = [C.CaseState], Measures = [M.CasesCounted], DateField = C.Opened, SortBy = M.CasesCounted, SortDescending = true,
+            Filters = [new ReportFilter(C.AssignedUnit, [unit.ToString("D")]), new ReportFilter(C.Investigator, [investigator.ToString("D"), "none"]),
+                new ReportFilter(C.Solvability, ["0", "1"])],
+        }, "Open cases by status", 3);
+
+        var described = BuilderOutputLayout.Describe(plan, From, To, ReportComparison.PriorPeriod);
+
+        Assert.Equal("saved report \"Open cases by status\" v3; 2026-03-01 to 2026-04-30; source cases; rows case-state; measures cases; "
+            + "dated by opened; assigned-unit 1 value; investigator 2 values; solvability 0,1; sorted by cases desc; compared with the prior period",
+            described);
+        Assert.DoesNotContain(unit.ToString(), described, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(investigator.ToString(), described, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_list_says_its_columns_and_no_comparison_and_a_long_filter_is_counted_never_cut()
+    {
+        var zips = Enumerable.Range(0, 50).Select(i => (78700 + i).ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        var plan = Plan(new ReportDefinition
+        {
+            Source = C.Offenses, Output = ReportOutput.Rows, RowFields = [C.OffenseCode, C.Zip],
+            Filters = [new ReportFilter(C.Zip, zips), new ReportFilter(C.OffenseCode, ["120", "13A"])],
+        }, new string('N', 90), 1);
+
+        var described = BuilderOutputLayout.Describe(plan, From, To, ReportComparison.Both);
+
+        Assert.True(described.Length <= RecordOutputs.FilterDescriptionMaxLength, described);
+        Assert.StartsWith($"saved report \"{new string('N', BuilderOutputLayout.DescribedNameLength - 1)}…\" v1;", described);
+        Assert.Contains("; list of offense-code,zip; dated by occurred; zip 50 values; offense-code 2 values", described);
+        Assert.DoesNotContain("compared", described);
+    }
+
+    [Theory]
+    [InlineData("15", 18, true)]
+    [InlineData("17", 18, true)]
+    [InlineData("17", 17, false)]
+    [InlineData("18", 18, false)]
+    [InlineData("1017", 18, true)]
+    [InlineData("1520", 18, false)]
+    [InlineData("NN", 18, true)]
+    [InlineData("NB", 18, true)]
+    [InlineData("BB", 18, true)]
+    [InlineData("00", 18, false)]
+    [InlineData("99", 18, false)]
+    [InlineData(null, 18, false)]
+    [InlineData("about ten", 18, false)]
+    public void The_age_on_a_victim_segment_makes_a_child_by_its_age_or_the_top_of_its_range(string? age, int childAge, bool child) =>
+        Assert.Equal(child, ExportJuveniles.ChildByReportedAge(age, childAge));
+}

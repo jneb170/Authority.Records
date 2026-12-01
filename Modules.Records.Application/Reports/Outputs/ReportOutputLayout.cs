@@ -7,8 +7,9 @@ namespace Modules.Records.Application.Reports.Outputs;
 
 /// <summary>
 /// How a report's result and the daily activity report read in a file (roadmap 1.21, D32): the CSV's columns and rows, the
-/// PDF's tables, and the words both print about the run. Pure formatting: what counts was decided by the run, and which
-/// rows a file withholds by <see cref="DailyActivityJuveniles"/>.
+/// PDF's tables, and the words both print about the run. A builder report's figures print the same way, with the words of
+/// <see cref="BuilderOutputLayout"/>. Pure formatting: what counts was decided by the run, and which rows a file withholds
+/// by <see cref="DailyActivityJuveniles"/>.
 /// </summary>
 internal static class ReportOutputLayout
 {
@@ -171,15 +172,19 @@ internal static class ReportOutputLayout
     // ---- A standard report's figures ----
 
     /// <summary>The CSV of a result: one line per figure (a tidy table an analyst can pivot), with its comparisons.</summary>
-    public static (IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string?>> Rows) Csv(ReportResult result, StandardReportDefinition report)
+    public static (IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string?>> Rows) Csv(ReportResult result, StandardReportDefinition report) =>
+        Csv(result, Choice(report.Rows, result.Metadata.Rows) ?? "Row", Choice(report.Columns, result.Metadata.Columns) ?? "Column");
+
+    /// <summary>The CSV of a result whose rows and columns are headed <paramref name="rowHeading"/> and <paramref name="columnHeading"/> (a builder report's).</summary>
+    public static (IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string?>> Rows) Csv(ReportResult result, string rowHeading, string columnHeading)
     {
         // The comparison columns only where a figure carries one: a rate, a median or a figure at the run never does (D4).
         var compared = Compared(result);
         var prior = compared is ReportComparison.PriorPeriod or ReportComparison.Both;
         var lastYear = compared is ReportComparison.SamePeriodLastYear or ReportComparison.Both;
-        var headers = new List<string> { Choice(report.Rows, result.Metadata.Rows) ?? "Row" };
+        var headers = new List<string> { rowHeading };
         if (result.Columns.Count > 0)
-            headers.Add(Choice(report.Columns, result.Metadata.Columns) ?? "Column");
+            headers.Add(columnHeading);
         headers.AddRange(["Measure", "Unit", "Value"]);
         if (prior)
             headers.AddRange(["Prior period", "Change from prior period (%)"]);
@@ -223,9 +228,12 @@ internal static class ReportOutputLayout
     /// per measure, its columns the periods or areas, in parts of at most <see cref="MaxPrintedColumns"/>. Each figure
     /// prints with its comparisons beneath it.
     /// </summary>
-    public static IReadOnlyList<ReportDocumentTable> Tables(ReportResult result, StandardReportDefinition report)
+    public static IReadOnlyList<ReportDocumentTable> Tables(ReportResult result, StandardReportDefinition report) =>
+        Tables(result, Choice(report.Rows, result.Metadata.Rows) ?? "Row");
+
+    /// <summary>The printed tables of a result whose rows are headed <paramref name="rowHeading"/> (a builder report's).</summary>
+    public static IReadOnlyList<ReportDocumentTable> Tables(ReportResult result, string rowHeading)
     {
-        var rowHeading = Choice(report.Rows, result.Metadata.Rows) ?? "Row";
         var rows = RowsWithTotal(result).ToList();
         if (result.Columns.Count == 0)
         {

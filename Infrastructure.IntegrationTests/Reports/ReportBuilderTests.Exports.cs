@@ -1,0 +1,385 @@
+using System.Text;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.Nibrs.Commands;
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Builder;
+using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Application.Reports.Outputs;
+using Modules.Records.Application.Reports.Queries;
+using Modules.Records.Application.Reports.Saved;
+using Modules.Records.Application.Reports.Standard;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Entities;
+using C = Modules.Records.Application.Reports.Builder.ReportFieldCatalog;
+using M = Modules.Records.Application.Reports.Measures.ReportMeasures;
+
+namespace Infrastructure.IntegrationTests.Reports;
+
+/// <summary>
+/// A custom report's files (roadmap 1.28, spec PR 7b; D12, D32): its figures as a PDF and a CSV, which name no record, and its
+/// list of records as a CSV and a PDF, which name every record they hold and withhold, whatever the exporter holds, every
+/// row of a juvenile's record and of a child victim, counted. Over the builder's hand-countable fixture.
+/// </summary>
+public sealed partial class ReportBuilderTests
+{
+    private static ReportDefinition OffensesListed => new()
+    {
+        Source = C.Offenses, Output = ReportOutput.Rows, RowFields = [C.OffenseCode, C.Zip],
+    };
+
+    private static ExportReportResultCommand ExportOf(ReportDefinition definition, ReportFileFormat format, ReportParameters parameters) =>
+        new(new ReportReference(Definition: definition), format, parameters);
+
+    private static string[] CsvLines(ReportExport export) =>
+        Encoding.UTF8.GetString(export.Content!).TrimStart('﻿').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+
+    private async Task<IReadOnlyList<RecordOutput>> OutputsAsync()
+    {
+        await using var db = CreateDb();
+        return await db.RecordOutputs.IgnoreQueryFilters().OrderBy(o => o.Number).ToListAsync();
+    }
+
+    private async Task<long> IncidentNumberAsync(Guid id)
+    {
+        await using var db = CreateDb();
+        return await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == id).Select(i => i.RecordNumber).SingleAsync();
+    }
+
+    // ---- Figures (D32: aggregate, naming no record) ------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_definitions_csv_holds_its_figures_one_per_line_names_no_record_and_logs_what_ran()
+    {
+        await FixtureAsync();
+        ActWith(Analyst);
+        var run = await Send(new RunReportDefinitionQuery(OffensesByCategory, Spring));
+
+        var export = await Send(ExportOf(OffensesByCategory, ReportFileFormat.Csv, Spring));
+
+        Assert.Null(export.Document);
+        Assert.Empty(export.Records);
+        var lines = CsvLines(export);
+        Assert.Equal("FBI category,Period,Measure,Unit,Value", lines[0]);
+        var figures = run.Rows.Append(run.Total!).Sum(r => r.Cells.Count);
+        Assert.Equal(figures, export.RowCount);
+        Assert.Contains("Violent crime,March 2026,Offenses,Offense,1", lines);
+        // The analyst does not count the juvenile-restricted incident's assault: the file is what the screen shows (D10).
+        Assert.Contains("Total,Total,Offenses,Offense,4", lines);
+        Assert.Contains("Total,Total,Incidents with a Group A offense,Incident,3", lines);
+
+        var trailer = lines.Skip(1 + figures).ToList();
+        Assert.Equal("Custom report: Offenses", trailer[0]);
+        Assert.Contains("Report: Custom report (not saved)", trailer);
+        Assert.Contains("Source: Offenses (one row per incident and NIBRS offense code)", trailer);
+        Assert.Contains("Rows: FBI category", trailer);
+        Assert.Contains("\"Columns: Period, by month\"", trailer);
+        Assert.Contains("Dated by: Occurred", trailer);
+        Assert.Contains(ReportLabels.InternalLine, trailer);
+        Assert.Contains(trailer, l => l.StartsWith("\"How this is counted, Offenses: Counts offenses.", StringComparison.Ordinal));
+        Assert.Contains($"Output {export.OutputNumber}. {ConfigurationKeys.PrintInternalCopyLine}", trailer[^1]);
+
+        var output = Assert.Single(await OutputsAsync());
+        Assert.Equal((RecordOutputs.Export, RecordOutputs.ReportResult, RecordOutputs.Csv, figures, 0),
+            (output.Kind, output.OutputType, output.Format, output.RowCount, output.WithheldCount));
+        Assert.Equal("custom report (not saved); 2026-03-01 to 2026-04-30; source offenses; rows fbi-category; columns period by month; "
+            + "measures offenses,incidents.distinct; dated by occurred", output.FilterDescription);
+    }
+
+    [Fact]
+    public async Task A_saved_reports_pdf_prints_its_table_under_its_name_with_its_filters_by_name_for_whoever_it_is_shared_with()
+    {
+        var f = await FixtureAsync();
+        ActWith(Supervisor);
+        var definition = OffensesByCategory with
+        {
+            Filters = [new ReportFilter(C.OwningUnit, [f.Division.ToString("D")]), new ReportFilter(C.OffenseCode, ["120", "220"])],
+        };
+        var saved = await Send(new SaveReportCommand(null, null, "Patrol burglaries and robberies", null, definition));
+        var shared = await Send(new ShareReportCommand(saved.Id, saved.Version, ReportSharing.Agency, []));
+
+        // A colleague it is shared with prints it on reports.run and records.print alone, under their own visibility.
+        ActAs(f.PatrolOfficer, AgencyA);
+        ActWith(Officer);
+        var version = (await Send(new RunSavedReportQuery(saved.Id, Spring))).Metadata.DefinitionVersion;
+        var export = await Send(new ExportReportResultCommand(new ReportReference(SavedReportId: saved.Id), ReportFileFormat.Pdf, Spring));
+
+        Assert.Empty(export.Records);
+        var document = export.Document!;
+        Assert.Equal("Patrol burglaries and robberies", document.Title);
+        Assert.Contains(new ReportDocumentField("Report", $"Patrol burglaries and robberies (saved report, version {version})"), document.About);
+        Assert.Contains(new ReportDocumentField("Filter: Owning unit", "Field Operations (with the units beneath it)"), document.About);
+        Assert.Contains(new ReportDocumentField("Filter: Offense", "120 Robbery; 220 Burglary/Breaking & Entering"), document.About);
+        Assert.Contains(new ReportDocumentField("Records counted", "2"), document.About);
+        Assert.Equal(ReportLabels.InternalLine, document.Captions[0]);
+        Assert.Equal(["Offenses", "Incidents with a Group A offense"], document.Tables.Select(t => t.Title));
+        Assert.All(document.Tables, t => Assert.Equal(["FBI category", "March 2026", "April 2026", "Total"], t.Headers));
+        Assert.Equal(["Offenses", "Incidents with a Group A offense"], document.HowCounted.Select(h => h.Measure));
+
+        var output = Assert.Single(await OutputsAsync());
+        Assert.Equal((RecordOutputs.ReportResult, RecordOutputs.Pdf), (output.OutputType, output.Format));
+        // The log names the report and counts the unit it filters on, never its id (1.7: no identifier).
+        Assert.StartsWith($"saved report \"Patrol burglaries and robberies\" v{version}; 2026-03-01 to 2026-04-30; source offenses;", output.FilterDescription);
+        Assert.Contains("owning-unit 1 value; offense-code 120,220", output.FilterDescription);
+        Assert.DoesNotContain(f.Division.ToString(), output.FilterDescription!, StringComparison.OrdinalIgnoreCase);
+
+        // Somebody it is not shared with does not find it: no file, nothing logged.
+        ActAs(UserA, AgencyA);
+        ActWith(Supervisor);
+        await Send(new ShareReportCommand(saved.Id, shared.Version, ReportSharing.Private, []));
+        ActAs(f.PatrolOfficer, AgencyA);
+        ActWith(Officer);
+        var missing = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new ExportReportResultCommand(new ReportReference(SavedReportId: saved.Id), ReportFileFormat.Pdf, Spring)));
+        Assert.Equal("Saved report not found.", missing.Message);
+        Assert.Single(await OutputsAsync());
+    }
+
+    // ---- A list of records (D12, D32) -------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_list_withholds_the_offense_rows_of_a_juvenile_restricted_incident_from_its_csv_and_pdf_whatever_the_exporter_holds()
+    {
+        var f = await FixtureAsync();
+        ActWith(Supervisor);
+        // The holder of restricted.juvenile lists the restricted incident's assault on screen.
+        var page = await Send(new GetReportRowsQuery(new ReportReference(Definition: OffensesListed), Spring));
+        Assert.Equal(5, page.TotalCount);
+        Assert.Equal(f.I5, page.Items[0].RecordId);
+
+        var csv = await Send(ExportOf(OffensesListed, ReportFileFormat.Csv, Spring));
+
+        Assert.Equal((4, 1), (csv.RowCount, csv.WithheldCount));
+        // Every record the file holds is named on its access row (D32), each once; the withheld incident is not.
+        Assert.Equal([f.I1, f.I2, f.I3], csv.Records.Select(r => r.RecordId));
+        var lines = CsvLines(csv);
+        Assert.Equal("Record type,Record,Number,Date (occurred),Offense,ZIP code", lines[0]);
+        var i1 = await IncidentNumberAsync(f.I1);
+        Assert.Equal($"Incident,{i1},{f.Number1},2026-03-15,120 Robbery,78701", lines[1]);
+        var i5 = await IncidentNumberAsync(f.I5);
+        Assert.DoesNotContain(lines, l => l.StartsWith($"Incident,{i5},", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("\"1 row of a juvenile's record withheld from this file: a person under 17 at the time", StringComparison.Ordinal)
+                                    && l.Contains("a victim under 18", StringComparison.Ordinal));
+        Assert.Contains("Rows listed: 4", lines);
+        Assert.Contains(lines, l => l.StartsWith("\"How this is counted, Each row: One row per incident and NIBRS offense code", StringComparison.Ordinal));
+
+        var pdf = await Send(ExportOf(OffensesListed, ReportFileFormat.Pdf, Spring));
+        Assert.Equal((4, 1), (pdf.RowCount, pdf.WithheldCount));
+        Assert.Equal([f.I1, f.I2, f.I3], pdf.Records.Select(r => r.RecordId));
+        var table = Assert.Single(pdf.Document!.Tables);
+        Assert.Equal(["Incident", "Occurred", "Offense", "ZIP code"], table.Headers);
+        Assert.Equal(4, table.Rows.Count);
+        Assert.Equal([f.Number1, "03/15/2026", "120 Robbery", "78701"], table.Rows[0].Cells);
+        // Withheld, not marked: the PDF holds no juvenile's row (D12).
+        Assert.False(pdf.Document.Header.ContainsJuvenile);
+        Assert.Contains(pdf.Document.Notes, n => n.StartsWith("1 row of a juvenile's record withheld", StringComparison.Ordinal));
+
+        var outputs = await OutputsAsync();
+        Assert.Equal(2, outputs.Count);
+        Assert.All(outputs, o => Assert.Equal((RecordOutputs.Export, RecordOutputs.ReportRecords, 4, 1), (o.Kind, o.OutputType, o.RowCount, o.WithheldCount)));
+        Assert.Equal([RecordOutputs.Csv, RecordOutputs.Pdf], outputs.Select(o => o.Format));
+        Assert.Equal("custom report (not saved); 2026-03-01 to 2026-04-30; source offenses; list of offense-code,zip; dated by occurred",
+            outputs[0].FilterDescription);
+    }
+
+    [Fact]
+    public async Task A_list_of_victims_withholds_a_child_by_the_age_on_the_victim_segment_or_by_a_date_of_birth_under_the_child_victim_age()
+    {
+        await FixtureAsync();
+        ActWith(Supervisor);
+        // An incident with four victims of one assault: an adult; a child of 15 by the age entered on the victim segment; a
+        // person of 17 by their name record's date of birth (an adult offender in Texas, at 17, but a child victim until 18:
+        // D12 takes the larger age); and a person whose age is unknown, which says nothing.
+        var incident = await CreateIncidentAsync(open: false);
+        var seventeen = await CreateNameAsync("VICTIM", "SEVENTEEN", new DateTime(2009, 1, 1));
+        await Send(new SaveIncidentOffenseCommand(incident, null, "13B", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "20", Weapons = [new NibrsWeapon("40")],
+        }));
+        async Task<Guid> VictimAsync(string? age, Guid? name = null) => await Send(new SaveIncidentVictimCommand(incident, null, new IncidentVictimDetails
+        {
+            VictimType = "I", OffenseCodes = ["13B"], Age = age, NameId = name, Sex = "F", Race = "W", Injuries = ["N"],
+        }));
+        var adult = await VictimAsync("40");
+        var child = await VictimAsync("15");
+        var byBirth = await VictimAsync(null, seventeen);
+        var unknown = await VictimAsync("00");
+        await using (var db = CreateDb())
+        {
+            var record = await db.Incidents.SingleAsync(i => i.Id == incident);
+            record.Open(new UserModificationContext(UserA), new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+            await db.SaveChangesAsync();
+        }
+        var number = await IncidentNumberAsync(incident);
+        await using (var db = CreateDb())
+        {
+            await db.VictimFacts.IgnoreQueryFilters().ExecuteDeleteAsync();
+            var march20 = new DateOnly(2026, 3, 20);
+            db.VictimFacts.AddRange(new[] { adult, child, byBirth, unknown }.Select(v => new VictimFact
+            {
+                IncidentId = incident, JurisdictionId = JurisdictionId, AgencyId = AgencyA, RecordNumber = number, Status = nameof(RecordStatus.Open),
+                OccurredDate = march20, OccurredYear = 2026, OccurredMonth = 3, OccurredDay = march20.DayNumber, OccurredHour = 12,
+                EnteredDate = march20, EnteredYear = 2026, EnteredMonth = 3, EnteredDay = march20.DayNumber,
+                ApprovedDate = march20, ApprovedYear = 2026, ApprovedMonth = 3, ApprovedDay = march20.DayNumber,
+                VictimId = v, OffenseCode = "13B", FbiCategory = NibrsOffenseGroups.CategoryOf("13B"), CrimeAgainst = "Person",
+                VictimType = "I", AgeBand = v == adult ? ReportAgeBands.From35To44 : ReportAgeBands.Unknown, Sex = "F", Race = "W",
+                RelationshipCategory = "unknown",
+            }));
+            await db.SaveChangesAsync();
+        }
+        var victims = new ReportDefinition { Source = C.Victims, Output = ReportOutput.Rows, RowFields = [C.OffenseCode, C.Sex] };
+        Assert.Equal(4, (await Send(new GetReportRowsQuery(new ReportReference(Definition: victims), Spring))).TotalCount);
+
+        var csv = await Send(ExportOf(victims, ReportFileFormat.Csv, Spring));
+
+        Assert.Equal((2, 2), (csv.RowCount, csv.WithheldCount));
+        Assert.Equal([incident], csv.Records.Select(r => r.RecordId));
+        var pdf = await Send(ExportOf(victims, ReportFileFormat.Pdf, Spring));
+        Assert.Equal((2, 2), (pdf.RowCount, pdf.WithheldCount));
+
+        // The person of 17 is an adult as an offender: the same person arrested would not be withheld as a juvenile.
+        Assert.False(ExportJuveniles.ChildByReportedAge("17", 17));
+        Assert.True(ExportJuveniles.ChildByReportedAge("17", 18));
+    }
+
+    [Fact]
+    public async Task A_list_of_arrests_withholds_a_juveniles_arrest_by_date_of_birth_with_no_restriction_and_one_restricted_as_juvenile()
+    {
+        await FixtureAsync();
+        // A child of 14 arrested: 1.3 restricts the arrest; lifted here, only the date of birth can withhold its row.
+        var child = await CreateNameAsync("ARRESTED", "CHILD", DateTime.UtcNow.Date.AddYears(-14));
+        var childs = await ArrestAsync(child);
+        await using (var db = CreateDb())
+        {
+            await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => r.RecordId == childs).ExecuteDeleteAsync();
+            await db.ArrestFacts.IgnoreQueryFilters().Where(a => a.ArrestId == childs).ExecuteDeleteAsync();
+            var number = await db.Arrests.Where(a => a.Id == childs).Select(a => a.RecordNumber).SingleAsync();
+            db.ArrestFacts.Add(Arrest<ArrestFact>(childs, number, new DateOnly(2026, 4, 10), null, child, null, null));
+            await db.SaveChangesAsync();
+        }
+        var marchToMay = new ReportParameters { From = new DateOnly(2026, 3, 1), To = new DateOnly(2026, 5, 31) };
+        var arrests = new ReportDefinition { Source = C.Arrests, Output = ReportOutput.Rows, RowFields = [C.MostSeriousCharge] };
+
+        // An exporter who may not open the restricted arrest (who neither holds restricted.juvenile nor took part in it) lists
+        // three on screen; the file still withholds the child's.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Analyst);
+        var onScreen = await Send(new GetReportRowsQuery(new ReportReference(Definition: arrests), marchToMay));
+        Assert.Equal(3, onScreen.TotalCount);
+        var csv = await Send(ExportOf(arrests, ReportFileFormat.Csv, marchToMay));
+        Assert.Equal((2, 1), (csv.RowCount, csv.WithheldCount));
+        Assert.DoesNotContain(childs, csv.Records.Select(r => r.RecordId));
+
+        // A holder of restricted.juvenile lists all four, the restricted adult's arrest of 10 May included: both withheld.
+        ActAs(UserA, AgencyA);
+        ActWith(Supervisor);
+        Assert.Equal(4, (await Send(new GetReportRowsQuery(new ReportReference(Definition: arrests), marchToMay))).TotalCount);
+        var holder = await Send(new ExportReportResultCommand(new ReportReference(Definition: arrests), ReportFileFormat.Pdf, marchToMay));
+        Assert.Equal((2, 2), (holder.RowCount, holder.WithheldCount));
+        Assert.Equal(2, holder.Records.Count);
+        Assert.All(holder.Records, r => Assert.Equal("Arrest", r.RecordType));
+    }
+
+    [Fact]
+    public async Task A_list_of_cases_withholds_a_case_whose_incident_is_restricted_as_juvenile()
+    {
+        var f = await FixtureAsync();
+        ActWith(Supervisor);
+        var caseOnI5 = await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(f.I5));
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)));
+        await using (var db = CreateDb())
+        {
+            await db.CaseFacts.IgnoreQueryFilters().Where(c => c.CaseId == caseOnI5).ExecuteDeleteAsync();
+            db.CaseFacts.Add(Case(caseOnI5, f.I5, await IncidentNumberAsync(f.I5), CaseStatus.Active, today.AddDays(-5)));
+            await db.SaveChangesAsync();
+        }
+        var cases = new ReportDefinition { Source = C.Cases, Output = ReportOutput.Rows, RowFields = [C.CaseState] };
+        var lastFourMonths = new ReportParameters { From = today.AddDays(-120), To = today };
+        Assert.Equal(4, (await Send(new GetReportRowsQuery(new ReportReference(Definition: cases), lastFourMonths))).TotalCount);
+
+        var csv = await Send(ExportOf(cases, ReportFileFormat.Csv, lastFourMonths));
+
+        Assert.Equal((3, 1), (csv.RowCount, csv.WithheldCount));
+        Assert.All(csv.Records, r => Assert.Equal("Case", r.RecordType));
+        Assert.DoesNotContain(caseOnI5, csv.Records.Select(r => r.RecordId));
+        Assert.Equal("Record type,Record,Number,Date (opened),Status", CsvLines(csv)[0]);
+    }
+
+    [Fact]
+    public async Task A_list_over_the_agencys_row_cap_is_refused_counting_the_rows_it_would_withhold_and_the_refusal_is_logged()
+    {
+        await FixtureAsync();
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.ExportMaxRows, "100"));
+            var a1 = await db.ArrestFacts.Where(a => a.ArrestDate == new DateOnly(2026, 3, 5)).Select(a => new { a.ArrestId, a.RecordNumber }).SingleAsync();
+            db.ArrestChargeFacts.AddRange(Enumerable.Range(0, 98).Select(_ =>
+                Arrest<ArrestChargeFact>(a1.ArrestId, a1.RecordNumber, new DateOnly(2026, 3, 5), null, null, "F2", "120") with { ChargeId = Guid.NewGuid() }));
+            await db.SaveChangesAsync();
+        }
+        ActWith(Analyst);
+        var charges = new ReportDefinition { Source = C.ArrestCharges, Output = ReportOutput.Rows, RowFields = [C.ChargeLevel] };
+
+        // 101 charges in the period: the fixture's three and these 98, over the 100 the agency allows.
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(ExportOf(charges, ReportFileFormat.Csv, Spring)));
+        Assert.Contains("101 rows, more than the 100", refused.Message);
+        var output = Assert.Single(await OutputsAsync());
+        Assert.Equal((RecordOutputs.Refused, RecordOutputs.ReportRecords, RecordOutputs.Csv, 101), (output.Outcome, output.OutputType, output.Format, output.RowCount));
+    }
+
+    // ---- Who may export what (D27, D32) ------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_list_needs_records_export_as_a_pdf_too_and_a_definition_not_saved_needs_reports_build_both_refused_before_anything_is_logged()
+    {
+        await FixtureAsync();
+
+        // Figures print on records.print; a list of records is records in bulk, so its PDF needs records.export (D32).
+        ActWith(Without(Analyst, Permissions.RecordsExport));
+        var listPdf = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(ExportOf(OffensesListed, ReportFileFormat.Pdf, Spring)));
+        Assert.Equal(Permissions.RecordsExport, listPdf.Permission);
+        var figuresCsv = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(ExportOf(OffensesByCategory, ReportFileFormat.Csv, Spring)));
+        Assert.Equal(Permissions.RecordsExport, figuresCsv.Permission);
+        Assert.Empty(await OutputsAsync());
+        Assert.NotNull((await Send(ExportOf(OffensesByCategory, ReportFileFormat.Pdf, Spring))).Document);
+
+        ActWith(Without(Analyst, Permissions.RecordsPrint));
+        var figuresPdf = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(ExportOf(OffensesByCategory, ReportFileFormat.Pdf, Spring)));
+        Assert.Equal(Permissions.RecordsPrint, figuresPdf.Permission);
+
+        // Exporting a definition one is composing is building it (D27), as running it is.
+        ActWith(new HashSet<string>(Officer) { Permissions.RecordsExport });
+        var building = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(ExportOf(OffensesByCategory, ReportFileFormat.Csv, Spring)));
+        Assert.Equal(Permissions.ReportsBuild, building.Permission);
+        // A field the exporter may not use is refused, naming it, as the run refuses it (D25).
+        ActWith(Without(Analyst, Permissions.LocationRead));
+        var location = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() =>
+            Send(ExportOf(OffensesByCategory with { Rows = [C.Zip] }, ReportFileFormat.Csv, Spring)));
+        Assert.Equal(Permissions.LocationRead, location.Permission);
+
+        Assert.Single(await OutputsAsync());
+    }
+
+    [Fact]
+    public async Task A_custom_reports_export_takes_its_period_and_comparison_only_and_names_one_report()
+    {
+        await FixtureAsync();
+        ActWith(Analyst);
+
+        async Task<string[]> RefusedAsync(ExportReportResultCommand command) =>
+            (await Assert.ThrowsAsync<ValidationException>(() => Send(command))).Errors.Select(e => e.PropertyName).Distinct().ToArray();
+
+        Assert.Contains("Parameters.Rows", await RefusedAsync(ExportOf(OffensesByCategory, ReportFileFormat.Csv, Spring with { Rows = "fbi-category" })));
+        Assert.Contains("Parameters", await RefusedAsync(new ExportReportResultCommand(new ReportReference(Definition: OffensesByCategory), ReportFileFormat.Csv)));
+        Assert.Contains("Date", await RefusedAsync(new ExportReportResultCommand(new ReportReference(Definition: OffensesByCategory), ReportFileFormat.Csv,
+            Spring, new DailyActivityWindow(new DateOnly(2026, 3, 5)))));
+        Assert.Contains("Report", await RefusedAsync(new ExportReportResultCommand(
+            new ReportReference(StandardReports.Offenses, Definition: OffensesByCategory), ReportFileFormat.Csv, Spring)));
+        Assert.Contains("Report.Definition.Source", await RefusedAsync(ExportOf(OffensesByCategory with { Source = "people" }, ReportFileFormat.Csv, Spring)));
+        Assert.Empty(await OutputsAsync());
+    }
+}
