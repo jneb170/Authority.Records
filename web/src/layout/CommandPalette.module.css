@@ -6,6 +6,7 @@
   align-items: start;
   justify-items: center;
   padding: var(--space-6) var(--space-4);
+  overflow-y: auto;
   background: rgb(0 0 0 / 0.5);
 }
 

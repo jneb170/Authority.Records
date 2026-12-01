@@ -20,7 +20,8 @@ export function CommandPalette({ sections }: { sections: readonly NavSection[] }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || !isPaletteKey(event)) return;
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return;
+      if (!isPaletteKey(event)) return;
       // Another dialog or picker has the focus: leave the key to it (the palette's own dialog may close itself).
       if (leftToControl(event) && !(event.target instanceof Element && event.target.closest('[data-palette]'))) return;
       // The agency's own hotkeys win: Ctrl+K stays theirs if they bound it.
