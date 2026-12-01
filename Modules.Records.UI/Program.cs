@@ -89,6 +89,12 @@ builder.Services.AddHostedService<Shared.Infrastructure.Names.NameDuplicateScanS
 // started (after migrations and the demo seeder), so a large database never delays /health. No-op once filled.
 builder.Services.AddHostedService<RecordTimeBackfillService>();
 
+// Report facts (roadmap 1.21, D34): the first fill of every agency, the hourly refresh and the records a save queued.
+// Registered here, in the one deployed host, so two processes never work the queue at once.
+builder.Services.Configure<Shared.Infrastructure.Reports.ReportFactsWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Reports.ReportFactsWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Reports.ReportFactsWorker>();
+
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));

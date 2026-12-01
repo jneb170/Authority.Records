@@ -9,6 +9,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -77,6 +78,19 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NameProposedUpdate> NameProposedUpdates => Set<NameProposedUpdate>();
     public DbSet<NameDuplicateScanState> NameDuplicateScanStates => Set<NameDuplicateScanState>();
     public DbSet<NameMerge> NameMerges => Set<NameMerge>();
+
+    // Report facts (roadmap 1.21, D33 and D34).
+    public DbSet<IncidentFact> IncidentFacts => Set<IncidentFact>();
+    public DbSet<OffenseFact> OffenseFacts => Set<OffenseFact>();
+    public DbSet<VictimFact> VictimFacts => Set<VictimFact>();
+    public DbSet<ArrestFact> ArrestFacts => Set<ArrestFact>();
+    public DbSet<ArrestChargeFact> ArrestChargeFacts => Set<ArrestChargeFact>();
+    public DbSet<CitationFact> CitationFacts => Set<CitationFact>();
+    public DbSet<ViolationFact> ViolationFacts => Set<ViolationFact>();
+    public DbSet<ClearanceFact> ClearanceFacts => Set<ClearanceFact>();
+    public DbSet<CaseFact> CaseFacts => Set<CaseFact>();
+    public DbSet<ReportFactsQueueEntry> ReportFactsQueue => Set<ReportFactsQueueEntry>();
+    public DbSet<ReportFactsState> ReportFactsStates => Set<ReportFactsState>();
 
     // Records module
     public DbSet<Incident> Incidents => Set<Incident>();
@@ -157,6 +171,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     public void Detach<TEntity>(TEntity entity) where TEntity : class
         => Entry(entity).State = EntityState.Detached;
+
+    /// <inheritdoc />
+    public void CopyValues<TEntity>(TEntity target, TEntity source) where TEntity : class
+        => Entry(target).CurrentValues.SetValues(source);
+
+    /// <inheritdoc />
+    public void DetachAllTracked() => ChangeTracker.Clear();
 
     /// <inheritdoc />
     public async Task<bool> AddedRowIsInDatabaseAsync(object row, CancellationToken cancellationToken)
@@ -1181,6 +1202,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
             || Set<RecordAccessGrant>().Any(g => g.RecordId == e.IncidentId && g.UserId == VisibilityUserId));
     }
 
+    private void ApplyReportFactFilters<TFact>(ModelBuilder modelBuilder)
+        where TFact : class, IReportFact
+    {
+        modelBuilder.Entity<TFact>().HasQueryFilter(QueryFilterNames.Jurisdiction, f => f.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<TFact>().HasQueryFilter(QueryFilterNames.Agency, f => !IsAgencyScoped || f.AgencyId == CurrentAgencyId);
+    }
+
     private void ApplyJurisdictionConfiguration(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<JurisdictionConfiguration>(builder =>
@@ -1225,6 +1253,20 @@ public class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<UserRecordChange>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // The report facts, their queue and their state (roadmap 1.21): not AggregateRoots, so the jurisdiction and agency
+        // filters by hand, named as theirs are, so a projection switches the agency filter off as it does for the records.
+        ApplyReportFactFilters<IncidentFact>(modelBuilder);
+        ApplyReportFactFilters<OffenseFact>(modelBuilder);
+        ApplyReportFactFilters<VictimFact>(modelBuilder);
+        ApplyReportFactFilters<ArrestFact>(modelBuilder);
+        ApplyReportFactFilters<ArrestChargeFact>(modelBuilder);
+        ApplyReportFactFilters<CitationFact>(modelBuilder);
+        ApplyReportFactFilters<ViolationFact>(modelBuilder);
+        ApplyReportFactFilters<ClearanceFact>(modelBuilder);
+        ApplyReportFactFilters<CaseFact>(modelBuilder);
+        ApplyReportFactFilters<ReportFactsQueueEntry>(modelBuilder);
+        ApplyReportFactFilters<ReportFactsState>(modelBuilder);
 
         // Property items are a shared index, but an item that cannot be told apart from others like
         // it (cash, loose drugs) is the entering agency's only (roadmap 1.10, D6). Named Agency so

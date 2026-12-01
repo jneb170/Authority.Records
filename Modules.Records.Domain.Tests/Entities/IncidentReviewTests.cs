@@ -462,6 +462,50 @@ public sealed class IncidentReviewTests
 
     // ---- Helpers ----
 
+    // ---- When the report first left Draft (roadmap 1.21, D3) ----
+
+    [Fact]
+    public void A_draft_has_not_left_draft()
+    {
+        Assert.Null(NewDraft().FirstOpenedAtUtc);
+        Assert.Null(Pending().FirstOpenedAtUtc);
+    }
+
+    [Fact]
+    public void Opening_without_review_records_when_the_report_first_left_draft()
+    {
+        var incident = NewDraft();
+        var before = DateTime.UtcNow;
+
+        incident.Open(Ctx(Officer), Lifecycle());
+
+        Assert.NotNull(incident.FirstOpenedAtUtc);
+        Assert.InRange(incident.FirstOpenedAtUtc!.Value, before, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public void The_approval_that_opens_the_draft_records_it_at_the_approval()
+    {
+        var incident = ApprovedOpen();
+
+        Assert.Equal(incident.ApprovedAtUtc, incident.FirstOpenedAtUtc);
+    }
+
+    [Fact]
+    public void A_reopen_and_a_later_approval_leave_it_where_it_was()
+    {
+        var incident = ApprovedOpen();
+        var first = incident.FirstOpenedAtUtc;
+        incident.Close(Ctx(Sergeant), Lifecycle(), approvalRequiredNow: true);
+
+        incident.Reopen("New evidence.", Ctx(Sergeant), LockTimeout, approvalRequired: true);
+        var review = incident.SubmitForReview(Ctx(Officer), 0, 0, LockTimeout);
+        incident.ApproveReport(review.Id, Ctx(OtherSergeant), Supervisor, Lifecycle(), Authors(Officer), 0, null);
+
+        Assert.Equal(first, incident.FirstOpenedAtUtc);
+        Assert.NotEqual(first, incident.ApprovedAtUtc);
+    }
+
     private static Incident NewDraft()
     {
         var incident = new IncidentFactory().Create(new CreateIncidentRequest

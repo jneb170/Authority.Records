@@ -184,12 +184,25 @@ public static class CourtOrderStoreCatalog
         new("PropertyItemReadModels", CourtOrderStoreClass.Copy, "PropertyItems"),
         new("VehicleReadModels", CourtOrderStoreClass.Copy, "Vehicles"),
 
+        // ---- Report facts (roadmap 1.21, D13 and D33): copies the fact builder writes from the records ----
+        new("IncidentFacts", CourtOrderStoreClass.Copy, Incidents),
+        new("OffenseFacts", CourtOrderStoreClass.Copy, Incidents),
+        new("VictimFacts", CourtOrderStoreClass.Copy, Incidents),
+        new("ClearanceFacts", CourtOrderStoreClass.Copy, Incidents),
+        new("ArrestFacts", CourtOrderStoreClass.Copy, Arrests),
+        new("ArrestChargeFacts", CourtOrderStoreClass.Copy, Arrests),
+        new("CitationFacts", CourtOrderStoreClass.Copy, Citations),
+        new("ViolationFacts", CourtOrderStoreClass.Copy, Citations),
+        new("CaseFacts", CourtOrderStoreClass.Copy, Cases),
+
         // ---- Logs ----
         new("OutboxMessages", CourtOrderStoreClass.Log),
         new("DeadLetterMessages", CourtOrderStoreClass.Log),
         new("AuditTrailEntries", CourtOrderStoreClass.Log),
         new("AuditEntrySubjects", CourtOrderStoreClass.Log),
         new("RecordOutputs", CourtOrderStoreClass.Log),
+        // Record ids waiting to be built; worked off and deleted.
+        new("ReportFactsQueue", CourtOrderStoreClass.Log),
 
         // ---- What was sent ----
         new("CaseFilingPackets", CourtOrderStoreClass.Sent, "CaseFilings"),
@@ -257,6 +270,7 @@ public static class CourtOrderStoreCatalog
         new("UnitAssignments", CourtOrderStoreClass.NoPersonData),
         new("NameNicknames", CourtOrderStoreClass.NoPersonData),
         new("NameDuplicateScanStates", CourtOrderStoreClass.NoPersonData),
+        new("ReportFactsState", CourtOrderStoreClass.NoPersonData),
     ];
 
     private static readonly IReadOnlyDictionary<string, CourtOrderStore> ByTable =
