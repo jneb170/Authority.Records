@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.Reports;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -54,7 +55,7 @@ public sealed class PostgresReportFactsTests : IDisposable
     public async Task The_fill_the_refresh_and_the_visibility_semi_join_run_on_postgres()
     {
         var context = new Editor(Guid.NewGuid());
-        Guid incidentId, draftId, arrestId, locationId;
+        Guid incidentId, draftId, juvenileId, arrestId, locationId;
         await using (var app = Database.CreateAppContext())
         {
             var location = new Location(Database.TenantId, "Congress", "Austin", streetNumber: "1234", zip: "78701");
@@ -72,6 +73,12 @@ public sealed class PostgresReportFactsTests : IDisposable
             app.Entry(incident).Property(i => i.Status).CurrentValue = RecordStatus.Open;
             app.Entry(incident).Property(i => i.CreatedAt).CurrentValue = DateTime.UtcNow.AddDays(-1);
             incidentId = incident.Id;
+
+            var juvenile = NewIncident("26-000103");
+            app.Incidents.Add(juvenile);
+            app.Entry(juvenile).Property(i => i.Status).CurrentValue = RecordStatus.Open;
+            app.Entry(juvenile).Property(i => i.CreatedAt).CurrentValue = DateTime.UtcNow.AddDays(-1);
+            juvenileId = juvenile.Id;
 
             var draft = NewIncident("26-000102");
             app.Incidents.Add(draft);
@@ -92,9 +99,14 @@ public sealed class PostgresReportFactsTests : IDisposable
             app.IncidentArrestLinks.Add(new IncidentArrestLink(Database.TenantId, incidentId, arrestId, context.UserId));
             app.ArrestChargeLinks.Add(new ArrestChargeLink(Database.TenantId, arrestId, charge.Id, context.UserId));
             await app.SaveChangesAsync();
+            // Restricted as the persistence layer records it, in a save of its own: a save of the incident itself
+            // recomputes its restrictions from its people.
+            app.Set<RestrictedRecord>().Add(new RestrictedRecord(juvenileId, Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident, RecordRestrictions.Juvenile, DateTime.UtcNow));
+            await app.SaveChangesAsync();
         }
 
-        var first = await PassAsync(refresh: false);
+        // The first pass after a start refreshes, and finds the agency by its records (this database has no settings rows).
+        var first = await PassAsync(refresh: true);
         Assert.Equal(1, first.FirstFillsStarted);
         Assert.Empty(first.Failures);
         Assert.Equal(1, first.FirstFillsCompleted);
@@ -102,7 +114,7 @@ public sealed class PostgresReportFactsTests : IDisposable
         await using (var app = Database.CreateAppContext())
         {
             Assert.Equal(ReportFactsStatus.Ready, await ReportFactsReadiness.ReadAsync(app, Database.AgencyId, default));
-            var fact = await app.IncidentFacts.IgnoreQueryFilters().SingleAsync();
+            var fact = await app.IncidentFacts.IgnoreQueryFilters().SingleAsync(f => f.IncidentId == incidentId);
             Assert.Equal((incidentId, "78701", "1200 block of Congress"), (fact.IncidentId, fact.AreaZip, fact.HundredBlock));
             Assert.Equal("13B", (await app.OffenseFacts.IgnoreQueryFilters().SingleAsync()).OffenseCode);
             Assert.Equal(arrestId, (await app.ClearanceFacts.IgnoreQueryFilters().SingleAsync()).SourceId);
@@ -113,18 +125,30 @@ public sealed class PostgresReportFactsTests : IDisposable
             var access = RecordAccess.AllOf(Database.AgencyId);
             using (SystemAccess.Begin())
             {
-                Assert.Equal([incidentId], await app.IncidentFacts.WhereVisibleTo(app, access).Select(f => f.IncidentId).ToListAsync());
+                // A reader of everything sees the juvenile-restricted incident too.
+                Assert.Equal(new[] { incidentId, juvenileId }.Order(), (await app.IncidentFacts.WhereVisibleTo(app, access).Select(f => f.IncidentId).ToListAsync()).Order());
                 Assert.Single(await app.ClearanceFacts.WhereVisibleTo(app, access).ToListAsync());
                 Assert.Single(await app.ArrestFacts.WhereArrestVisibleTo(app, access).ToListAsync());
                 Assert.Empty(await app.CaseFacts.WhereVisibleTo(app, access).ToListAsync());
             }
             Assert.Empty(await app.IncidentFacts.WhereVisibleTo(app, RecordAccess.AllOf(Guid.NewGuid())).ToListAsync());
+
+            // An officer, outside system mode: the restriction and grant subqueries run on PostgreSQL, and the facts
+            // admit exactly the incidents the aggregate's rule admits.
+            var officer = RecordAccess.For(Database.AgencyId, Guid.NewGuid(), p => p is Permissions.IncidentRead or Permissions.ArrestRead)
+                .WithRestrictionSources(app.RestrictedRecords, app.RecordAccessGrants);
+            var counted = await app.IncidentFacts.WhereVisibleTo(app, officer).Select(f => f.IncidentId).ToListAsync();
+            var listed = await app.Incidents.WhereVisibleTo(officer).Where(i => i.Status != RecordStatus.Draft).Select(i => i.Id).ToListAsync();
+            Assert.Equal(listed.Order(), counted.Order());
+            Assert.Contains(incidentId, counted);
+            Assert.DoesNotContain(juvenileId, counted);
+            Assert.Single(await app.ClearanceFacts.WhereVisibleTo(app, officer).ToListAsync());
         }
 
         // A record that moved without its projection, and a location queued: the refresh compares, the worker expands.
         await using (var app = Database.CreateAppContext())
         {
-            await app.IncidentFacts.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(f => f.SourceVersion, -1));
+            await app.IncidentFacts.IgnoreQueryFilters().Where(f => f.IncidentId == incidentId).ExecuteUpdateAsync(s => s.SetProperty(f => f.SourceVersion, -1));
             app.ReportFactsQueue.Add(new ReportFactsQueueEntry(Database.TenantId, Guid.Empty, ReportFactRecordTypes.Location, locationId, DateTime.UtcNow.AddSeconds(-1)));
             await app.SaveChangesAsync();
         }
@@ -134,7 +158,7 @@ public sealed class PostgresReportFactsTests : IDisposable
         await using (var app = Database.CreateAppContext())
         {
             Assert.False(await app.ReportFactsQueue.IgnoreQueryFilters().AnyAsync());
-            Assert.NotEqual(-1, (await app.IncidentFacts.IgnoreQueryFilters().SingleAsync()).SourceVersion);
+            Assert.NotEqual(-1, (await app.IncidentFacts.IgnoreQueryFilters().SingleAsync(f => f.IncidentId == incidentId)).SourceVersion);
         }
         Assert.Equal(0, (await PassAsync(refresh: true)).RecordsQueuedByRefresh);
     }

@@ -65,8 +65,8 @@ public sealed class ReportFactsWorker : BackgroundService
             {
                 var now = DateTime.UtcNow;
                 var refresh = now - _lastRefreshUtc >= _options.RefreshInterval;
-                await RunOnceAsync(refresh, stoppingToken);
-                if (refresh)
+                // A refresh that failed for a jurisdiction is tried again at the next poll, not an hour later.
+                if (await RunOnceAsync(refresh, stoppingToken) && refresh)
                     _lastRefreshUtc = now;
                 await Task.Delay(_options.PollInterval, stoppingToken);
             }
@@ -77,25 +77,33 @@ public sealed class ReportFactsWorker : BackgroundService
         }
     }
 
-    /// <summary>One pass over every jurisdiction. A failure in one is logged and the others still run.</summary>
-    public async Task RunOnceAsync(bool refresh, CancellationToken cancellationToken)
+    /// <summary>
+    /// One pass over every jurisdiction. A failure in one is logged and the others still run.
+    /// </summary>
+    /// <param name="refresh">Also compare the facts with the records, and find jurisdictions and agencies by their records.</param>
+    /// <returns>Whether every jurisdiction's pass ran.</returns>
+    public async Task<bool> RunOnceAsync(bool refresh, CancellationToken cancellationToken)
     {
         List<Guid> jurisdictionIds;
         try
         {
+            // The settings and the queue are small; the records are read for jurisdictions only by a refresh.
             using var scope = _services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             jurisdictionIds = (await db.AgencyConfigurations.IgnoreQueryFilters().Select(c => c.JurisdictionId).Distinct().ToListAsync(cancellationToken))
-                .Concat(await db.Incidents.IgnoreQueryFilters().Select(i => i.JurisdictionId).Distinct().ToListAsync(cancellationToken))
                 .Concat(await db.Set<ReportFactsQueueEntry>().IgnoreQueryFilters().Select(q => q.JurisdictionId).Distinct().ToListAsync(cancellationToken))
-                .Distinct()
                 .ToList();
+            if (refresh)
+                jurisdictionIds.AddRange(await db.Incidents.IgnoreQueryFilters().Select(i => i.JurisdictionId).Distinct().ToListAsync(cancellationToken));
+            jurisdictionIds = jurisdictionIds.Distinct().ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "The report facts worker could not list jurisdictions. It will try again at the next interval.");
-            return;
+            return false;
         }
+
+        var allRan = true;
 
         foreach (var jurisdictionId in jurisdictionIds)
         {
@@ -122,8 +130,10 @@ public sealed class ReportFactsWorker : BackgroundService
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogError(ex, "The report facts pass failed for jurisdiction {JurisdictionId}.", jurisdictionId);
+                allRan = false;
             }
         }
+        return allRan;
     }
 
     /// <summary>

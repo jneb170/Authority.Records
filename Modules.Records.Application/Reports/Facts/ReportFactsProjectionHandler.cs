@@ -34,6 +34,26 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<IncidentRestoredDomainEvent>,
     INotificationHandler<IncidentNibrsSegmentChangedDomainEvent>,
     INotificationHandler<IncidentExceptionalClearanceChangedDomainEvent>,
+    INotificationHandler<IncidentChargeLinkedDomainEvent>,
+    INotificationHandler<IncidentChargeUnlinkedDomainEvent>,
+    INotificationHandler<IncidentAmendmentStartedDomainEvent>,
+    INotificationHandler<IncidentAmendedDomainEvent>,
+    INotificationHandler<IncidentReviewSubmittedDomainEvent>,
+    INotificationHandler<IncidentReviewWithdrawnDomainEvent>,
+    INotificationHandler<IncidentReviewApprovedDomainEvent>,
+    INotificationHandler<IncidentReviewReturnedDomainEvent>,
+    INotificationHandler<LockAcquiredDomainEvent<Incident>>,
+    INotificationHandler<LockReleasedDomainEvent<Incident>>,
+    INotificationHandler<LockOverriddenDomainEvent<Incident>>,
+    INotificationHandler<LockAcquiredDomainEvent<Arrest>>,
+    INotificationHandler<LockReleasedDomainEvent<Arrest>>,
+    INotificationHandler<LockOverriddenDomainEvent<Arrest>>,
+    INotificationHandler<LockAcquiredDomainEvent<Citation>>,
+    INotificationHandler<LockReleasedDomainEvent<Citation>>,
+    INotificationHandler<LockOverriddenDomainEvent<Citation>>,
+    INotificationHandler<CitationCorrectedDomainEvent>,
+    INotificationHandler<CitationCourtAppearanceChangedDomainEvent>,
+    INotificationHandler<CaseClosureRequestedDomainEvent>,
     INotificationHandler<RecordContentChangedDomainEvent<Arrest>>,
     INotificationHandler<LifecycleStatusChangedDomainEvent<Arrest>>,
     INotificationHandler<ArrestSoftDeletedDomainEvent>,
@@ -116,6 +136,61 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     public Task Handle(IncidentExceptionalClearanceChangedDomainEvent notification, CancellationToken cancellationToken)
         => IncidentAsync(notification.IncidentId, cancellationToken);
 
+    // Raised by the incident in saves that may not move its content version, yet move its event counter, which the rows
+    // keep as their revision: rebuilt, so the refresh does not find the rows behind the record (D34).
+    public Task Handle(IncidentChargeLinkedDomainEvent notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildIncidentAsync(db, notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentChargeUnlinkedDomainEvent notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildIncidentAsync(db, notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentAmendmentStartedDomainEvent notification, CancellationToken cancellationToken)
+        => IncidentAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentAmendedDomainEvent notification, CancellationToken cancellationToken)
+        => IncidentAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentReviewSubmittedDomainEvent notification, CancellationToken cancellationToken)
+        => IncidentAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentReviewWithdrawnDomainEvent notification, CancellationToken cancellationToken)
+        => IncidentAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentReviewApprovedDomainEvent notification, CancellationToken cancellationToken)
+        => IncidentAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentReviewReturnedDomainEvent notification, CancellationToken cancellationToken)
+        => IncidentAsync(notification.IncidentId, cancellationToken);
+
+    // A lock step changes nothing a row says, but it moves the record's event counter: only the record's own rows are
+    // written again, with the revision.
+    public Task Handle(LockAcquiredDomainEvent<Incident> notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildIncidentAsync(db, notification.AggregateId, cancellationToken);
+
+    public Task Handle(LockReleasedDomainEvent<Incident> notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildIncidentAsync(db, notification.AggregateId, cancellationToken);
+
+    public Task Handle(LockOverriddenDomainEvent<Incident> notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildIncidentAsync(db, notification.AggregateId, cancellationToken);
+
+    public Task Handle(LockAcquiredDomainEvent<Arrest> notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildArrestAsync(db, notification.AggregateId, cancellationToken);
+
+    public Task Handle(LockReleasedDomainEvent<Arrest> notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildArrestAsync(db, notification.AggregateId, cancellationToken);
+
+    public Task Handle(LockOverriddenDomainEvent<Arrest> notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildArrestAsync(db, notification.AggregateId, cancellationToken);
+
+    public Task Handle(LockAcquiredDomainEvent<Citation> notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildCitationAsync(db, notification.AggregateId, cancellationToken);
+
+    public Task Handle(LockReleasedDomainEvent<Citation> notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildCitationAsync(db, notification.AggregateId, cancellationToken);
+
+    public Task Handle(LockOverriddenDomainEvent<Citation> notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildCitationAsync(db, notification.AggregateId, cancellationToken);
+
     // ---- Arrests ----
 
     public Task Handle(RecordContentChangedDomainEvent<Arrest> notification, CancellationToken cancellationToken)
@@ -171,6 +246,12 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     public Task Handle(CitationChargeUnlinkedDomainEvent notification, CancellationToken cancellationToken)
         => CitationAsync(notification.CitationId, cancellationToken);
 
+    public Task Handle(CitationCorrectedDomainEvent notification, CancellationToken cancellationToken)
+        => CitationAsync(notification.CitationId, cancellationToken);
+
+    public Task Handle(CitationCourtAppearanceChangedDomainEvent notification, CancellationToken cancellationToken)
+        => CitationAsync(notification.CitationId, cancellationToken);
+
     public Task Handle(CitationNibrsArresteeUpdatedDomainEvent notification, CancellationToken cancellationToken)
         => CitationAsync(notification.CitationId, cancellationToken);
 
@@ -197,6 +278,7 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     public Task Handle(CaseTaskCancelledDomainEvent notification, CancellationToken cancellationToken) => CaseAsync(notification.CaseId, cancellationToken);
     public Task Handle(CaseSolvabilityAssessedDomainEvent notification, CancellationToken cancellationToken) => CaseAsync(notification.CaseId, cancellationToken);
     public Task Handle(CaseScreenedDomainEvent notification, CancellationToken cancellationToken) => CaseAsync(notification.CaseId, cancellationToken);
+    public Task Handle(CaseClosureRequestedDomainEvent notification, CancellationToken cancellationToken) => CaseAsync(notification.CaseId, cancellationToken);
     public Task Handle(CaseClosureRequestDecidedDomainEvent notification, CancellationToken cancellationToken) => CaseAsync(notification.CaseId, cancellationToken);
     public Task Handle(CaseFilingDraftedDomainEvent notification, CancellationToken cancellationToken) => CaseAsync(notification.CaseId, cancellationToken);
     public Task Handle(CaseFilingChangedDomainEvent notification, CancellationToken cancellationToken) => CaseAsync(notification.CaseId, cancellationToken);
@@ -224,6 +306,12 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     public async Task Handle(NameLinkMovedDomainEvent notification, CancellationToken cancellationToken)
     {
         using var system = SystemAccess.Begin();
+        // A victim or offender relinked is raised by its incident, whose event counter moves: its rows are rebuilt.
+        if (notification.RecordType is NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender)
+        {
+            await IncidentAsync(notification.AggregateId, cancellationToken);
+            return;
+        }
         var record = notification.RecordType switch
         {
             NameLinkRecordTypes.Arrest => await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])

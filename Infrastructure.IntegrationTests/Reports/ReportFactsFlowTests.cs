@@ -6,7 +6,12 @@ using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.LinkArrestToIncident;
+using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
@@ -134,6 +139,155 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         }
     }
 
+    [Fact]
+    public async Task After_every_event_the_projector_handles_the_rows_are_what_a_rebuild_writes()
+    {
+        var agency = await AgencyWithEverythingAsync();
+        await AssertRowsAreTheRebuildsAsync("the fixture");
+
+        // An incident with no case, so its exceptional clearance is changed directly.
+        var plain = await CreateIncidentAsync(open: false);
+        await Send(new SaveIncidentOffenseCommand(plain, null, "13B", Assault));
+        await OpenAsync(plain);
+        await AssertRowsAreTheRebuildsAsync("an incident opened");
+
+        await Send(new SetExceptionalClearanceCommand(plain, "B", new DateOnly(2026, 6, 20), true, "The district attorney declined."));
+        await AssertRowsAreTheRebuildsAsync("an exceptional clearance set");
+        await using (var db = CreateDb())
+        {
+            var fact = await db.IncidentFacts.SingleAsync(f => f.IncidentId == plain);
+            Assert.Equal(("B", new DateOnly(2026, 6, 20)), (fact.ExceptionalClearance, fact.ExceptionalClearanceDate));
+        }
+        await Send(new RemoveExceptionalClearanceCommand(plain, "Entered in error."));
+        await AssertRowsAreTheRebuildsAsync("an exceptional clearance removed");
+
+        // NIBRS edits under the editor's lock: an unfounded offense and the Texas family violence override.
+        await Send(new AcquireIncidentLockCommand(plain));
+        await Send(new SaveIncidentOffenseCommand(plain, null, "23H", Robbery with { AttemptedCompleted = "U", LocationType = "20", Weapons = [] }));
+        await Send(new SetTexasFamilyViolenceCommand(plain, true));
+        await Send(new ReleaseIncidentLockCommand(plain));
+        await AssertRowsAreTheRebuildsAsync("an unfounded offense and the family violence override");
+        await using (var db = CreateDb())
+        {
+            var fact = await db.IncidentFacts.SingleAsync(f => f.IncidentId == plain);
+            Assert.True(fact.HasGroupAOffense);
+            Assert.False(fact.AllOffensesUnfounded);
+            Assert.True(fact.FamilyViolence);
+            Assert.True((await db.OffenseFacts.SingleAsync(f => f.IncidentId == plain && f.OffenseCode == "23H")).Unfounded);
+        }
+
+        // Closed, then reopened while approval is required: counted, and waiting for review again (D2).
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == plain);
+            incident.Close(new UserModificationContext(UserA), new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()), force: true, approvalRequiredNow: false);
+            await db.SaveChangesAsync();
+            incident.Reopen("New evidence.", new UserModificationContext(UserA), TimeSpan.FromMinutes(15), approvalRequired: true);
+            await db.SaveChangesAsync();
+        }
+        await AssertRowsAreTheRebuildsAsync("closed and reopened for review");
+        await using (var db = CreateDb())
+            Assert.True((await db.IncidentFacts.SingleAsync(f => f.IncidentId == plain)).AwaitingReview);
+
+        // The arrest unlinked from the incident and linked again (clearance, D7).
+        await Send(new AcquireArrestLockCommand(agency.ArrestId));
+        await Send(new UnlinkArrestFromIncidentCommand(agency.ArrestId, agency.IncidentId));
+        await AssertRowsAreTheRebuildsAsync("the arrest unlinked");
+        await using (var db = CreateDb())
+            Assert.DoesNotContain(agency.ArrestId, await db.ClearanceFacts.Where(f => f.IncidentId == agency.IncidentId).Select(f => f.SourceId).ToListAsync());
+        await Send(new LinkArrestToIncidentCommand(agency.ArrestId, agency.IncidentId));
+        await Send(new ReleaseArrestLockCommand(agency.ArrestId));
+        await AssertRowsAreTheRebuildsAsync("the arrest linked again");
+
+        // A citation linked while a draft has no rows; issued, it has them and clears the incident (D2, D7).
+        Guid draftCitation;
+        await using (var db = CreateDb())
+        {
+            var citation = new Citation(JurisdictionId, AgencyA, "Citation", ArrestedAt, "CT-26-002");
+            citation.UpdateDetails("Citation", ArrestedAt, Guid.NewGuid(), "CT-26-002", null, new UserModificationContext(UserA));
+            db.Citations.Add(citation);
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, plain, citation.Id, UserA));
+            await db.SaveChangesAsync();
+            draftCitation = citation.Id;
+        }
+        await AssertRowsAreTheRebuildsAsync("a draft citation linked");
+        await using (var db = CreateDb())
+        {
+            Assert.False(await db.CitationFacts.AnyAsync(f => f.CitationId == draftCitation));
+            var citation = await db.Citations.SingleAsync(c => c.Id == draftCitation);
+            var context = new UserModificationContext(UserA);
+            citation.AcquireLock(context, TimeSpan.FromMinutes(15));
+            citation.Issue(context, new CitationIssueFacts(
+                HasDefendantName: true, HasDefendantAddress: true, HasOffense: true, HasOffenseLocation: true,
+                HasOfficerName: true, HasCourtAddress: true,
+                CourtAppearanceDateTime: ArrestedAt.Date.AddDays(30).AddHours(9),
+                HasViolationStatute: true, HasOfficerIdentifier: true, HasOfficerUnit: true,
+                HasDefendantDateOfBirth: true, HasDriversLicense: true, HasVehiclePlate: true,
+                HasDefendantSignature: true), CitationIssuePolicy.Default);
+            citation.ReleaseLock(context);
+            await db.SaveChangesAsync();
+        }
+        await AssertRowsAreTheRebuildsAsync("the citation issued");
+        await using (var db = CreateDb())
+        {
+            Assert.True(await db.CitationFacts.AnyAsync(f => f.CitationId == draftCitation));
+            Assert.True(await db.ClearanceFacts.AnyAsync(f => f.IncidentId == plain && f.SourceId == draftCitation));
+        }
+
+        // The incident voided: its rows, its clearance and its case's row go.
+        await Send(new VoidIncidentCommand(agency.IncidentId, "Duplicate report."));
+        await AssertRowsAreTheRebuildsAsync("the incident voided");
+        await using (var check = CreateDb())
+        {
+            Assert.False(await check.ClearanceFacts.AnyAsync(f => f.IncidentId == agency.IncidentId));
+            Assert.False(await check.CaseFacts.AnyAsync(f => f.CaseId == agency.CaseId));
+        }
+    }
+
+    [Fact]
+    public async Task The_rows_hold_what_the_records_say()
+    {
+        var agency = await AgencyWithEverythingAsync();
+
+        await using var db = CreateDb();
+        var incident = await db.IncidentFacts.SingleAsync(f => f.IncidentId == agency.IncidentId);
+        Assert.True(incident.HasGroupAOffense);
+        Assert.False(incident.AllOffensesUnfounded);
+        Assert.False(incident.BiasMotivation);
+        Assert.True(incident.FirearmUsed);
+        // A spouse (SE) among the victims of a crime against a person: family violence under the Texas addendum (D5).
+        Assert.True(incident.FamilyViolence);
+        Assert.Equal(("Open", false, "100 block of Congress", "AUSTIN"), (incident.Status, incident.AwaitingReview, incident.HundredBlock, incident.AreaCity));
+
+        var offenses = await db.OffenseFacts.Where(f => f.IncidentId == agency.IncidentId).OrderBy(f => f.OffenseCode).ToListAsync();
+        Assert.Equal([("120", NibrsOffenseGroups.Violent, "Property", true), ("13B", NibrsOffenseGroups.Other, "Person", false)],
+            offenses.Select(o => (o.OffenseCode, o.FbiCategory, o.CrimeAgainst, o.FirearmUsed)).ToList());
+
+        var victims = await db.VictimFacts.Where(f => f.IncidentId == agency.IncidentId).ToListAsync();
+        Assert.Equal(3, victims.Count);
+        Assert.All(victims.Where(v => v.AgeBand == ReportAgeBands.From35To44), v => Assert.Equal(ReportRelationshipCategories.IntimatePartner, v.RelationshipCategory));
+        var child = Assert.Single(victims, v => v.AgeBand == ReportAgeBands.From10To17);
+        Assert.Equal(("120", ReportRelationshipCategories.Stranger, false), (child.OffenseCode, child.RelationshipCategory, child.InjuryPresent));
+
+        // No DE 45 recorded, so the most serious charge is the highest Texas level (D8).
+        var arrest = await db.ArrestFacts.SingleAsync(f => f.ArrestId == agency.ArrestId);
+        Assert.Equal((agency.ChargeId, "F2", "120", 1), (arrest.MostSeriousChargeId, arrest.MostSeriousLevel, arrest.MostSeriousNibrsCode, arrest.ChargeCount));
+        Assert.Equal(ReportAgeBands.From35To44, arrest.AgeBand);
+        var charge = await db.ArrestChargeFacts.SingleAsync(f => f.ArrestId == agency.ArrestId);
+        Assert.Equal(("13990001", NibrsOffenseGroups.Violent), (charge.DpsOffenseCode, charge.FbiCategory));
+
+        var clearances = await db.ClearanceFacts.Where(f => f.IncidentId == agency.IncidentId).ToListAsync();
+        Assert.Equal(
+            new[] { (agency.ArrestId, ReportFactRecordTypes.Arrest), (agency.CitationId, ReportFactRecordTypes.Citation) }.OrderBy(c => c.Item1),
+            clearances.Select(c => (c.SourceId, c.SourceType)).OrderBy(c => c.Item1));
+
+        var caseFact = await db.CaseFacts.SingleAsync(f => f.CaseId == agency.CaseId);
+        Assert.NotNull(caseFact.LastActivityDate);
+        Assert.Null(caseFact.AssignedDate);
+        Assert.Null(caseFact.FirstActivityDate);
+        Assert.Equal(1, (await db.CitationFacts.SingleAsync(f => f.CitationId == agency.CitationId)).ViolationCount);
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Dates (D3)
     // ---------------------------------------------------------------------------------------------
@@ -160,6 +314,41 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         var date = DateOnly.Parse(expectedDate);
         Assert.Equal((date, date.Year, date.Month, date.DayNumber, expectedHour, false),
             (fact.OccurredDate, fact.OccurredYear, fact.OccurredMonth, fact.OccurredDay, fact.OccurredHour!.Value, fact.OccurredEstimated));
+    }
+
+    [Theory]
+    // 23:30 MST on 31 January is 00:30 CST on 1 February: an arrest made in Denver is dated by Denver's calendar.
+    [InlineData("2026-01-31T23:30:00", "America/Denver", false, "2026-01-31", 23)]
+    // The night daylight saving starts, in the agency's zone.
+    [InlineData("2026-03-08T03:30:00", "America/Chicago", false, "2026-03-08", 3)]
+    // No time entered: dated, with no hour.
+    [InlineData("2026-03-08T00:00:00", "America/Chicago", true, "2026-03-08", null)]
+    public async Task An_arrest_and_a_citation_are_dated_in_their_own_zone(string wallClock, string zone, bool timeUnknown, string expectedDate, int? expectedHour)
+    {
+        var timeZone = AgencyTimeZone.FromConfigValue(zone);
+        var local = DateTime.Parse(wallClock);
+        var incidentId = await CreateIncidentAsync();
+        Guid arrestId;
+        await using (var db = CreateDb())
+        {
+            var arrest = new Arrest(JurisdictionId, AgencyA, null, AgencyLocalTime.FromLocal(local, timeZone), timeUnknown, "AR-26-777", null);
+            db.Arrests.Add(arrest);
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, incidentId, arrest.Id, UserA));
+            await db.SaveChangesAsync();
+            arrestId = arrest.Id;
+        }
+        await OpenArrestAsync(arrestId);
+        // A citation cannot be issued without a time: one with none entered is issued at noon on the same day.
+        var citationId = await IssuedCitationAsync(await CreateNameAsync("CITED", "ZONE"), "CT-26-777", incidentId, await ChargeAsync(),
+            timeUnknown ? local.AddHours(12) : local, timeZone);
+
+        var date = DateOnly.Parse(expectedDate);
+        await using var check = CreateDb();
+        var arrestFact = await check.ArrestFacts.SingleAsync(f => f.ArrestId == arrestId);
+        Assert.Equal((date, date.DayNumber, expectedHour), (arrestFact.ArrestDate, arrestFact.ArrestDay, arrestFact.ArrestHour));
+        var citationFact = await check.CitationFacts.SingleAsync(f => f.CitationId == citationId);
+        Assert.Equal(date, citationFact.IssueDate);
+        Assert.Equal(date, (await check.ClearanceFacts.SingleAsync(f => f.SourceId == arrestId)).ClearedDate);
     }
 
     [Theory]
@@ -407,6 +596,16 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         ActAs(UserB, AgencyB);
         var otherAgencyIncident = await CreateIncidentAsync();
         ActAs(UserA, AgencyA);
+        // The arrest restricted Sensitive, the citation Internal, and an officer named on the juvenile report's access
+        // list (roadmap 1.3), as the persistence layer writes them.
+        var granted = Guid.NewGuid();
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(agency.ArrestId, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(agency.CitationId, JurisdictionId, AgencyA, RestrictableRecordTypes.Citation, RecordRestrictions.Internal, DateTime.UtcNow));
+            db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, juvenileIncident, granted, RecordAccessReason.AccessList, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
         await RunWorkerAsync();
 
         var readers = new (string Who, Guid User, Guid Agency, IReadOnlySet<string> Permissions)[]
@@ -414,6 +613,8 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             ("officer who took no part", Guid.NewGuid(), AgencyA, Officer),
             ("supervisor with restricted.juvenile", Guid.NewGuid(), AgencyA, Supervisor),
             ("author of the juvenile report", UserA, AgencyA, Officer),
+            ("officer on the juvenile report's access list", granted, AgencyA, Officer),
+            ("officer with restricted.sensitive", Guid.NewGuid(), AgencyA, Officer.Append(Permissions.RestrictedSensitive).ToHashSet()),
             ("reader of incidents only", Guid.NewGuid(), AgencyA, new HashSet<string> { Permissions.IncidentRead }),
             ("officer of the other agency", Guid.NewGuid(), AgencyB, Officer),
         };
@@ -444,9 +645,34 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
             Assert.All(clearances, c => Assert.Contains(c.IncidentId, db.Incidents.WhereVisibleTo(access).Select(i => i.Id)));
 
             var counted = await db.IncidentFacts.WhereVisibleTo(db, access).Select(f => f.IncidentId).ToListAsync();
-            Assert.Equal(reader.Who is "supervisor with restricted.juvenile" or "author of the juvenile report", counted.Contains(juvenileIncident));
+            Assert.Equal(reader.Who is "supervisor with restricted.juvenile" or "author of the juvenile report" or "officer on the juvenile report's access list",
+                counted.Contains(juvenileIncident));
             Assert.Equal(reader.Agency == AgencyB, counted.Contains(otherAgencyIncident));
             Assert.Equal(reader.Agency == AgencyA, counted.Contains(agency.IncidentId));
+            // Sensitive is for its holders and those who took part (the arrest's author, UserA); Internal only for those
+            // who took part.
+            var arrests = await db.ArrestFacts.WhereArrestVisibleTo(db, access).Select(f => f.ArrestId).ToListAsync();
+            Assert.Equal(
+                reader.Agency == AgencyA && access.CanReadArrests && (access.Qualifies.HasFlag(RecordRestrictions.Sensitive) || reader.User == UserA),
+                arrests.Contains(agency.ArrestId));
+            var citations = await db.CitationFacts.WhereCitationVisibleTo(db, access).Select(f => f.CitationId).ToListAsync();
+            Assert.Equal(reader.Agency == AgencyA && access.CanReadCitations && reader.User == UserA, citations.Contains(agency.CitationId));
+        }
+
+        // The read models emptied, as the maintenance rebuild empties them: the counts do not move (D10).
+        ActAs(UserA, AgencyA);
+        ActWith(Supervisor);
+        List<Guid> before;
+        await using (var db = CreateDb())
+            before = await db.IncidentFacts.WhereVisibleTo(db, db.Access).Select(f => f.IncidentId).OrderBy(id => id).ToListAsync();
+        await using (var db = CreateDb())
+        {
+            await db.IncidentReadModels.ExecuteDeleteAsync();
+            await db.ArrestReadModels.ExecuteDeleteAsync();
+            await db.CitationReadModels.ExecuteDeleteAsync();
+            await db.CaseReadModels.ExecuteDeleteAsync();
+            Assert.Equal(before, await db.IncidentFacts.WhereVisibleTo(db, db.Access).Select(f => f.IncidentId).OrderBy(id => id).ToListAsync());
+            Assert.NotEmpty(await db.CaseFacts.WhereVisibleTo(db, db.Access).ToListAsync());
         }
     }
 
@@ -594,12 +820,13 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         await db.SaveChangesAsync();
     }
 
-    private async Task<Guid> IssuedCitationAsync(Guid person, string number, Guid incidentId, Guid chargeId)
+    private async Task<Guid> IssuedCitationAsync(Guid person, string number, Guid incidentId, Guid chargeId, DateTime? issued = null, TimeZoneInfo? zone = null)
     {
         await using var db = CreateDb();
-        var citation = new Citation(JurisdictionId, AgencyA, "Citation", ArrestedAt, number);
+        var issuedAt = issued ?? ArrestedAt;
+        var citation = new Citation(JurisdictionId, AgencyA, "Citation", issuedAt, number, zone);
         var context = new UserModificationContext(UserA);
-        citation.UpdateDetails("Citation", ArrestedAt, Guid.NewGuid(), number, person, context);
+        citation.UpdateDetails("Citation", issuedAt, Guid.NewGuid(), number, person, context, zone);
         citation.AcquireLock(context, TimeSpan.FromMinutes(15));
         citation.Issue(context, new CitationIssueFacts(
             HasDefendantName: true, HasDefendantAddress: true, HasOffense: true, HasOffenseLocation: true,
@@ -640,6 +867,41 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         var location = await db.Locations.SingleAsync(l => l.Id == locationId);
         db.Entry(location).Property(l => l.Zip).CurrentValue = zip;
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// The rows as the projector left them equal the rows a build of every record writes now: no event the step raised
+    /// was missed. The build replaces in place, so a difference shows as two snapshots that differ.
+    /// </summary>
+    private async Task AssertRowsAreTheRebuildsAsync(string step)
+    {
+        var projected = await SnapshotAsync();
+        var (user, agencyId, permissions) = Acting;
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            await using var db = CreateDb();
+            var records = (await db.Incidents.IgnoreQueryFilters().Select(i => i.Id).ToListAsync()).Select(id => (ReportFactRecordTypes.Incident, id))
+                .Concat((await db.Arrests.IgnoreQueryFilters().Select(a => a.Id).ToListAsync()).Select(id => (ReportFactRecordTypes.Arrest, id)))
+                .Concat((await db.Citations.IgnoreQueryFilters().Select(c => c.Id).ToListAsync()).Select(id => (ReportFactRecordTypes.Citation, id)))
+                .Concat((await db.Cases.IgnoreQueryFilters().Select(c => c.Id).ToListAsync()).Select(id => (ReportFactRecordTypes.Case, id)))
+                .ToList();
+            foreach (var (type, id) in records)
+                await ReportFactBuilder.BuildAsync(db, type, id, default);
+        }
+        finally
+        {
+            ActAs(user, agencyId);
+            ActWith(permissions);
+        }
+        try
+        {
+            projected.AssertSameAs(await SnapshotAsync());
+        }
+        catch (Exception ex)
+        {
+            throw new Xunit.Sdk.XunitException($"After {step}, the projector's rows differ from a rebuild: {ex.Message}");
+        }
     }
 
     private async Task BuildAsync(string recordType, Guid recordId)

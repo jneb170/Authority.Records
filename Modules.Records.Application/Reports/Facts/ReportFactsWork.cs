@@ -28,7 +28,8 @@ public sealed record ReportFactsFailure(string RecordType, Guid RecordId, Except
 /// <list type="number">
 /// <item>An agency with no state row (a new database, a new agency, the deploy that brings the facts) gets one, and every
 /// one of its records is queued: the first fill.</item>
-/// <item>When asked (once per maintenance window), the facts are compared with the records in one query per type, and
+/// <item>When asked (the worker's refresh, hourly by default: <c>ReportFacts:RefreshInterval</c>), the facts are compared
+/// with the records in one query per type, and
 /// only what differs is queued: a reportable record with no rows or rows of another revision, rows of a record that is no
 /// longer reportable, and rows whose record is gone.</item>
 /// <item>Requests that reach many records (a location, a charge, a whole agency) are expanded into the records they
@@ -44,12 +45,16 @@ public static class ReportFactsWork
 {
     public const int BatchSize = 500;
 
+    /// <param name="refresh">
+    /// Also compare the facts with the records, and look for agencies by their records as well as by their settings (both
+    /// read whole tables, so only once in a while; every agency set up has settings rows, so a new one is found at once).
+    /// </param>
     public static async Task<ReportFactsPass> RunAsync(
         IApplicationDbContext db, Guid jurisdictionId, DateTime nowUtc, bool refresh, CancellationToken cancellationToken)
     {
         using var system = SystemAccess.Begin();
 
-        var started = await StartFirstFillsAsync(db, jurisdictionId, nowUtc, cancellationToken);
+        var started = await StartFirstFillsAsync(db, jurisdictionId, nowUtc, byRecords: refresh, cancellationToken);
         var queuedByRefresh = refresh ? await QueueRefreshAsync(db, jurisdictionId, nowUtc, cancellationToken) : 0;
         await ExpandAsync(db, jurisdictionId, nowUtc, cancellationToken);
 
@@ -150,15 +155,21 @@ public static class ReportFactsWork
 
     /// <summary>
     /// Every agency of the jurisdiction the records database knows (by its settings, which setting up an agency writes,
-    /// or by its records) that has no state row yet: its state row is written and its whole agency queued, in one save.
+    /// and, when <paramref name="byRecords"/>, by its records) that has no state row yet: its state row is written and its
+    /// whole agency queued, in one save.
     /// </summary>
-    private static async Task<int> StartFirstFillsAsync(IApplicationDbContext db, Guid jurisdictionId, DateTime nowUtc, CancellationToken cancellationToken)
+    private static async Task<int> StartFirstFillsAsync(
+        IApplicationDbContext db, Guid jurisdictionId, DateTime nowUtc, bool byRecords, CancellationToken cancellationToken)
     {
         var known = await States(db).Where(s => s.JurisdictionId == jurisdictionId).Select(s => s.AgencyId).ToListAsync(cancellationToken);
-        var agencies = (await db.AgencyConfigurations.IgnoreQueryFilters([QueryFilterNames.Agency]).Select(c => c.AgencyId).Distinct().ToListAsync(cancellationToken))
-            .Concat(await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]).Select(i => i.AgencyId).Distinct().ToListAsync(cancellationToken))
-            .Concat(await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]).Select(a => a.AgencyId).Distinct().ToListAsync(cancellationToken))
-            .Concat(await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]).Select(c => c.AgencyId).Distinct().ToListAsync(cancellationToken))
+        var agencies = await db.AgencyConfigurations.IgnoreQueryFilters([QueryFilterNames.Agency]).Select(c => c.AgencyId).Distinct().ToListAsync(cancellationToken);
+        if (byRecords)
+        {
+            agencies.AddRange(await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]).Select(i => i.AgencyId).Distinct().ToListAsync(cancellationToken));
+            agencies.AddRange(await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]).Select(a => a.AgencyId).Distinct().ToListAsync(cancellationToken));
+            agencies.AddRange(await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]).Select(c => c.AgencyId).Distinct().ToListAsync(cancellationToken));
+        }
+        agencies = agencies
             .Where(a => a != Guid.Empty)
             .Except(known)
             .Distinct()

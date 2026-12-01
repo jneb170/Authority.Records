@@ -78,10 +78,10 @@ public abstract record IncidentFactColumns : IReportFact
     /// <summary>The location record on the report, or null ("No location", D6).</summary>
     public Guid? LocationId { get; init; }
 
-    /// <summary>The location's ZIP code as it read when the facts were built (D6).</summary>
+    /// <summary>The location's ZIP code as it read when the facts were built, by its five digits (D6, <c>AreaKeys</c>).</summary>
     public string? AreaZip { get; init; }
 
-    /// <summary>The location's city as it read when the facts were built (D6).</summary>
+    /// <summary>The location's city as it read when the facts were built, spaces collapsed and upper-cased (D6).</summary>
     public string? AreaCity { get; init; }
 
     /// <summary>The location masked to its hundred block (D42).</summary>

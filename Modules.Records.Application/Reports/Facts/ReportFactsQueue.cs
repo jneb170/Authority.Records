@@ -13,8 +13,8 @@ public sealed class ReportFactsQueueEntry : IReportFact
     public Guid JurisdictionId { get; private set; }
 
     /// <summary>
-    /// The agency whose records are queued, or <see cref="Guid.Empty"/> for a location, which every agency of the
-    /// jurisdiction shares: its records are queued under their own agencies when the row is expanded.
+    /// The agency whose records are queued, or <see cref="Guid.Empty"/> for a location or a charge, which reach every
+    /// agency of the jurisdiction: their records are queued under their own agencies when the row is expanded.
     /// </summary>
     public Guid AgencyId { get; private set; }
 
@@ -56,7 +56,7 @@ public sealed class ReportFactsState : IReportFact
     /// <summary>When the queue first ran dry after that: from then on the facts may be read.</summary>
     public DateTime? FirstFillCompletedAtUtc { get; private set; }
 
-    /// <summary>When the worker last compared the facts with the records and queued what differed.</summary>
+    /// <summary>When the worker's refresh (hourly by default) last compared the facts with the records and queued what differed.</summary>
     public DateTime? LastRefreshAtUtc { get; private set; }
 
     private ReportFactsState() { } // EF

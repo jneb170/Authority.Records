@@ -475,7 +475,7 @@ internal static class ReportFactBuilder
                 NibrsCode = c.NibrsCode,
                 FbiCategory = c.NibrsCode is { } code ? NibrsOffenseGroups.CategoryOf(code) : null,
                 CrimeAgainst = c.CrimeAgainst,
-                DpsOffenseCode = agency.State.HasTexasOffenseLevels ? c.DpsOffenseCode : null,
+                DpsOffenseCode = agency.State.HasDpsOffenseCodeList ? c.DpsOffenseCode : null,
             }))
             .ToList();
         return new ArrestRows([arrestRow], chargeRows);
@@ -549,7 +549,7 @@ internal static class ReportFactBuilder
                 NibrsCode = c.NibrsCode,
                 FbiCategory = c.NibrsCode is { } code ? NibrsOffenseGroups.CategoryOf(code) : null,
                 CrimeAgainst = c.CrimeAgainst,
-                DpsOffenseCode = agency.State.HasTexasOffenseLevels ? c.DpsOffenseCode : null,
+                DpsOffenseCode = agency.State.HasDpsOffenseCodeList ? c.DpsOffenseCode : null,
             }))
             .ToList();
         return new CitationRows([citationRow], violationRows);
@@ -748,8 +748,8 @@ internal static class ReportFactBuilder
             string? Label(Guid? labelId) => labelId is { } l && labels.TryGetValue(l, out var label) ? label : null;
 
             return new FactPlace(
-                Blank(location.Zip),
-                Blank(location.City),
+                AreaKeys.Zip(location.Zip),
+                AreaKeys.City(location.City),
                 Domain.Common.HundredBlock.Mask(
                     location.StreetNumber, Label(location.PreDirectionId), location.StreetAddress,
                     Label(location.StreetTypeId), Label(location.PostDirectionId)));
@@ -844,6 +844,30 @@ internal static class ReportFactBuilder
         public static CaseRows None => new([]);
 
         public bool SameAs(CaseRows other) => Case.SequenceEqual(other.Case);
+    }
+}
+
+/// <summary>
+/// The area keys a fact row is grouped by (D6), the same for every spelling of one area: a ZIP code by its five digits
+/// ("78701-1234" and "78701 " are "78701"), anything else trimmed and upper-cased; a city with its spaces collapsed and
+/// upper-cased ("Austin" and "AUSTIN " are "AUSTIN").
+/// </summary>
+internal static class AreaKeys
+{
+    public static string? Zip(string? zip)
+    {
+        var text = zip?.Trim();
+        if (string.IsNullOrEmpty(text))
+            return null;
+        if (text.Length >= 5 && text.Take(5).All(char.IsAsciiDigit) && (text.Length == 5 || !char.IsAsciiDigit(text[5])))
+            return text[..5];
+        return text.ToUpperInvariant();
+    }
+
+    public static string? City(string? city)
+    {
+        var words = city?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+        return words.Length == 0 ? null : string.Join(' ', words).ToUpperInvariant();
     }
 }
 
