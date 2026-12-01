@@ -32,7 +32,9 @@ function CaseCard({ incident }: IncidentCaseCardProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const settings = useAgencySettings().data;
-  const found = useQuery(caseByIncidentQuery(incident.recordNumber));
+  const draft = incident.status === 'Draft';
+  // A case opens with the report, so a Draft has none: no request, no 404.
+  const found = useQuery({ ...caseByIncidentQuery(incident.recordNumber), enabled: !draft });
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<unknown>();
 
@@ -61,7 +63,9 @@ function CaseCard({ incident }: IncidentCaseCardProps) {
 
   const noCase = isProblem(found.error, ProblemCodes.notFound);
   let body;
-  if (found.isPending) {
+  if (draft && !found.data) {
+    body = <p className={styles.muted}>No case yet. A case opens for follow-up when the report is opened.</p>;
+  } else if (found.isPending) {
     body = (
       <p className={styles.muted} aria-busy="true">
         Loading the case…

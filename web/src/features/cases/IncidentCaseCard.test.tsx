@@ -143,3 +143,9 @@ it('shows the opening date, not an age, for a closed case', async () => {
   mount();
   expect(await screen.findByText('Aug 1, 2026')).toBeInTheDocument();
 });
+
+it('does not ask for a case on a Draft report', async () => {
+  mount('Draft');
+  expect(await screen.findByText(/No case yet/)).toBeInTheDocument();
+  expect(asked).not.toHaveBeenCalled();
+});
