@@ -522,7 +522,12 @@ export function CaseSteps({ detail, user, ctx }: { detail: CaseDetail; user: Cur
     latest.current = { pendingId, offered };
   });
   useEffect(() => {
-    if (!stale || sendingNow || sending.current) return;
+    if (!stale) {
+      // Nothing is stale: a 409's hold is over, so a later loss of the step closes the form as usual.
+      conflicted.current = undefined;
+      return;
+    }
+    if (sendingNow || sending.current) return;
     const kept = conflicted.current;
     if (kept && kept.pendingId === pendingId && kept.offered === offered) return;
     conflicted.current = undefined;

@@ -313,6 +313,27 @@ describe('a step whose subject changes while its form is open', () => {
     expect(screen.queryByRole('form', { name: 'Approve closure' })).toBeNull();
   });
 
+  it('closes the form when the step is lost again after a 409 while it was lost, and came back', async () => {
+    const held = (status: 'Active' | 'Suspended') => caseDetail({}, { status, primaryInvestigatorUserId: 'inv' });
+    let release!: () => void;
+    hold = new Promise<void>((r) => (release = r));
+    answer = new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'The case changed.' });
+    const { u, show } = mount(held('Active'), supervisor);
+    await u.click(screen.getByRole('button', { name: 'Return to queue' }));
+    await u.type(screen.getByRole('textbox', { name: /Reason/ }), 'Wrong unit.');
+    await u.click(
+      within(screen.getByRole('form', { name: 'Return to queue' })).getByRole('button', { name: /^Return/ }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    show(held('Suspended'));
+    release();
+    expect(await screen.findByText(/The case changed\./)).toBeInTheDocument();
+    show(held('Active'));
+    show(held('Suspended'));
+    expect(await screen.findByText(/that step is no longer offered/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Return to queue' })).toBeNull();
+  });
+
   it('asks before a form with typed text is dropped for another step', async () => {
     const { u } = mount(active('inv'), supervisor);
     await u.click(screen.getByRole('button', { name: 'Return to queue' }));
