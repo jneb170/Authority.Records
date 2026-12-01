@@ -131,7 +131,7 @@ describe('a failed read again', () => {
     );
   }
 
-  it('keeps the order on screen, so a typed correction is not lost, and says so', async () => {
+  it('keeps the order on screen, with the warning', async () => {
     permissions = ['protection-order.read'];
     order = anOrder();
     readFails = new ApiProblem(500, { code: 'server-error', title: 'Server error' });
