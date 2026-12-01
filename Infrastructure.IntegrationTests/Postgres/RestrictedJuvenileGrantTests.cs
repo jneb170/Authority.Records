@@ -43,8 +43,9 @@ public sealed class RestrictedJuvenileGrantTests
         var reset = await AddRoleAsync(database, Guid.NewGuid(), RoleNames.Records, null);
         var deleted = await AddRoleAsync(database, Guid.NewGuid(), RoleNames.Command, "incident.read", isDeleted: true);
 
+        // Up to this step only: a later data step (GrantNewPermissionsToEditedRoles) gives edited Command roles more.
         await using (var db = database.CreateAppContext())
-            await db.Database.MigrateAsync();
+            await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync("AddRecordRestrictions");
 
         Assert.Equal("incident.read incident.write arrest.read name.read restricted.juvenile", Stored(database, supervisor));
         Assert.Equal("citation.read audit.read restricted.juvenile", Stored(database, command));
