@@ -23,6 +23,7 @@ describe('paletteItems', () => {
       '/arrests/by-number/12345',
       '/citations/by-number/12345',
       '/protection-orders/by-number/12345',
+      '/warrants/by-number/12345',
     ]);
     expect(paletteItems(some, ' 007 ').map((i) => i.to)).toEqual(['/incidents/by-number/7']);
   });

@@ -217,7 +217,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
 | 1.14 | Search across all indices | 1 | M | 4 | Planned, master indices phase 7 |
 | 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Not built |
-| 1.16 | Warrants (local file) | 1 | L | 4 | Specified (`Documents/specs/1.16-warrants.md`) |
+| 1.16 | Warrants (local file) | 1 | L | 4 | Specified (`Documents/specs/1.16-warrants.md`); record, history, HTTP API and React screens built; the officer-facing sections (PR 6) to come |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Specified (`Documents/specs/1.18-protection-orders.md`); order, parties, history and HTTP API built; React list, order page, name section, entry and correction, confidential details and history actions built (5b and 5c in draft) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Specified (`Documents/specs/1.19-records-release.md`); building |
@@ -747,7 +747,7 @@ Effort L · Value 5 · Status: not built · Depends on: builds on 1.2; before go
 
 ### 1.16 Warrants
 
-Effort L · Value 4 · Status: specified in `Documents/specs/1.16-warrants.md`; the warrant record (PR 2) and its history, worklists and demo data (PR 3) built in the application layer, and its HTTP API (PR 4, `/api/v1/warrants`); its React screens to come · Depends on: builds on #180; before go-live, 1.3; later stage with 1.9
+Effort L · Value 4 · Status: specified in `Documents/specs/1.16-warrants.md`; the warrant record (PR 2) and its history, worklists and demo data (PR 3) built in the application layer, its HTTP API (PR 4, `/api/v1/warrants`), and its React screens: list, validation worklist, warrant page, entry and correction, and the history's actions (PR 5, #462); where an officer meets the person (PR 6) to come · Depends on: builds on #180; before go-live, 1.3; later stage with 1.9
 
 **Scope.** Local warrant file: type, issuing court and judge, charges, bond, the wanted
 person, service attempts, served or recalled, and the person's warrant status on their name

@@ -195,6 +195,7 @@
 }
 
 .order {
+  margin: 0 0 var(--space-2);
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

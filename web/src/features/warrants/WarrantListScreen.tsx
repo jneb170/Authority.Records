@@ -110,12 +110,18 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
       id: 'status',
       header: 'Status',
       phone: 'badge',
-      cell: (w) => (
-        <span className={styles.badges}>
-          <WarrantStatusBadge status={w.status} />
+      cell: (w) => <WarrantStatusBadge status={w.status} />,
+    },
+    {
+      // Its own column, so on a phone the flags are a labelled line rather than crowding the record number.
+      id: 'attention',
+      header: 'Needs',
+      cell: (w) =>
+        w.attention.length > 0 ? (
           <AttentionBadges codes={w.attention} />
-        </span>
-      ),
+        ) : (
+          <span className={styles.muted}>Nothing</span>
+        ),
     },
   ];
 

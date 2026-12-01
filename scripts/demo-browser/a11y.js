@@ -144,6 +144,12 @@ const DEFAULT_PAGES = [
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]'], as: 'protection order' },
     { route: '/app/protection-orders', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'protection order editing' },
     { route: '/app/protection-orders/new' },
+    { route: '/app/warrants' },
+    { route: '/app/warrants', clicks: ['[role="row"][data-href]'], as: 'warrant' },
+    { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'warrant editing' },
+    { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'button:has-text("Record service")'], as: 'warrant service dialog' },
+    { route: '/app/warrants/new' },
+    { route: '/app/warrants/validation?within=0' },
     { route: '/app/nibrs/queue' },
   ].map((p) => ({ ...p, bothThemes: true })),
 ];

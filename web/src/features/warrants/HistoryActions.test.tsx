@@ -1,0 +1,160 @@
+// Recording what happened to a warrant: which actions each role is offered (mirroring D23, and the server decides), what
+// a dialog sends, and what the screen checks first. The API and the session are replaced; the server's own rules are
+// tested in WarrantApiTests and the application tests.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useNavigate: () => vi.fn(),
+}));
+const user = { userId: 'me', permissions: [] as string[] };
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => user,
+  hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
+}));
+const calls = {
+  confirmation: vi.fn(),
+  attempt: vi.fn(),
+  locate: vi.fn(),
+  service: vi.fn(),
+  status: vi.fn(),
+  check: vi.fn(),
+  validation: vi.fn(),
+  stateFile: vi.fn(),
+  links: vi.fn(),
+  seal: vi.fn(),
+  unseal: vi.fn(),
+  remove: vi.fn(),
+  withdraw: vi.fn(),
+};
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  historyCalls: calls,
+}));
+
+const { HistoryActions, availableActions, hasHistory, forTests } = await import('./HistoryActions');
+const { aWarrant, options } = await import('./testWarrant');
+
+function show(permissions: string[], warrant = aWarrant()) {
+  user.permissions = permissions;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <HistoryActions warrant={warrant} options={options} timeZoneId="America/Chicago" />
+    </QueryClientProvider>,
+  );
+}
+
+const officer = ['warrant.read', 'warrant.serve'];
+const dispatcher = ['warrant.read', 'warrant.recall'];
+const clerk = ['warrant.read', 'warrant.serve', 'warrant.recall', 'warrant.write', 'warrant.validate', 'incident.read'];
+const may = (permissions: string[]) => (p: string) => permissions.includes(p);
+
+beforeEach(() => Object.values(calls).forEach((c) => c.mockReset().mockResolvedValue({ id: 'new', reminder: null })));
+
+describe('what each role may record', () => {
+  it('offers an officer the service steps, a dispatcher a confirmation and a recall, a reader nothing', () => {
+    expect(availableActions(aWarrant(), may(officer))).toEqual(['confirmation', 'attempt', 'locate', 'service']);
+    expect(availableActions(aWarrant(), may(dispatcher))).toEqual(['confirmation', 'status']);
+    expect(availableActions(aWarrant(), may(['warrant.read']))).toEqual([]);
+  });
+
+  it('offers a clerk the check while it is pending, validation for its own entries, and no delete once anything is recorded', () => {
+    const actions = availableActions(aWarrant(), may([...clerk, 'warrant.delete', 'warrant.confidential']));
+    expect(actions).toEqual(expect.arrayContaining(['check', 'validation', 'stateFile', 'links', 'withdraw', 'seal']));
+    expect(actions).not.toContain('delete');
+    expect(hasHistory(aWarrant())).toBe(true);
+    const another = aWarrant({ stateFileOwner: 'OtherAgency', attention: [] });
+    expect(availableActions(another, may(clerk))).not.toContain('validation');
+    expect(availableActions(another, may(clerk))).not.toContain('check');
+  });
+
+  it('offers only a late recall on a served warrant, and nothing to serve', () => {
+    const served = aWarrant({ status: 'Served', attention: [] });
+    expect(availableActions(served, may([...officer, ...dispatcher]))).toEqual(['status']);
+  });
+
+  it('offers a delete only before anything is recorded (D25)', () => {
+    const fresh = aWarrant();
+    fresh.history = { ...fresh.history, confirmations: [], attempts: [] };
+    expect(availableActions(fresh, may(['warrant.read', 'warrant.delete']))).toEqual(['delete']);
+  });
+});
+
+describe('the dialogs', () => {
+  it('records a confirmation as an instant with its offset, in the agency’s zone', async () => {
+    const view = show(officer);
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('button', { name: 'Record a confirmation' }));
+    await screen.findByRole('dialog', { name: 'Record a confirmation' });
+    expect((await axe(view.baseElement)).violations).toEqual([]);
+    await u.click(screen.getAllByRole('button', { name: 'Record a confirmation' }).at(-1) as HTMLElement);
+    await waitFor(() => expect(calls.confirmation).toHaveBeenCalledTimes(1));
+    const [id, body] = calls.confirmation.mock.calls[0] as [string, Record<string, unknown>];
+    expect(id).toBe('w1');
+    expect(body).toMatchObject({ with: 'Court', outcome: 'Confirmed', withWhom: null });
+    expect(body.confirmedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00[-+]\d{2}:\d{2}$/);
+    expect(await screen.findByText('Confirmation recorded.')).toBeInTheDocument();
+  });
+
+  it('asks for how it was served and the arrest before sending anything', async () => {
+    show(officer);
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('button', { name: 'Record service' }));
+    await screen.findByRole('dialog', { name: 'Record service' });
+    await u.click(screen.getByRole('checkbox', { name: /I served it/ }));
+    await u.click(screen.getAllByRole('button', { name: 'Record service' }).at(-1) as HTMLElement);
+    expect(await screen.findByText('Choose how it was served.')).toBeInTheDocument();
+    expect(screen.getByText('Say who, or tick that it was you.')).toBeInTheDocument();
+    expect(calls.service).not.toHaveBeenCalled();
+  });
+
+  it('offers a dispatcher only a recall or a quash, and says the state file reminder the server answers', async () => {
+    calls.status.mockResolvedValue({
+      entryId: 'e1',
+      stateFileClearPending: true,
+      reminder: 'Recorded as entered in the state file and NCIC: cancel it there now, and record the cancel here.',
+    });
+    show(dispatcher);
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('button', { name: 'Record a recall or other closing' }));
+    await screen.findByRole('dialog', { name: 'Record a recall or other closing' });
+    await u.click(screen.getByRole('button', { name: /^Choose what happened/ }));
+    const offered = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    expect(offered).toEqual(['Choose what happened', 'Recalled by the court', 'Quashed']);
+    await u.click(screen.getByRole('option', { name: 'Recalled by the court' }));
+    await u.click(screen.getAllByRole('button', { name: 'Record a recall or other closing' }).at(-1) as HTMLElement);
+    await waitFor(() => expect(calls.status).toHaveBeenCalledTimes(1));
+    expect(calls.status.mock.calls[0]?.[1]).toMatchObject({
+      kind: 'Recalled',
+      learnedFrom: 'Court',
+      cancelReason: null,
+    });
+    expect(await screen.findByText(/Closing recorded\. Recorded as entered in the state file/)).toBeInTheDocument();
+  });
+
+  it('withdraws an entry by its own route with the reason given', async () => {
+    show(clerk);
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('button', { name: 'Withdraw an entry' }));
+    await screen.findByRole('dialog', { name: 'Withdraw an entry' });
+    await u.click(screen.getByRole('button', { name: /^Choose the entry/ }));
+    await u.click(await screen.findByRole('option', { name: /^Service attempt: No answer/ }));
+    await u.type(screen.getByRole('textbox', { name: /^Why it is withdrawn/ }), 'Wrong warrant');
+    await u.click(screen.getAllByRole('button', { name: 'Withdraw an entry' }).at(-1) as HTMLElement);
+    await waitFor(() => expect(calls.withdraw).toHaveBeenCalledWith('w1', 'attempts', 'a1', 'Wrong warrant'));
+  });
+});
+
+describe('instants typed in the agency’s zone', () => {
+  it('sends the offset of the zone at that date, and refuses an hour the clocks skipped', () => {
+    expect(forTests.instantOf('2026-07-01T09:30', 'America/Chicago', 'x')).toBe('2026-07-01T09:30:00-05:00');
+    expect(forTests.instantOf('2026-12-01T09:30', 'America/Chicago', 'x')).toBe('2026-12-01T09:30:00-06:00');
+    expect(() => forTests.instantOf('2026-03-08T02:30', 'America/Chicago', 'x')).toThrow(/clocks went forward/);
+  });
+});
