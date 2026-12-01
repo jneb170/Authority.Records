@@ -80,8 +80,10 @@ public sealed class GetAnalyticsMapHandler(
             var run = await ReportRunContext.CreateAsync(db, tenant, user, modules, users,
                 new ReportParameters { Relative = ReportRelativePeriod.Last7Days }, now, cancellationToken);
             var today = run.Period.Today;
+            // The last 24 hours by each record's instant: its own-zone date (D3) may be a day either side of the agency's
+            // calendar, so the dates read take a day of margin and the instant decides.
             var range = request.Window == AnalyticsMapWindow.Last24Hours
-                ? new ReportDateRange(today.AddDays(-1), today)
+                ? new ReportDateRange(today.AddDays(-2), today.AddDays(1))
                 : new ReportDateRange(today.AddDays(1 - days), today);
             var since = now.AddHours(-24);
             var hours = request.Window == AnalyticsMapWindow.Last24Hours;

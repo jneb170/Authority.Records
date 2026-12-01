@@ -118,10 +118,10 @@ internal static class StandardReportEvaluators
             captions.Add(FamilyViolenceRule(run.Settings.State));
         var estimated = basis == ReportDateBasis.Occurred
             ? offenses.Where(o => o.OccurredEstimated && incidentsCounted.Contains(o.IncidentId)).Select(o => o.IncidentId)
-                .Concat(victims.Where(v => v.OccurredEstimated && incidentsCounted.Contains(v.IncidentId)).Select(v => v.IncidentId)).Distinct().Count()
-            : 0;
+                .Concat(victims.Where(v => v.OccurredEstimated && incidentsCounted.Contains(v.IncidentId)).Select(v => v.IncidentId)).ToHashSet()
+            : [];
         var waiting = offenses.Where(o => o.AwaitingReview && incidentsCounted.Contains(o.IncidentId)).Select(o => o.IncidentId)
-            .Concat(victims.Where(v => v.AwaitingReview && incidentsCounted.Contains(v.IncidentId)).Select(v => v.IncidentId)).Distinct().Count();
+            .Concat(victims.Where(v => v.AwaitingReview && incidentsCounted.Contains(v.IncidentId)).Select(v => v.IncidentId)).ToHashSet();
 
         return new ReportEvaluation
         {
@@ -340,10 +340,15 @@ internal static class StandardReportEvaluators
 
     private static async Task<ReportEvaluation> CasesAsync(ReportChoices choices, ReportRunContext run, CancellationToken cancellationToken)
     {
-        var cases = await FactRows.CasesAsync(run, cancellationToken);
+        var ranges = run.Period.Ranges;
+        var cases = await FactRows.CasesAsync(run, choices.Columns switch
+        {
+            ReportDimensions.Disposition => FactRows.CasesClosedIn(ranges),
+            ReportDimensions.Summary => FactRows.CasesForSummary(ranges),
+            _ => FactRows.CasesNotClosed(),
+        }, cancellationToken);
         var today = run.Period.Today.DayNumber;
         var stalledAfter = run.Settings.CaseStalledAfterDays;
-        var ranges = run.Period.Ranges;
         bool InRanges(DateOnly? date) => date is { } d && ranges.Any(r => r.Contains(d));
 
         string Row(CaseFact c) => choices.Rows == ReportDimensions.Investigator
@@ -378,9 +383,10 @@ internal static class StandardReportEvaluators
                     {
                         Add(M.CasesOpen, null, null);
                         Add(M.CasesAge, null, null, age, $"{age} days");
-                        // As the Cases list's Stalled queue (CaseListMapper.QuietSince): a case being worked (not unassigned),
-                        // quiet since the later of its last activity and its assignment, for the setting's days or more. A case
-                        // handed over yesterday is not stalled because the previous investigator went quiet.
+                        // By the Cases list's rule (CaseListMapper.QuietSince): a case being worked (not unassigned), quiet since
+                        // the later of its last activity and its assignment, for the setting's days or more. A case handed over
+                        // yesterday is not stalled because the previous investigator went quiet. The facts keep dates, so the
+                        // days are whole days of the agency's calendar, where the list counts from the moment.
                         if (CaseStatuses.IsWorking(status))
                         {
                             var start = (c.AssignedDate ?? c.OpenedDate).DayNumber;
@@ -552,6 +558,12 @@ internal static class StandardReportEvaluators
                 Add(M.ClearancesCohort, o.Date, "occurred " + Day(o.Date) + ", cleared " + Day(on));
         }
 
+        // D2, D3: of the incidents whose offenses occurring in the period are counted, those dated by their entered date
+        // and those waiting for review again.
+        var occurredNow = rowsRead.Where(o => run.Period.Current.Contains(o.Date)).ToList();
+        var estimatedIncidents = occurredNow.Where(o => o.OccurredEstimated).Select(o => o.IncidentId).ToHashSet();
+        var waitingIncidents = occurredNow.Where(o => o.AwaitingReview).Select(o => o.IncidentId).ToHashSet();
+
         IReadOnlyList<string> measures = throughArrests
             ? [M.Offenses, M.ClearancesByArrest, M.ClearancesExceptional, M.Clearances, M.ClearancesRate, M.ClearancesCohort, M.ClearancesCohortRate,
                 .. juvenileShown ? new[] { M.ClearancesJuvenile } : []]
@@ -588,6 +600,8 @@ internal static class StandardReportEvaluators
             Explained = measures,
             NotIncluded = notIncluded,
             Captions = captions,
+            DateEstimated = estimatedIncidents,
+            WaitingForReview = waitingIncidents,
         };
     }
 

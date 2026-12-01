@@ -186,12 +186,43 @@ internal static class FactRows
             f.AreaCity, f.IssueDate)), cancellationToken);
     }
 
-    /// <summary>The cases the reader may open, as the case list's rule reads them (D10).</summary>
-    public static async Task<IReadOnlyList<CaseFact>> CasesAsync(ReportRunContext run, CancellationToken cancellationToken)
+    /// <summary>
+    /// The cases the reader may open, as the case list's rule reads them (D10), of those <paramref name="counted"/> admits:
+    /// only what the layout counts (the open and suspended cases now, and those opened, assigned or closed in the period's
+    /// ranges), so an agency's closed cases of years past never count toward the row limit.
+    /// </summary>
+    public static async Task<IReadOnlyList<CaseFact>> CasesAsync(
+        ReportRunContext run, Expression<Func<CaseFact, bool>> counted, CancellationToken cancellationToken)
     {
-        var query = run.Db.CaseFacts.AsNoTracking().WhereVisibleTo(run.Db, run.Access);
+        var query = run.Db.CaseFacts.AsNoTracking().WhereVisibleTo(run.Db, run.Access).Where(counted);
         query = WhereUnits(query, run, f => f.OwningUnitId);
         return await ReadAsync(query, cancellationToken);
+    }
+
+    /// <summary>Cases not closed now: open, or suspended (D9).</summary>
+    public static Expression<Func<CaseFact, bool>> CasesNotClosed() =>
+        f => f.Status != ClosedCase;
+
+    /// <summary>Cases closed in any of <paramref name="ranges"/>.</summary>
+    public static Expression<Func<CaseFact, bool>> CasesClosedIn(IReadOnlyList<ReportDateRange> ranges) =>
+        InNullableRanges<CaseFact>(f => f.ClosedDay, ranges);
+
+    /// <summary>What a case summary counts: the cases not closed, and those opened, assigned or closed in the ranges.</summary>
+    public static Expression<Func<CaseFact, bool>> CasesForSummary(IReadOnlyList<ReportDateRange> ranges)
+    {
+        var parameter = Expression.Parameter(typeof(CaseFact), "f");
+        Expression Body(LambdaExpression lambda) => new Rebinder(lambda.Parameters[0], parameter).Visit(lambda.Body);
+        var body = Expression.OrElse(
+            Expression.OrElse(Body(CasesNotClosed()), Body(InRanges<CaseFact>(f => f.OpenedDay, ranges))),
+            Expression.OrElse(Body(InNullableRanges<CaseFact>(f => f.AssignedDay, ranges)), Body(CasesClosedIn(ranges))));
+        return Expression.Lambda<Func<CaseFact, bool>>(body, parameter);
+    }
+
+    private static readonly string ClosedCase = nameof(CaseStatus.Closed);
+
+    private sealed class Rebinder(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : base.VisitParameter(node);
     }
 
     /// <summary>

@@ -20,10 +20,10 @@ internal sealed record ReportEvaluation
     public bool RowsOverlap { get; init; }
 
     /// <summary>Of the incidents counted, those dated by their entered date because their occurrence is unknown (D3).</summary>
-    public int DateEstimated { get; init; }
+    public IReadOnlySet<Guid> DateEstimated { get; init; } = new HashSet<Guid>();
 
     /// <summary>Of the incidents counted, those reopened or amended and waiting for review again (D2).</summary>
-    public int WaitingForReview { get; init; }
+    public IReadOnlySet<Guid> WaitingForReview { get; init; } = new HashSet<Guid>();
 }
 
 /// <summary>Headings and labels the reports share.</summary>

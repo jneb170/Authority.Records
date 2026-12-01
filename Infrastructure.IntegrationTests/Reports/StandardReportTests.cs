@@ -61,6 +61,9 @@ public sealed class StandardReportTests : MasterIndexHarness
         Assert.Equal(StandardReports.Offenses, officer.Metadata.DefinitionKey);
         // The period's records, each once: I1, I2 and I3 (last year's larceny is a comparison, not counted here).
         Assert.Equal(3, officer.Metadata.RecordsCounted);
+        // The aggravated assault's incident has no known occurrence; the burglary's is waiting for review again (D2, D3).
+        Assert.Equal(1, officer.Metadata.DateEstimated);
+        Assert.Equal(1, officer.Metadata.WaitingForReview);
         Assert.False(officer.Metadata.Provisional);
 
         // The total row, by the key the result gives it, and a month's cell, whose days the drill-down names.
@@ -85,6 +88,22 @@ public sealed class StandardReportTests : MasterIndexHarness
         Assert.Equal(5m, holder.Total!.Cells[^1].Value);
         var other = await DrillAsync(StandardReports.Offenses, Spring, M.Offenses, NibrsOffenseGroups.Other, ReportTable.TotalColumn);
         Assert.Equal(new[] { f.I5, f.I1 }, other.Items.Select(i => i.RecordId));
+    }
+
+    [Fact]
+    public async Task The_entered_date_places_offenses_by_when_they_were_entered()
+    {
+        await FixtureAsync();
+        ActWith(Officer);
+        var april = new ReportParameters { From = new DateOnly(2026, 4, 1), To = April30, Columns = ReportDimensions.None };
+
+        // Occurred in April: the aggravated assault. Entered in April: it and the burglary of 31 March, entered on 2 April.
+        Assert.Equal(1m, (await RunAsync(StandardReports.Offenses, april)).Total!.Cells.Single().Value);
+        var entered = await RunAsync(StandardReports.Offenses, april with { DateBasis = ReportDateBasis.Entered });
+        Assert.Equal(2m, entered.Total!.Cells.Single().Value);
+        Assert.Equal(ReportDateBasis.Entered, entered.Metadata.DateBasis);
+        // Dated by the entered date, nothing is estimated.
+        Assert.Equal(0, entered.Metadata.DateEstimated);
     }
 
     [Fact]
@@ -134,11 +153,13 @@ public sealed class StandardReportTests : MasterIndexHarness
     {
         await FixtureAsync();
         ActWith(Officer);
-        var result = await RunAsync(StandardReports.Offenses, Spring with { Rows = ReportDimensions.FamilyViolence, Columns = ReportDimensions.None });
+        var throughJune = Spring with { To = new DateOnly(2026, 6, 30), Rows = ReportDimensions.FamilyViolence, Columns = ReportDimensions.None };
+        var result = await RunAsync(StandardReports.Offenses, throughJune);
 
-        // The first incident is family violence: its robbery and its assault count. The burglary and the aggravated
-        // assault of other incidents do not (Review, PR 3, item 19).
-        Assert.Equal([2m, 2m], result.Rows.Select(r => r.Cells.Single().Value));
+        // The first incident is family violence: its robbery and its assault count. So is June's assault, on a family
+        // violence incident whose vandalism is not a crime against a person: that counts as not family violence (Review,
+        // PR 3, item 19). The burglary and the aggravated assault of other incidents do not.
+        Assert.Equal([3m, 3m], result.Rows.Select(r => r.Cells.Single().Value));
         Assert.Contains(result.Metadata.Captions, c => c.Contains("Texas NIBRS addendum", StringComparison.Ordinal));
     }
 
@@ -340,6 +361,8 @@ public sealed class StandardReportTests : MasterIndexHarness
 
         // In the spring alone: the arrest in May clears nothing yet; the cohort counts it, by the date of the report.
         var spring = await RunAsync(StandardReports.Clearance, Spring);
+        Assert.Equal(1, spring.Metadata.DateEstimated);
+        Assert.Equal(1, spring.Metadata.WaitingForReview);
         Assert.Equal(0m, spring.Total!.Cells.Single(c => c.Measure == M.ClearancesByArrest).Value);
         Assert.Equal(3m, spring.Total!.Cells.Single(c => c.Measure == M.ClearancesCohort).Value);
         _ = f;
@@ -565,6 +588,7 @@ public sealed class StandardReportTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         var iToday = await CreateIncidentAsync();
         var i6 = await CreateIncidentAsync();
+        var i7 = await CreateIncidentAsync();
         await CreateIncidentAsync(open: false); // a draft, for the daily activity's counts
         ActAs(UserB, AgencyB);
         var iB = await CreateIncidentAsync();
@@ -618,12 +642,15 @@ public sealed class StandardReportTests : MasterIndexHarness
             db.OffenseFacts.AddRange(
                 Offense(i1, N(i1), "120", mar15, central, "78701", familyViolence: true),
                 Offense(i1, N(i1), "13B", mar15, central, "78701", familyViolence: true),
-                Offense(i2, N(i2), "220", new DateOnly(2026, 3, 31), east, "78702", attempted: true, exceptional: new DateOnly(2026, 4, 15)),
-                Offense(i3, N(i3), "13A", new DateOnly(2026, 4, 1), null, null),
-                Offense(i3, N(i3), "11A", new DateOnly(2026, 4, 1), null, null, unfounded: true),
+                Offense(i2, N(i2), "220", new DateOnly(2026, 3, 31), east, "78702", attempted: true, exceptional: new DateOnly(2026, 4, 15), awaiting: true),
+                Offense(i3, N(i3), "13A", new DateOnly(2026, 4, 1), null, null, estimated: true),
+                Offense(i3, N(i3), "11A", new DateOnly(2026, 4, 1), null, null, unfounded: true, estimated: true),
                 Offense(i4, N(i4), "23H", new DateOnly(2025, 3, 20), central, "78701"),
                 Offense(i5, N(i5), "13B", new DateOnly(2026, 3, 10), central, "78701"),
-                Offense(iB, N(iB), "120", mar15, central, "78701", agency: AgencyB));
+                Offense(iB, N(iB), "120", mar15, central, "78701", agency: AgencyB),
+                // June: a family violence incident with an assault and a vandalism.
+                Offense(i7, N(i7), "13B", new DateOnly(2026, 6, 1), null, null, familyViolence: true),
+                Offense(i7, N(i7), "290", new DateOnly(2026, 6, 1), null, null, familyViolence: true));
             var v1 = Guid.NewGuid();
             db.VictimFacts.AddRange(
                 Victim(v1, i1, N(i1), "120", mar15),
@@ -661,22 +688,25 @@ public sealed class StandardReportTests : MasterIndexHarness
             db.CaseFacts.AddRange(
                 Case(k1, i1, N(i1), CaseStatus.Active, opened: today.AddDays(-20)) with
                 {
-                    AssignedUnitId = unit, InvestigatorUserId = investigator, AssignedDate = today.AddDays(-10),
+                    AssignedUnitId = unit, InvestigatorUserId = investigator, AssignedDate = today.AddDays(-10), AssignedDay = today.AddDays(-10).DayNumber,
                     LastActivityDate = today.AddDays(-2), FirstActivityDate = today.AddDays(-8),
                 },
                 Case(k2, i2, N(i2), CaseStatus.Unassigned, opened: today.AddDays(-40)),
                 Case(k3, i3, N(i3), CaseStatus.Suspended, opened: today.AddDays(-60)) with { StatusChangedDate = today.AddDays(-5) },
                 Case(k4, i4, N(i4), CaseStatus.Closed, opened: today.AddDays(-100)) with
                 {
-                    ClosedDate = today.AddDays(-1), Disposition = CaseDispositions.ClearedByArrest,
+                    ClosedDate = today.AddDays(-1), ClosedDay = today.AddDays(-1).DayNumber, Disposition = CaseDispositions.ClearedByArrest,
                 },
                 // Handed over yesterday after 100 quiet days: not stalled, as on the Cases list; nothing logged since.
                 Case(k5, iToday, N(iToday), CaseStatus.Active, opened: today.AddDays(-120)) with
                 {
-                    AssignedDate = today.AddDays(-1), LastActivityDate = today.AddDays(-100),
+                    AssignedDate = today.AddDays(-1), AssignedDay = today.AddDays(-1).DayNumber, LastActivityDate = today.AddDays(-100),
                 },
                 // Assigned 45 days ago and quiet since: stalled.
-                Case(k6, i6, N(i6), CaseStatus.Active, opened: today.AddDays(-50)) with { AssignedDate = today.AddDays(-45) });
+                Case(k6, i6, N(i6), CaseStatus.Active, opened: today.AddDays(-50)) with
+                {
+                    AssignedDate = today.AddDays(-45), AssignedDay = today.AddDays(-45).DayNumber,
+                });
 
             var state = new ReportFactsState(JurisdictionId, AgencyA, DateTime.UtcNow, ReportFactBuilder.Version);
             if (complete)
@@ -709,14 +739,16 @@ public sealed class StandardReportTests : MasterIndexHarness
 
     private OffenseFact Offense(
         Guid incident, long number, string code, DateOnly occurred, Guid? location, string? zip, bool attempted = false, bool unfounded = false,
-        bool familyViolence = false, DateOnly? exceptional = null, Guid? agency = null) => new()
+        bool familyViolence = false, DateOnly? exceptional = null, Guid? agency = null, bool estimated = false, bool awaiting = false) => new()
     {
         IncidentId = incident, JurisdictionId = JurisdictionId, AgencyId = agency ?? AgencyA, RecordNumber = number, Status = nameof(RecordStatus.Open),
         OccurredDate = occurred, OccurredYear = occurred.Year, OccurredMonth = occurred.Month, OccurredDay = occurred.DayNumber, OccurredHour = 12,
-        EnteredDate = occurred, EnteredYear = occurred.Year, EnteredMonth = occurred.Month, EnteredDay = occurred.DayNumber,
+        // Entered two days after it occurred, so a run by the entered date places rows differently.
+        EnteredDate = occurred.AddDays(2), EnteredYear = occurred.AddDays(2).Year, EnteredMonth = occurred.AddDays(2).Month,
+        EnteredDay = occurred.AddDays(2).DayNumber,
         ApprovedDate = occurred, ApprovedYear = occurred.Year, ApprovedMonth = occurred.Month, ApprovedDay = occurred.DayNumber,
         LocationId = location, AreaZip = zip, AreaCity = location is null ? null : "AUSTIN",
-        FamilyViolence = familyViolence,
+        FamilyViolence = familyViolence, OccurredEstimated = estimated, AwaitingReview = awaiting,
         ExceptionalClearance = exceptional is null ? null : "A",
         ExceptionalClearanceDate = exceptional, ExceptionalClearanceYear = exceptional?.Year, ExceptionalClearanceMonth = exceptional?.Month,
         ExceptionalClearanceDay = exceptional?.DayNumber,

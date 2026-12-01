@@ -29,8 +29,8 @@ public enum MeasureKind
 /// One measure (roadmap 1.21, <c>Documents/specs/1.21-reports.md</c>, D1): the single definition every standard report,
 /// the analytics page, drill-down and (from PR 5) every print and file use. Its six counting choices (the
 /// <c>police-analytics</c> skill) are stated here, and <see cref="HowCounted"/> is what the screen shows and every output
-/// prints under "How this is counted". Which rows it counts is decided in one place, the measure's tally
-/// (<c>MeasureTallies</c>), which both the figure and its drill-down call.
+/// prints under "How this is counted". Which rows it counts is decided once per run, by the report's evaluation
+/// (<c>StandardReportEvaluators</c>), whose items both the figure and its drill-down read (<c>ReportTable</c>).
 /// </summary>
 public sealed record MeasureDefinition
 {
@@ -304,7 +304,7 @@ public static class ReportMeasures
         new()
         {
             Key = CasesStalled, Title = "Open cases with no recent activity", Unit = "Case", Source = ReportSources.Cases,
-            Classification = "Cases being worked (assigned, and neither suspended nor closed) with no activity logged for the agency's CaseStalledAfterDays or more, counted from the later of the last activity and the assignment, as the Cases list's Stalled queue counts them.",
+            Classification = "Cases being worked (assigned, and neither suspended nor closed) with no activity logged for the agency's CaseStalledAfterDays or more, counted from the later of the last activity and the assignment, as the Cases list decides it, in whole days of the agency's calendar.",
             StatusRule = CaseStatus, Comparison = "None: a figure at the time of the report.",
         },
         new()

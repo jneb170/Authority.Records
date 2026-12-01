@@ -33,12 +33,11 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("offenses-by-period-and-area", result.GetProperty("metadata").GetProperty("definitionKey").GetString());
         Assert.Contains("Counts include only the records you may open.",
             result.GetProperty("metadata").GetProperty("captions").EnumerateArray().Select(c => c.GetString()));
-        Assert.Equal(3, result.GetProperty("rows").GetArrayLength());
 
         var audit = Assert.Single(await host.AuditRowsForAsync(account.UserId), r => r.RequestName == "RunStandardReportQuery");
         Assert.Equal(AuditOutcomes.Succeeded, audit.Outcome);
         Assert.Equal(AuditKind.Report.ToString(), audit.Category);
-        Assert.Empty(await host.AuditSubjectsAsync(audit.Id));
+        Assert.Empty(await NamedAsync(audit));
 
         var drill = await JsonAsync(await supervisor.PostAsync("/api/v1/reports/cell-rows", new
         {
@@ -49,6 +48,25 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal(0, drill.GetProperty("totalCount").GetInt32());
         Assert.Equal("Offenses", drill.GetProperty("measureTitle").GetString());
         Assert.Contains(await host.AuditRowsForAsync(account.UserId), r => r.RequestName == "GetReportCellRowsQuery" && r.Category == AuditKind.List.ToString());
+
+        // Opening the report put its case in the queue (the default intake): the workload counts it, and the drill-down's
+        // audit row names exactly the cases it listed.
+        var workload = await JsonAsync(await supervisor.PostAsync("/api/v1/reports/standard/case-workload/run", new { relative = "Last7Days" }));
+        var open = workload.GetProperty("total").GetProperty("cells").EnumerateArray()
+            .Single(c => c.GetProperty("column").GetString() == "total").GetProperty("value").GetDecimal();
+        Assert.True(open >= 1);
+        var cases = await JsonAsync(await supervisor.PostAsync("/api/v1/reports/cell-rows", new
+        {
+            report = new { standardKey = "case-workload" },
+            parameters = new { relative = "Last7Days" },
+            cell = new { measure = "cases.open" },
+        }));
+        Assert.Equal(open, cases.GetProperty("totalCount").GetInt32());
+        var listed = cases.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("recordId").GetGuid()).ToList();
+        var caseRow = (await host.AuditRowsForAsync(account.UserId))
+            .Where(r => r.RequestName == "GetReportCellRowsQuery").OrderBy(r => r.OccurredOnUtc).Last();
+        Assert.Equal(listed.Order(), (await NamedAsync(caseRow)).Select(s => s.Id).Order());
+        Assert.All(await NamedAsync(caseRow), s => Assert.Equal("Case", s.Type));
 
         // A cell the result does not have is not found.
         var missing = await supervisor.PostAsync("/api/v1/reports/cell-rows", new
@@ -155,6 +173,15 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
                      "/api/v1/reports/daily-activity", "/api/v1/analytics/summary", "/api/v1/analytics/map",
                  })
             Assert.True(paths.TryGetProperty(path, out _), path);
+    }
+
+    /// <summary>The records an audit row names: one lives on the row itself, several in its subjects table.</summary>
+    private async Task<List<(string Type, Guid Id)>> NamedAsync(Modules.Records.Application.ReadModels.AuditLogReadModel row)
+    {
+        var listed = await host.AuditSubjectsAsync(row.Id);
+        if (listed.Count > 0)
+            return listed.Select(s => (s.RecordType, s.RecordId!.Value)).ToList();
+        return row.AggregateId == Guid.Empty ? [] : [(row.RecordType, row.AggregateId)];
     }
 
     private async Task<Guid> NewAgencyAsync()

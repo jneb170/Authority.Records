@@ -79,6 +79,9 @@ public sealed class GetAnalyticsSummaryHandler(
             var tiles = new List<AnalyticsTile>();
             var notIncluded = new List<ReportWithheld>();
             var counted = new HashSet<ReportRecordKey>();
+            // D2, D3: of the incidents the tiles count, those dated by their entered date and those waiting for review again.
+            var estimated = new HashSet<Guid>();
+            var waiting = new HashSet<Guid>();
 
             AnalyticsTile Tile(string key, string title, string measure, IReadOnlyList<ReportItem> items, AnalyticsTileReport? report, string? row = null)
             {
@@ -97,12 +100,15 @@ public sealed class GetAnalyticsSummaryHandler(
             if (access.CanReadIncidents)
             {
                 var entered = await FactRows.IncidentsAsync(run, run.Period.Ranges, ReportDateBasis.Entered, cancellationToken);
+                waiting.UnionWith(entered.Where(i => i.AwaitingReview && run.Period.Current.Contains(i.Date)).Select(i => i.IncidentId));
                 tiles.Add(Tile("incidents-entered", "Incidents entered", M.IncidentsEntered,
                     entered.Select(i => Item(M.IncidentsEntered, ReportLabels.Incident(i.IncidentId, i.RecordNumber), i.Date)).ToList(), null));
 
                 // Group A offenses by violent, property and other: the offenses report's figures, row by row.
                 var offenseChoices = new ReportChoices(ReportDimensions.Category, ReportDimensions.None, M.Offenses, null, ReportDateBasis.Occurred, null);
                 var offenses = await StandardReportEvaluators.EvaluateAsync(StandardReports.Find(StandardReports.Offenses)!, offenseChoices, run, cancellationToken);
+                estimated.UnionWith(offenses.DateEstimated);
+                waiting.UnionWith(offenses.WaitingForReview);
                 var link = new AnalyticsTileReport(StandardReports.Offenses,
                     parameters with { Rows = ReportDimensions.Category, Columns = ReportDimensions.None, Measure = M.Offenses }, null);
                 foreach (var category in ReportLabels.Categories)
@@ -176,6 +182,8 @@ public sealed class GetAnalyticsSummaryHandler(
                 Table = new ReportTable { Measures = [], Rows = [], Items = [] },
                 Explained = tiles.Select(t => t.Measure).Distinct().ToList(),
                 NotIncluded = notIncluded,
+                DateEstimated = estimated,
+                WaitingForReview = waiting,
             };
             var metadata = StandardReportRuns.Metadata(run, GetAnalyticsSummaryQuery.Key, GetAnalyticsSummaryQuery.Version, "Analytics", evaluation, null, counted.Count);
             return new AnalyticsSummaryDto(metadata, tiles);
