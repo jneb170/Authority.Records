@@ -91,7 +91,7 @@ else if (_name is not null)
                        RelationshipsUrl="@RelationshipsTabUrl"
                        ActiveTab="Details" />
     @* Warrants first, then protection orders (roadmap 1.16, D28). *@
-    <ActiveWarrantsLine NameId="_name.Id" />
+    <ActiveWarrantsLine NameId="_name.Id" MergedAway="_name.IsRetired" />
     <NameProtectionOrders NameId="_name.Id" />
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />

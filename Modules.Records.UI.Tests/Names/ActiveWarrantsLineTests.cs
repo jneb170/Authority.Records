@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -26,6 +27,31 @@ public sealed class ActiveWarrantsLineTests : IDisposable
     {
         _context.Services.AddSingleton<ISender>(_sender);
         _context.Services.AddSingleton<ICurrentUserContext>(_user);
+        _context.SetRendererInfo(new RendererInfo("Server", isInteractive: true));
+    }
+
+    [Fact]
+    public void The_prerendered_page_asks_nothing_so_the_search_is_audited_once()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.WarrantRead];
+        _context.SetRendererInfo(new RendererInfo("Static", isInteractive: false));
+
+        var line = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, NameId));
+
+        Assert.Equal(string.Empty, line.Markup.Trim());
+        Assert.Empty(_sender.Sent);
+    }
+
+    [Fact]
+    public void A_record_merged_away_asks_nothing_and_sends_the_reader_to_the_surviving_name()
+    {
+        _user.Permissions = [Permissions.NameRead, Permissions.WarrantRead];
+
+        var line = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, NameId).Add(c => c.MergedAway, true));
+
+        Assert.Contains("This record was merged away", line.Find("p[role=note]").TextContent);
+        Assert.DoesNotContain(ActiveWarrantsLine.NoWarrantShown, line.Markup);
+        Assert.Empty(_sender.Sent);
     }
 
     [Fact]
@@ -91,11 +117,12 @@ public sealed class ActiveWarrantsLineTests : IDisposable
     }
 
     [Fact]
-    public void A_restricted_notice_is_its_sentence_alone_and_counts_as_active()
+    public void A_restricted_notice_is_its_sentence_alone_said_once_and_never_counted()
     {
         _user.Permissions = [Permissions.NameRead, Permissions.WarrantRead];
         _sender.Answer =
         [
+            Restricted(),
             Restricted(),
             Active(60013, "Capias", "Active warrant. Per this agency's records: confirm before acting."),
         ];
@@ -103,11 +130,20 @@ public sealed class ActiveWarrantsLineTests : IDisposable
         var line = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, NameId));
 
         var note = line.Find("p[role=note]");
-        Assert.Equal("2 active warrants in this agency's file.", line.Find("strong").TextContent);
+        Assert.Contains("alert-danger", note.GetAttribute("class"));
+        // Two sealed warrants: one sentence, and the count is of the warrants the reader may see.
+        Assert.Equal("Active warrant in this agency's file.", line.Find("strong").TextContent);
         Assert.Contains(
             "Restricted warrant on file: do not release; contact the warrants unit. Per this agency's records: confirm before acting. "
             + "Warrant #60013, Capias:",
             note.TextContent);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(note.TextContent, "Restricted warrant on file"));
+
+        _sender.Answer = [Restricted(), Restricted()];
+        var onlyRestricted = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, Guid.NewGuid()));
+        Assert.Empty(onlyRestricted.FindAll("strong"));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(onlyRestricted.Find("p[role=note]").TextContent, "Restricted warrant on file"));
+        Assert.DoesNotMatch("[0-9]", onlyRestricted.Find("p[role=note]").TextContent);
     }
 
     [Fact]

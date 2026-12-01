@@ -2,8 +2,9 @@
    the person's active warrants in this agency's file, cautions first, each in the server's own status sentence, linking
    to the person's profile in the new app, where they are listed. Shown only to a user who may read warrants and names
    (the query needs both): anyone else sees nothing at all and nothing is asked, so no refusal is audited, never "none".
-   A restricted warrant (D21) is its sentence alone; with no active warrant shown, the line says D21's sentence, the same
-   whatever is hidden. *@
+   A restricted warrant (D21) is its sentence alone, said once however many there are and never counted; with no active
+   warrant shown, the line says D21's sentence, the same whatever is hidden. It asks only once the page is interactive:
+   the prerendered page would ask too, and the access audit would record the search twice. *@
 @using MediatR
 @using Modules.Records.Application.Warrants
 @using Modules.Records.Application.Warrants.Queries
@@ -34,6 +35,12 @@
     /// <summary>The person: the name record, the arrestee or the defendant. No person, no line.</summary>
     [Parameter] public Guid? NameId { get; set; }
 
+    /// <summary>
+    /// The name record was merged away: its warrants moved with the person to the surviving name (D27), and the query
+    /// follows merges into a name, not out of it, so nothing is asked and the line sends the reader there.
+    /// </summary>
+    [Parameter] public bool MergedAway { get; set; }
+
     private string? _lead;
     private string? _line;
     private bool _alert;
@@ -42,7 +49,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_loaded && _loadedFor == NameId)
+        if (!RendererInfo.IsInteractive || (_loaded && _loadedFor == NameId))
             return;
         _loaded = true;
         _loadedFor = NameId;
@@ -51,6 +58,12 @@
             || !CurrentUser.HasPermission(Permissions.WarrantRead)
             || !CurrentUser.HasPermission(Permissions.NameRead))
             return;
+        if (MergedAway)
+        {
+            (_lead, _line, _alert) = (null,
+                "This record was merged away, and its warrants moved with the person. Open the name it was merged into to see them.", false);
+            return;
+        }
 
         try
         {
@@ -82,14 +95,22 @@
         if (active.Count == 0)
             return (null, NoWarrantShown, false);
 
-        var lead = active.Count == 1 ? "Active warrant in this agency's file." : $"{active.Count} active warrants in this agency's file.";
-        return (lead, string.Join(' ', active.Select(Item)), true);
+        // D21: a restricted notice says only that one is on file: one sentence however many, and none in the count, as the
+        // name list's marker gives no count of them.
+        var restricted = active.FirstOrDefault(w => w.Restricted);
+        var shown = active.Where(w => !w.Restricted).ToList();
+        var lead = shown.Count switch
+        {
+            0 => null,
+            1 => "Active warrant in this agency's file.",
+            _ => $"{shown.Count} active warrants in this agency's file.",
+        };
+        var parts = (restricted is null ? [] : new[] { restricted.StatusSentence }).Concat(shown.Select(Item));
+        return (lead, string.Join(' ', parts), true);
     }
 
     private static string Item(WarrantOnNameDto warrant)
     {
-        if (warrant.Restricted)
-            return warrant.StatusSentence;
         var cautions = warrant.Cautions.Count == 0 ? "" : $"Caution: {string.Join("; ", warrant.Cautions.Select(Caution))}. ";
         var type = string.IsNullOrWhiteSpace(warrant.TypeLabel) ? "" : $", {warrant.TypeLabel}";
         return $"{cautions}Warrant #{warrant.RecordNumber}{type}: {warrant.StatusSentence}";

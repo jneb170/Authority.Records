@@ -151,6 +151,15 @@ describe('the name profile section', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('shows one restricted notice however many sealed warrants stand behind it, and no count of them', async () => {
+    user.permissions = reader;
+    answers.set('GET /api/v1/names/{id}/warrants', [restricted, restricted, active()]);
+    mount(<WarrantsOnName nameId="n1" />);
+    const section = await screen.findByRole('region', { name: 'Warrants' });
+    const headings = (await within(section).findAllByRole('heading', { level: 3 })).map((h) => h.textContent);
+    expect(headings).toEqual(['Restricted warrant on file', 'Active warrant']);
+  });
+
   it('says the same sentence whatever is hidden when no active warrant is shown', async () => {
     user.permissions = reader;
     answers.set('GET /api/v1/names/{id}/warrants', [served]);
@@ -308,9 +317,12 @@ describe('the arrest form warning', () => {
     expect((await axe(finalized.container)).violations).toEqual([]);
     finalized.unmount();
 
+    sent.length = 0;
     const draft = mount(<ArrestWarrants nameId="n1" arrest={{ ...arrest, isFinalized: false }} />);
     await screen.findByRole('heading', { name: 'Active warrant' });
     expect(serve()).toHaveLength(0);
+    // A draft or open arrest cannot have served a warrant: the list of what it served is not asked for.
+    expect(sent.map((s) => s.path)).toEqual(['/api/v1/names/{id}/warrants']);
     expect(
       screen.getByText('Once this arrest is finalized, each warrant can be served with it here.'),
     ).toBeInTheDocument();
@@ -323,9 +335,27 @@ describe('the arrest form warning', () => {
     staged.unmount();
 
     user.permissions = [...reader, 'arrest.read'];
+    const noServe = mount(<ArrestWarrants nameId="n1" arrest={arrest} />);
+    await screen.findByRole('heading', { name: 'Active warrant' });
+    expect(serve()).toHaveLength(0);
+    noServe.unmount();
+
+    // warrant.serve without arrest.read: the server would not find the arrest (D15).
+    user.permissions = [...reader, 'warrant.serve'];
     mount(<ArrestWarrants nameId="n1" arrest={arrest} />);
     await screen.findByRole('heading', { name: 'Active warrant' });
     expect(serve()).toHaveLength(0);
+  });
+
+  it('tells a screen reader a restricted warrant is on file without counting sealed warrants', async () => {
+    user.permissions = officer;
+    answers.set('GET /api/v1/names/{id}/warrants', [restricted, restricted]);
+    mount(<ArrestWarrants nameId="n1" />);
+    await screen.findByRole('heading', { name: 'Restricted warrant on file' });
+    expect(screen.getAllByRole('heading', { name: 'Restricted warrant on file' })).toHaveLength(1);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /^A restricted warrant is on file: contact the warrants unit\.$/,
+    );
   });
 
   it('serves the warrant with this arrest, at the arrest time, and lists what the arrest served', async () => {
@@ -334,7 +364,6 @@ describe('the arrest form warning', () => {
     answers.set('GET /api/v1/arrests/{id}/warrants', []);
     answers.set('GET /api/v1/warrants/{id}', aWarrant());
     answers.set('GET /api/v1/warrants/options', options);
-    answers.set('GET /api/v1/arrests/by-number/{recordNumber}', { id: 'a1' });
     answers.set('POST /api/v1/warrants/{id}/service', { id: 'entry-1' });
     mount(<ArrestWarrants nameId="n1" arrest={arrest} />);
     const u = userEvent.setup();
@@ -360,6 +389,8 @@ describe('the arrest form warning', () => {
       body: Record<string, unknown>;
     };
     expect(service.params.path.id).toBe('w1');
+    // The arrest on screen is not read again by its number to find its id.
+    expect(sent.some((s) => s.path === '/api/v1/arrests/by-number/{recordNumber}')).toBe(false);
     expect(service.body).toMatchObject({
       method: 'Arrested',
       arrestId: 'a1',

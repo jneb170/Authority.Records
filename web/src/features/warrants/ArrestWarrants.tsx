@@ -26,7 +26,7 @@ import {
 } from './api';
 import { EntryDialog, type Values } from './HistoryActions';
 import { AttentionBadges, WarrantStatusBadge } from './WarrantBadges';
-import { ActiveWarrant, noWarrantShown, useWarrantsOnName } from './WarrantsOnName';
+import { ActiveWarrant, activeToShow, noWarrantShown, useWarrantsOnName } from './WarrantsOnName';
 import styles from './warrants.module.css';
 
 /** What the warning needs of a saved arrest: whether it can serve a warrant now, and the time it was made. */
@@ -71,6 +71,14 @@ export function arrestPrecedesIssue(arrest: ArrestForWarrants, issuedOn: string 
   return new Date(`${at.slice(0, 10)}T00:00:00Z`).getTime() < dayBefore;
 }
 
+/** What a screen reader hears once the check is done: never a count of sealed warrants (D21). */
+function announcement(shown: number, restricted: boolean): string {
+  const counted =
+    shown === 0 ? '' : `${shown === 1 ? 'An active warrant' : `${shown} active warrants`} on file for the arrestee.`;
+  const notice = restricted ? 'A restricted warrant is on file: contact the warrants unit.' : '';
+  return [counted, notice].filter(Boolean).join(' ');
+}
+
 export function ArrestWarrants({
   nameId,
   arrest,
@@ -84,7 +92,8 @@ export function ArrestWarrants({
   const queryClient = useQueryClient();
   const { data: settings, error: settingsError } = useAgencySettings();
   const { canSee, data, error } = useWarrantsOnName(nameId);
-  const canReadServed = Boolean(arrest) && hasPermission(user, Permissions.warrantRead);
+  // Only a finalized arrest serves a warrant (D15), and finalizing is never undone: a draft or open one asks nothing.
+  const canReadServed = arrest?.isFinalized === true && hasPermission(user, Permissions.warrantRead);
   const served = useQuery({ ...warrantsServedByQuery(arrest?.id ?? ''), enabled: canReadServed });
   const canServe =
     Boolean(arrest) && hasPermission(user, Permissions.warrantServe) && hasPermission(user, Permissions.arrestRead);
@@ -101,7 +110,8 @@ export function ArrestWarrants({
   // D19: a served warrant still recorded as entered in the state file must be cleared there (the server's flag).
   const clearPending = servedList.some((w) => w.attention.includes('state-clear-pending'));
 
-  const active = data?.filter((w) => w.isActive) ?? [];
+  const active = activeToShow(data);
+  const shownCount = active.filter((w) => !w.restricted).length;
   // A warrant is served only by a finalized arrest of its subject, so not while another arrestee is staged.
   const sameArrestee = Boolean(arrest && nameId && arrest.nameId === nameId);
   const finalizedOfPerson = canServe && sameArrestee && arrest?.isFinalized === true;
@@ -200,11 +210,7 @@ export function ArrestWarrants({
       {/* Read by a screen reader once the check is done: the warning appears below the arrestee, out of the focus path. */}
       {showWarning && (
         <p role="status" className="sr-only">
-          {data
-            ? active.length === 0
-              ? noWarrantShown
-              : `${active.length === 1 ? 'An active warrant' : `${active.length} active warrants`} on file for the arrestee.`
-            : ''}
+          {data ? (active.length === 0 ? noWarrantShown : announcement(shownCount, active.length > shownCount)) : ''}
         </p>
       )}
       {served.error ? (
@@ -246,6 +252,8 @@ export function ArrestWarrants({
           canValidate={false}
           recallOnly
           preset={servicePreset(arrest, settings.timeZoneId)}
+          // The dialog finds an arrest by its number; this one's id is known, so it is not read again (a View).
+          known={[[`arrests:${arrest.recordNumber}`, arrest.id]]}
           onClose={() => setServing(undefined)}
           onDone={() => {
             const sealed = serving.warrant.isSealed;

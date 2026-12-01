@@ -563,6 +563,7 @@ export function EntryDialog({
   canValidate,
   recallOnly,
   preset,
+  known,
   onClose,
   onDone,
 }: {
@@ -577,6 +578,8 @@ export function EntryDialog({
   recallOnly: boolean;
   /** Values the dialog opens with over its defaults: the arrest page's service names its arrest (ArrestWarrants.tsx). */
   preset?: Values | undefined;
+  /** Records whose ids the caller already has, by `${type}:${recordNumber}`, so they are not read again by number. */
+  known?: readonly (readonly [string, string])[] | undefined;
   onClose: () => void;
   onDone: (extra?: string) => void;
 }) {
@@ -590,7 +593,7 @@ export function EntryDialog({
   const [errors, setErrors] = useState<Values>({});
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const found = useRef<Found>(new Map());
+  const found = useRef<Found>(new Map(known));
   const set = (name: string) => (value: string) => setV((x) => ({ ...x, [name]: value }));
   const formId = `warrant-${kind}`;
 

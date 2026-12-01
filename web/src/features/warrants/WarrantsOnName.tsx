@@ -36,6 +36,16 @@ export function useWarrantsOnName(nameId: string | null | undefined) {
 }
 
 /**
+ * The active warrants to show: a restricted notice once, however many sealed warrants stand behind it (D21: it says only
+ * that one is on file, and the name list's marker gives no count of them either), then the others in the server's order.
+ */
+export function activeToShow(warrants: readonly WarrantOnName[] | undefined): WarrantOnName[] {
+  const active = (warrants ?? []).filter((w) => w.isActive);
+  const notice = active.find((w) => w.restricted);
+  return [...(notice ? [notice] : []), ...active.filter((w) => !w.restricted)];
+}
+
+/**
  * The name profile's section: the active warrants first, each in the alert style; the closed ones folded. On a record
  * merged away it asks nothing: a merge moves the warrants to the surviving name (D27), so this record would read as
  * having none, and the section sends the reader there instead.
@@ -55,7 +65,7 @@ export function WarrantsOnName({ nameId, merged = false }: { nameId: string; mer
         </p>
       </section>
     );
-  const active = data?.filter((w) => w.isActive) ?? [];
+  const active = activeToShow(data);
   const closed = data?.filter((w) => !w.isActive) ?? [];
 
   return (
