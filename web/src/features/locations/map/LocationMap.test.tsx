@@ -76,7 +76,7 @@ const stub = {
 let loadResult: () => Promise<unknown> = () => Promise.resolve(stub);
 let authFailure: (() => void) | undefined;
 const load = vi.fn(() => loadResult());
-vi.mock('./loadGoogleMaps', () => ({
+vi.mock('../../../maps/loadGoogleMaps', () => ({
   loadGoogleMaps: () => load(),
   onMapsAuthFailure: (fn: () => void) => {
     authFailure = fn;

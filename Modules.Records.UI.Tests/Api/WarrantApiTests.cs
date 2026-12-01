@@ -339,6 +339,68 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     [Fact]
+    public async Task TheNameSection_GivesOneRestrictedNoticeHoweverManyAreSealed_AndTheAccessRowNamesEachOne()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var subject = await PersonAsync();
+        var sealedIds = new[] { await CreateWarrantAsync(clerk, subject), await CreateWarrantAsync(clerk, subject) };
+        foreach (var sealedId in sealedIds)
+            Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync($"/api/v1/warrants/{sealedId}/seal", new { reason = "Sealed indictment" })).StatusCode);
+        var open = await CreateWarrantAsync(clerk, subject);
+
+        // An officer reads warrants but not sealed ones: one restricted item, whatever the number behind it, then the open one.
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(officerAccount);
+        var section = await officer.GetAsync($"/api/v1/names/{subject}/warrants");
+        var text = await section.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, section.StatusCode);
+        var items = JsonDocument.Parse(text).RootElement.EnumerateArray().ToList();
+        Assert.Equal(2, items.Count);
+        Assert.True(items[0].GetProperty("restricted").GetBoolean());
+        Assert.False(items[0].GetProperty("isSealed").GetBoolean());
+        Assert.Equal(open, items[1].GetProperty("id").GetGuid());
+        Assert.False(items[1].GetProperty("isSealed").GetBoolean());
+        foreach (var sealedId in sealedIds)
+            Assert.DoesNotContain(sealedId.ToString(), text, StringComparison.OrdinalIgnoreCase);
+
+        // The access row still names every warrant the answer stood for, each sealed one by its id (1.3 D17, D21), and
+        // counts warrants, not items.
+        var row = Assert.Single(await host.AuditRowsForAsync(officerAccount.UserId), r => r.RequestName == "GetWarrantsForNameQuery");
+        Assert.Equal(3, row.SubjectCount);
+        var named = (await host.AuditSubjectsAsync(row.Id)).Select(s => s.RecordId).ToHashSet();
+        Assert.Equal(new HashSet<Guid?> { subject, sealedIds[0], sealedIds[1], open }, named);
+
+        // The records clerk holds warrant.confidential: the warrants themselves, each sealed one marked as sealed.
+        var clerkItems = (await JsonAsync(await clerk.GetAsync($"/api/v1/names/{subject}/warrants"))).EnumerateArray().ToList();
+        Assert.DoesNotContain(clerkItems, i => i.GetProperty("restricted").GetBoolean());
+        Assert.Equal(sealedIds.ToHashSet(), clerkItems.Where(i => i.GetProperty("isSealed").GetBoolean()).Select(i => i.GetProperty("id").GetGuid()).ToHashSet());
+        Assert.False(clerkItems.Single(i => i.GetProperty("id").GetGuid() == open).GetProperty("isSealed").GetBoolean());
+    }
+
+    [Fact]
+    public async Task AnEmptyNameSection_AddsNoViewOfTheName_AndAnUnknownNameIsNotFound()
+    {
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid());
+        using var officer = await host.SignedInAsync(officerAccount);
+        var subject = await PersonAsync();
+
+        var unknown = Guid.NewGuid();
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/names/{subject}/warrants"))).EnumerateArray());
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await officer.GetAsync($"/api/v1/names/{unknown}/warrants"), HttpStatusCode.NotFound)));
+
+        // Each read is the section's own Search row, naming the id asked; neither reads the name, so no View of it is added.
+        // The unknown name's row says it was not found, as the View it replaces did.
+        var rows = await host.AuditRowsForAsync(officerAccount.UserId);
+        Assert.DoesNotContain(rows, r => r.RequestName == "GetNameByIdQuery");
+        var searches = rows.Where(r => r.RequestName == "GetWarrantsForNameQuery").ToDictionary(r => r.AggregateId, r => r.Outcome);
+        Assert.Equal(2, searches.Count);
+        Assert.Equal("Succeeded", searches[subject]);
+        Assert.Equal("NotFound", searches[unknown]);
+    }
+
+    [Fact]
     public async Task WithoutWarrantRead_TheNameSectionAndMarkerAreRefused_AndWithTheModuleOff_EveryRouteIs()
     {
         // An agency that took warrant.read from its officers (set first: an agency's roles are cached on its first request).

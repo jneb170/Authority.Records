@@ -35,8 +35,6 @@ public sealed class DemoModulesTests
     {
         var disabled = DemoModules.Disabled(value);
         Assert.All(DemoModules.WithoutScreens, key => Assert.Contains(key, disabled));
-        // Reports serve from 1.21 PR 4, with no screen until PR 6.
-        Assert.Contains(ModuleCatalog.Reports, disabled);
         Assert.Equal(disabled.Count, disabled.Distinct().Count());
         Assert.All(DemoModules.Parse(value), key => Assert.Contains(key, disabled));
     }
@@ -47,6 +45,14 @@ public sealed class DemoModulesTests
     {
         Assert.DoesNotContain(ModuleCatalog.Warrants, DemoModules.Disabled(null));
         Assert.Contains(ModuleCatalog.Warrants, DemoModules.Disabled("warrants"));
+    }
+
+    /// <summary>Reports have their React screens (roadmap 1.21, PR 6), so the demo shows them unless configured off.</summary>
+    [Fact]
+    public void Reports_are_on_for_the_demo_unless_configured_off()
+    {
+        Assert.DoesNotContain(ModuleCatalog.Reports, DemoModules.Disabled(null));
+        Assert.Contains(ModuleCatalog.Reports, DemoModules.Disabled("reports"));
     }
 
     [Fact]

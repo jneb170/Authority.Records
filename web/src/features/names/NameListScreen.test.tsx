@@ -159,6 +159,14 @@ describe('NameListScreen', () => {
     expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('Nguyen');
   });
 
+  it('shows the first address\'s filters again after a search and Back to it', async () => {
+    const view = show({});
+    await userEvent.type(screen.getByRole('searchbox', { name: /Part of a name/ }), 'Carter{Enter}');
+    view.show({ q: 'Carter', page: 1 });
+    view.show({});
+    expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('');
+  });
+
   it('refuses an identifier typed as a name, and a value it cannot search, on their fields', async () => {
     show({});
     await userEvent.type(screen.getByRole('searchbox', { name: /Part of a name/ }), '123-45-6789');

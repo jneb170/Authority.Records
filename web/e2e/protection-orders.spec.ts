@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
 
 // The demo agency's six synthetic orders (Modules.Records.UI/Demo/DemoProtectionOrders.cs), one of each kind a reader
 // meets: in effect and served, expiring soon, not served, terminated, past its stated expiry, and no period stated.
@@ -64,10 +64,10 @@ test('enter an order from the court’s document, then correct it under the lock
 
   // The parties are people in the name index.
   // A React Aria combobox opens its list on typing, not on a filled value.
-  await page.getByRole('combobox', { name: 'Find the restrained person in the name index' }).focus();
+  await focusInView(page.getByRole('combobox', { name: 'Find the restrained person in the name index' }));
   await page.keyboard.type('Doyle');
   await page.getByRole('option', { name: /Doyle/ }).first().click();
-  await page.getByRole('combobox', { name: 'Add a protected person from the name index' }).focus();
+  await focusInView(page.getByRole('combobox', { name: 'Add a protected person from the name index' }));
   await page.keyboard.type('Patel');
   await page.getByRole('option', { name: /Patel/ }).first().click();
 

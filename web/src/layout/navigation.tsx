@@ -6,11 +6,13 @@
 // from `href` to `to` — the only shared line a track edits here.
 import type { ReactNode } from 'react';
 import {
+  BarChart3,
   BookOpen,
   ClipboardCheck,
   Briefcase,
   Building,
   Building2,
+  ChartNoAxesColumn,
   Database,
   FileWarning,
   FlaskConical,
@@ -92,6 +94,14 @@ export const navigation: NavSection[] = [
         andAnyOf: [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead],
         to: '/nibrs/queue',
       },
+    ],
+  },
+  {
+    // A new module: React screens only (roadmap 1.21). Public outputs (reports.public) join with their screens (PR 10).
+    title: 'Reports',
+    entries: [
+      { label: 'Reports', icon: icon(BarChart3), anyOf: [Permissions.reportsRun], to: '/reports' },
+      { label: 'Analytics', icon: icon(ChartNoAxesColumn), anyOf: [Permissions.reportsRun], to: '/analytics' },
     ],
   },
   {

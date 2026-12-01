@@ -6,6 +6,7 @@ using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Builder;
 using Modules.Records.Application.Reports.Queries;
+using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Reports.Saved;
 
 namespace Modules.Records.UI.Api;
@@ -104,6 +105,30 @@ public static class ReportApiEndpoints
     }
 
     /// <summary>
+    /// The report enumerations whose schema the generator writes where it first meets one, as a nullable property, so it
+    /// lists <c>null</c> among the values (spec Review "PR 5", item 10). Every nullable use of these is a property that
+    /// already says so (<c>oneOf</c> with <c>null</c>), and a list of them (<c>StandardReportDto.dateBases</c>) never holds
+    /// one, so <c>null</c> is not one of their values and the generated TypeScript types leave it out.
+    /// </summary>
+    internal static readonly string[] ReportEnumSchemas =
+        [nameof(ReportDateBasis), nameof(ReportPeriodGrouping), nameof(ReportRelativePeriod), nameof(ReportCellPart)];
+
+    /// <summary>Takes <c>null</c> out of the values of <see cref="ReportEnumSchemas"/> in the OpenAPI document.</summary>
+    internal static void DropNullFromReportEnums(Microsoft.OpenApi.OpenApiDocument document)
+    {
+        if (document.Components?.Schemas is not { } schemas)
+            return;
+        foreach (var name in ReportEnumSchemas)
+        {
+            if (schemas.TryGetValue(name, out var schema) && schema is Microsoft.OpenApi.OpenApiSchema { Enum: { } values } concrete)
+            {
+                concrete.Enum = [.. values.Where(v => v is not null)];
+                concrete.Type &= ~Microsoft.OpenApi.JsonSchemaType.Null;
+            }
+        }
+    }
+
+    /// <summary>
     /// The custom report builder (roadmap 1.28, PR 7): running a definition, a saved report or a list of records, and saving,
     /// sharing and deleting reports and code groups. Each route sends one MediatR request; whoever runs a report sees only
     /// what they may see (D10, D25).
@@ -152,7 +177,7 @@ public static class ReportApiEndpoints
         reports.MapPost("/saved", async (SaveReportRequest request, ISender sender, CancellationToken ct) =>
                 TypedResults.Created((string?)null, await sender.Send(request.ToCommand(null), ct)))
             .Produces<SavedReportDto>(StatusCodes.Status201Created)
-            .WithSummary("Save a new custom report (also Save as: a copy of a report you may run)")
+            .WithSummary("Save a new custom report (also Save as: a copy of a report you may run and read whole)")
             .WithDescription("Needs reports.build and reports.run, and every permission the definition needs: you cannot save a report you "
                 + "could not run. " + definition + "name is 1 to 100 characters and description at most 500; others will read both, so "
                 + "name no person. The report is private until you share it. expectedVersion is not taken.");
@@ -160,7 +185,9 @@ public static class ReportApiEndpoints
         reports.MapGet("/saved/{id:guid}", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetSavedReportQuery(id), ct))
             .Produces<SavedReportDto>()
             .WithSummary("A saved report's definition")
-            .WithDescription("Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404.");
+            .WithDescription("Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404. "
+                + "A filter on a field whose permission you lack (an officer's or investigator's, without reports.officer) comes with no "
+                + "values, named in notIncluded; mayChange is then false, since such a definition cannot be saved back.");
 
         reports.MapPut("/saved/{id:guid}", (Guid id, SaveReportRequest request, ISender sender, CancellationToken ct) =>
                 sender.Send(request.ToCommand(id), ct))

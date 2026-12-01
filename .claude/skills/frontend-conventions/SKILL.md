@@ -38,6 +38,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `CommandPalette` (Ctrl+K), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
 | `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
+| `web/src/maps/` | Google's Maps script loader (`loadGoogleMaps.ts`) and the map settings query (`mapSettings.ts`), shared by the location map and the analytics page's activity map |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
 | `web/src/features/<area>/` | One area's screens |
 | `web/e2e/` | Playwright tests against the published host |
@@ -108,7 +109,7 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   parameter (a record's number; `GET /incidents` has no POST twin), and the property list's description, make and
   model are still GET parameters in its URL until its API has a POST form (its serial search is one already).
 - **A filter form keeps its focus.** Do not key it on the URL's filters: every search would remount it and drop the
-  keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link), and
+  keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link; the key is a counter, not the URL's own key, or Back to the URL the form started on would not remount it), and
   after Clear put the focus back in the form (`formKey` and `filterKey` in
   `web/src/features/incidents/IncidentListScreen.tsx`, tested in `IncidentListScreen.test.tsx`).
 - **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain

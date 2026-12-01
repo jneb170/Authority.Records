@@ -522,6 +522,57 @@ public sealed partial class ReportBuilderTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_report_read_withholds_filter_values_its_reader_may_not_use_and_offers_no_change_they_could_not_save()
+    {
+        await FixtureAsync();
+        ActWith(Supervisor);
+        var byDimension = await Send(new SaveReportCommand(null, null, "Citations by officer", null, new ReportDefinition
+        {
+            Source = C.Citations, Rows = [C.Officer], Measures = [M.Citations],
+        }));
+        var byFilter = await Send(new SaveReportCommand(null, null, "One officer's citations", null, new ReportDefinition
+        {
+            Source = C.Citations, Columns = SavedReports.PeriodDimension, Measures = [M.Citations],
+            Filters = [new ReportFilter(C.Officer, ["badge:4471"])],
+        }));
+        Assert.True(byDimension.MayChange);
+        Assert.Equal(["badge:4471"], Assert.Single(byFilter.Definition.Filters).Values);
+
+        // The owner, since their role lost reports.officer: the filter's values are withheld and named, and neither report
+        // offers a change, which the save would refuse (the dimension needs the permission too).
+        ActWith(Without(Supervisor, Permissions.ReportsOfficer));
+        var dimensionRead = await Send(new GetSavedReportQuery(byDimension.Id));
+        Assert.Empty(dimensionRead.NotIncluded);
+        Assert.False(dimensionRead.MayChange);
+        Assert.True(dimensionRead.MayUnshareOrDelete);
+        var filterRead = await Send(new GetSavedReportQuery(byFilter.Id));
+        Assert.Empty(Assert.Single(filterRead.Definition.Filters).Values);
+        Assert.Equal(C.Officer, filterRead.Definition.Filters[0].Field);
+        Assert.Equal($"needs {Permissions.ReportsOfficer}", Assert.Single(filterRead.NotIncluded).Reason);
+        Assert.False(filterRead.MayChange);
+
+        // A filter on a field the catalog no longer has keeps no values for anyone: what it held cannot be judged.
+        var (agency, owner) = (Acting.AgencyId, Acting.UserId);
+        Guid retired;
+        await using (var db = CreateDb())
+        {
+            var report = SavedReport.Create(JurisdictionId, agency, owner, "Retired field", null, new SavedReportDefinition
+            {
+                Source = C.Citations, Measures = [M.Citations], Output = nameof(ReportOutput.Table),
+                Filters = [new SavedReportFilter("retired-field", ["badge:4471"])],
+            });
+            db.SavedReports.Add(report);
+            await db.SaveChangesAsync();
+            retired = report.Id;
+        }
+        ActWith(Supervisor);
+        var retiredRead = await Send(new GetSavedReportQuery(retired));
+        Assert.Empty(Assert.Single(retiredRead.Definition.Filters).Values);
+        Assert.Single(retiredRead.NotIncluded);
+        Assert.False(retiredRead.MayChange);
+    }
+
+    [Fact]
     public async Task Only_the_owner_changes_a_report_at_the_version_read_and_an_administrator_may_unshare_or_delete_it()
     {
         var f = await FixtureAsync();

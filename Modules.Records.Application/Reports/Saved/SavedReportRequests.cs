@@ -30,8 +30,19 @@ public enum ReportSharing
 /// A saved report as its readers see it (D25): its definition, owner, sharing and last change, with <c>version</c> for the
 /// next change (<c>expectedVersion</c>), and what the reader may do with it.
 /// </summary>
-/// <param name="MayChange">The reader owns it and may build: they edit, share and delete it.</param>
+/// <param name="Definition">
+/// The definition as this reader may read it: a filter on a field whose permission they lack (D23; an officer's or an
+/// investigator's, which need <c>reports.officer</c>) keeps its field and loses its values, so a sharee who may not run it
+/// does not learn whom it is about. <paramref name="NotIncluded"/> names each such filter and the permission it needs.
+/// </param>
+/// <param name="MayChange">
+/// The reader owns it, may build, may read its whole definition and holds every permission it uses: offer to edit it and
+/// share it. False while <paramref name="NotIncluded"/> withholds part of it, or a save would refuse the reader a
+/// permission (an owner whose role changed). Such an owner is offered less than the server allows: it still takes their
+/// share, and <paramref name="MayUnshareOrDelete"/> offers to make the report private or delete it.
+/// </param>
 /// <param name="MayUnshareOrDelete">The reader may unshare or delete it: its owner, or a holder of <c>admin.config</c>.</param>
+/// <param name="NotIncluded">What the definition withholds from this reader, and why (D11's wording): empty for most.</param>
 public sealed record SavedReportDto(
     Guid Id,
     string Name,
@@ -44,7 +55,8 @@ public sealed record SavedReportDto(
     DateTime LastChangedUtc,
     Guid Version,
     bool MayChange,
-    bool MayUnshareOrDelete);
+    bool MayUnshareOrDelete,
+    IReadOnlyList<ReportWithheld> NotIncluded);
 
 /// <summary>A saved report in a list: what the reports list shows of it (its owner, last change and sharing).</summary>
 public sealed record SavedReportSummaryDto(
@@ -281,11 +293,60 @@ internal static class SavedReportChanges
     public static SavedReportDto ToDto(SavedReport report, BuilderReader reader)
     {
         var mine = report.OwnerUserId == reader.UserId;
+        var saved = ReportDefinition.FromSaved(report.Definition);
+        var (definition, notIncluded) = AsReadBy(saved, reader);
         return new SavedReportDto(
-            report.Id, report.Name, report.Description, ReportDefinition.FromSaved(report.Definition), report.OwnerUserId, mine,
+            report.Id, report.Name, report.Description, definition, report.OwnerUserId, mine,
             Enum.Parse<ReportSharing>(report.Sharing), report.SharedUnits, report.ModifiedAt ?? report.CreatedAt, report.ContentVersion,
-            MayChange: mine && reader.Holds(Permissions.ReportsBuild),
-            MayUnshareOrDelete: (mine && reader.Holds(Permissions.ReportsBuild)) || reader.Holds(Permissions.AdminConfig));
+            MayChange: mine && reader.Holds(Permissions.ReportsBuild) && notIncluded.Count == 0 && MayUse(saved, reader),
+            MayUnshareOrDelete: (mine && reader.Holds(Permissions.ReportsBuild)) || reader.Holds(Permissions.AdminConfig),
+            notIncluded);
+    }
+
+    /// <summary>
+    /// The definition as <paramref name="reader"/> may read it (D23, D25): the values of a filter on a field whose permission
+    /// they lack are withheld and named, whoever they are (a sharee, an administrator, or the owner since a role change). An
+    /// officer filter's values are name record ids or badges and an investigator filter's user ids: personnel information
+    /// behind <c>reports.officer</c>, which a run by such a reader refuses anyway. The field stays, so the reader sees what
+    /// the report filters on and why it will not run for them.
+    /// </summary>
+    /// <remarks>
+    /// A filter on a field the catalog no longer has (the catalog is fixed in code, and a report saved before a field
+    /// changed is checked again when it runs) keeps no values either: what it held cannot be judged, so it is not shown.
+    /// </remarks>
+    internal static (ReportDefinition Definition, IReadOnlyList<ReportWithheld> NotIncluded) AsReadBy(ReportDefinition definition, BuilderReader reader)
+    {
+        var source = ReportFieldCatalog.Find(definition.Source);
+        var notIncluded = new List<ReportWithheld>();
+        var filters = definition.Filters.Select(filter =>
+        {
+            if (source?.Field(filter.Field) is not { } field)
+            {
+                if (filter.Values.Count == 0)
+                    return filter;
+                notIncluded.Add(new ReportWithheld($"The values of the filter \"{filter.Field}\"", "a field this report can no longer use"));
+                return filter with { Values = [] };
+            }
+            if (field.Needs.FirstOrDefault(p => !reader.Holds(p)) is not { } missing)
+                return filter;
+            notIncluded.Add(Standard.ReportLabels.Withheld($"The values of the filter \"{field.Label}\"", missing));
+            return filter with { Values = [] };
+        }).ToList();
+        return notIncluded.Count == 0 ? (definition, []) : (definition with { Filters = filters }, notIncluded);
+    }
+
+    /// <summary>
+    /// Whether the reader holds every permission a save of the definition checks (<see cref="BuilderRuns.PlanAsync"/>: the
+    /// source's reads and each dimension's and filter's), so <c>mayChange</c> never offers a save the server refuses
+    /// for a permission (a row-level column they lack is left out of a run, not refused).
+    /// </summary>
+    private static bool MayUse(ReportDefinition definition, BuilderReader reader)
+    {
+        if (ReportFieldCatalog.Find(definition.Source) is not { } source)
+            return false;
+        var used = definition.Rows.Append(definition.Columns).Concat(definition.Filters.Select(f => f.Field)).OfType<string>()
+            .Where(f => f != SavedReports.PeriodDimension).Select(source.Field);
+        return source.Needs.All(reader.Holds) && used.All(field => field is not null && field.Needs.All(reader.Holds));
     }
 }
 

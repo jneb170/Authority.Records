@@ -388,6 +388,52 @@ public sealed partial class ReportBuilderTests
     }
 
     [Fact]
+    public async Task A_shared_reports_file_never_holds_a_filters_values_its_exporter_may_not_use_and_names_none_in_the_log()
+    {
+        // Fixes F1: a saved report's read withholds an officer filter's values from a reader without reports.officer. Its
+        // file must not hand them over either: the export is refused, naming the permission, before anything is written
+        // or logged (D25), whether the report is a table or a list, for a sharee and for an administrator.
+        await FixtureAsync();
+        ActWith(Supervisor);
+        var byOfficer = await Send(new SaveReportCommand(null, null, "One officer's citations", null, new ReportDefinition
+        {
+            Source = C.Citations, Columns = SavedReports.PeriodDimension, Measures = [M.Citations],
+            Filters = [new ReportFilter(C.Officer, ["badge:4471"])],
+        }));
+        var listed = await Send(new SaveReportCommand(null, null, "One officer's citations listed", null, new ReportDefinition
+        {
+            Source = C.Citations, Output = ReportOutput.Rows, RowFields = [C.Court], Filters = [new ReportFilter(C.Officer, ["badge:4471"])],
+        }));
+        await Send(new ShareReportCommand(byOfficer.Id, byOfficer.Version, ReportSharing.Agency, []));
+        await Send(new ShareReportCommand(listed.Id, listed.Version, ReportSharing.Agency, []));
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        foreach (var reader in new[] { new HashSet<string>(Officer) { Permissions.RecordsExport }, new HashSet<string>(RolePermissions.For(RoleNames.Admin)) })
+        {
+            Assert.DoesNotContain(Permissions.ReportsOfficer, reader);
+            ActWith(reader);
+            foreach (var (id, format) in new[] { (byOfficer.Id, ReportFileFormat.Pdf), (byOfficer.Id, ReportFileFormat.Csv), (listed.Id, ReportFileFormat.Csv), (listed.Id, ReportFileFormat.Pdf) })
+            {
+                var refused = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() =>
+                    Send(new ExportReportResultCommand(new ReportReference(SavedReportId: id), format, Spring)));
+                Assert.Equal(Permissions.ReportsOfficer, refused.Permission);
+                Assert.DoesNotContain("4471", refused.Message);
+            }
+        }
+        Assert.Empty(await OutputsAsync());
+
+        // A holder of reports.officer gets the file; it prints the badge it filters on, and the log counts it, never names it.
+        ActAs(UserA, AgencyA);
+        ActWith(Supervisor);
+        var file = await Send(new ExportReportResultCommand(new ReportReference(SavedReportId: byOfficer.Id), ReportFileFormat.Pdf, Spring));
+        Assert.Contains(new ReportDocumentField("Filter: Officer on the citation (D16)", "Badge 4471"), file.Document!.About);
+        Assert.Contains("Citation counts are not a quota or a measure of officer performance.", file.Document.Captions);
+        var output = Assert.Single(await OutputsAsync());
+        Assert.Contains("officer 1 value", output.FilterDescription);
+        Assert.DoesNotContain("4471", output.FilterDescription!);
+    }
+
+    [Fact]
     public async Task A_custom_reports_export_takes_its_period_and_comparison_only_and_names_one_report()
     {
         await FixtureAsync();
