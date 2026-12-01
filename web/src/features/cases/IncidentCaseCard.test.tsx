@@ -38,6 +38,8 @@ vi.mock('./api', async (original) => ({
   },
 }));
 
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago' } }) }));
+
 const { IncidentCaseCard } = await import('./IncidentCaseCard');
 const notFound = () => new ApiProblem(404, { code: 'not-found', title: 'Not found' });
 
@@ -114,4 +116,30 @@ it('offers no Open case without case.supervise, or on a Draft', async () => {
   mount('Draft');
   expect(await screen.findByText(/No case yet/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Open case' })).toBeNull();
+});
+
+it('shows an overdue supplement beside a later task, and the factors while screening is pending', async () => {
+  found = caseDetail(
+    { solvability: { reportedByUserId: 'me' } as never },
+    {
+      status: 'Active',
+      openTaskCount: 1,
+      nextTaskDueOn: '2026-12-10',
+      supplementDueOn: '2026-11-30',
+      isSupplementOverdue: true,
+      awaitingScreening: true,
+      solvabilityFactors: null,
+    },
+  );
+  mount();
+  expect(await screen.findByText(/Task due Dec 10, 2026/)).toBeInTheDocument();
+  expect(screen.getByText(/Supplement overdue since Nov 30, 2026/)).toBeInTheDocument();
+  expect(screen.getByText(/Waiting to be screened/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Record what your report shows' })).toBeInTheDocument();
+});
+
+it('shows the opening date, not an age, for a closed case', async () => {
+  found = caseDetail({}, { status: 'Closed', openedAtUtc: '2026-08-01T16:00:00', ageDays: 2 });
+  mount();
+  expect(await screen.findByText('Aug 1, 2026')).toBeInTheDocument();
 });

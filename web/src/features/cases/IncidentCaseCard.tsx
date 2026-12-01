@@ -9,11 +9,12 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { isProblem, ProblemCodes } from '../../api/problems';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { useAgencySettings } from '../../api/agency';
 import { Button } from '../../components/Button';
 import { caseByIncidentQuery, caseKeys, openCase } from './api';
-import { ageText, solvabilityFactors } from './caseCodes';
+import { solvabilityFactors } from './caseCodes';
 import { CaseStatusBadge } from './CaseStatusBadge';
-import { formatAgencyDate } from './caseTime';
+import { formatAgencyDate, formatInstantDate } from './caseTime';
 import styles from './IncidentCaseCard.module.css';
 
 export interface IncidentCaseCardProps {
@@ -30,6 +31,7 @@ function CaseCard({ incident }: IncidentCaseCardProps) {
   const user = useCurrentUser();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const settings = useAgencySettings().data;
   const found = useQuery(caseByIncidentQuery(incident.recordNumber));
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<unknown>();
@@ -86,17 +88,8 @@ function CaseCard({ incident }: IncidentCaseCardProps) {
     const s = found.data.summary;
     const reporter = found.data.solvability?.reportedByUserId;
     const isReporter = Boolean(reporter) && reporter === user.userId;
-    const screening = s.awaitingScreening ? (
-      <>Waiting to be screened for follow-up.</>
-    ) : s.solvabilityFactors == null ? (
-      isReporter ? (
-        <>Solvability factors not recorded. </>
-      ) : null
-    ) : (
-      <>
-        {s.solvabilityFactors.length} of {solvabilityFactors.length} solvability factors present.
-      </>
-    );
+    const factorsMissing = s.solvabilityFactors == null;
+    const screening = s.awaitingScreening || !factorsMissing || isReporter;
     body = (
       <>
         <dl className={styles.facts}>
@@ -111,35 +104,44 @@ function CaseCard({ incident }: IncidentCaseCardProps) {
           </dd>
           <dt>Next due</dt>
           <dd>
-            {s.openTaskCount > 0 && s.nextTaskDueOn ? (
-              <span className={s.hasOverdueTask ? styles.warn : undefined}>
-                {s.hasOverdueTask ? 'Overdue since' : 'Task due'} {formatAgencyDate(s.nextTaskDueOn)}
+            {s.openTaskCount > 0 && s.nextTaskDueOn && (
+              <span className={styles.line + (s.hasOverdueTask ? ` ${styles.warn}` : '')}>
+                {s.hasOverdueTask ? 'Task overdue since' : 'Task due'} {formatAgencyDate(s.nextTaskDueOn)}
+                <span className={styles.muted}>
+                  {' '}
+                  · {s.openTaskCount} open {s.openTaskCount === 1 ? 'task' : 'tasks'}
+                </span>
               </span>
-            ) : s.supplementDueOn ? (
-              <span className={s.isSupplementOverdue ? styles.warn : undefined}>
+            )}
+            {s.supplementDueOn && (
+              <span className={styles.line + (s.isSupplementOverdue ? ` ${styles.warn}` : '')}>
                 {s.isSupplementOverdue ? 'Supplement overdue since' : 'Supplement due'}{' '}
                 {formatAgencyDate(s.supplementDueOn)}
               </span>
-            ) : (
-              <span className={styles.muted}>Nothing due</span>
             )}
-            {s.openTaskCount > 0 && (
-              <span className={styles.muted}>
-                {' '}
-                · {s.openTaskCount} open {s.openTaskCount === 1 ? 'task' : 'tasks'}
-              </span>
+            {!(s.openTaskCount > 0 && s.nextTaskDueOn) && !s.supplementDueOn && (
+              <span className={styles.muted}>Nothing due</span>
             )}
           </dd>
           <dt>Opened</dt>
-          <dd>{ageText(s.ageDays)} ago</dd>
+          <dd>{settings ? formatInstantDate(s.openedAtUtc, settings.timeZoneId) : null}</dd>
         </dl>
         {screening && (
           <p className={styles.screening}>
-            {screening}
-            {s.solvabilityFactors == null && !s.awaitingScreening && isReporter && (
-              <Link to="/cases/$caseId" params={{ caseId: s.id }}>
-                Record what your report shows
-              </Link>
+            {s.awaitingScreening && <>Waiting to be screened for follow-up. </>}
+            {s.solvabilityFactors == null ? (
+              isReporter && (
+                <>
+                  Solvability factors not recorded.{' '}
+                  <Link to="/cases/$caseId" params={{ caseId: s.id }}>
+                    Record what your report shows
+                  </Link>
+                </>
+              )
+            ) : (
+              <>
+                {s.solvabilityFactors.length} of {solvabilityFactors.length} solvability factors present.
+              </>
             )}
           </p>
         )}

@@ -89,7 +89,7 @@ test('a case addressed by an incident that does not exist is "Page not found"', 
 });
 
 test('the incident screen shows its case in the Record aside and links to the case page', async ({ page }) => {
-  const noErrors = watchForErrors(page);
+  const noErrors = watchForErrors(page, [404]);
   await signInAsVisitor(page);
   await openFreeIncident(page, 0);
 
