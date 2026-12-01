@@ -361,3 +361,50 @@ A merged PR ticks its own line there.
   - Merge one PR at a time, only when it is green on a head holding master, or when the newer
     master commits share no files with it.
   - Never resolve a declined review thread without the owner.
+
+## Overnight, 1 December: the Nightly run and Sonnet work
+
+The owner asked at 03:05 UTC for two things.
+- **The Nightly run is off for the night of 1 December.** It was disabled by hand in Actions, so
+  nothing deploys at 09:07 UTC. The owner re-enables it, or deploys by hand, at their check-in.
+- **Sonnet sessions may run as many as are needed,** beside the two Opus tracks. Each is front end
+  only, over endpoints that already exist. None changes `/api/v1`, the OpenAPI snapshot, permissions,
+  audit or migrations, so none collides with the Opus tracks.
+
+## Brief DL: driver's licence scan in the React app (Sonnet 5.5, `medium`; roadmap 2.1)
+
+- **Goal.** The classic new-name page prefills a new name from a scanned driver's licence (#202). The
+  HTTP API already serves it: `POST /api/v1/names/licence-scan`, and the call beside it that adds the
+  card's address to a name. The React app doesn't use either yet.
+- **Do.**
+  - On the React new-name screen, add a "Scan licence" action. It takes the scanner's text (a
+    keyboard-wedge scanner types into a focused field) and fills the form from the answer. It shows
+    the error the server returns when a card can't be read.
+  - Where the classic page offers to add the card's address, do the same with the existing call. Its
+    permission needs come from the server's problem details, as `frontend-conventions` says.
+  - Read `frontend-conventions`, `rms-data-entry` and `rms-interfaces` (the AAMVA barcode section).
+    Look at how the classic page does it (`Modules.Records.UI`, #202).
+  - Tests: Vitest for the screen, an e2e test if the route has one, and the axe crawl.
+  - Use a made-up card for every test; never a real person's data.
+- **Owns:** `web/src/features/names/` and its tests. Leave `/api/v1` and the snapshot unchanged. If the
+  API is missing something, stop and tell the conductor.
+
+## Brief CP: command palette and jump to record (Sonnet 5.5, `medium`; roadmap 2.5)
+
+- **Goal.** A keyboard-first user opens any record by its number, or jumps to a screen, without the
+  mouse.
+- **Do.**
+  - Add a command palette to the React app: Ctrl+K, and Cmd+K on a Mac. It's a React Aria dialog
+    with a combobox.
+  - **Jump to a screen:** the entries come from the navigation the user already sees, so it never
+    offers a screen the sidebar hides.
+  - **Open a record by number:** use the existing by-number routes, such as
+    `/app/incidents/by-number/{n}`, for the record types that have one. Add no new endpoint. A type
+    without one isn't offered.
+  - Don't clash with the existing hotkeys, and list the new one wherever the app lists shortcuts.
+  - Read `frontend-conventions`, in particular keyboard shortcuts and the accessibility rules.
+  - Tests: Vitest, one e2e test, and the axe crawl.
+- **Owns:** the app shell's palette component and its tests, the shortcut list, and the roadmap 2.5
+  status line. Leave `/api/v1` and the snapshot unchanged. It touches the app shell, which the warrants
+  screens (WA PR 5) also change. The conductor merges them one at a time, and whichever merges second
+  takes current master.
