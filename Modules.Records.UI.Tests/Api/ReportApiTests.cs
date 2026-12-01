@@ -3,6 +3,7 @@ using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
+using Modules.Records.UI.Api;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -99,6 +100,26 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("report-facts-building", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.ServiceUnavailable)));
         var summary = await supervisor.GetAsync("/api/v1/analytics/summary");
         Assert.Equal("report-facts-building", Problem.Code(await Problem.ReadAsync(summary, HttpStatusCode.ServiceUnavailable)));
+    }
+
+    [Fact]
+    public async Task A_switched_off_module_takes_its_report_away_and_a_run_names_the_module()
+    {
+        var agency = await NewAgencyAsync();
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        await host.BuildReportFactsAsync();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Cases}", new { enabled = false, expectedVersion = 0 })).StatusCode);
+
+        // The agency's choice, not the reader's permissions: the report leaves the catalog, and a run is refused naming the module.
+        var catalog = await JsonAsync(await supervisor.GetAsync("/api/v1/reports/catalog"));
+        var keys = catalog.GetProperty("standard").EnumerateArray().Select(r => r.GetProperty("key").GetString()).ToList();
+        Assert.DoesNotContain("case-workload", keys);
+        Assert.Contains("offenses-by-period-and-area", keys);
+        var refused = await supervisor.PostAsync("/api/v1/reports/standard/case-workload/run", ThisYear);
+        Assert.Equal(ApiProblems.ModuleSwitchedOffCode, Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.Forbidden)));
+        // The other reports still run.
+        Assert.Equal(HttpStatusCode.OK, (await supervisor.PostAsync("/api/v1/reports/standard/offenses-by-period-and-area/run", ThisYear)).StatusCode);
     }
 
     [Fact]

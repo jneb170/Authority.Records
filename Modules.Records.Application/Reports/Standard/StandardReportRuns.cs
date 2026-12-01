@@ -73,7 +73,7 @@ internal static class StandardReportRuns
         HowCounted = evaluation.Explained
             .SelectMany(m => ReportMeasures.Get(m) is { Kind: MeasureKind.Rate } rate ? [m, rate.Numerator!, rate.Denominator!] : new[] { m })
             .Distinct(StringComparer.Ordinal)
-            .Select(m => new ReportCountingNote(m, ReportMeasures.Get(m).HowCounted))
+            .Select(m => new ReportCountingNote(m, ReportMeasures.Get(m).HowCountedFor(choices?.DateBasis)))
             .ToList(),
         Provisional = run.Period.Provisional && evaluation.Explained.Any(m => !ReportMeasures.Get(m).AtRunTime),
         Refreshing = run.Readiness == Facts.ReportFactsStatus.Refreshing,

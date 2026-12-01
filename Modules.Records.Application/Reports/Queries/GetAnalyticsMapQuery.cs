@@ -162,7 +162,9 @@ public sealed class GetAnalyticsMapHandler(
             if (markers.Count > Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects)
                 throw new ReportTooLargeException(
                     $"This map would show {markers.Count:N0} records; the most it shows is {Common.Behaviors.AuditBehavior<object, object>.MaxListSubjects:N0}. Choose a shorter window.");
-            return new AnalyticsMapDto(request.Window, range.From, range.To, now, markers, notIncluded);
+            // The window as applied: for the last 24 hours, the agency's yesterday and today, not the days read for margin.
+            var shown = hours ? new ReportDateRange(today.AddDays(-1), today) : range;
+            return new AnalyticsMapDto(request.Window, shown.From, shown.To, now, markers, notIncluded);
         });
     }
 

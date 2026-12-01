@@ -96,6 +96,19 @@ public sealed class ReportRunRulesTests
     }
 
     [Fact]
+    public void A_counting_note_names_the_date_basis_the_run_chose()
+    {
+        var offenses = ReportMeasures.Get(ReportMeasures.Offenses);
+        Assert.Equal(offenses.HowCounted, offenses.HowCountedFor(null));
+        Assert.Equal(offenses.HowCounted, offenses.HowCountedFor(ReportDateBasis.Occurred));
+        Assert.Contains("Dated by the date the incident was entered, in the agency's time zone.", offenses.HowCountedFor(ReportDateBasis.Entered));
+        Assert.DoesNotContain("occurred", offenses.HowCountedFor(ReportDateBasis.Entered));
+        // A measure dated by its own date (the arrest's) keeps it whatever the run chose for offenses.
+        var arrests = ReportMeasures.Get(ReportMeasures.Arrests);
+        Assert.Equal(arrests.HowCounted, arrests.HowCountedFor(ReportDateBasis.Entered));
+    }
+
+    [Fact]
     public void Every_standard_report_offers_only_measures_of_the_catalog()
     {
         Assert.Equal(StandardReports.All.Count, StandardReports.All.Select(r => r.Key).Distinct().Count());

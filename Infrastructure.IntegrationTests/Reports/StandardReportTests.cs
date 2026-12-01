@@ -104,6 +104,12 @@ public sealed class StandardReportTests : MasterIndexHarness
         Assert.Equal(ReportDateBasis.Entered, entered.Metadata.DateBasis);
         // Dated by the entered date, nothing is estimated.
         Assert.Equal(0, entered.Metadata.DateEstimated);
+        // The counting note names the date the run used (D1), not the measure's default.
+        var note = entered.Metadata.HowCounted.Single(n => n.Measure == ReportMeasures.Offenses).Text;
+        Assert.Contains("Dated by the date the incident was entered", note);
+        Assert.DoesNotContain("occurred", note);
+        Assert.Contains("Dated by when the offense occurred",
+            (await RunAsync(StandardReports.Offenses, april)).Metadata.HowCounted.Single(n => n.Measure == ReportMeasures.Offenses).Text);
     }
 
     [Fact]
@@ -530,6 +536,10 @@ public sealed class StandardReportTests : MasterIndexHarness
         // Today's incident is in every window; March's, at a location with no coordinates, in none.
         foreach (var window in new[] { AnalyticsMapWindow.Last24Hours, AnalyticsMapWindow.Last28Days, AnalyticsMapWindow.Last90Days })
             Assert.Equal([f.Today], (await Send(new GetAnalyticsMapQuery(window))).Markers.Select(m => m.RecordId));
+        // The window as applied: the last 24 hours span the agency's yesterday and today, whatever days are read for margin.
+        var day = await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last24Hours));
+        Assert.Equal((map.To.AddDays(-1), map.To), (day.From, day.To));
+        Assert.Equal(map.To.AddDays(-6), map.From);
 
         ActWith(Without(Officer, Permissions.LocationRead));
         var refused = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetAnalyticsMapQuery()));

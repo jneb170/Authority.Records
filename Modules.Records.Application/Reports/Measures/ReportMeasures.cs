@@ -68,7 +68,17 @@ public sealed record MeasureDefinition
     /// <summary>A figure at the time of the run, with no period and no comparison (D9, D20).</summary>
     public bool AtRunTime => DateBasis is null;
 
-    /// <summary>What the screen and every output say about how the measure counts (D1).</summary>
+    /// <summary>
+    /// What the screen and every output say about how the measure counts (D1), for the run's date basis: a measure dated by
+    /// occurrence says so by default, and the entered or approval date when the run chose it (D2), so the note never
+    /// describes a date the run did not use.
+    /// </summary>
+    public string HowCountedFor(ReportDateBasis? basis) =>
+        basis is null or ReportDateBasis.Occurred || DateBasis != ReportMeasures.OccurredBasis
+            ? HowCounted
+            : (this with { DateBasis = ReportMeasures.DatedBy(basis.Value) }).HowCounted;
+
+    /// <summary>What the screen and every output say about how the measure counts (D1), dated by its default basis.</summary>
     public string HowCounted =>
         string.Join(" ", new[]
         {
@@ -106,6 +116,17 @@ public static class ReportMeasures
     private const string GroupA = "NIBRS Group A offenses; unfounded offenses are left out.";
     private const string Occurred =
         "when the offense occurred, in the incident's own time zone (the entered date when that is unknown, as NIBRS data element 3)";
+
+    /// <summary>The date basis of a measure dated by occurrence, which a run may change to the entered or approval date.</summary>
+    internal const string OccurredBasis = Occurred;
+
+    /// <summary>How a run's date basis is described in a counting note.</summary>
+    public static string DatedBy(ReportDateBasis basis) => basis switch
+    {
+        ReportDateBasis.Entered => "the date the incident was entered, in the agency's time zone",
+        ReportDateBasis.Approved => "the date the incident first left Draft, in the agency's time zone",
+        _ => Occurred,
+    };
     private const string ArrestDate = "the arrest date in the arrest's own time zone (NIBRS data element 42)";
     private const string IssueDate = "the issue date in the citation's own time zone";
     private const string ArrestStatus = "Arrests past Draft that are not deleted or voided.";
