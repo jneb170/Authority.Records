@@ -11,6 +11,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
 import { displayNamesQuery } from '../locations/api';
 import { createdAdvisoriesKey, warrantByNumberQuery, warrantOptionsQuery, warrantQuery, type Warrant } from './api';
 import { HistoryActions } from './HistoryActions';
@@ -56,9 +57,15 @@ export function WarrantScreen({ id }: { id: string }) {
   }, [warrant]);
 
   if (error instanceof ApiProblem && error.code === ProblemCodes.notFound) return <WarrantNotFound />;
-  if (error) return <ProblemMessage error={error} action="Could not load the warrant" />;
-  if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
-  if (optionsError) return <ProblemMessage error={optionsError} action="Could not load the warrant's lists" />;
+  // A failed read again (offline, a server error, on focus) keeps the warrant on screen, with any unsaved correction; a
+  // first load shows the error, and so does a refusal (401, 403): the server decides who may see the record. As the
+  // name page does (NameScreen).
+  const refused = error instanceof ApiProblem && (error.status === 401 || error.status === 403);
+  if (error && (!warrant || refused)) return <ProblemMessage error={error} action="Could not load the warrant" />;
+  if (settingsError && !settings)
+    return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
+  if (optionsError && !options)
+    return <ProblemMessage error={optionsError} action="Could not load the warrant's lists" />;
   if (!warrant || !settings || !options) return <p aria-busy="true">Loading the warrant…</p>;
 
   const clock = { timeZoneId: settings.timeZoneId, timeDisplayFormat: settings.timeDisplayFormat };
@@ -79,6 +86,12 @@ export function WarrantScreen({ id }: { id: string }) {
         meta={[warrant.typeLabel, warrant.isSealed ? 'Sealed' : null].filter(Boolean).join(' · ') || undefined}
       />
       <div className={styles.stack}>
+        {error ? (
+          <StatusMessage kind="warning">
+            Could not read the warrant again, so this is what was read last: it may be out of date. Confirm it before
+            acting, and try again shortly.
+          </StatusMessage>
+        ) : null}
         <StatusCard warrant={warrant} created={created} />
         <Cautions warrant={warrant} />
         {/* Keyed by the warrant: nothing typed or asked for on one warrant carries over to the next. */}

@@ -26,11 +26,16 @@ vi.mock('../../api/agency', () => ({
 }));
 
 let warrant: Warrant;
+/** When set, every read of the warrant fails with it (a read again that goes wrong). */
+let readFails: unknown;
 vi.mock('./api', async (original) => {
   const { options } = await import('./testWarrant');
   return {
     ...(await original<typeof import('./api')>()),
-    warrantQuery: (id: string) => ({ queryKey: ['warrants', 'detail', id], queryFn: () => Promise.resolve(warrant) }),
+    warrantQuery: (id: string) => ({
+      queryKey: ['warrants', 'detail', id],
+      queryFn: () => (readFails ? Promise.reject(readFails) : Promise.resolve(warrant)),
+    }),
     warrantOptionsQuery: () => ({ queryKey: ['warrants', 'options'], queryFn: () => Promise.resolve(options) }),
   };
 });
@@ -39,6 +44,8 @@ vi.mock('../locations/api', () => ({
 }));
 
 const { WarrantScreen } = await import('./WarrantScreen');
+const { timeline } = await import('./warrantSections');
+const { ApiProblem } = await import('../../api/problems');
 const { warrantListSearch, withDefaults, readWarrantTyped, worklistParams, worklistSearch } =
   await import('./listSearch');
 const { searchBody } = await import('./api');
@@ -101,6 +108,10 @@ describe('the words for the server values', () => {
 });
 
 describe('the warrant page', () => {
+  afterEach(() => {
+    readFails = undefined;
+  });
+
   it('puts the status sentence first and the cautions before the facts, with the pack check and history', async () => {
     permissions = ['warrant.read', 'records.read'];
     warrant = aWarrant();
@@ -137,6 +148,39 @@ describe('the warrant page', () => {
     warrant = aWarrant({ status: 'Served', attention: [], statusSentence: 'Served: no longer active.' });
     mount(<WarrantScreen id="w1" />);
     expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+  });
+
+  it('keeps the warrant, and any correction, on screen when a read again fails, and says so', async () => {
+    permissions = ['warrant.read'];
+    warrant = aWarrant();
+    readFails = new ApiProblem(500, { code: 'server-error', title: 'Server error' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // What an earlier read put in the cache; mounting reads it again, and that read fails.
+    client.setQueryData(['warrants', 'detail', 'w1'], warrant);
+    render(
+      <QueryClientProvider client={client}>
+        <WarrantScreen id="w1" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/Could not read the warrant again/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Warrant #60012' })).toBeInTheDocument();
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+  });
+
+  it('orders the history by the instant, not by the local clock, across the hour the clocks repeat', () => {
+    // 06:45Z is 01:45 CDT and 07:15Z is 01:15 CST on 1 November 2026: the later one reads earlier on the clock.
+    const w = aWarrant();
+    const confirmation = w.history.confirmations[0] as Warrant['history']['confirmations'][number];
+    w.history = {
+      ...w.history,
+      attempts: [],
+      confirmations: [
+        { ...confirmation, id: 'late', confirmedAtUtc: '2026-11-01T07:15:00' },
+        { ...confirmation, id: 'early', confirmedAtUtc: '2026-11-01T06:45:00' },
+      ],
+    };
+    const keys = timeline(w, undefined, { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' }).map((l) => l.key);
+    expect(keys).toEqual(['c:early', 'c:late']);
   });
 
   it('says not to act in the alert style when validation found the warrant no longer valid', async () => {

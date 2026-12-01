@@ -1,6 +1,7 @@
 // The warrant form's rules that need no server, the body it sends, and where the server's field errors land. The
 // server's own rules are tested in WarrantApiTests and the application tests.
 import { aWarrant, options } from './testWarrant';
+import { warrantLockRoutes, writesWithoutLock } from './api';
 import {
   chargeLineErrors,
   emptyCharge,
@@ -10,6 +11,7 @@ import {
   toDetails,
   warrantSchema,
   warrantValues,
+  withCatalogCharge,
   type WarrantFormValues,
 } from './warrantForm';
 
@@ -18,6 +20,40 @@ const errorsOf = (v: WarrantFormValues) => {
   const result = schema.safeParse(v);
   return result.success ? {} : Object.fromEntries(result.error.issues.map((i) => [i.path.join('.'), i.message]));
 };
+
+describe('the writes a warrant takes without its edit lock (D26)', () => {
+  it('are the history and its withdrawals, never the facts, the links or the seal', () => {
+    for (const sub of [
+      '/confirmations',
+      '/attempts/a1/withdraw',
+      '/locate',
+      '/service',
+      '/status',
+      '/status/e1/withdraw',
+      '/checks',
+      '/validations',
+      '/state-file',
+    ])
+      expect(writesWithoutLock(sub), sub).toBe(true);
+    for (const sub of ['', '/links', '/seal', '/unseal', '/restore', '/lock', '/servicex'])
+      expect(writesWithoutLock(sub), sub).toBe(false);
+    expect(warrantLockRoutes('w1').writesWithoutLock).toBe(writesWithoutLock);
+  });
+});
+
+describe('a charge chosen from the catalog', () => {
+  it('fills an empty written-out line, keeping what was typed on it, or else adds a line', () => {
+    const typed = { ...emptyCharge(), counts: '3', ncicOffenseCode: '1314', originalCaseNumber: 'CR-1' };
+    const charge = { id: 'c9', label: 'Aggravated assault', level: 'Felony' };
+    expect(withCatalogCharge([typed], charge)).toEqual({
+      index: 0,
+      line: { ...typed, chargeId: 'c9', chargeLabel: 'Aggravated assault', chargeLevel: 'Felony' },
+    });
+    const written = { ...emptyCharge(), offenseText: 'Failure to appear' };
+    expect(withCatalogCharge([written], charge).index).toBe(1);
+    expect(withCatalogCharge([written], charge).line.counts).toBe('1');
+  });
+});
 
 describe('the warrant form', () => {
   it('reads a warrant back into the body it came from, field for field', () => {

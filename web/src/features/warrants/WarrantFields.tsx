@@ -13,7 +13,7 @@ import { FormTextField, fieldId } from '../../components/form';
 import { NameSearch } from '../arrests/ArresteePicker';
 import type { WarrantOptions } from './api';
 import { bondKindLabel, levelLabel, ownerLabel, owners } from './labels';
-import { emptyCharge, levelFromCharges, Limits, type WarrantFormValues } from './warrantForm';
+import { emptyCharge, levelFromCharges, Limits, withCatalogCharge, type WarrantFormValues } from './warrantForm';
 import styles from './warrants.module.css';
 
 type Form = UseFormReturn<WarrantFormValues>;
@@ -117,8 +117,9 @@ export function WarrantFields({
   /** After a catalog charge is added or removed, the level follows the charges until the clerk sets it (D10). */
   const followLevel = () => {
     if (!isCreate || getFieldState('level').isDirty) return;
-    const level = levelFromCharges(form.getValues('charges'));
-    if (level) setValue('level', level, { shouldValidate: formState.isSubmitted });
+    // With no catalog charge left, a level the charges set goes too: the clerk chooses it (D10).
+    const level = levelFromCharges(form.getValues('charges')) ?? '';
+    setValue('level', level, { shouldValidate: formState.isSubmitted });
   };
 
   const toggleCaution = (id: string, on: boolean) => {
@@ -272,16 +273,12 @@ export function WarrantFields({
                 effectiveOn={issuedOn || undefined}
                 isChosen={(id) => form.getValues('charges').some((x) => x.chargeId === id)}
                 onChoose={(ch) => {
-                  // An empty written-out line (the form's first) gives way to the chosen charge.
-                  const lines = form.getValues('charges');
-                  const emptyAt = lines.findIndex((l) => !l.chargeId && !l.offenseText.trim());
-                  const line = {
-                    ...emptyCharge(),
-                    chargeId: ch.id,
-                    chargeLabel: [ch.offenseName, chargeSummary(ch)].filter(Boolean).join(', '),
-                    chargeLevel: ch.chargeLevel,
-                  };
-                  if (emptyAt >= 0) charges.update(emptyAt, line);
+                  const { index, line } = withCatalogCharge(form.getValues('charges'), {
+                    id: ch.id,
+                    label: [ch.offenseName, chargeSummary(ch)].filter(Boolean).join(', '),
+                    level: ch.chargeLevel,
+                  });
+                  if (index < form.getValues('charges').length) charges.update(index, line);
                   else charges.append(line);
                   followLevel();
                   onActivity?.();

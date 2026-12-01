@@ -3,7 +3,7 @@
 // first, each with a Validate action. The server decides which warrants are due (validationDueWithinDays) by the
 // agency's calendar and settings; the window is in the URL. A list of cards rather than a table: each row has its own
 // action, which a row that is a link could not hold.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useAgencySettings } from '../../api/agency';
@@ -45,15 +45,24 @@ export function ValidationWorklistScreen({ search }: { search: WorklistSearch })
   const update = (change: Partial<WorklistSearch>) =>
     void navigate({ search: (prev: Partial<WorklistSearch>) => ({ ...prev, ...change }) });
 
-  /** The dialog needs the warrant as it stands: read it (a View in the access audit, as opening it would be). */
+  /**
+   * The dialog needs the warrant as it stands: read it (a View in the access audit, as opening it would be). One warrant
+   * opens at a time: every Validate waits while one is opening or open, and an answer that comes after another warrant
+   * was asked for is dropped, so a dialog never shows, nor records against, a warrant other than the one it opened on.
+   */
+  const asked = useRef<string | undefined>(undefined);
   const validate = async (row: WarrantListItem) => {
+    if (asked.current !== undefined || validating) return;
+    asked.current = row.id;
     setOpening(row.id);
     setOpenError(undefined);
     try {
-      setValidating(await queryClient.fetchQuery(warrantQuery(row.id)));
+      const warrant = await queryClient.fetchQuery(warrantQuery(row.id));
+      if (asked.current === row.id) setValidating(warrant);
     } catch (e) {
-      setOpenError(e);
+      if (asked.current === row.id) setOpenError(e);
     } finally {
+      if (asked.current === row.id) asked.current = undefined;
       setOpening(undefined);
     }
   };
@@ -129,7 +138,7 @@ export function ValidationWorklistScreen({ search }: { search: WorklistSearch })
                       <Button
                         variant="secondary"
                         // The dialog needs the agency's zone and the lists: until they load, Validate would open nothing.
-                        isDisabled={opening === w.id || !settings || !options}
+                        isDisabled={opening !== undefined || validating !== undefined || !settings || !options}
                         onPress={() => void validate(w)}
                         aria-label={`Validate warrant #${w.recordNumber}`}
                       >

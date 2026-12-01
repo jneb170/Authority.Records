@@ -7,7 +7,7 @@ import { AlertTriangle } from 'lucide-react';
 import type { components } from '../../api/schema.gen';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
-import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
+import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
 import type { Warrant } from './api';
 import {
   bondText,
@@ -294,10 +294,20 @@ export function historyUserIds(warrant: Warrant): string[] {
   ].filter((x): x is string => Boolean(x));
 }
 
+/** The instant an agency date (yyyy-mm-dd) begins in its zone: the first midnight, or the moment after a skipped one. */
+export function dayStart(date: string, zone: string): number {
+  const r = resolveLocal(`${date}T00:00`, zone);
+  if (!r) return Number.NaN;
+  return r.kind === 'exact' ? r.instant : r.kind === 'ambiguous' ? r.earlier.instant : r.shifted.instant;
+}
+
 interface Line {
   key: string;
-  /** Sorts the timeline: the agency's local date and time of the entry ("2026-11-30T14:05", or a date alone). */
-  at: string;
+  /**
+   * Sorts the timeline: the instant of the entry (ms), or for an entry with a date alone, the start of that day in the
+   * agency's zone. Never the local wall-clock text, which runs backwards in the hour the clocks repeat.
+   */
+  at: number;
   node: ReactNode;
   withdrawn: boolean;
 }
@@ -305,7 +315,8 @@ interface Line {
 /** Every entry but the state file's, in date order: when it happened, as the agency's clock tells it. */
 export function timeline(warrant: Warrant, names: Names, clock: Clock): Line[] {
   const h = warrant.history;
-  const local = (utc: string) => toLocalInput(utcInstant(utc), clock.timeZoneId);
+  const local = (utc: string) => utcInstant(utc);
+  const day = (date: string) => dayStart(date, clock.timeZoneId);
   const lines: Line[] = [
     ...h.confirmations.map((c) => ({
       key: `c:${c.id}`,
@@ -336,7 +347,7 @@ export function timeline(warrant: Warrant, names: Names, clock: Clock): Line[] {
     })),
     ...h.locates.map((l) => ({
       key: `l:${l.id}`,
-      at: l.heldSince,
+      at: day(l.heldSince),
       withdrawn: l.withdrawal !== null,
       node: (
         <>
@@ -377,7 +388,7 @@ export function timeline(warrant: Warrant, names: Names, clock: Clock): Line[] {
     })),
     ...h.statusEntries.map((e) => ({
       key: `x:${e.id}`,
-      at: e.effectiveOn,
+      at: day(e.effectiveOn),
       withdrawn: e.withdrawal !== null,
       node: (
         <>
@@ -420,7 +431,7 @@ export function timeline(warrant: Warrant, names: Names, clock: Clock): Line[] {
     })),
     ...h.validations.map((v) => ({
       key: `v:${v.id}`,
-      at: v.validatedOn,
+      at: day(v.validatedOn),
       withdrawn: v.withdrawal !== null,
       node: (
         <>
@@ -444,7 +455,7 @@ export function timeline(warrant: Warrant, names: Names, clock: Clock): Line[] {
       ),
     })),
   ];
-  return lines.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  return lines.sort((a, b) => a.at - b.at);
 }
 
 export function History({ warrant, names, clock }: { warrant: Warrant; names: Names; clock: Clock }) {

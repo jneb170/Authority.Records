@@ -128,8 +128,16 @@ export const saveWarrant = (id: string, details: WarrantDetails, expectedVersion
     }),
   );
 
+/**
+ * The history's routes (and their withdrawals), which the server records without the edit lock (D26): a clerk editing
+ * the facts can still record service or a recall without renewing the lock first, even after it has lapsed.
+ */
+const historyRoute = /^\/(confirmations|attempts|locate|service|status|checks|validations|state-file)(\/|$)/;
+export const writesWithoutLock = (subPath: string) => historyRoute.test(subPath);
+
 /** The warrant's lock steps; the take-over is takeOverRoutes.ts', next to the release route. */
 export const warrantLockRoutes = (id: string): LockRoutes => ({
+  writesWithoutLock,
   acquire: () => unwrap(() => api.POST('/api/v1/warrants/{id}/lock', { params: { path: { id } } })),
   renew: () => unwrap(() => api.POST('/api/v1/warrants/{id}/lock/renew', { params: { path: { id } } })),
   release: () => unwrap(() => api.DELETE('/api/v1/warrants/{id}/lock', { params: { path: { id } } })),

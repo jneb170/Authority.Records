@@ -455,6 +455,25 @@ describe('useRecordLock', () => {
       expect(r.renew).toHaveBeenCalledTimes(1);
     });
 
+    it('lets a write the server takes without the lock go out unconfirmed, as the area names it (a warrant’s history)', async () => {
+      const r = {
+        ...routes(),
+        releaseUrl: '/api/v1/warrants/w1/lock',
+        writesWithoutLock: (sub: string) => sub.startsWith('/service'),
+      };
+      r.renew = vi.fn(async () => Promise.reject(takenOver));
+      const { result } = renderHook(() => useRecordLock('warrant:w1', 600, r));
+      await act(() => result.current.startEditing());
+      // Recorded without the lock (D26): no renewal, nothing refused, even though the lock was taken over.
+      await act(() => lockEvents.confirmBeforeWrite('http://localhost/api/v1/warrants/w1/service'));
+      expect(r.renew).not.toHaveBeenCalled();
+      expect(result.current.mode).toBe('editing');
+      // A write the lock covers is still confirmed first, and refused.
+      await act(() =>
+        expect(lockEvents.confirmBeforeWrite('http://localhost/api/v1/warrants/w1/links')).rejects.toBe(takenOver),
+      );
+    });
+
     it('edits again after a take-over only from the newest version', async () => {
       const r = routes();
       const { result } = renderHook(() => useRecordLock('thing:1', 600, r));

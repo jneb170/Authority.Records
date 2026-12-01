@@ -343,6 +343,23 @@ export function toDetails(v: WarrantFormValues): WarrantDetails {
 }
 
 /**
+ * Where a charge chosen from the catalog goes, and the line it makes: an empty written-out line (the form's first) takes
+ * it, keeping the counts, NCIC offense code and original case number already typed there; otherwise a new line. The
+ * index is the lines' length for a new line.
+ */
+export function withCatalogCharge(
+  lines: readonly ChargeValues[],
+  charge: { id: string; label: string; level: string },
+): { index: number; line: ChargeValues } {
+  const emptyAt = lines.findIndex((l) => !l.chargeId && !l.offenseText.trim());
+  const base = emptyAt >= 0 ? (lines[emptyAt] as ChargeValues) : emptyCharge();
+  return {
+    index: emptyAt >= 0 ? emptyAt : lines.length,
+    line: { ...base, chargeId: charge.id, chargeLabel: charge.label, chargeLevel: charge.level, offenseText: '' },
+  };
+}
+
+/**
  * The level a warrant takes from its charges (D10): felony when any charge from the catalog is a felony, else
  * misdemeanor when any is chosen from the catalog; undefined when none is (the clerk chooses).
  */
