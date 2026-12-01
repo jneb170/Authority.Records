@@ -320,7 +320,7 @@ test('scanning a licence fills the new-name form, says why an unreadable card fa
   // An unreadable card: the server's reason, and nothing filled.
   await box.fill('not a barcode');
   await page.getByRole('button', { name: 'Read scan' }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: /barcode|licen[cs]e|card|read/i })).toBeVisible();
   await expect(page.getByRole('textbox', { name: /Last name/ })).toHaveValue('');
 
   await box.fill(card(String(Math.floor(10_000_000 + Math.random() * 89_999_999))));

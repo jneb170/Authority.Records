@@ -356,6 +356,69 @@ describe('Scan licence', () => {
     expect(navigate).toHaveBeenCalledWith({ to: '/names/$nameId', params: { nameId: 'n3' } });
   });
 
+  it('disables Create after the address was refused, so the name is not created twice', async () => {
+    readLicenceScan.mockResolvedValue(card);
+    createName.mockResolvedValue({
+      recordNumber: 10063,
+      linkedToExisting: false,
+      detailsProposed: [],
+      name: { id: 'n4' },
+    });
+    addLicenceAddress.mockRejectedValue(new ApiProblem(403, { code: 'forbidden' } as never));
+    const u = userEvent.setup();
+    show();
+    await u.type(scanBox(), 'x');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    await screen.findByText('1 Example Way, Sampletown 00000');
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await screen.findByText(/Name No\. 10063 was created/);
+    expect(screen.getByRole('button', { name: /Create name/ })).toBeDisabled();
+    expect(createName).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not add the address after Clear results, or for an existing record automatic linking used', async () => {
+    readLicenceScan.mockResolvedValue(card);
+    createName.mockResolvedValue({
+      recordNumber: 10064,
+      linkedToExisting: false,
+      detailsProposed: [],
+      name: { id: 'n5' },
+    });
+    const u = userEvent.setup();
+    show();
+    await u.type(scanBox(), 'x');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    await screen.findByText('1 Example Way, Sampletown 00000');
+    await u.click(screen.getByRole('button', { name: 'Clear results' }));
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(addLicenceAddress).not.toHaveBeenCalled();
+
+    navigate.mockReset();
+    createName.mockResolvedValue({
+      recordNumber: 10000,
+      linkedToExisting: true,
+      detailsProposed: [],
+      name: { id: 'n6' },
+    });
+    await u.type(scanBox(), 'y');
+    await u.click(screen.getByRole('button', { name: 'Read scan' }));
+    await screen.findByText('1 Example Way, Sampletown 00000');
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(addLicenceAddress).not.toHaveBeenCalled();
+  });
+
+  it('reads a scanner’s burst by itself once typing pauses', async () => {
+    readLicenceScan.mockResolvedValue(card);
+    const u = userEvent.setup();
+    show();
+    await u.click(scanBox());
+    await u.paste('A'.repeat(30));
+    await waitFor(() => expect(readLicenceScan).toHaveBeenCalledWith('A'.repeat(30)));
+    expect(await screen.findByText('1 Example Way, Sampletown 00000')).toBeInTheDocument();
+  });
+
   it('passes axe with a scan read', async () => {
     readLicenceScan.mockResolvedValue(card);
     const u = userEvent.setup();

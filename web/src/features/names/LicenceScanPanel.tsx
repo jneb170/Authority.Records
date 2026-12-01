@@ -1,7 +1,7 @@
 // "Scan licence" on the new-name form (roadmap 2.1; the classic DriversLicenseScanPanel). A keyboard-wedge scanner
 // types the barcode into the focused box, a pasted scan works the same way. The text goes to the server once and is
 // cleared at once: it is never kept. The server decides what it can read and says why when it cannot.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { CheckboxField, TextField } from '../../components/fields';
@@ -18,6 +18,10 @@ export interface LicenceScanPanelProps {
   onAddAddress: (add: boolean) => void;
 }
 
+/** What a wedge scanner's burst looks like: at least this many characters, then this long a pause. */
+const minScanLength = 20;
+const quietMs = 350;
+
 export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddress }: LicenceScanPanelProps) {
   const [text, setText] = useState('');
   const [reading, setReading] = useState(false);
@@ -25,11 +29,23 @@ export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddr
   const [problem, setProblem] = useState<unknown>();
   const [message, setMessage] = useState<string>();
   const busy = useRef(false);
+  const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  // A read that finishes after Clear, or after a later scan, is dropped.
+  const sequence = useRef(0);
+
+  // The scan box is never spell-checked or completed by the browser: its text is a person's details.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.spellcheck = false;
+    el.setAttribute('autocapitalize', 'off');
+  }, []);
 
   const read = async () => {
     const payload = text;
     if (busy.current || payload.trim() === '') return;
     busy.current = true;
+    const mine = ++sequence.current;
     setReading(true);
     setProblem(undefined);
     setMessage(undefined);
@@ -37,8 +53,10 @@ export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddr
     setText('');
     try {
       const scan = await readLicenceScan(payload);
+      if (mine !== sequence.current) return;
       if (scan.success) {
         setResult(scan);
+        onAddAddress(true);
         onScanned(scan);
       } else {
         setResult(undefined);
@@ -46,15 +64,27 @@ export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddr
         setMessage(scan.error ?? 'The card could not be read.');
       }
     } catch (e) {
+      if (mine !== sequence.current) return;
       setResult(undefined);
       onForgotten();
       setProblem(e);
     } finally {
       busy.current = false;
       setReading(false);
+      box.current?.focus();
     }
   };
+  // A keyboard-wedge scanner types the whole barcode in a burst: read it once typing has paused.
+  useEffect(() => {
+    if (text.length < minScanLength) return;
+    const timer = setTimeout(() => void read(), quietMs);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` only reads `text`, which is the dependency
+  }, [text]);
+
   const clear = () => {
+    sequence.current++;
+    box.current?.focus();
     setResult(undefined);
     setMessage(undefined);
     setProblem(undefined);
@@ -73,16 +103,17 @@ export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddr
       </p>
       <TextField
         label="Scanned barcode"
-        description="The scan is read as soon as it arrives and then cleared. It is not stored."
+        description="The scan is read once the scanner stops typing, or when you press Read scan, and then cleared. It is not stored."
         multiline
         rows={2}
         mono
         value={text}
         onChange={setText}
         autoComplete="off"
+        inputRef={box}
       />
       <div className={styles.formActions}>
-        <Button variant="secondary" onPress={() => void read()} isDisabled={reading || text.trim() === ''}>
+        <Button variant="secondary" onPress={() => void read()} isDisabled={text.trim() === ''}>
           <ScanLine aria-hidden="true" />
           {reading ? 'Reading…' : 'Read scan'}
         </Button>
@@ -92,17 +123,21 @@ export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddr
           </Button>
         )}
       </div>
-      {message && <StatusMessage kind="error">{message}</StatusMessage>}
+      <div aria-live="polite">
+        {message && <StatusMessage kind="error">{message}</StatusMessage>}
+        {result && (
+          <p>
+            Read from the {result.documentType === 'ID' ? 'ID card' : 'licence'}. Check these against the card.
+            {result.isExpired && ' It is expired.'}
+            {result.isUnder21 && ' The person is under 21.'}
+          </p>
+        )}
+      </div>
       {problem !== undefined && (
         <ProblemMessage error={problem} action="Could not read the scan" onDismiss={() => setProblem(undefined)} />
       )}
       {result && (
         <div data-testid="licence-scan-review">
-          <p role="status">
-            Read from the {result.documentType === 'ID' ? 'ID card' : 'licence'}. Check these against the card.
-            {result.isExpired && ' It is expired.'}
-            {result.isUnder21 && ' The person is under 21.'}
-          </p>
           {result.warnings?.map((w) => (
             <StatusMessage key={w} kind="warning">
               {w}
@@ -141,7 +176,8 @@ export function LicenceScanPanel({ onScanned, onForgotten, addAddress, onAddAddr
                 label="Add it to the name’s addresses when the name is created"
               />
               <p className={styles.muted}>
-                The address on the card as of its issue date, which may not be where the person lives now.
+                The address on the card as of its issue date, which may not be where the person lives now. A scan fills
+                the form; it does not prove the card is genuine.
               </p>
             </div>
           )}

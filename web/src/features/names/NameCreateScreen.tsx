@@ -93,6 +93,8 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
   // A scan read on this screen (its result only, never the barcode), for the card's address (roadmap 2.1).
   const [scan, setScan] = useState<LicenceScan>();
   const [addAddress, setAddAddress] = useState(true);
+  const [scanKey, setScanKey] = useState(0);
+  const [addressNotAdded, setAddressNotAdded] = useState(false);
   const [addressFailed, setAddressFailed] = useState<{ nameId: string; recordNumber: number; problem: unknown }>();
   const [created, setCreated] = useState<{ recordNumber: number; linked: boolean }>();
   // Set once the name exists, so leaving for it is not blocked as "unsaved".
@@ -117,6 +119,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
     setUnplaced([]);
     setCreated(undefined);
     setAddressFailed(undefined);
+    setAddressNotAdded(false);
     try {
       const result = await createName(toCreateRequest(v, review));
       setDuplicate(undefined);
@@ -124,6 +127,9 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
       if (!result.name) {
         // A role that may create names but not read them: there is nothing to open.
         reset(emptyValues());
+        setScan(undefined);
+        setScanKey((k) => k + 1);
+        if (addAddress && scan?.address) setAddressNotAdded(true);
         setCreated({ recordNumber: result.recordNumber, linked: result.linkedToExisting });
         return;
       }
@@ -166,7 +172,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
 
   const backToSearch = () => void navigate({ to: '/names', search: {} });
   const bindings = useShortcuts({
-    save: !formState.isSubmitting ? () => void submit() : undefined,
+    save: !formState.isSubmitting && !addressFailed ? () => void submit() : undefined,
     release: backToSearch,
   });
 
@@ -197,6 +203,11 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
       />
 
       <div ref={createdRef} tabIndex={-1}>
+        {addressNotAdded && created !== undefined && (
+          <StatusMessage kind="info">
+            The address from the card was not added: add it from the name’s own page.
+          </StatusMessage>
+        )}
         {created !== undefined && (
           <StatusMessage kind="success" dismissible onDismiss={() => setCreated(undefined)}>
             {created.linked
@@ -250,6 +261,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
       )}
 
       <LicenceScanPanel
+        key={scanKey}
         onScanned={(r) => {
           setScan(r);
           setDuplicate(undefined);
@@ -276,7 +288,7 @@ function NameCreateForm({ seed, settings }: { seed: NewNameSeed; settings: Agenc
             }}
           />
           <div className={styles.formActions}>
-            <Button variant="primary" type="submit" isDisabled={formState.isSubmitting}>
+            <Button variant="primary" type="submit" isDisabled={formState.isSubmitting || addressFailed !== undefined}>
               <Save aria-hidden="true" />
               {formState.isSubmitting ? 'Creating…' : 'Create name'}
               {bindings?.save && <kbd aria-hidden="true">{showBinding(bindings.save)}</kbd>}
