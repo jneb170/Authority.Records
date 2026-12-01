@@ -388,9 +388,10 @@ public static class WarrantApiEndpoints
 
     private static async Task<IResult> ListForNameAsync(Guid id, ISender sender, CancellationToken ct)
     {
-        // The section first, so a caller without its permissions is refused before anything else is read. It answers an
-        // empty list for a name the caller cannot see; only then is the name read, and the API says 404 for one that is
-        // not there, as for the protection orders on a name. Both need name.read.
+        // The section first, so a caller without its permissions is refused before anything else is read. It lists the
+        // agency's warrants on that name id (and the names merged into it), as the list's subjectNameId filter does, so a
+        // deleted name's closed warrants still show; only an empty answer asks for the name, and the API says 404 for one
+        // that is not there (another jurisdiction's, or none), as for the protection orders on a name. Both need name.read.
         var warrants = await sender.Send(new GetWarrantsForNameQuery(id), ct);
         if (warrants.Count == 0 && await sender.Send(new GetNameByIdQuery(id), ct) is null)
             return ApiProblems.NotFound("name", "jurisdiction");
