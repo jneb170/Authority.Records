@@ -78,6 +78,18 @@ public sealed class ReportBuilderTests : MasterIndexHarness
         var other = await Send(new GetReportCellRowsQuery(
             new ReportReference(Definition: OffensesByCategory), Spring, new ReportCellReference(M.Offenses, NibrsOffenseGroups.Other, null)));
         Assert.Equal([f.I5, f.I1], other.Items.Select(i => i.RecordId));
+
+        // Two dimensions: each row is a pair of values, and a drill-down into one names the pair.
+        ActWith(Analyst);
+        var byCategoryAndZip = OffensesByCategory with { Rows = [C.FbiCategory, C.Zip] };
+        var pairs = await Send(new RunReportDefinitionQuery(byCategoryAndZip, Spring));
+        var violentDowntown = NibrsOffenseGroups.Violent + "|78701";
+        Assert.Contains(violentDowntown, pairs.Rows.Select(r => r.Key));
+        Assert.Equal(1m, Row(pairs, violentDowntown).Cells[^2].Value);
+        var drilled = await Send(new GetReportCellRowsQuery(
+            new ReportReference(Definition: byCategoryAndZip), Spring, new ReportCellReference(M.Offenses, violentDowntown, "total")));
+        Assert.Equal([f.I1], drilled.Items.Select(i => i.RecordId));
+        Assert.Equal(["120 Robbery"], drilled.Items.Select(i => i.Detail));
     }
 
     [Fact]
@@ -252,7 +264,7 @@ public sealed class ReportBuilderTests : MasterIndexHarness
     [Fact]
     public async Task Cases_are_counted_by_the_date_chosen_with_their_median_age_now()
     {
-        await FixtureAsync();
+        var f = await FixtureAsync();
         ActWith(Supervisor);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)));
         var cases = new ReportDefinition { Source = C.Cases, Rows = [C.CaseState], Measures = [M.CasesCounted, M.CasesMedianAge] };
@@ -267,6 +279,97 @@ public sealed class ReportBuilderTests : MasterIndexHarness
 
         var closed = await Send(new RunReportDefinitionQuery(cases with { DateField = C.Closed }, new ReportParameters { From = today.AddDays(-7), To = today }));
         Assert.Equal([nameof(CaseStatus.Closed)], closed.Rows.Select(r => r.Key));
+
+        // A suspended case is not open (D9): it has no open age, and its own band, as the standard case report keeps it apart.
+        var suspendedId = await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(f.I5));
+        await using (var db = CreateDb())
+        {
+            var number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == f.I5).Select(i => i.RecordNumber).SingleAsync();
+            await db.CaseFacts.IgnoreQueryFilters().Where(c => c.CaseId == suspendedId).ExecuteDeleteAsync();
+            db.CaseFacts.Add(Case(suspendedId, f.I5, number, CaseStatus.Suspended, today.AddDays(-60)) with
+            {
+                AssignedUnitId = f.Patrol, AssignedDate = today.AddDays(-50), AssignedDay = today.AddDays(-50).DayNumber, StatusChangedDate = today.AddDays(-5),
+            });
+            await db.SaveChangesAsync();
+        }
+        var withSuspended = await Send(new RunReportDefinitionQuery(cases, new ReportParameters { From = today.AddDays(-200), To = today }));
+        Assert.Equal([1m, null], Row(withSuspended, nameof(CaseStatus.Suspended)).Cells.Select(c => c.Value));
+        // The median of the open cases only: 10 and 40 days, never the suspended case's 50.
+        Assert.Equal([4m, 25m], withSuspended.Total!.Cells.Select(c => c.Value));
+        var bands = await Send(new RunReportDefinitionQuery(
+            new ReportDefinition { Source = C.Cases, Rows = [C.CaseAge], Measures = [M.CasesCounted] }, new ReportParameters { From = today.AddDays(-200), To = today }));
+        Assert.Equal(1m, Row(bands, "0-30").Cells.Single().Value);
+        Assert.Equal(1m, Row(bands, "31-60").Cells.Single().Value);
+        Assert.Equal(1m, Row(bands, "suspended").Cells.Single().Value);
+        Assert.Equal(1m, Row(bands, "closed").Cells.Single().Value);
+    }
+
+    [Fact]
+    public async Task Victims_are_counted_once_each_with_their_incidents_once_and_a_victims_list_shows_no_address()
+    {
+        var f = await FixtureAsync();
+        await using (var db = CreateDb())
+        {
+            var numbers = await db.Incidents.IgnoreQueryFilters().ToDictionaryAsync(i => i.Id, i => i.RecordNumber);
+            VictimFact Victim(Guid incident, string code, DateOnly occurred) => new()
+            {
+                IncidentId = incident, VictimId = Guid.NewGuid(), JurisdictionId = JurisdictionId, AgencyId = AgencyA, RecordNumber = numbers[incident],
+                Status = nameof(RecordStatus.Open), OccurredDate = occurred, OccurredYear = occurred.Year, OccurredMonth = occurred.Month,
+                OccurredDay = occurred.DayNumber, OccurredHour = 12, EnteredDate = occurred, EnteredYear = occurred.Year, EnteredMonth = occurred.Month,
+                EnteredDay = occurred.DayNumber, ApprovedDate = occurred, ApprovedYear = occurred.Year, ApprovedMonth = occurred.Month,
+                ApprovedDay = occurred.DayNumber, OffenseCode = code, FbiCategory = NibrsOffenseGroups.CategoryOf(code),
+                CrimeAgainst = NibrsOffenseGroups.CrimeAgainstOf(code) ?? string.Empty, VictimType = "I", AgeBand = ReportAgeBands.From25To34,
+            };
+            db.VictimFacts.AddRange(
+                Victim(f.I1, "120", new DateOnly(2026, 3, 15)),
+                Victim(f.I3, "13A", new DateOnly(2026, 4, 1)),
+                Victim(f.I3, "13A", new DateOnly(2026, 4, 1)),
+                // The juvenile-restricted incident's victim: not counted for a reader without restricted.juvenile (D10).
+                Victim(f.I5, "13B", new DateOnly(2026, 3, 10)));
+            await db.SaveChangesAsync();
+        }
+
+        ActWith(Analyst);
+        var victims = new ReportDefinition { Source = C.Victims, Rows = [C.VictimType], Measures = [M.Victims, M.VictimIncidents] };
+        var result = await Send(new RunReportDefinitionQuery(victims, Spring));
+        Assert.Equal([3m, 2m], Values(result, "I"));
+        var drilled = await Send(new GetReportCellRowsQuery(new ReportReference(Definition: victims), Spring, new ReportCellReference(M.Victims, "I", null)));
+        Assert.Equal([f.I1, f.I3, f.I3], drilled.Items.Select(i => i.RecordId).OrderBy(id => id == f.I1 ? 0 : 1));
+
+        // A victim's row never carries an address (D12): the list offers the area and the hundred block only.
+        var list = new ReportDefinition { Source = C.Victims, Output = ReportOutput.Rows, RowFields = [C.OffenseCode, C.Address] };
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => Send(new GetReportRowsQuery(new ReportReference(Definition: list), Spring)));
+        Assert.Contains(refused.Errors, e => e.ErrorMessage.Contains("\"address\""));
+        var page = await Send(new GetReportRowsQuery(new ReportReference(Definition: list with { RowFields = [C.OffenseCode, C.HundredBlock] }), Spring));
+        Assert.Equal(3, page.TotalCount);
+    }
+
+    [Fact]
+    public async Task A_level_filter_matches_the_level_as_the_rows_hold_it_in_any_state()
+    {
+        await FixtureAsync();
+        // As a Texas agency's builder writes them: the DPS level code of each charge.
+        await using (var db = CreateDb())
+            await db.ArrestChargeFacts.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(c => c.Level, "F2"));
+        ActWith(Analyst);
+        var byLevel = new ReportDefinition
+        {
+            Source = C.ArrestCharges, Rows = [C.ChargeLevel], Measures = [M.ArrestCharges], Filters = [new ReportFilter(C.ChargeLevel, ["f2"])],
+        };
+        var texas = await Send(new RunReportDefinitionQuery(byLevel, Spring));
+        Assert.Equal(["F2"], texas.Rows.Select(r => r.Key));
+        Assert.Equal(3m, texas.Total!.Cells.Single().Value);
+
+        // Outside Texas a charge's level is its name, "Felony" or "Misdemeanor", and a filter takes it in any case.
+        ActWith(null);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        await using (var db = CreateDb())
+            await db.ArrestChargeFacts.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(c => c.Level, "Felony"));
+        ActWith(Analyst);
+        var elsewhere = await Send(new RunReportDefinitionQuery(
+            byLevel with { Filters = [new ReportFilter(C.ChargeLevel, ["FELONY", "misdemeanor"])] }, Spring));
+        Assert.Equal(["Felony"], elsewhere.Rows.Select(r => r.Key));
+        Assert.Equal(3m, elsewhere.Total!.Cells.Single().Value);
     }
 
     // ---- Row-level output (D23, D31) --------------------------------------------------------------------------------
@@ -293,6 +396,9 @@ public sealed class ReportBuilderTests : MasterIndexHarness
         var last = await Send(new GetReportRowsQuery(new ReportReference(Definition: list), Spring, PageNumber: 9, PageSize: 2));
         Assert.Equal(2, last.PageNumber);
         Assert.Equal(["13A Aggravated Assault", "No location", "No location"], last.Items[^1].Values);
+        // Sorted by one of its columns rather than the date.
+        var byCode = await Send(new GetReportRowsQuery(new ReportReference(Definition: list with { SortBy = C.OffenseCode, SortDescending = true }), Spring));
+        Assert.Equal(["220", "13B", "13A", "120"], byCode.Items.Select(i => i.Values[0].Split(' ')[0]));
 
         // Without location.read the place columns are left out and named (D11), not refused.
         ActWith(Without(Analyst, Permissions.LocationRead));

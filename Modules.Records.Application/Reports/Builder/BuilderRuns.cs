@@ -215,7 +215,9 @@ internal static class BuilderRuns
                     : text;
             case C.Officer when text.StartsWith("name:", StringComparison.Ordinal) && Guid.TryParse(text[5..], out var name):
                 return "name:" + name.ToString("D");
-            case C.ChargeLevel or C.MostSeriousLevel or C.DpsCode:
+            case C.ChargeLevel or C.MostSeriousLevel:
+                return ReportFieldDefinition.ChargeLevelKey(text) ?? text;
+            case C.DpsCode:
                 return text.ToUpperInvariant();
             case C.Officer when text.StartsWith("badge:", StringComparison.Ordinal):
                 return "badge:" + text[6..].Trim().ToUpperInvariant().Replace(BuilderEvaluation.KeySeparator, '/');

@@ -634,12 +634,15 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         {
             await db.IncidentFacts.Where(f => f.IncidentId == agency.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(f => f.AreaCity, "Austin"));
             await db.ReportFactsStates.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(f => f.BuilderVersion, ReportFactBuilder.Version - 1));
+            // Before the worker's next pass queues them, the earlier rows are answered as refreshing, never as ready.
+            Assert.Equal(ReportFactsStatus.Refreshing, await ReportFactsReadiness.ReadAsync(db, AgencyA, default));
         }
 
         var pass = await RunWorkerAsync();
 
         Assert.Empty(pass.Failures);
         await using var check = CreateDb();
+        Assert.Equal(ReportFactsStatus.Ready, await ReportFactsReadiness.ReadAsync(check, AgencyA, default));
         Assert.Equal("AUSTIN", (await check.IncidentFacts.SingleAsync(f => f.IncidentId == agency.IncidentId)).AreaCity);
         Assert.All(await check.ReportFactsStates.IgnoreQueryFilters().ToListAsync(), s =>
         {

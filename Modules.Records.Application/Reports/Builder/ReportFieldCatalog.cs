@@ -73,6 +73,24 @@ public sealed record ReportFieldDefinition
         ? values.Any(v => v.Key == value)
         : OpenValue(Key, value);
 
+    /// <summary>
+    /// A charge level as the facts spell it, or null when <paramref name="value"/> is none: a Texas agency's rows hold the
+    /// DPS level code (<c>F1</c>, <c>MA</c>), every other agency's "Felony" or "Misdemeanor" (the charge's level name). Either
+    /// is taken in any case and written as the rows hold it.
+    /// </summary>
+    internal static string? ChargeLevelKey(string value)
+    {
+        var text = value.Trim();
+        if (OffenseLevels.TryFromDpsCode(text, out var level))
+            return level.ToDpsCode();
+        foreach (var name in (string[])["Felony", "Misdemeanor"])
+        {
+            if (string.Equals(text, name, StringComparison.OrdinalIgnoreCase))
+                return name;
+        }
+        return null;
+    }
+
     /// <summary>The checks of an open field's values, by its key.</summary>
     private static bool OpenValue(string key, string value) => key switch
     {
@@ -87,7 +105,7 @@ public sealed record ReportFieldDefinition
         ReportFieldCatalog.Officer => value == None
             || (value.StartsWith("name:", StringComparison.Ordinal) && Guid.TryParseExact(value[5..], "D", out _))
             || (value.StartsWith("badge:", StringComparison.Ordinal) && value.Length > 6),
-        ReportFieldCatalog.ChargeLevel or ReportFieldCatalog.MostSeriousLevel => value.Length <= 10,
+        ReportFieldCatalog.ChargeLevel or ReportFieldCatalog.MostSeriousLevel => ChargeLevelKey(value) is not null,
         ReportFieldCatalog.DpsCode => value == None || (value.Length <= ReportCodeGroupKinds.CodeMaxLength && value.All(char.IsAsciiLetterOrDigit)),
         ReportFieldCatalog.Solvability or ReportFieldCatalog.ViolationCount => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 0,
         _ => false,
@@ -312,7 +330,7 @@ public static class ReportFieldCatalog
     internal static readonly IReadOnlyList<ReportFieldValue> CaseAgeBands =
     [
         V("0-30", "0 to 30 days"), V("31-60", "31 to 60 days"), V("61-90", "61 to 90 days"), V("91-180", "91 to 180 days"),
-        V("181+", "Over 180 days"), V("closed", "Closed"),
+        V("181+", "Over 180 days"), V("suspended", "Suspended"), V("closed", "Closed"),
     ];
 
     internal static readonly IReadOnlyList<ReportFieldValue> Dispositions =
@@ -337,20 +355,24 @@ public static class ReportFieldCatalog
         Key = key, Label = label, Uses = uses, Values = values, Needs = needs ?? [], PublicSafe = isPublic, ValuesAre = valuesAre,
     };
 
-    private static IEnumerable<ReportFieldDefinition> Place(bool cityAndZip = true) =>
+    /// <param name="address">
+    /// Whether a list of records may show the exact address. A victim's row never does (D12: only the area and the hundred
+    /// block), so a victim's list on screen and its file later hold the same columns.
+    /// </param>
+    private static IEnumerable<ReportFieldDefinition> Place(bool cityAndZip = true, bool address = true) =>
     [
         Field(OwningUnit, "Owning unit", DFR, valuesAre: "Unit ids of the agency; each takes the units beneath it in a filter"),
         Field(Zip, "ZIP code", DFR, needs: Location, valuesAre: "ZIP codes (D6)"),
         Field(City, "City", DFR, needs: Location, valuesAre: "Cities (D6)"),
         Field(HundredBlock, "Hundred block", ReportFieldUses.Dimension | ReportFieldUses.Row, needs: Location, isPublic: true),
-        Field(Address, "Address (internal only)", ReportFieldUses.Row, needs: Location),
+        .. address ? [Field(Address, "Address (internal only)", ReportFieldUses.Row, needs: Location)] : Array.Empty<ReportFieldDefinition>(),
     ];
 
-    private static IEnumerable<ReportFieldDefinition> IncidentColumns() =>
+    private static IEnumerable<ReportFieldDefinition> IncidentColumns(bool address = true) =>
     [
         Field(Status, "Status", DFR, IncidentStatuses, isPublic: true),
         Field(AwaitingReview, "Waiting for review again", DF, YesNo),
-        .. Place(),
+        .. Place(address: address),
         Field(Hour, "Hour of day", DF, Hours, isPublic: true),
         Field(DayOfWeek, "Day of week", DF, Days, isPublic: true),
         Field(FamilyViolence, "Family violence (the state's rule)", DF, YesNo),
@@ -387,7 +409,7 @@ public static class ReportFieldCatalog
         Field(Hour, "Hour of the arrest", DF, Hours, isPublic: true),
         Field(DayOfWeek, "Day of week", DF, Days, isPublic: true),
         Field(MostSeriousCharge, "Most serious charge (D8)", DFR, valuesAre: "Charge ids of the catalog"),
-        Field(MostSeriousLevel, "Level of the most serious charge", DFR, valuesAre: "Charge levels", isPublic: true),
+        Field(MostSeriousLevel, "Level of the most serious charge", DFR, valuesAre: "Charge levels: a DPS level code (F1, MA) in Texas, Felony or Misdemeanor elsewhere", isPublic: true),
         Field(MostSeriousCategory, "FBI category of the most serious charge", DFR, ChargeCategories, isPublic: true),
         Field(MostSeriousNibrsCode, "NIBRS code of the most serious charge", DF, valuesAre: "NIBRS offense codes"),
         Field(NibrsArrestOffense, "NIBRS arrest offense (DE 45)", DFR, valuesAre: "NIBRS offense codes"),
@@ -401,7 +423,7 @@ public static class ReportFieldCatalog
     [
         Field(Charge, "Charge", DFR, valuesAre: "Charge ids of the catalog"),
         Field(Statute, "Statute", ReportFieldUses.Dimension | ReportFieldUses.Row),
-        Field(ChargeLevel, "Level", DFR, valuesAre: "Charge levels", isPublic: true),
+        Field(ChargeLevel, "Level", DFR, valuesAre: "Charge levels: a DPS level code (F1, MA) in Texas, Felony or Misdemeanor elsewhere", isPublic: true),
         .. withNibrs
             ? new[]
             {
@@ -476,7 +498,7 @@ public static class ReportFieldCatalog
             DateFields = IncidentDates, Measures = [M.Victims, M.VictimIncidents],
             Fields =
             [
-                .. IncidentColumns(),
+                .. IncidentColumns(address: false),
                 .. OffenseColumns(),
                 Field(VictimType, "Type of victim", DFR, Nibrs(NibrsCodes.VictimType, withNone: false)),
                 .. PersonColumns(ageNeedsJuvenile: false),
@@ -533,7 +555,7 @@ public static class ReportFieldCatalog
                     Key = Investigator, Label = "Investigator", Uses = DFR, Needs = [Permissions.ReportsOfficer], ByNameOnly = true,
                     ValuesAre = "User ids",
                 },
-                Field(CaseAge, "Age (open cases, from assignment or opening; now)", DF, CaseAgeBands),
+                Field(CaseAge, "Age (open cases, from assignment or opening; suspended and closed cases on rows of their own; now)", DF, CaseAgeBands),
                 Field(Stalled, "No recent activity (now)", DF, YesNo),
                 Field(Screening, "Screening decision", DFR, ScreeningValues),
                 Field(Solvability, "Solvability factors present", DF, valuesAre: "Whole numbers"),

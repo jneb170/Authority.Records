@@ -35,6 +35,16 @@ public static class ReportLimits
     /// <summary>The longest choice of rows, columns, measure or split (<see cref="ReportParameters.Rows"/>).</summary>
     public const int MaxChoiceLength = 40;
 
+    /// <summary>
+    /// The longest row key a drill-down names: a custom report's two dimension values joined, the longest a hundred block
+    /// (200) and a city (100). With <see cref="MaxCellColumnLength"/> and the largest definition it keeps the drill-down's
+    /// audit row whole (tested).
+    /// </summary>
+    public const int MaxCellRowLength = 320;
+
+    /// <summary>The longest column key a drill-down names: a period's, or one dimension value (a hundred block, 200).</summary>
+    public const int MaxCellColumnLength = 200;
+
     /// <summary>The most cells one result may hold (D34); more is refused with <c>report-too-large</c>.</summary>
     public const int MaxCells = 5_000;
 

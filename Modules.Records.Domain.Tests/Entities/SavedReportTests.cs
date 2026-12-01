@@ -47,7 +47,7 @@ public sealed class SavedReportTests
         var saved = Assert.IsType<SavedReportSavedDomainEvent>(Assert.Single(report.DomainEvents));
         Assert.True(saved.Created);
         Assert.Equal(report.Id, saved.AggregateId);
-        Assert.Equal("Burglary by month", saved.Name);
+        Assert.Equal("Burglary by month", saved.ReportName);
         Assert.Equal("offenses", saved.Definition.Source);
     }
 
@@ -150,6 +150,10 @@ public sealed class SavedReportTests
         { "a field filtered twice", Offenses with { Filters = [new("zip", ["78701"]), new("zip", ["78702"])] } },
         { "a filter with no value", Offenses with { Filters = [new("zip", [])] } },
         { "a value too long", Offenses with { Filters = [new("zip", [new string('9', SavedReports.FilterValueMaxLength + 1)])] } },
+        {
+            "values too long together",
+            Offenses with { Filters = [new("zip", Enumerable.Range(0, 40).Select(i => $"{i:00}".PadRight(SavedReports.FilterValueMaxLength, '9')).ToList())] }
+        },
         { "too many values", Offenses with { Filters = [new("offense-code", Enumerable.Range(0, SavedReports.MaxFilterValues + 1).Select(i => $"C{i}").ToList())] } },
         { "an unknown output", Offenses with { Output = "Pie" } },
         { "row-level columns on a table", Offenses with { RowFields = ["zip"] } },

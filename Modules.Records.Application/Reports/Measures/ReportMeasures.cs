@@ -417,7 +417,7 @@ public static class ReportMeasures
         {
             Key = CasesMedianAge, Title = "Median age of the open cases counted, in days", Unit = "Case", Source = ReportSources.Cases,
             Kind = MeasureKind.Median,
-            Classification = "Of the cases counted that are not closed: days since assignment, or since the case was opened while it is unassigned, at the time of the report.",
+            Classification = "Of the cases counted that are open (neither suspended nor closed): days since assignment, or since the case was opened while it is unassigned, at the time of the report.",
             StatusRule = CaseStatus, DateBasis = "the date the case was opened, in the agency's time zone",
             Comparison = "None: a figure at the time of the report.",
         },

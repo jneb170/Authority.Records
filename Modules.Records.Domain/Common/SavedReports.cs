@@ -26,13 +26,23 @@ public static class SavedReports
     public const int MaxFilters = 12;
 
     /// <summary>
-    /// The most values all of a definition's filters hold together. With the other limits it keeps a run's audit row whole
-    /// (D30): the row's criteria are cut to a note of their length past 4,000 characters, and to 50 items a list.
+    /// The most values all of a definition's filters hold together. With <see cref="MaxFilterCharacters"/> and the other
+    /// limits it keeps a run's audit row whole (D30): the row's criteria are cut to a note of their length past 4,000
+    /// characters, and to 50 items a list.
     /// </summary>
     public const int MaxFilterValues = 50;
 
-    /// <summary>The longest filter value: a code, an area, a unit's or a code group's id.</summary>
-    public const int FilterValueMaxLength = 40;
+    /// <summary>
+    /// The longest filter value: a code, an area, a unit's or a code group's id, or a citing officer's key
+    /// (<c>name:</c> and a name record's id, or <c>badge:</c> and a badge of up to 50 characters).
+    /// </summary>
+    public const int FilterValueMaxLength = 60;
+
+    /// <summary>
+    /// The most characters all of a definition's filter values hold together (44 unit ids, or 39 officers' keys), so its
+    /// audit row stays whole, a drill-down's with the longest cell keys included.
+    /// </summary>
+    public const int MaxFilterCharacters = 1600;
 
     /// <summary>The most columns of a row-level output.</summary>
     public const int MaxRowFields = 12;
@@ -94,6 +104,8 @@ public static class SavedReports
             throw Bad($"A report's filters hold at most {MaxFilterValues} values together.");
         if (filters.SelectMany(f => f.Values).Any(v => string.IsNullOrWhiteSpace(v) || v.Length > FilterValueMaxLength))
             throw Bad($"A filter value is at most {FilterValueMaxLength} characters.");
+        if (filters.SelectMany(f => f.Values).Sum(v => v.Length) > MaxFilterCharacters)
+            throw Bad($"A report's filter values hold at most {MaxFilterCharacters} characters together.");
 
         if (definition.SortBy is { } sortBy && !IsKey(sortBy))
             throw Bad("The sort is a dimension or a measure of the report.");

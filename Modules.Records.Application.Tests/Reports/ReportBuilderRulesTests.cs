@@ -225,10 +225,35 @@ public sealed class ReportBuilderRulesTests
     [InlineData(C.ViolationCount, "02", "2")]
     [InlineData(C.Officer, "badge:abc|12", "badge:ABC/12")]
     [InlineData(C.ChargeLevel, "f2", "F2")]
+    [InlineData(C.ChargeLevel, "felony", "Felony")]
+    [InlineData(C.MostSeriousLevel, " MISDEMEANOR ", "Misdemeanor")]
+    [InlineData(C.MostSeriousLevel, "m*", "M*")]
     [InlineData(C.Status, "Open", "Open")]
     [InlineData(C.Hour, ReportFieldDefinition.None, ReportFieldDefinition.None)]
     public void A_filter_value_is_matched_as_the_rows_spell_it(string field, string given, string matched) =>
         Assert.Equal([matched], BuilderRuns.Canonical(field, [given]));
+
+    [Fact]
+    public void A_citing_officers_key_and_a_charge_level_of_any_state_are_values_a_filter_takes()
+    {
+        // Officers are keyed as the facts key them (D16): a name record's id, or a badge of up to 50 characters.
+        var byOfficer = new ReportDefinition
+        {
+            Source = C.Citations, Rows = [C.Officer], Measures = [ReportMeasures.Citations],
+            Filters = [new ReportFilter(C.Officer, ["name:" + Guid.NewGuid().ToString("D"), "badge:" + new string('7', 50)])],
+        };
+        Assert.Empty(Errors(byOfficer));
+        SavedReports.Checked(byOfficer.ToSaved());
+
+        // A Texas agency's rows hold a DPS level code; every other agency's the level's name.
+        var byLevel = new ReportDefinition
+        {
+            Source = C.ArrestCharges, Rows = [C.ChargeLevel], Measures = [ReportMeasures.ArrestCharges],
+            Filters = [new ReportFilter(C.ChargeLevel, ["F1", "ms", "Felony", "misdemeanor"])],
+        };
+        Assert.Contains(Errors(byLevel), e => e.EndsWith("): ms.", StringComparison.Ordinal));
+        Assert.Empty(Errors(byLevel with { Filters = [new ReportFilter(C.ChargeLevel, ["F1", "Felony", "misdemeanor"])] }));
+    }
 
     [Fact]
     public void A_builder_run_takes_only_the_period_and_the_comparison()
@@ -277,10 +302,11 @@ public sealed class ReportBuilderRulesTests
         Grouping = ReportPeriodGrouping.TwentyEightDays,
         Measures = [ReportMeasures.ArrestCharges],
         DateField = C.ArrestDate,
-        // Every value of the filters the limits allow, at the longest a value may be, over the most fields.
+        // Every value of the filters the limits allow, with every character the values may hold together, over the most
+        // fields: the most values carry the most quotes and commas.
         Filters = Enumerable.Range(0, SavedReports.MaxFilters)
             .Select(i => new ReportFilter($"field-{i:00}".PadRight(SavedReports.KeyMaxLength, 'f'),
-                Enumerable.Range(0, i < 2 ? 5 : 4).Select(j => $"{i:00}{j}".PadRight(SavedReports.FilterValueMaxLength, 'v')).ToList()))
+                Enumerable.Range(0, i < 2 ? 5 : 4).Select(j => $"{i:00}{j}".PadRight(SavedReports.MaxFilterCharacters / SavedReports.MaxFilterValues, 'v')).ToList()))
             .ToList(),
         SortBy = ReportMeasures.ArrestCharges.PadRight(SavedReports.KeyMaxLength, 's'),
         SortDescending = true,
@@ -292,6 +318,8 @@ public sealed class ReportBuilderRulesTests
     {
         var definition = Largest;
         Assert.Equal(SavedReports.MaxFilterValues, definition.Filters.Sum(f => f.Values.Count));
+        Assert.Equal(SavedReports.MaxFilterCharacters, definition.Filters.SelectMany(f => f.Values).Sum(v => v.Length));
+        Assert.True(SavedReports.MaxFilterCharacters / SavedReports.MaxFilterValues <= SavedReports.FilterValueMaxLength);
         var parameters = new ReportParameters
         {
             From = new DateOnly(2016, 1, 1), To = new DateOnly(2025, 12, 31), Comparison = ReportComparison.Both,
@@ -303,6 +331,10 @@ public sealed class ReportBuilderRulesTests
                      // A drill-down carries the definition one level deeper, in its reference.
                      AuditCriteria.Serialize(new GetReportCellRowsQuery(new ReportReference(Definition: definition), parameters,
                          new ReportCellReference(ReportMeasures.ArrestCharges, "total", null)), new NoAuditIdentifierTokenizer()),
+                     // With the longest row and column keys a drill-down takes: two dimension values, a hundred block's.
+                     AuditCriteria.Serialize(new GetReportCellRowsQuery(new ReportReference(Definition: definition), parameters,
+                         new ReportCellReference(ReportMeasures.ArrestCharges, new string('r', ReportLimits.MaxCellRowLength),
+                             new string('c', ReportLimits.MaxCellColumnLength))), new NoAuditIdentifierTokenizer()),
                      AuditCriteria.Serialize(new GetReportRowsQuery(new ReportReference(Definition: definition), parameters), new NoAuditIdentifierTokenizer()),
                  })
         {

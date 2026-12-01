@@ -233,9 +233,8 @@ internal static class BuilderFields
                 return Id(c.InvestigatorUserId);
             case C.CaseAge:
             {
-                if (status == CaseStatus.Closed)
-                    return ["closed"];
-                var age = Math.Max(0, today - (c.AssignedDate ?? c.OpenedDate).DayNumber);
+                if (CaseAges.Age(c, status, today) is not { } age)
+                    return [status == CaseStatus.Suspended ? "suspended" : "closed"];
                 return [age switch { <= 30 => "0-30", <= 60 => "31-60", <= 90 => "61-90", <= 180 => "91-180", _ => "181+" }];
             }
             case C.Stalled:
@@ -274,9 +273,12 @@ internal static class BuilderFields
 /// <summary>The figures a case is aged and judged stalled by when the report runs (D9), as case workload reads them.</summary>
 internal static class CaseAges
 {
-    /// <summary>Days since assignment, or since opening while unassigned; null for a closed case.</summary>
+    /// <summary>
+    /// An open case's days since assignment, or since opening while unassigned; null for a suspended or closed case, which
+    /// D9 does not count as open (a suspended case is aged from its suspension, on rows of its own).
+    /// </summary>
     public static int? Age(CaseFact c, CaseStatus? status, int today) =>
-        status == CaseStatus.Closed ? null : Math.Max(0, today - (c.AssignedDate ?? c.OpenedDate).DayNumber);
+        status is { } s && CaseStatuses.IsOpen(s) ? Math.Max(0, today - (c.AssignedDate ?? c.OpenedDate).DayNumber) : null;
 
     /// <summary>
     /// The days a case being worked has been quiet, when that is <paramref name="stalledAfter"/> or more; null otherwise. By

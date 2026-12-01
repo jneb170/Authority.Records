@@ -130,8 +130,8 @@ public sealed class GetReportCellRowsQueryValidator : AbstractValidator<GetRepor
         });
         RuleFor(q => q.Cell).NotNull();
         RuleFor(q => q.Cell.Measure).NotEmpty().MaximumLength(ReportLimits.MaxChoiceLength).When(q => q.Cell is not null);
-        RuleFor(q => q.Cell.Row).MaximumLength(100).When(q => q.Cell is not null);
-        RuleFor(q => q.Cell.Column).MaximumLength(100).When(q => q.Cell is not null);
+        RuleFor(q => q.Cell.Row).MaximumLength(ReportLimits.MaxCellRowLength).When(q => q.Cell is not null);
+        RuleFor(q => q.Cell.Column).MaximumLength(ReportLimits.MaxCellColumnLength).When(q => q.Cell is not null);
         RuleFor(q => q.Cell.Period).IsInEnum().When(q => q.Cell is not null);
         RuleFor(q => q.Cell.Part).IsInEnum().When(q => q.Cell?.Part is not null);
         this.AddPagingRules(q => q.PageNumber, q => q.PageSize);
