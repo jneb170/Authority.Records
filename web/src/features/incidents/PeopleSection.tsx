@@ -18,7 +18,7 @@ import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SelectField, TextField } from '../../components/fields';
-import { focusAfterDialog } from '../../components/focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
 import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -179,7 +179,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
                 await reread();
                 setDone({ kind: 'success', text: message });
                 if (entryId) setFocusEntry(entryId);
-                else requestAnimationFrame(() => document.getElementById(headingId)?.focus());
+                else focusWhenPresent(() => document.getElementById(headingId));
               }}
             />
           ))}
@@ -209,7 +209,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
             onActivity={onActivity}
             onCancel={() => {
               setAdding(false);
-              requestAnimationFrame(() => (addButton.current ?? document.getElementById(headingId))?.focus());
+              focusWhenPresent(() => addButton.current ?? document.getElementById(headingId));
             }}
             onAdded={async (label, involvementId, linkedToExisting) => {
               const fresh = await reread();

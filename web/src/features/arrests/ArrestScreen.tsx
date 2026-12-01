@@ -70,6 +70,7 @@ import { arrestNarrativeOwner } from './arrestNarratives';
 import { SnapshotSection } from './SnapshotSection';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 /**
  * A save refused for one of its incident links, shown on the Incidents section with everything staged kept: an
@@ -451,7 +452,7 @@ function ArrestEditor({
         // Releasing reads the record again, so "Show the newest version" shows the newest.
         void lock.stopEditing();
         void queryClient.invalidateQueries({ queryKey: arrestKeys.all });
-        requestAnimationFrame(() => document.getElementById('arrest-version-conflict')?.focus());
+        focusWhenPresent(() => document.getElementById('arrest-version-conflict'));
         return;
       }
       // An incident waiting for supervisor review refuses link changes (#250), and so may a voided or archived one:
@@ -570,7 +571,7 @@ function ArrestEditor({
   // form starts again, never to the page body.
   const showNewestHere = () => {
     showNewest();
-    requestAnimationFrame(() => document.getElementById('arrest-sec-details')?.focus());
+    focusWhenPresent(() => document.getElementById('arrest-sec-details'));
   };
   const blocker = useBlocker({ shouldBlockFn: () => unsaved, enableBeforeUnload: () => unsaved, withResolver: true });
 

@@ -14,6 +14,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { arrestKeys, markArrestDeleted, type Arrest } from './api';
 import { arrestActions, runArrestAction, type ArrestAction } from './lifecycle';
 import styles from './arrests.module.css';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 const icons = { open: FolderOpen, finalize: CheckCheck, close: Lock, archive: Archive, delete: Trash2 } as const;
 const messageId = 'arrest-action-result';
@@ -37,7 +38,7 @@ export function ArrestActions({
   const [result, setResult] = useState<{ done: string } | { problem: unknown; label: string }>();
 
   // Focus goes to what the action said, since the button pressed may be gone with the new status.
-  const focusResult = () => requestAnimationFrame(() => document.getElementById(messageId)?.focus());
+  const focusResult = () => focusWhenPresent(() => document.getElementById(messageId));
 
   const run = async (a: ArrestAction) => {
     setBusy(true);
