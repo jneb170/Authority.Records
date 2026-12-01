@@ -449,6 +449,41 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal(supervisor.UserId, lost.GetProperty("takenOver").GetProperty("userId").GetGuid());
     }
 
+    /// <summary>
+    /// Between a lock lapsing and the cleanup sweep releasing it, the warrant and its lock read as free (#449's open
+    /// thread): the read and <c>GET /lock</c> report the lock as it stands, not as the record last stored it, so a screen
+    /// offers Modify and another clerk's Modify takes it.
+    /// </summary>
+    [Fact]
+    public async Task ALapsedLock_ReadsAsFree_BeforeTheSweep_AndAnotherClerkTakesIt()
+    {
+        var holder = await host.CreateUserAsync(RoleNames.Records);
+        using var holding = await host.SignedInAsync(holder);
+        var subject = await PersonAsync();
+        var id = await CreateWarrantAsync(holding, subject, Unique("LAP"));
+        Assert.Equal(HttpStatusCode.NoContent, (await holding.PostAsync($"/api/v1/warrants/{id}/lock")).StatusCode);
+
+        var clerk = await host.CreateUserAsync(RoleNames.Records);
+        using var clerking = await host.SignedInAsync(clerk);
+        var live = await JsonAsync(await clerking.GetAsync($"/api/v1/warrants/{id}"));
+        Assert.True(live.GetProperty("isLocked").GetBoolean());
+        Assert.Equal(holder.UserId, live.GetProperty("lockedByUserId").GetGuid());
+
+        await host.ExpireLockAsync("Warrants", id);
+
+        var read = await JsonAsync(await clerking.GetAsync($"/api/v1/warrants/{id}"));
+        Assert.False(read.GetProperty("isLocked").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, read.GetProperty("lockedByUserId").ValueKind);
+        var lockRead = await JsonAsync(await clerking.GetAsync($"/api/v1/warrants/{id}/lock"));
+        Assert.False(lockRead.GetProperty("isLocked").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, lockRead.GetProperty("lockedBy").ValueKind);
+        Assert.False(lockRead.GetProperty("canTakeOver").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await clerking.PostAsync($"/api/v1/warrants/{id}/lock")).StatusCode);
+        var taken = await JsonAsync(await clerking.GetAsync($"/api/v1/warrants/{id}/lock"));
+        Assert.Equal(clerk.UserId, taken.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+    }
+
     [Fact]
     public async Task TheHistory_IsRecordedAndWithdrawnThroughItsOwnRoutes()
     {

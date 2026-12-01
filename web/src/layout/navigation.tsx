@@ -12,6 +12,7 @@ import {
   Building,
   Building2,
   Database,
+  FileWarning,
   FlaskConical,
   FileText,
   Gavel,
@@ -81,6 +82,8 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.protectionOrderRead],
         to: '/protection-orders',
       },
+      // A new module: React screens only, no Blazor page (roadmap 1.16).
+      { label: 'Warrants', icon: icon(FileWarning), anyOf: [Permissions.warrantRead], to: '/warrants' },
       {
         // The queue lists only reports of records the reader may open: without any record read it is always empty.
         label: 'NIBRS work queue',

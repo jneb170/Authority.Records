@@ -2,7 +2,8 @@
 //  - Lock refusals: every failed request is reported here, so the lock learns that it is gone whichever request found
 //    out (the screen's save, a lifecycle action) and the banner says who took it over, when and why.
 //  - Writes under a lock: while a screen edits a record (useRecordLock), any other write about that record waits for
-//    the lock to be confirmed (renewed) and is not sent if that is refused or gets no answer. Names, locations and Draft incidents may be
+//    the lock to be confirmed (renewed) and is not sent if that is refused or gets no answer, except a sub-path the area
+//    says the server writes without the lock (a warrant's history, `writesWithoutLock`). Names, locations and Draft incidents may be
 //    saved without the lock while nobody holds it, so once a user who took the lock over has saved and released it,
 //    the server would accept the former holder's save and put their stale values over the new ones.
 import type { ApiProblem } from '../api/problems';
@@ -12,7 +13,10 @@ type Listener = (path: string, problem: ApiProblem) => void;
 type Confirm = () => Promise<unknown>;
 
 const listeners = new Set<Listener>();
-const held = new Set<{ recordPath: string; confirm: Confirm }>();
+/** A record's sub-path (`/confirmations`) that the server writes without the edit lock, so a write there never waits. */
+type WithoutLock = (subPath: string) => boolean;
+
+const held = new Set<{ recordPath: string; confirm: Confirm; withoutLock: WithoutLock | undefined }>();
 
 export const lockEvents = {
   /** Called by the HTTP client for every failed request; only lock refusals (409 `record.lock*`) go further. */
@@ -31,9 +35,12 @@ export const lockEvents = {
     };
   },
 
-  /** While a screen edits under the record's lock; returns the function to call when editing ends. */
-  holdWhileEditing(recordPath: string, confirm: Confirm): () => void {
-    const entry = { recordPath, confirm };
+  /**
+   * While a screen edits under the record's lock; returns the function to call when editing ends. `withoutLock` names
+   * the record's sub-paths the server writes without the lock (a warrant's history, D26): those are never held up.
+   */
+  holdWhileEditing(recordPath: string, confirm: Confirm, withoutLock?: WithoutLock): () => void {
+    const entry = { recordPath, confirm, withoutLock };
     held.add(entry);
     return () => {
       held.delete(entry);
@@ -49,6 +56,7 @@ export const lockEvents = {
     if (!path) return;
     for (const entry of [...held]) {
       if (!isAboutRecord(path, entry.recordPath) || isAboutRecord(path, `${entry.recordPath}/lock`)) continue;
+      if (entry.withoutLock?.(path.slice(entry.recordPath.length))) continue;
       const refusal = await entry.confirm();
       if (refusal !== undefined) throw refusal;
     }

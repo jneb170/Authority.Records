@@ -18,6 +18,7 @@ export const byNumberTypes = [
   { area: '/arrests', singular: 'arrest', numberName: 'number' },
   { area: '/citations', singular: 'citation', numberName: 'number' },
   { area: '/protection-orders', singular: 'protection order', numberName: 'number' },
+  { area: '/warrants', singular: 'warrant', numberName: 'number' },
 ] as const;
 
 /** The number's longest form: more digits would not survive as a JavaScript number (as the by-number screens check). */

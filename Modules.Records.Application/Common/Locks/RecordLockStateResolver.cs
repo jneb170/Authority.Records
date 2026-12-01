@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
@@ -48,6 +50,8 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         typeof(PagedResult<PropertyItemListItemDto>),
         // The vehicle index's list (roadmap 1.9).
         typeof(PagedResult<VehicleListItemDto>),
+        // The agency's protection orders (1.18) and warrants (1.16): the record reads, which the lock routes read too.
+        typeof(ProtectionOrderDto), typeof(WarrantDto),
     ];
 
     /// <summary>True when a query response of this declared type carries record lock state.</summary>
@@ -82,6 +86,16 @@ internal sealed class RecordLockStateResolver(IApplicationDbContextFactory dbFac
         ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
             (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
             db => db.Narratives, narrative: true, ct);
+
+    public Task<IReadOnlyList<ProtectionOrderDto>> ApplyAsync(IReadOnlyList<ProtectionOrderDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.ProtectionOrders, narrative: false, ct);
+
+    public Task<IReadOnlyList<WarrantDto>> ApplyAsync(IReadOnlyList<WarrantDto> dtos, CancellationToken ct) =>
+        ApplyAsync(dtos, d => d.Id, d => d.IsLocked,
+            (d, holder, _) => d with { IsLocked = holder.HasValue, LockedByUserId = holder },
+            db => db.Warrants, narrative: false, ct);
 
     public async Task<PagedResult<IncidentDto>> ApplyAsync(PagedResult<IncidentDto> page, CancellationToken ct) =>
         page with { Items = await ApplyAsync(page.Items, ct) };

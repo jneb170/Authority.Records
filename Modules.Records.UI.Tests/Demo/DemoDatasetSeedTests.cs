@@ -154,10 +154,11 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal(2, warrants.Count(w => w.WarrantStatus == Modules.Records.Domain.Warrants.WarrantStatus.Served));
         Assert.DoesNotContain(_host.Logs.Warnings, w => w.Contains("warrant", StringComparison.OrdinalIgnoreCase));
 
-        // Seeded with the module on, then switched off for the demo agency until its screens exist (DemoModules.WithoutScreens).
+        // Switched on for the demo agency since its React screens (PR 5; DemoModules.WithoutScreens no longer lists it). A
+        // module never switched off may have no row: no row is on.
         var module = await db.AgencyModules.IgnoreQueryFilters().AsNoTracking()
-            .SingleAsync(m => m.AgencyId == warrants[0].AgencyId && m.ModuleKey == ModuleCatalog.Warrants);
-        Assert.False(module.IsEnabled);
+            .SingleOrDefaultAsync(m => m.AgencyId == warrants[0].AgencyId && m.ModuleKey == ModuleCatalog.Warrants);
+        Assert.True(module?.IsEnabled ?? true);
     }
 
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>
