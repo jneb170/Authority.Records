@@ -417,6 +417,34 @@ internal static partial class AuditLogEntryFactory
                     $"Court order {CourtOrders.FormatNumber(status.Year, status.Number)}: {CourtOrders.StatusLabel(status.From).ToLowerInvariant()} to {CourtOrders.StatusLabel(status.To).ToLowerInvariant()}.");
         }
 
+        // The custom report builder's saved reports and code groups (1.28, D31): the report or group by its name, its source
+        // or kind and who it is shared with, never a record (a definition holds none). The name is typed text, scrubbed.
+        switch (domainEvent)
+        {
+            case SavedReportSavedDomainEvent saved:
+                return new AuditLogMetadata("Information", SavedReportRecordType, saved.Created ? "Created" : "Updated", Truncate(
+                    $"Custom report \"{Scrubbed(saved.Name)}\" {(saved.Created ? "saved" : "changed")} ({saved.Definition.Source}, {saved.Definition.Output}).",
+                    AuditMessageMaxLength));
+            case SavedReportSharedDomainEvent shared:
+                return new AuditLogMetadata("Warning", SavedReportRecordType, "Shared", Truncate(
+                    $"Custom report \"{Scrubbed(shared.Name)}\" {DescribeSharing(shared.Sharing, shared.UnitIds.Count)}{(shared.ByOwner ? "." : " by an administrator.")}",
+                    AuditMessageMaxLength));
+            case SavedReportDeletedDomainEvent deletedReport:
+                return new AuditLogMetadata("Warning", SavedReportRecordType, "Deleted", Truncate(
+                    $"Custom report \"{Scrubbed(deletedReport.Name)}\" deleted{(deletedReport.ByOwner ? "." : " by an administrator.")}", AuditMessageMaxLength));
+            case ReportCodeGroupSavedDomainEvent group:
+                return new AuditLogMetadata("Information", ReportCodeGroupRecordType, group.Created ? "Created" : "Updated", Truncate(
+                    $"Report code group \"{Scrubbed(group.Name)}\" {(group.Created ? "saved" : "changed")} ({group.Kind}, {group.Codes.Count} codes).",
+                    AuditMessageMaxLength));
+            case ReportCodeGroupSharedDomainEvent groupShared:
+                return new AuditLogMetadata("Warning", ReportCodeGroupRecordType, "Shared", Truncate(
+                    $"Report code group \"{Scrubbed(groupShared.Name)}\" {DescribeSharing(groupShared.Sharing, groupShared.UnitIds.Count)}{(groupShared.ByOwner ? "." : " by an administrator.")}",
+                    AuditMessageMaxLength));
+            case ReportCodeGroupDeletedDomainEvent groupDeleted:
+                return new AuditLogMetadata("Warning", ReportCodeGroupRecordType, "Deleted", Truncate(
+                    $"Report code group \"{Scrubbed(groupDeleted.Name)}\" deleted{(groupDeleted.ByOwner ? "." : " by an administrator.")}", AuditMessageMaxLength));
+        }
+
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {
             return logo.Removed
@@ -1012,6 +1040,15 @@ internal static partial class AuditLogEntryFactory
 
     /// <summary>The audit record type of a report's state at the state program (roadmap 1.2): its own row, not the record's.</summary>
     private const string NibrsReportRecordType = "NibrsReport";
+    private const string SavedReportRecordType = "SavedReport";
+    private const string ReportCodeGroupRecordType = "ReportCodeGroup";
+
+    private static string DescribeSharing(string sharing, int units) => sharing switch
+    {
+        ReportSharings.Agency => "shared with the agency",
+        ReportSharings.Units => $"shared with {units} unit{(units == 1 ? string.Empty : "s")}",
+        _ => "made private",
+    };
 
     private static string DescribeNibrsReport(NibrsReportType type, NibrsReportSourceKind kind, long recordNumber) =>
         $"{(type == NibrsReportType.GroupAIncident ? "NIBRS Group A incident report" : "NIBRS Group B arrest report")} of {kind} record {recordNumber}";

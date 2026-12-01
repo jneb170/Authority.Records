@@ -83,7 +83,7 @@ internal sealed class ReportRunContext
             Period = ReportPeriod.Resolve(parameters, today),
             AsOfUtc = nowUtc,
             Readiness = readiness,
-            Units = await UnitsAsync(db, agencyId, parameters.OwningUnitIds, cancellationToken),
+            Units = await UnitsAsync(db, agencyId, parameters.OwningUnitIds, "Parameters." + nameof(ReportParameters.OwningUnitIds), cancellationToken),
             Areas = parameters.Areas
                 .SelectMany(a => new[] { AreaKeys.Zip(a), AreaKeys.City(a) })
                 .OfType<string>()
@@ -97,8 +97,8 @@ internal sealed class ReportRunContext
     /// The units asked for and every unit beneath them (by the units' paths), in the agency. A unit that is not the
     /// agency's is refused as a validation error, rather than counted as nothing.
     /// </summary>
-    private static async Task<IReadOnlySet<Guid>?> UnitsAsync(
-        IApplicationDbContext db, Guid agencyId, IReadOnlyList<Guid> asked, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlySet<Guid>?> UnitsAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyList<Guid> asked, string property, CancellationToken cancellationToken)
     {
         if (asked.Count == 0)
             return null;
@@ -109,7 +109,7 @@ internal sealed class ReportRunContext
         var chosen = units.Where(u => asked.Contains(u.Id)).ToList();
         if (chosen.Count != asked.Distinct().Count())
             throw new FluentValidation.ValidationException(
-                [new FluentValidation.Results.ValidationFailure("Parameters." + nameof(ReportParameters.OwningUnitIds), "Choose units of your agency.")]);
+                [new FluentValidation.Results.ValidationFailure(property, "Choose units of your agency.")]);
         return units.Where(u => chosen.Any(c => u.Path.StartsWith(c.Path, StringComparison.Ordinal))).Select(u => u.Id).ToHashSet();
     }
 }

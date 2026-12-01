@@ -25,6 +25,9 @@ internal static class ReportFactColumnLengths
     /// <summary>A value copied from the charge catalog (its crime-against, NIBRS code and level columns are 50 long).</summary>
     public const int ChargeText = 50;
 
+    /// <summary>A few NIBRS codes, space-separated: an offense's weapons (three at most) or criminal activities (three).</summary>
+    public const int CodeList = 20;
+
     public static void IncidentColumns<T>(EntityTypeBuilder<T> builder) where T : IncidentFactColumns
     {
         builder.Property(x => x.Status).HasMaxLength(Status).IsRequired();
@@ -93,6 +96,8 @@ internal sealed class OffenseFactConfiguration : IEntityTypeConfiguration<Offens
         builder.Property(x => x.CrimeAgainst).HasMaxLength(ReportFactColumnLengths.CrimeAgainst).IsRequired();
         builder.Property(x => x.LocationType).HasMaxLength(ReportFactColumnLengths.Code);
         builder.Property(x => x.MethodOfEntry).HasMaxLength(ReportFactColumnLengths.Code);
+        builder.Property(x => x.Weapons).HasMaxLength(ReportFactColumnLengths.CodeList);
+        builder.Property(x => x.CriminalActivities).HasMaxLength(ReportFactColumnLengths.CodeList);
         builder.HasIndex(x => new { x.AgencyId, x.OffenseCode, x.OccurredDate });
     }
 }

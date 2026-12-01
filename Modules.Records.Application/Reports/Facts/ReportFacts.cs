@@ -152,6 +152,15 @@ public sealed record OffenseFact : IncidentFactColumns
 
     /// <summary>A bias motivation other than none or unknown (DE 8A).</summary>
     public bool BiasMotivation { get; init; }
+
+    /// <summary>
+    /// DE 13, the weapon or force codes, space-separated in the order entered, without the automatic weapon indicator; null
+    /// when none was recorded. The builder groups them into categories when the report runs (1.28, "weapon or force").
+    /// </summary>
+    public string? Weapons { get; init; }
+
+    /// <summary>DE 12, the criminal activity or gang information codes, space-separated in the order entered; null for none.</summary>
+    public string? CriminalActivities { get; init; }
 }
 
 /// <summary><c>VictimFacts</c>: one row per victim and each offense it is connected to.</summary>

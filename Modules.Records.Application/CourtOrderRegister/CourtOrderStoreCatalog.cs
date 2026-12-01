@@ -271,6 +271,10 @@ public static class CourtOrderStoreCatalog
         new("NameNicknames", CourtOrderStoreClass.NoPersonData),
         new("NameDuplicateScanStates", CourtOrderStoreClass.NoPersonData),
         new("ReportFactsState", CourtOrderStoreClass.NoPersonData),
+        // The custom report builder's definitions and code groups (1.28, D25, D26): they hold no record and no person, only
+        // catalog keys, codes and unit ids. The name and description are typed text the screen asks to keep free of names.
+        new("SavedReports", CourtOrderStoreClass.NoPersonData),
+        new("ReportCodeGroups", CourtOrderStoreClass.NoPersonData),
     ];
 
     private static readonly IReadOnlyDictionary<string, CourtOrderStore> ByTable =

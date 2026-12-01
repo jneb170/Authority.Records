@@ -178,7 +178,7 @@ public sealed class PostgresStandardReportTests : IDisposable
     private async Task<ReportCellRows> DrillAsync(string key, ReportParameters parameters, string measure, ReportCellPart? part)
     {
         await using var app = Database.CreateAppContext();
-        return await new GetReportCellRowsHandler(app, Tenant, Reader, new AllModules(), Users).Handle(
+        return await new GetReportCellRowsHandler(app, Tenant, Reader, new AllModules(), Users, new NoOrganization()).Handle(
             new GetReportCellRowsQuery(new ReportReference(key), parameters, new ReportCellReference(measure, null, null, ReportCellPeriod.Current, part)), default);
     }
 
@@ -196,6 +196,15 @@ public sealed class PostgresStandardReportTests : IDisposable
         public bool Allows(Guid agencyId, string permission) => true;
         public bool Allows(Guid agencyId, Guid userId, string permission) => true;
         public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey) => null;
+        public void Invalidate(Guid agencyId) { }
+    }
+
+    /// <summary>A reader with no assignment: a standard report's drill-down never asks.</summary>
+    private sealed class NoOrganization : IUserOrganization
+    {
+        public UserOrganization For(Guid agencyId, Guid userId) => UserOrganization.Unassigned(agencyId, userId, DateOnly.FromDateTime(DateTime.UtcNow));
+        public UserOrganization For(Guid agencyId, Guid userId, DateOnly on) => UserOrganization.Unassigned(agencyId, userId, on);
+        public DateOnly TodayIn(Guid agencyId) => DateOnly.FromDateTime(DateTime.UtcNow);
         public void Invalidate(Guid agencyId) { }
     }
 

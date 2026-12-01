@@ -78,6 +78,13 @@ public sealed record MeasureDefinition
             ? HowCounted
             : (this with { DateBasis = ReportMeasures.DatedBy(basis.Value) }).HowCounted;
 
+    /// <summary>
+    /// What a builder run says about how the measure counts (D1, D24): dated by the date field the definition chose, which
+    /// <paramref name="describes"/> names, where the measure is dated at all.
+    /// </summary>
+    public string HowCountedDatedBy(string? describes) =>
+        DateBasis is null || describes is null ? HowCounted : (this with { DateBasis = describes }).HowCounted;
+
     /// <summary>What the screen and every output say about how the measure counts (D1), dated by its default basis.</summary>
     public string HowCounted =>
         string.Join(" ", new[]
@@ -167,6 +174,14 @@ public static class ReportMeasures
     public const string CasesFirstActivity = "cases.first-activity";
     public const string CasesFirstActivityP90 = "cases.first-activity-p90";
     public const string CasesFirstActivityNone = "cases.first-activity-none";
+
+    // The builder's own measures (1.28, D24): a count per source where no standard measure counts that source's rows by a
+    // date the builder chooses (D3), and the case medians over the cases counted.
+    public const string IncidentsCounted = "incidents";
+    public const string VictimIncidents = "victims.incidents";
+    public const string CasesCounted = "cases";
+    public const string CasesMedianAge = "cases.median-age";
+    public const string CasesMedianFirstActivity = "cases.median-first-activity";
 
     public static readonly IReadOnlyList<MeasureDefinition> All =
     [
@@ -378,6 +393,41 @@ public static class ReportMeasures
             Key = CasesFirstActivityNone, Title = "Cases assigned with no activity yet", Unit = "Case", Source = ReportSources.Cases,
             Classification = "Cases assigned in the period with no activity logged since the assignment.",
             StatusRule = CaseStatus, DateBasis = "the date of the current assignment, in the agency's time zone",
+        },
+        new()
+        {
+            Key = IncidentsCounted, Title = "Incidents", Unit = "Incident", Source = ReportSources.Incidents,
+            Classification = "Each reportable incident once, with or without a Group A offense.",
+            StatusRule = Reportable, DateBasis = Occurred,
+        },
+        new()
+        {
+            Key = VictimIncidents, Title = "Incidents with a victim counted", Unit = "Incident", Source = ReportSources.Victims,
+            Kind = MeasureKind.DistinctCount,
+            Classification = "Distinct incidents among the victim rows counted: victims of Group A offenses; unfounded offenses are left out.",
+            StatusRule = Reportable, DateBasis = Occurred,
+        },
+        new()
+        {
+            Key = CasesCounted, Title = "Cases", Unit = "Case", Source = ReportSources.Cases,
+            Classification = "Each case once. An administrative closure is not a clearance.",
+            StatusRule = CaseStatus, DateBasis = "the date the case was opened, in the agency's time zone",
+        },
+        new()
+        {
+            Key = CasesMedianAge, Title = "Median age of the open cases counted, in days", Unit = "Case", Source = ReportSources.Cases,
+            Kind = MeasureKind.Median,
+            Classification = "Of the cases counted that are not closed: days since assignment, or since the case was opened while it is unassigned, at the time of the report.",
+            StatusRule = CaseStatus, DateBasis = "the date the case was opened, in the agency's time zone",
+            Comparison = "None: a figure at the time of the report.",
+        },
+        new()
+        {
+            Key = CasesMedianFirstActivity, Title = "Median days from assignment to first activity", Unit = "Case", Source = ReportSources.Cases,
+            Kind = MeasureKind.Median,
+            Classification = "Of the cases counted that are assigned and have an activity logged since: days from the assignment to the first activity.",
+            StatusRule = CaseStatus, DateBasis = "the date the case was opened, in the agency's time zone",
+            Comparison = "None.",
         },
     ];
 

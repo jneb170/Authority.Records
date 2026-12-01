@@ -16717,6 +16717,12 @@
             },
             "type": "array"
           },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSourceDto"
+            },
+            "type": "array"
+          },
           "standard": {
             "items": {
               "$ref": "#/components/schemas/StandardReportDto"
@@ -16726,7 +16732,8 @@
         },
         "required": [
           "standard",
-          "measures"
+          "measures",
+          "sources"
         ],
         "type": "object"
       },
@@ -17019,6 +17026,106 @@
         ],
         "type": "object"
       },
+      "ReportCodeGroupDto": {
+        "properties": {
+          "codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportCodeGroupKind"
+          },
+          "lastChangedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "mayChange": {
+            "type": "boolean"
+          },
+          "mayUnshareOrDelete": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sharedUnitIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sharing": {
+            "$ref": "#/components/schemas/ReportSharing"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "codes",
+          "ownerUserId",
+          "isMine",
+          "sharing",
+          "sharedUnitIds",
+          "lastChangedUtc",
+          "version",
+          "mayChange",
+          "mayUnshareOrDelete"
+        ],
+        "type": "object"
+      },
+      "ReportCodeGroupKind": {
+        "enum": [
+          "Nibrs",
+          "DpsOffense"
+        ]
+      },
+      "ReportCodeGroupsDto": {
+        "properties": {
+          "mine": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCodeGroupDto"
+            },
+            "type": "array"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCodeGroupDto"
+            },
+            "type": "array"
+          },
+          "sharedWithMe": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCodeGroupDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mine",
+          "sharedWithMe",
+          "others"
+        ],
+        "type": "object"
+      },
       "ReportComparison": {
         "enum": [
           "None",
@@ -17071,6 +17178,175 @@
           "Entered",
           "Approved"
         ]
+      },
+      "ReportDateField": {
+        "properties": {
+          "describes": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "describes"
+        ],
+        "type": "object"
+      },
+      "ReportDefinition": {
+        "properties": {
+          "columns": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dateField": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/ReportFilter"
+            },
+            "type": "array"
+          },
+          "grouping": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPeriodGrouping"
+              }
+            ]
+          },
+          "measures": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "output": {
+            "$ref": "#/components/schemas/ReportOutput"
+          },
+          "rowFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sortBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sortDescending": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ReportFieldDto": {
+        "properties": {
+          "byNameOnly": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "multiValued": {
+            "type": "boolean"
+          },
+          "publicSafe": {
+            "type": "boolean"
+          },
+          "uses": {
+            "$ref": "#/components/schemas/ReportFieldUses"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/ReportFieldValue"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "valuesAre": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "uses",
+          "publicSafe",
+          "multiValued",
+          "byNameOnly",
+          "values",
+          "valuesAre"
+        ],
+        "type": "object"
+      },
+      "ReportFieldUses": {
+        "type": "string"
+      },
+      "ReportFieldValue": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
+      "ReportFilter": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "values"
+        ],
+        "type": "object"
       },
       "ReportHeading": {
         "properties": {
@@ -17259,6 +17535,14 @@
           "to"
         ],
         "type": "object"
+      },
+      "ReportOutput": {
+        "enum": [
+          "Table",
+          "BarChart",
+          "LineChart",
+          "Rows"
+        ]
       },
       "ReportParameters": {
         "properties": {
@@ -17975,15 +18259,143 @@
         },
         "type": "object"
       },
-      "ReportReference": {
+      "ReportRecordRow": {
         "properties": {
-          "standardKey": {
+          "date": {
+            "format": "date",
             "type": "string"
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "standardKey"
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "number",
+          "date",
+          "values"
         ],
+        "type": "object"
+      },
+      "ReportRecordsPage": {
+        "properties": {
+          "captions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ReportHeading"
+            },
+            "type": "array"
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportRecordRow"
+            },
+            "type": "array"
+          },
+          "notIncluded": {
+            "items": {
+              "$ref": "#/components/schemas/ReportWithheld"
+            },
+            "type": "array"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "refreshing": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "columns",
+          "from",
+          "to",
+          "refreshing",
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize",
+          "notIncluded",
+          "captions"
+        ],
+        "type": "object"
+      },
+      "ReportReference": {
+        "properties": {
+          "definition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportDefinition"
+              }
+            ]
+          },
+          "isStandard": {
+            "type": "boolean"
+          },
+          "savedReportId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "standardKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "ReportRelativePeriod": {
@@ -18053,6 +18465,82 @@
           "key",
           "label",
           "cells"
+        ],
+        "type": "object"
+      },
+      "ReportRowsRequest": {
+        "properties": {
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/ReportParameters"
+          },
+          "report": {
+            "$ref": "#/components/schemas/ReportReference"
+          }
+        },
+        "required": [
+          "report",
+          "parameters"
+        ],
+        "type": "object"
+      },
+      "ReportSharing": {
+        "enum": [
+          "Private",
+          "Units",
+          "Agency"
+        ]
+      },
+      "ReportSourceDto": {
+        "properties": {
+          "dateFields": {
+            "items": {
+              "$ref": "#/components/schemas/ReportDateField"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ReportFieldDto"
+            },
+            "type": "array"
+          },
+          "grain": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "measures": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "grain",
+          "dateFields",
+          "measures",
+          "fields"
         ],
         "type": "object"
       },
@@ -18240,6 +18728,50 @@
         ],
         "type": "object"
       },
+      "RunReportDefinitionRequest": {
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/ReportDefinition"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/ReportParameters"
+          }
+        },
+        "required": [
+          "definition",
+          "parameters"
+        ],
+        "type": "object"
+      },
+      "SaveCodeGroupRequest": {
+        "properties": {
+          "codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportCodeGroupKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "codes"
+        ],
+        "type": "object"
+      },
       "SaveIncidentOffenderRequest": {
         "properties": {
           "details": {
@@ -18312,6 +18844,183 @@
         },
         "required": [
           "details"
+        ],
+        "type": "object"
+      },
+      "SaveReportRequest": {
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/ReportDefinition"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "definition"
+        ],
+        "type": "object"
+      },
+      "SavedReportDto": {
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/ReportDefinition"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "lastChangedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "mayChange": {
+            "type": "boolean"
+          },
+          "mayUnshareOrDelete": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sharedUnitIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sharing": {
+            "$ref": "#/components/schemas/ReportSharing"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "definition",
+          "ownerUserId",
+          "isMine",
+          "sharing",
+          "sharedUnitIds",
+          "lastChangedUtc",
+          "version",
+          "mayChange",
+          "mayUnshareOrDelete"
+        ],
+        "type": "object"
+      },
+      "SavedReportSummaryDto": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "lastChangedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "output": {
+            "$ref": "#/components/schemas/ReportOutput"
+          },
+          "ownerUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "sharing": {
+            "$ref": "#/components/schemas/ReportSharing"
+          },
+          "source": {
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "source",
+          "output",
+          "ownerUserId",
+          "isMine",
+          "sharing",
+          "lastChangedUtc",
+          "version"
+        ],
+        "type": "object"
+      },
+      "SavedReportsDto": {
+        "properties": {
+          "mine": {
+            "items": {
+              "$ref": "#/components/schemas/SavedReportSummaryDto"
+            },
+            "type": "array"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/SavedReportSummaryDto"
+            },
+            "type": "array"
+          },
+          "sharedWithMe": {
+            "items": {
+              "$ref": "#/components/schemas/SavedReportSummaryDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mine",
+          "sharedWithMe",
+          "others"
         ],
         "type": "object"
       },
@@ -18648,6 +19357,35 @@
           "SetToDefault",
           "Refused"
         ]
+      },
+      "ShareRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sharing": {
+            "$ref": "#/components/schemas/ReportSharing"
+          },
+          "unitIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "expectedVersion",
+          "sharing"
+        ],
+        "type": "object"
       },
       "ShiftDto": {
         "properties": {
@@ -20706,6 +21444,21 @@
         },
         "required": [
           "details"
+        ],
+        "type": "object"
+      },
+      "VersionRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -35713,7 +36466,7 @@
     },
     "/api/v1/reports/cell-rows": {
       "post": {
-        "description": "Needs what the run needs. report names the report (standardKey), parameters are the run's, cell names the measure, the row (null for the total row), the column (null or total for every column), which figure (Current, PriorPeriod or SamePeriodLastYear) and, for a rate, the part (Numerator or Denominator). The rows' total is the cell's: one per offense, victim, charge or record, or for a distinct count one per unit, naming its first record. pageSize is at most 200. refreshing is true while the figures are being refreshed. Audited as a List naming the records on the page. A cell the result does not have is a 404.",
+        "description": "Needs what the run needs. report names the report: a standardKey, a savedReportId, or a custom report's definition (whose parameters take only the period and the comparison). parameters are the run's, cell names the measure, the row (null for the total row), the column (null or total for every column), which figure (Current, PriorPeriod or SamePeriodLastYear) and, for a rate, the part (Numerator or Denominator). The rows' total is the cell's: one per offense, victim, charge or record, or for a distinct count one per unit, naming its first record. pageSize is at most 200. refreshing is true while the figures are being refreshed. Audited as a List naming the records on the page. A cell the result does not have is a 404.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -35737,6 +36490,202 @@
           }
         },
         "summary": "The rows a report's cell counted (drill-down)",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/code-groups": {
+      "get": {
+        "description": "Needs reports.run. A code group (\"Our Part 1\") is a named list of NIBRS offense codes, or of Texas DPS offense codes, that a custom report's code-group filter and dimension use; it never changes a standard report.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCodeGroupsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency code groups you may use: yours, and those shared with you",
+        "tags": [
+          "Reports"
+        ]
+      },
+      "post": {
+        "description": "Needs reports.build and reports.run. kind is Nibrs or DpsOffense (a Texas agency only); codes are 1 to 150 codes of that kind. The group is private until you share it.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCodeGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCodeGroupDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Save a new code group",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/code-groups/{id}": {
+      "delete": {
+        "description": "Its owner, with reports.build, or a holder of admin.config. The body is { expectedVersion }. A saved report that uses it no longer runs until its owner changes it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete a code group",
+        "tags": [
+          "Reports"
+        ]
+      },
+      "get": {
+        "description": "Needs reports.run, and the group shared with you (a holder of admin.config reads any of the agency's). Else 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCodeGroupDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A code group",
+        "tags": [
+          "Reports"
+        ]
+      },
+      "put": {
+        "description": "Needs reports.build; its owner only. Its kind is fixed. expectedVersion is the version you read: a newer one is 409. A saved report that uses it counts by its new codes from its next run.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCodeGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCodeGroupDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change a code group's name and codes",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/code-groups/{id}/sharing": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCodeGroupDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Share a code group, as a saved report is shared",
         "tags": [
           "Reports"
         ]
@@ -35782,6 +36731,307 @@
           }
         },
         "summary": "The daily activity report: a day's or a shift's incidents approved, arrests, citations and cases",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/rows": {
+      "post": {
+        "description": "Needs what the run needs. report names a saved report (savedReportId) or carries a definition whose output is Rows; parameters are a run's. Each row names and links its record; a column that needs a permission you lack is left out and named in notIncluded. pageSize is at most 200. Audited as a List naming the records on the page.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRowsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportRecordsPage"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A page of a custom report's list of records (row-level output)",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/run": {
+      "post": {
+        "description": "Needs reports.run and reports.build (running a definition that is not saved is building), the source's read, and each dimension's and filter's permission (refused as report-needs-permission, naming it). A definition is a source (incidents, offenses, victims, arrests, arrest-charges, citations, violations or cases), up to two row dimensions, columns (period, a dimension, or none) with a grouping for period columns, one to six of the source's measures, its dateField, filters (each a field and the values it is one of), sortBy, sortDescending and the output (Table, BarChart, LineChart or Rows, with rowFields for Rows), every key from GET /reports/catalog's sources. parameters are the period (from and to, agency-local dates both included, or relative) and the comparison; a custom report's own choices and filters are its definition's, so rows, columns, measure, split, dateBasis, grouping, areas, codes and owningUnitIds are refused. Counts include only the records you may open. Audited as a Report whose row keeps the whole definition. 503 report-facts-building until the agency's figures are first built; 422 report-too-large over 5,000 figures, 100,000 rows or 30 seconds. A definition whose output is Rows is read with POST /reports/rows.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunReportDefinitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Run a custom report's definition (the builder's Run)",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/saved": {
+      "get": {
+        "description": "Needs reports.run. mine and sharedWithMe; others holds the agency's other reports for a holder of admin.config, who may unshare or delete any. Each shows its owner (a user id), last change, sharing and version.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReportsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The saved reports you may run: yours, and those shared with you",
+        "tags": [
+          "Reports"
+        ]
+      },
+      "post": {
+        "description": "Needs reports.build and reports.run, and every permission the definition needs: you cannot save a report you could not run. A definition is a source (incidents, offenses, victims, arrests, arrest-charges, citations, violations or cases), up to two row dimensions, columns (period, a dimension, or none) with a grouping for period columns, one to six of the source's measures, its dateField, filters (each a field and the values it is one of), sortBy, sortDescending and the output (Table, BarChart, LineChart or Rows, with rowFields for Rows), every key from GET /reports/catalog's sources. name is 1 to 100 characters and description at most 500; others will read both, so name no person. The report is private until you share it. expectedVersion is not taken.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReportDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Save a new custom report (also Save as: a copy of a report you may run)",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/saved/{id}": {
+      "delete": {
+        "description": "Its owner, with reports.build, or a holder of admin.config. The body is { expectedVersion }. A deleted report no longer lists or runs.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete a saved report",
+        "tags": [
+          "Reports"
+        ]
+      },
+      "get": {
+        "description": "Needs reports.run, and the report shared with you (a holder of admin.config reads any of the agency's). Else 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReportDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A saved report's definition",
+        "tags": [
+          "Reports"
+        ]
+      },
+      "put": {
+        "description": "Needs reports.build; its owner only (403 for anyone else, who may Save as a copy). The body replaces the name, description and definition, with expectedVersion, the version you read: a newer one is 409 concurrency.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReportDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change a saved report: its name, description and definition",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/saved/{id}/run": {
+      "post": {
+        "description": "Needs reports.run and what its definition needs, under your own permissions and visibility: a dimension or filter you may not use is refused, naming the permission. parameters are the period (from and to, agency-local dates both included, or relative) and the comparison; a custom report's own choices and filters are its definition's, so rows, columns, measure, split, dateBasis, grouping, areas, codes and owningUnitIds are refused. A report not shared with you, deleted, or another agency's is a 404. Audited as a Report naming the saved report and its version.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportParameters"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Run a saved report",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/saved/{id}/sharing": {
+      "put": {
+        "description": "Its owner, with reports.build; a holder of admin.config may only make it Private. unitIds are the agency's units, for Units only. expectedVersion is the version you read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedReportDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Share a saved report: Private, with Units (their members and the units beneath them), or with the Agency",
         "tags": [
           "Reports"
         ]
