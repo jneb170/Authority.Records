@@ -413,6 +413,162 @@
       "AmbiguousTimeChoice": {
         "type": "integer"
       },
+      "AnalyticsMapDto": {
+        "properties": {
+          "asOfUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "markers": {
+            "items": {
+              "$ref": "#/components/schemas/MapMarkerDto"
+            },
+            "type": "array"
+          },
+          "notIncluded": {
+            "items": {
+              "$ref": "#/components/schemas/ReportWithheld"
+            },
+            "type": "array"
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          },
+          "window": {
+            "$ref": "#/components/schemas/AnalyticsMapWindow"
+          }
+        },
+        "required": [
+          "window",
+          "from",
+          "to",
+          "asOfUtc",
+          "markers",
+          "notIncluded"
+        ],
+        "type": "object"
+      },
+      "AnalyticsMapWindow": {
+        "enum": [
+          "Last24Hours",
+          "Last7Days",
+          "Last28Days",
+          "Last90Days"
+        ]
+      },
+      "AnalyticsSummaryDto": {
+        "properties": {
+          "metadata": {
+            "$ref": "#/components/schemas/ReportMetadata"
+          },
+          "tiles": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsTile"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "metadata",
+          "tiles"
+        ],
+        "type": "object"
+      },
+      "AnalyticsTile": {
+        "properties": {
+          "howCounted": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "measure": {
+            "type": "string"
+          },
+          "priorPeriod": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportComparisonValue"
+              }
+            ]
+          },
+          "report": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AnalyticsTileReport"
+              }
+            ]
+          },
+          "samePeriodLastYear": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportComparisonValue"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "value": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "measure",
+          "unit",
+          "value",
+          "priorPeriod",
+          "samePeriodLastYear",
+          "howCounted",
+          "report"
+        ],
+        "type": "object"
+      },
+      "AnalyticsTileReport": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/ReportParameters"
+          },
+          "row": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "parameters",
+          "row"
+        ],
+        "type": "object"
+      },
       "AntiforgeryTokenResponse": {
         "properties": {
           "headerName": {
@@ -4822,6 +4978,350 @@
         ],
         "type": "object"
       },
+      "DailyActivityDto": {
+        "properties": {
+          "arrests": {
+            "items": {
+              "$ref": "#/components/schemas/DailyArrestRow"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "asOfUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "captions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/DailyCaseRow"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/DailyCitationRow"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "drafts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DailyDraftCounts"
+              }
+            ]
+          },
+          "from": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "howCounted": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCountingNote"
+            },
+            "type": "array"
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/DailyIncidentRow"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "notIncluded": {
+            "items": {
+              "$ref": "#/components/schemas/ReportWithheld"
+            },
+            "type": "array"
+          },
+          "refreshing": {
+            "type": "boolean"
+          },
+          "to": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "date",
+          "from",
+          "to",
+          "asOfUtc",
+          "refreshing",
+          "incidents",
+          "arrests",
+          "citations",
+          "cases",
+          "drafts",
+          "notIncluded",
+          "captions",
+          "howCounted"
+        ],
+        "type": "object"
+      },
+      "DailyArrestRow": {
+        "properties": {
+          "arrestDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "arrestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "arrestedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrestee": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "juvenile": {
+            "type": "boolean"
+          },
+          "mostSeriousCharge": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "arrestId",
+          "recordNumber",
+          "number",
+          "arrestDate",
+          "arrestedAtUtc",
+          "arrestee",
+          "mostSeriousCharge",
+          "status",
+          "juvenile"
+        ],
+        "type": "object"
+      },
+      "DailyCaseRow": {
+        "properties": {
+          "caseId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "event": {
+            "type": "string"
+          },
+          "incidentNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "caseId",
+          "incidentRecordNumber",
+          "incidentNumber",
+          "event",
+          "date",
+          "status",
+          "disposition"
+        ],
+        "type": "object"
+      },
+      "DailyCitationRow": {
+        "properties": {
+          "citationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "issueDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "issuedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "citationId",
+          "recordNumber",
+          "number",
+          "issueDate",
+          "issuedAtUtc",
+          "description"
+        ],
+        "type": "object"
+      },
+      "DailyDraftCounts": {
+        "properties": {
+          "notSubmitted": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "waitingForFirstReview": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "notSubmitted",
+          "waitingForFirstReview"
+        ],
+        "type": "object"
+      },
+      "DailyIncidentRow": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "enteredAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "occurredAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "occurredEstimated": {
+            "type": "boolean"
+          },
+          "offenses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "owningUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reviewStatus": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "number",
+          "approvedAtUtc",
+          "enteredAtUtc",
+          "occurredDate",
+          "occurredAtUtc",
+          "occurredEstimated",
+          "offenses",
+          "address",
+          "owningUnit",
+          "status",
+          "reviewStatus"
+        ],
+        "type": "object"
+      },
       "DiscloseToProsecutorRequest": {
         "properties": {
           "certified": {
@@ -8452,6 +8952,50 @@
         ],
         "type": "object"
       },
+      "MapMarkerDto": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lng": {
+            "format": "double",
+            "type": "number"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "label",
+          "url",
+          "lat",
+          "lng",
+          "occurredAt"
+        ],
+        "type": "object"
+      },
       "MatchEvidenceDto": {
         "properties": {
           "code": {
@@ -8478,6 +9022,15 @@
       },
       "MatchStrength": {
         "type": "integer"
+      },
+      "MeasureKind": {
+        "enum": [
+          "Count",
+          "DistinctCount",
+          "Median",
+          "Percentile90",
+          "Rate"
+        ]
       },
       "MergeNamesRequest": {
         "properties": {
@@ -15981,6 +16534,665 @@
         ],
         "type": "object"
       },
+      "ReportAudience": {
+        "enum": [
+          "Internal",
+          "Public"
+        ]
+      },
+      "ReportCatalogDto": {
+        "properties": {
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/ReportMeasureDto"
+            },
+            "type": "array"
+          },
+          "standard": {
+            "items": {
+              "$ref": "#/components/schemas/StandardReportDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "standard",
+          "measures"
+        ],
+        "type": "object"
+      },
+      "ReportCell": {
+        "properties": {
+          "column": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "measure": {
+            "type": "string"
+          },
+          "priorPeriod": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportComparisonValue"
+              }
+            ]
+          },
+          "samePeriodLastYear": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportComparisonValue"
+              }
+            ]
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "value": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "measure",
+          "column",
+          "value"
+        ],
+        "type": "object"
+      },
+      "ReportCellPart": {
+        "enum": [
+          "Numerator",
+          "Denominator",
+          null
+        ]
+      },
+      "ReportCellPeriod": {
+        "enum": [
+          "Current",
+          "PriorPeriod",
+          "SamePeriodLastYear"
+        ]
+      },
+      "ReportCellReference": {
+        "properties": {
+          "column": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "measure": {
+            "type": "string"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportCellPart"
+              }
+            ]
+          },
+          "period": {
+            "$ref": "#/components/schemas/ReportCellPeriod"
+          },
+          "row": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "measure",
+          "row",
+          "column"
+        ],
+        "type": "object"
+      },
+      "ReportCellRow": {
+        "properties": {
+          "counted": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "value": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "number",
+          "date",
+          "detail",
+          "value",
+          "counted"
+        ],
+        "type": "object"
+      },
+      "ReportCellRows": {
+        "properties": {
+          "columnLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCellRow"
+            },
+            "type": "array"
+          },
+          "measure": {
+            "type": "string"
+          },
+          "measureTitle": {
+            "type": "string"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportCellPart"
+              }
+            ]
+          },
+          "period": {
+            "$ref": "#/components/schemas/ReportCellPeriod"
+          },
+          "rowLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "measure",
+          "measureTitle",
+          "unit",
+          "rowLabel",
+          "columnLabel",
+          "period",
+          "part",
+          "from",
+          "to",
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "ReportCellRowsRequest": {
+        "properties": {
+          "cell": {
+            "$ref": "#/components/schemas/ReportCellReference"
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/ReportParameters"
+          },
+          "report": {
+            "$ref": "#/components/schemas/ReportReference"
+          }
+        },
+        "required": [
+          "report",
+          "parameters",
+          "cell"
+        ],
+        "type": "object"
+      },
+      "ReportChoiceDto": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
+      "ReportComparison": {
+        "enum": [
+          "None",
+          "PriorPeriod",
+          "SamePeriodLastYear",
+          "Both"
+        ]
+      },
+      "ReportComparisonValue": {
+        "properties": {
+          "percentChange": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "value": {
+            "format": "double",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "percentChange"
+        ],
+        "type": "object"
+      },
+      "ReportCountingNote": {
+        "properties": {
+          "measure": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "measure",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ReportDateBasis": {
+        "enum": [
+          "Occurred",
+          "Entered",
+          "Approved"
+        ]
+      },
+      "ReportHeading": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
+      "ReportMeasureColumn": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "unit"
+        ],
+        "type": "object"
+      },
+      "ReportMeasureDto": {
+        "properties": {
+          "atRunTime": {
+            "type": "boolean"
+          },
+          "howCounted": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MeasureKind"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "unit",
+          "kind",
+          "atRunTime",
+          "howCounted"
+        ],
+        "type": "object"
+      },
+      "ReportMetadata": {
+        "properties": {
+          "asOfUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "audience": {
+            "$ref": "#/components/schemas/ReportAudience"
+          },
+          "captions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/ReportComparison"
+          },
+          "dateBasis": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportDateBasis"
+              }
+            ]
+          },
+          "dateEstimated": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "definitionKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "definitionVersion": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "grouping": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPeriodGrouping"
+              }
+            ]
+          },
+          "howCounted": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCountingNote"
+            },
+            "type": "array"
+          },
+          "notIncluded": {
+            "items": {
+              "$ref": "#/components/schemas/ReportWithheld"
+            },
+            "type": "array"
+          },
+          "provisional": {
+            "type": "boolean"
+          },
+          "recordsCounted": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "refreshing": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowsOverlap": {
+            "type": "boolean"
+          },
+          "savedReportId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          },
+          "waitingForReview": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "asOfUtc",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "ReportParameters": {
+        "properties": {
+          "areas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/ReportComparison"
+          },
+          "dateBasis": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportDateBasis"
+              }
+            ]
+          },
+          "from": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "grouping": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportPeriodGrouping"
+              }
+            ]
+          },
+          "measure": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "owningUnitIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "relative": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportRelativePeriod"
+              }
+            ]
+          },
+          "rows": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "split": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ReportPeriodGrouping": {
+        "enum": [
+          "Day",
+          "Week",
+          "Month",
+          "TwentyEightDays",
+          "Quarter",
+          "Year",
+          "FiscalYear"
+        ]
+      },
       "ReportPersonDto": {
         "properties": {
           "ageAtTime": {
@@ -16588,6 +17800,102 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "ReportReference": {
+        "properties": {
+          "standardKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "standardKey"
+        ],
+        "type": "object"
+      },
+      "ReportRelativePeriod": {
+        "enum": [
+          "Last7Days",
+          "Last28Days",
+          "MonthToDate",
+          "YearToDate",
+          null
+        ]
+      },
+      "ReportResult": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ReportHeading"
+            },
+            "type": "array"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/ReportMeasureColumn"
+            },
+            "type": "array"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ReportMetadata"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ReportRow"
+            },
+            "type": "array"
+          },
+          "total": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportRow"
+              }
+            ]
+          }
+        },
+        "required": [
+          "metadata"
+        ],
+        "type": "object"
+      },
+      "ReportRow": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCell"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "cells"
+        ],
+        "type": "object"
+      },
+      "ReportWithheld": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "reason"
+        ],
         "type": "object"
       },
       "ResolveProposedUpdateRequest": {
@@ -17285,6 +18593,84 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "StandardReportDto": {
+        "properties": {
+          "codesAre": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ReportChoiceDto"
+            },
+            "type": "array"
+          },
+          "dateBases": {
+            "items": {
+              "$ref": "#/components/schemas/ReportDateBasis"
+            },
+            "type": "array"
+          },
+          "defaultGrouping": {
+            "$ref": "#/components/schemas/ReportPeriodGrouping"
+          },
+          "key": {
+            "type": "string"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/ReportChoiceDto"
+            },
+            "type": "array"
+          },
+          "question": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ReportChoiceDto"
+            },
+            "type": "array"
+          },
+          "splits": {
+            "items": {
+              "$ref": "#/components/schemas/ReportChoiceDto"
+            },
+            "type": "array"
+          },
+          "takesAreas": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "version",
+          "title",
+          "question",
+          "route",
+          "rows",
+          "columns",
+          "measures",
+          "splits",
+          "dateBases",
+          "defaultGrouping",
+          "takesAreas",
+          "codesAre"
         ],
         "type": "object"
       },
@@ -19321,6 +20707,66 @@
         "summary": "The agency's settings a client needs: time zone and time entry, lock timeouts, required incident fields, shortcuts",
         "tags": [
           "Agency"
+        ]
+      }
+    },
+    "/api/v1/analytics/map": {
+      "get": {
+        "description": "Needs reports.run and location.read. window is Last24Hours (by each record's time; one with no time entered is left out), Last7Days (the default), Last28Days or Last90Days (by each record's own date). Drafts and voided records are never mapped. Audited as a List naming every record mapped.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "window",
+            "schema": {
+              "$ref": "#/components/schemas/AnalyticsMapWindow"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsMapDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The analytics page's activity map: the reportable incidents, arrests and citations you may open, by location",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/analytics/summary": {
+      "get": {
+        "description": "Needs reports.run. period is Last7Days (the default), Last28Days, MonthToDate or YearToDate. Each tile counts one measure, with the prior period and the same period last year (none for a figure at the time of the request), and names the standard report that counts it the same way where you may run one. A tile for a record type you cannot read is absent and named in metadata.notIncluded. Audited as a Report.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "schema": {
+              "$ref": "#/components/schemas/ReportRelativePeriod"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsSummaryDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The analytics page's tiles, with comparisons",
+        "tags": [
+          "Reports"
         ]
       }
     },
@@ -31688,6 +33134,144 @@
         ]
       }
     },
+    "/api/v1/reports/catalog": {
+      "get": {
+        "description": "Needs reports.run. A report whose records you cannot read is not listed, and a choice that needs a permission you lack (an area needs location.read, investigators reports.officer, the juvenile split restricted.juvenile) is left out. The first choice of each list is the report's default. route says how a report runs: standard through POST /reports/standard/{key}/run, daily-activity through GET /reports/daily-activity.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCatalogDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The standard reports you may run, with their choices, and how each measure counts",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/cell-rows": {
+      "post": {
+        "description": "Needs what the run needs. report names the report (standardKey), parameters are the run's, cell names the measure, the row (null for the total row), the column (null or total for every column), which figure (Current, PriorPeriod or SamePeriodLastYear) and, for a rate, the part (Numerator or Denominator). The rows' total is the cell's: one per offense, victim, charge or record, or for a distinct count one per unit, naming its first record. pageSize is at most 200. Audited as a List naming the records on the page. A cell the result does not have is a 404.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportCellRowsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCellRows"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The rows a report's cell counted (drill-down)",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/daily-activity": {
+      "get": {
+        "description": "Needs reports.run, and each section its type's read (a section you cannot read is null and named in notIncluded). date is an agency-local date (yesterday when neither date nor a window is given); from and to are a window of up to 24 hours as wall-clock times in the agency's zone (2026-11-30T22:00), to not included. Incidents are those that first left Draft in it. drafts counts the drafts waiting now. Audited as a List naming every record shown.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Date",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "From",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "To",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyActivityDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The daily activity report: a day's or a shift's incidents approved, arrests, citations and cases",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/standard/{key}/run": {
+      "post": {
+        "description": "Needs reports.run and the report's reads (offenses and clearance: incident.read; arrests by charge: arrest.read; citations by officer: citation.read and reports.officer; case workload: case.read). The body is the period (from and to, agency-local dates both included, or relative), the comparison, and the report's choices of rows, columns, measure, split, date basis and grouping, and its filters (areas, owningUnitIds with the units beneath them, codes). Counts include only the records you may open. A cell's value is null where it is withheld, never 0 in its place; a rate is a fraction (0.25 is 25%) and null when its denominator is 0. percentChange is null when the earlier count is under 10. Audited as a Report naming no record. 503 report-facts-building until the agency's figures are first built; 422 report-too-large over 5,000 figures, 100,000 rows or 30 seconds.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportParameters"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Run a standard report",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
     "/api/v1/shifts": {
       "get": {
         "parameters": [
@@ -32154,6 +33738,9 @@
     },
     {
       "name": "My work"
+    },
+    {
+      "name": "Reports"
     }
   ]
 }

@@ -52,6 +52,12 @@ public sealed class ReportParametersValidator : AbstractValidator<ReportParamete
             .NotEmpty().WithMessage("A code cannot be blank.")
             .MaximumLength(ReportLimits.MaxCodeLength);
 
+        // A report's own validator checks each against its choices; this keeps an unknown value short in the audit row.
+        RuleFor(p => p.Rows).MaximumLength(ReportLimits.MaxChoiceLength);
+        RuleFor(p => p.Columns).MaximumLength(ReportLimits.MaxChoiceLength);
+        RuleFor(p => p.Measure).MaximumLength(ReportLimits.MaxChoiceLength);
+        RuleFor(p => p.Split).MaximumLength(ReportLimits.MaxChoiceLength);
+
         RuleFor(p => p.OwningUnitIds).Cascade(CascadeMode.Stop)
             .NotNull()
             .Must(u => u.Count <= ReportLimits.MaxOwningUnits).WithMessage($"Choose at most {ReportLimits.MaxOwningUnits} units.");

@@ -44,6 +44,25 @@ public sealed record ReportParameters
     /// <summary>The offense or charge codes to count, as the measure takes them; empty for every code.</summary>
     [AuditKeep]
     public IReadOnlyList<string> Codes { get; init; } = [];
+
+    /// <summary>
+    /// What the rows are, among the report's own choices (D18: an offense's FBI category or its code; D8: the most serious
+    /// charge, its level or its NIBRS category); null for the report's default. The catalog lists each report's choices.
+    /// </summary>
+    [AuditKeep]
+    public string? Rows { get; init; }
+
+    /// <summary>What the columns are: the period, an area, a status, or none (D18); null for the report's default.</summary>
+    [AuditKeep]
+    public string? Columns { get; init; }
+
+    /// <summary>Which measure the report counts, among its choices (D18: offenses, the NIBRS convention); null for its default.</summary>
+    [AuditKeep]
+    public string? Measure { get; init; }
+
+    /// <summary>A split of the measure into parts shown side by side (D18: attempted and completed; D11: juvenile and adult); null for none.</summary>
+    [AuditKeep]
+    public string? Split { get; init; }
 }
 
 /// <summary>A period counted back from the day of the run, in the agency's calendar (D20, D24).</summary>

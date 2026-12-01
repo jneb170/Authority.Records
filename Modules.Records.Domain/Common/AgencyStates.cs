@@ -123,6 +123,12 @@ public sealed record StateProfile(string Code)
     public string? MinimumCitationDaysToAppearanceAuthority => IsTexas ? "Transportation Code sec. 543.006(a)" : null;
 
     /// <summary>
+    /// What a count of citations by officer says of the state's law on quotas (roadmap 1.21, D16), cited only for what the
+    /// statute says; null where no statute is cited. Texas: Transportation Code 720.002 forbids traffic citation quotas.
+    /// </summary>
+    public string? TrafficCitationQuotaCaption => IsTexas ? "Texas law forbids traffic citation quotas (Transp. Code 720.002)." : null;
+
+    /// <summary>
     /// The admonishment a citation must carry, word for word, in boldfaced or underlined type or in capital
     /// letters: Texas, Code of Criminal Procedure art. 14.06(b)(5), copied from the statute text on
     /// 2026-11-25 (tcss.legis.texas.gov, CR.14). Fixed by law, so it is not a setting; when the legislature

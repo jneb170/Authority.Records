@@ -1,0 +1,283 @@
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Reports.Running;
+
+// The slim rows a run reads from each fact table: only the columns its measures and dimensions use. Every loader applies,
+// in SQL, the reader's visibility by the lists' own rule (D10), the measure's status rule, the run's filters (units,
+// areas, codes) and the period's day ranges, and refuses a run that would read more than ReportLimits.MaxRowsRead rows.
+
+internal sealed record OffenseRow(
+    Guid IncidentId, long RecordNumber, string OffenseCode, string FbiCategory, string CrimeAgainst, bool Attempted,
+    bool FamilyViolence, Guid? LocationId, string? AreaZip, string? AreaCity, DateOnly Date, bool OccurredEstimated,
+    bool AwaitingReview, string? ExceptionalClearance, DateOnly? ExceptionalClearanceDate);
+
+internal sealed record VictimRow(
+    Guid VictimId, Guid IncidentId, long RecordNumber, string OffenseCode, string FbiCategory, string CrimeAgainst,
+    bool FamilyViolence, Guid? LocationId, string? AreaZip, string? AreaCity, DateOnly Date, bool OccurredEstimated, bool AwaitingReview);
+
+internal sealed record IncidentRow(
+    Guid IncidentId, long RecordNumber, string Status, Guid? LocationId, string? AreaZip, string? AreaCity, DateOnly Date,
+    bool AwaitingReview);
+
+internal sealed record ArrestRow(
+    Guid ArrestId, long RecordNumber, Guid? ChargeId, string? Level, string? NibrsCode, string? NibrsArrestOffenseCode,
+    Guid? PersonNameId, Guid? LocationId, string? AreaZip, string? AreaCity, DateOnly Date);
+
+internal sealed record CitationRow(
+    Guid CitationId, long RecordNumber, string? OfficerKey, Guid? ChargeId, Guid? LocationId, string? AreaZip, string? AreaCity, DateOnly Date);
+
+internal static class FactRows
+{
+    /// <summary>The date a row of an incident's tables is placed by (D3).</summary>
+    public static ReportDateBasis IncidentBasis(ReportRunContext run, ReportDateBasis fallback = ReportDateBasis.Occurred) =>
+        run.Parameters.DateBasis ?? fallback;
+
+    /// <summary>Offense rows: Group A, not unfounded (D2), on incidents the reader may open (D10).</summary>
+    public static async Task<IReadOnlyList<OffenseRow>> OffensesAsync(
+        ReportRunContext run, IReadOnlyList<ReportDateRange> ranges, ReportDateBasis basis, CancellationToken cancellationToken)
+    {
+        var query = Offenses(run);
+        query = basis switch
+        {
+            ReportDateBasis.Entered => query.Where(InRanges<OffenseFact>(f => f.EnteredDay, ranges)),
+            ReportDateBasis.Approved => query.Where(InRanges<OffenseFact>(f => f.ApprovedDay, ranges)),
+            _ => query.Where(InRanges<OffenseFact>(f => f.OccurredDay, ranges)),
+        };
+        return await ReadAsync(ProjectOffenses(query, basis), cancellationToken);
+    }
+
+    /// <summary>The visible, reportable offense rows of the run's filters, with no date applied.</summary>
+    public static IQueryable<OffenseFact> Offenses(ReportRunContext run)
+    {
+        var query = run.Db.OffenseFacts.AsNoTracking().WhereVisibleTo(run.Db, run.Access).Where(f => !f.Unfounded);
+        query = WhereUnits(query, run, f => f.OwningUnitId);
+        if (run.Areas.Count > 0)
+            query = query.Where(f => (f.AreaZip != null && run.Areas.Contains(f.AreaZip)) || (f.AreaCity != null && run.Areas.Contains(f.AreaCity)));
+        if (run.Codes.Count > 0)
+            query = query.Where(f => run.Codes.Contains(f.OffenseCode));
+        return query;
+    }
+
+    public static IQueryable<OffenseRow> ProjectOffenses(IQueryable<OffenseFact> query, ReportDateBasis basis) => basis switch
+    {
+        ReportDateBasis.Entered => query.Select(f => new OffenseRow(f.IncidentId, f.RecordNumber, f.OffenseCode, f.FbiCategory, f.CrimeAgainst,
+            f.Attempted, f.FamilyViolence, f.LocationId, f.AreaZip, f.AreaCity, f.EnteredDate, f.OccurredEstimated, f.AwaitingReview,
+            f.ExceptionalClearance, f.ExceptionalClearanceDate)),
+        ReportDateBasis.Approved => query.Select(f => new OffenseRow(f.IncidentId, f.RecordNumber, f.OffenseCode, f.FbiCategory, f.CrimeAgainst,
+            f.Attempted, f.FamilyViolence, f.LocationId, f.AreaZip, f.AreaCity, f.ApprovedDate, f.OccurredEstimated, f.AwaitingReview,
+            f.ExceptionalClearance, f.ExceptionalClearanceDate)),
+        _ => query.Select(f => new OffenseRow(f.IncidentId, f.RecordNumber, f.OffenseCode, f.FbiCategory, f.CrimeAgainst,
+            f.Attempted, f.FamilyViolence, f.LocationId, f.AreaZip, f.AreaCity, f.OccurredDate, f.OccurredEstimated, f.AwaitingReview,
+            f.ExceptionalClearance, f.ExceptionalClearanceDate)),
+    };
+
+    /// <summary>Victim rows of Group A offenses that are not unfounded, on incidents the reader may open.</summary>
+    public static async Task<IReadOnlyList<VictimRow>> VictimsAsync(
+        ReportRunContext run, IReadOnlyList<ReportDateRange> ranges, ReportDateBasis basis, CancellationToken cancellationToken)
+    {
+        var query = run.Db.VictimFacts.AsNoTracking().WhereVisibleTo(run.Db, run.Access).Where(f => !f.Unfounded);
+        query = WhereUnits(query, run, f => f.OwningUnitId);
+        if (run.Areas.Count > 0)
+            query = query.Where(f => (f.AreaZip != null && run.Areas.Contains(f.AreaZip)) || (f.AreaCity != null && run.Areas.Contains(f.AreaCity)));
+        if (run.Codes.Count > 0)
+            query = query.Where(f => run.Codes.Contains(f.OffenseCode));
+        var rows = basis switch
+        {
+            ReportDateBasis.Entered => query.Where(InRanges<VictimFact>(f => f.EnteredDay, ranges))
+                .Select(f => new VictimRow(f.VictimId, f.IncidentId, f.RecordNumber, f.OffenseCode, f.FbiCategory, f.CrimeAgainst, f.FamilyViolence,
+                    f.LocationId, f.AreaZip, f.AreaCity, f.EnteredDate, f.OccurredEstimated, f.AwaitingReview)),
+            ReportDateBasis.Approved => query.Where(InRanges<VictimFact>(f => f.ApprovedDay, ranges))
+                .Select(f => new VictimRow(f.VictimId, f.IncidentId, f.RecordNumber, f.OffenseCode, f.FbiCategory, f.CrimeAgainst, f.FamilyViolence,
+                    f.LocationId, f.AreaZip, f.AreaCity, f.ApprovedDate, f.OccurredEstimated, f.AwaitingReview)),
+            _ => query.Where(InRanges<VictimFact>(f => f.OccurredDay, ranges))
+                .Select(f => new VictimRow(f.VictimId, f.IncidentId, f.RecordNumber, f.OffenseCode, f.FbiCategory, f.CrimeAgainst, f.FamilyViolence,
+                    f.LocationId, f.AreaZip, f.AreaCity, f.OccurredDate, f.OccurredEstimated, f.AwaitingReview)),
+        };
+        return await ReadAsync(rows, cancellationToken);
+    }
+
+    /// <summary>Incident rows the reader may open, dated by <paramref name="basis"/>; with no ranges, every one (a figure at the run).</summary>
+    public static async Task<IReadOnlyList<IncidentRow>> IncidentsAsync(
+        ReportRunContext run, IReadOnlyList<ReportDateRange>? ranges, ReportDateBasis basis, CancellationToken cancellationToken)
+    {
+        var query = run.Db.IncidentFacts.AsNoTracking().WhereVisibleTo(run.Db, run.Access);
+        query = WhereUnits(query, run, f => f.OwningUnitId);
+        if (run.Areas.Count > 0)
+            query = query.Where(f => (f.AreaZip != null && run.Areas.Contains(f.AreaZip)) || (f.AreaCity != null && run.Areas.Contains(f.AreaCity)));
+        if (ranges is not null)
+        {
+            query = basis switch
+            {
+                ReportDateBasis.Entered => query.Where(InRanges<IncidentFact>(f => f.EnteredDay, ranges)),
+                ReportDateBasis.Approved => query.Where(InRanges<IncidentFact>(f => f.ApprovedDay, ranges)),
+                _ => query.Where(InRanges<IncidentFact>(f => f.OccurredDay, ranges)),
+            };
+        }
+        var rows = basis switch
+        {
+            ReportDateBasis.Entered => query.Select(f => new IncidentRow(f.IncidentId, f.RecordNumber, f.Status, f.LocationId, f.AreaZip, f.AreaCity, f.EnteredDate, f.AwaitingReview)),
+            ReportDateBasis.Approved => query.Select(f => new IncidentRow(f.IncidentId, f.RecordNumber, f.Status, f.LocationId, f.AreaZip, f.AreaCity, f.ApprovedDate, f.AwaitingReview)),
+            _ => query.Select(f => new IncidentRow(f.IncidentId, f.RecordNumber, f.Status, f.LocationId, f.AreaZip, f.AreaCity, f.OccurredDate, f.AwaitingReview)),
+        };
+        return await ReadAsync(rows, cancellationToken);
+    }
+
+    /// <summary>
+    /// Arrest rows the reader may open, each under its most serious charge (D8). The code filter is the NIBRS code of that
+    /// charge.
+    /// </summary>
+    public static async Task<IReadOnlyList<ArrestRow>> ArrestsAsync(
+        ReportRunContext run, IReadOnlyList<ReportDateRange> ranges, CancellationToken cancellationToken)
+    {
+        var query = run.Db.ArrestFacts.AsNoTracking().WhereArrestVisibleTo(run.Db, run.Access).Where(InRanges<ArrestFact>(f => f.ArrestDay, ranges));
+        query = WhereUnits(query, run, f => f.OwningUnitId);
+        if (run.Areas.Count > 0)
+            query = query.Where(f => (f.AreaZip != null && run.Areas.Contains(f.AreaZip)) || (f.AreaCity != null && run.Areas.Contains(f.AreaCity)));
+        if (run.Codes.Count > 0)
+            query = query.Where(f => f.MostSeriousNibrsCode != null && run.Codes.Contains(f.MostSeriousNibrsCode));
+        return await ReadAsync(query.Select(f => new ArrestRow(f.ArrestId, f.RecordNumber, f.MostSeriousChargeId, f.MostSeriousLevel,
+            f.MostSeriousNibrsCode, f.NibrsArrestOffenseCode, f.PersonNameId, f.LocationId, f.AreaZip, f.AreaCity, f.ArrestDate)), cancellationToken);
+    }
+
+    /// <summary>Every charge on the arrests the reader may open; the code filter is each charge's NIBRS code.</summary>
+    public static async Task<IReadOnlyList<ArrestRow>> ArrestChargesAsync(
+        ReportRunContext run, IReadOnlyList<ReportDateRange> ranges, CancellationToken cancellationToken)
+    {
+        var query = run.Db.ArrestChargeFacts.AsNoTracking().WhereArrestVisibleTo(run.Db, run.Access).Where(InRanges<ArrestChargeFact>(f => f.ArrestDay, ranges));
+        query = WhereUnits(query, run, f => f.OwningUnitId);
+        if (run.Areas.Count > 0)
+            query = query.Where(f => (f.AreaZip != null && run.Areas.Contains(f.AreaZip)) || (f.AreaCity != null && run.Areas.Contains(f.AreaCity)));
+        if (run.Codes.Count > 0)
+            query = query.Where(f => f.NibrsCode != null && run.Codes.Contains(f.NibrsCode));
+        return await ReadAsync(query.Select(f => new ArrestRow(f.ArrestId, f.RecordNumber, f.ChargeId, f.Level, f.NibrsCode,
+            f.NibrsArrestOffenseCode, f.PersonNameId, f.LocationId, f.AreaZip, f.AreaCity, f.ArrestDate)), cancellationToken);
+    }
+
+    /// <summary>Issued citations the reader may open.</summary>
+    public static async Task<IReadOnlyList<CitationRow>> CitationsAsync(
+        ReportRunContext run, IReadOnlyList<ReportDateRange> ranges, CancellationToken cancellationToken)
+    {
+        var query = run.Db.CitationFacts.AsNoTracking().WhereCitationVisibleTo(run.Db, run.Access).Where(InRanges<CitationFact>(f => f.IssueDay, ranges));
+        query = WhereUnits(query, run, f => f.OwningUnitId);
+        if (run.Areas.Count > 0)
+            query = query.Where(f => (f.AreaZip != null && run.Areas.Contains(f.AreaZip)) || (f.AreaCity != null && run.Areas.Contains(f.AreaCity)));
+        return await ReadAsync(query.Select(f => new CitationRow(f.CitationId, f.RecordNumber, f.OfficerKey, null, f.LocationId, f.AreaZip,
+            f.AreaCity, f.IssueDate)), cancellationToken);
+    }
+
+    /// <summary>Every charge on the issued citations the reader may open.</summary>
+    public static async Task<IReadOnlyList<CitationRow>> ViolationsAsync(
+        ReportRunContext run, IReadOnlyList<ReportDateRange> ranges, CancellationToken cancellationToken)
+    {
+        var query = run.Db.ViolationFacts.AsNoTracking().WhereCitationVisibleTo(run.Db, run.Access).Where(InRanges<ViolationFact>(f => f.IssueDay, ranges));
+        query = WhereUnits(query, run, f => f.OwningUnitId);
+        if (run.Areas.Count > 0)
+            query = query.Where(f => (f.AreaZip != null && run.Areas.Contains(f.AreaZip)) || (f.AreaCity != null && run.Areas.Contains(f.AreaCity)));
+        return await ReadAsync(query.Select(f => new CitationRow(f.CitationId, f.RecordNumber, f.OfficerKey, f.ChargeId, f.LocationId, f.AreaZip,
+            f.AreaCity, f.IssueDate)), cancellationToken);
+    }
+
+    /// <summary>The cases the reader may open, as the case list's rule reads them (D10).</summary>
+    public static async Task<IReadOnlyList<CaseFact>> CasesAsync(ReportRunContext run, CancellationToken cancellationToken)
+    {
+        var query = run.Db.CaseFacts.AsNoTracking().WhereVisibleTo(run.Db, run.Access);
+        query = WhereUnits(query, run, f => f.OwningUnitId);
+        return await ReadAsync(query, cancellationToken);
+    }
+
+    /// <summary>
+    /// The ids of the arrests, citations or incidents among <paramref name="ids"/> that carry the Juvenile restriction now
+    /// (D33: read when the report runs, never stored on the facts).
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> JuvenileAsync(ReportRunContext run, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+            return new HashSet<Guid>();
+        const int juvenile = (int)RecordRestrictions.Juvenile;
+        var restricted = await run.Db.RestrictedRecords.AsNoTracking()
+            .Where(r => r.AgencyId == run.AgencyId && (r.Restrictions & juvenile) != 0 && ids.Contains(r.RecordId))
+            .Select(r => r.RecordId)
+            .ToListAsync(cancellationToken);
+        return restricted.ToHashSet();
+    }
+
+    /// <summary>Reads at most <see cref="ReportLimits.MaxRowsRead"/> rows, refusing the run rather than cutting it short (D34).</summary>
+    public static async Task<IReadOnlyList<T>> ReadAsync<T>(IQueryable<T> query, CancellationToken cancellationToken)
+    {
+        var rows = await query.Take(ReportLimits.MaxRowsRead + 1).ToListAsync(cancellationToken);
+        return rows.Count > ReportLimits.MaxRowsRead
+            ? throw new ReportTooLargeException(
+                $"This report would count more than {ReportLimits.MaxRowsRead:N0} rows. Narrow the period or the filters.")
+            : rows;
+    }
+
+    private static IQueryable<T> WhereUnits<T>(IQueryable<T> query, ReportRunContext run, Expression<Func<T, Guid?>> unit)
+    {
+        if (run.Units is not { } units)
+            return query;
+        var parameter = unit.Parameters[0];
+        var contains = Expression.Call(
+            typeof(Enumerable), nameof(Enumerable.Contains), [typeof(Guid)],
+            Expression.Constant(units.ToList()),
+            Expression.Convert(unit.Body, typeof(Guid)));
+        var hasUnit = Expression.NotEqual(unit.Body, Expression.Constant(null, typeof(Guid?)));
+        return query.Where(Expression.Lambda<Func<T, bool>>(Expression.AndAlso(hasUnit, contains), parameter));
+    }
+
+    /// <summary>
+    /// The rows whose day number falls in any of <paramref name="ranges"/>: integer comparisons on the stored day number
+    /// (D3), so no time-zone conversion runs in SQL.
+    /// </summary>
+    public static Expression<Func<T, bool>> InRanges<T>(Expression<Func<T, int>> day, IReadOnlyList<ReportDateRange> ranges)
+    {
+        var parameter = day.Parameters[0];
+        Expression? body = null;
+        foreach (var range in MergeOverlapping(ranges))
+        {
+            var inRange = Expression.AndAlso(
+                Expression.GreaterThanOrEqual(day.Body, Expression.Constant(range.FromDay)),
+                Expression.LessThanOrEqual(day.Body, Expression.Constant(range.ToDay)));
+            body = body is null ? inRange : Expression.OrElse(body, inRange);
+        }
+        return Expression.Lambda<Func<T, bool>>(body ?? Expression.Constant(false), parameter);
+    }
+
+    /// <summary>As <see cref="InRanges{T}"/>, for a day number that may be missing (a row without the date is never in a range).</summary>
+    public static Expression<Func<T, bool>> InNullableRanges<T>(Expression<Func<T, int?>> day, IReadOnlyList<ReportDateRange> ranges)
+    {
+        var parameter = day.Parameters[0];
+        Expression? body = null;
+        foreach (var range in MergeOverlapping(ranges))
+        {
+            var inRange = Expression.AndAlso(
+                Expression.GreaterThanOrEqual(day.Body, Expression.Constant(range.FromDay, typeof(int?))),
+                Expression.LessThanOrEqual(day.Body, Expression.Constant(range.ToDay, typeof(int?))));
+            body = body is null ? inRange : Expression.OrElse(body, inRange);
+        }
+        return Expression.Lambda<Func<T, bool>>(
+            Expression.AndAlso(Expression.NotEqual(day.Body, Expression.Constant(null, typeof(int?))), body ?? Expression.Constant(false)),
+            parameter);
+    }
+
+    private static IEnumerable<ReportDateRange> MergeOverlapping(IReadOnlyList<ReportDateRange> ranges)
+    {
+        ReportDateRange? open = null;
+        foreach (var range in ranges.OrderBy(r => r.From))
+        {
+            if (open is null)
+                open = range;
+            else if (range.FromDay <= open.ToDay + 1)
+                open = new ReportDateRange(open.From, range.To > open.To ? range.To : open.To);
+            else
+            {
+                yield return open;
+                open = range;
+            }
+        }
+        if (open is not null)
+            yield return open;
+    }
+}

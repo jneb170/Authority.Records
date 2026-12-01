@@ -180,6 +180,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public void DetachAllTracked() => ChangeTracker.Clear();
 
     /// <inheritdoc />
+    public void SetCommandTimeout(TimeSpan timeout) => Database.SetCommandTimeout(timeout);
+
+    /// <inheritdoc />
     public async Task<bool> AddedRowIsInDatabaseAsync(object row, CancellationToken cancellationToken)
     {
         var entry = Entry(row);
