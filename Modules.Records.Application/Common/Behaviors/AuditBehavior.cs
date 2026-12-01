@@ -27,6 +27,8 @@ namespace Modules.Records.Application.Common.Behaviors;
 /// refused, or recorded nothing gets an access row, and a failed write of that row is logged but does not undo the
 /// committed change (D10);</item>
 /// <item>a <see cref="AuditKind.Reference"/> request is recorded only when it fails or is refused;</item>
+/// <item>a <see cref="AuditKind.Report"/> keeps its parameters and what its response says about the run
+/// (<see cref="IAuditReportSummary"/>), counts the records it counted, and names none (roadmap 1.21, D30);</item>
 /// <item>a request sent from inside a handler is covered by the outer request's row (D4);</item>
 /// <item>a read identical to one the same session wrote seconds ago is coalesced (D18).</item>
 /// </list>
@@ -113,12 +115,15 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         if (!ShouldWriteSuccess(rule, scope, succeeded) && !ShowsRecords(rule, response) && !confirmsOutputs)
             return response;
 
-        var entry = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null);
+        // Read once: the row and the coalescing key both use it, and a summary that throws is logged once.
+        var report = SafeReportSummary(rule, response);
+        var entry = Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, succeeded, response, exception: null, report: report);
 
         // A Blazor page load runs its views and lists in prerender and again in the circuit: the second is coalesced
-        // (D18). A search, an export, an administrative read and an audit read are acts of the user's, each recorded.
-        var coalesceKey = rule.Kind is AuditKind.View or AuditKind.List && !confirmsOutputs
-            ? CoalesceKey(entry, ComparableCriteria(rule, request))
+        // (D18), and a report's run the same way (1.21, D30). A search, an export, an administrative read, an audit read
+        // and a command (a public output prepared as a Report, D40) are acts of the user's, each recorded.
+        var coalesceKey = (rule.Kind is AuditKind.View or AuditKind.List || (rule.Kind == AuditKind.Report && rule.IsQuery)) && !confirmsOutputs
+            ? CoalesceKey(entry, ComparableCriteria(rule, request), ReportShown(report))
             : null;
         if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))
             return response;
@@ -198,7 +203,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         string outcome,
         TResponse? response,
         Exception? exception,
-        bool callerLeft = false)
+        bool callerLeft = false,
+        AuditReportSummary? report = null)
     {
         var subjects = new List<AuditSubject>(SafeRequestSubjects(rule, request));
         var named = new HashSet<AuditSubject>(subjects);
@@ -232,6 +238,12 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
 
         int? resultCount = null;
+        // A report names no record (1.21, D30): it counts thousands and shows none. Its row says how many it counted, and
+        // keeps what its response says about the run beside its parameters.
+        if (exception is not null)
+            report = null;
+        if (report is not null)
+            resultCount = report.RecordsCounted;
         if (exception is null && rule.Kind is AuditKind.Search or AuditKind.List or AuditKind.Export or AuditKind.View or AuditKind.AuditRead)
         {
             // D12: a search or an export names every record it returned or holds (up to the largest export an agency may
@@ -260,7 +272,11 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         // only change row records its own refusal (an over-cap export) saved no change.
         var changesCommitted = exception is not null && scope.ChangeRowsWritten && !scope.OwnRefusalRecorded;
         string payload;
-        if (exception is null)
+        if (exception is null && rule.Kind == AuditKind.Report)
+        {
+            payload = ReportPayload(kept, report);
+        }
+        else if (exception is null)
         {
             payload = kept ?? "{}";
         }
@@ -340,6 +356,48 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
     }
 
+    /// <summary>What a report's response says about its run; a response it cannot be read from must not lose the row.</summary>
+    private AuditReportSummary? SafeReportSummary(AuditRequestRule rule, TResponse? response)
+    {
+        if (rule.Kind != AuditKind.Report)
+            return null;
+        try
+        {
+            return AuditRequestRule.ReportSummary(response);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Could not read the report summary of {RequestName}.", rule.RequestName);
+            return null;
+        }
+    }
+
+    private static readonly JsonSerializerOptions ReportJson = new() { WriteIndented = false };
+
+    /// <summary>
+    /// A report's payload: its parameters as <c>Criteria</c>, as a failed request's row keeps them, and its run as
+    /// <c>Report</c> (D30), apart so that no parameter's name can collide with the summary's.
+    /// </summary>
+    private static string ReportPayload(string? kept, AuditReportSummary? report)
+    {
+        var payload = new JsonObject
+        {
+            ["Criteria"] = JsonNode.Parse(kept ?? "{}"),
+            ["Report"] = report is null ? null : JsonSerializer.SerializeToNode(report, ReportJson),
+        };
+        return payload.ToJsonString();
+    }
+
+    /// <summary>
+    /// What a report showed, for telling two runs apart when coalescing: everything in its summary but the as-of time,
+    /// which differs on every run. Two runs with the same parameters that counted different figures, or covered another
+    /// period (a relative period on either side of midnight), are two rows.
+    /// </summary>
+    private static string ReportShown(AuditReportSummary? report) =>
+        report is null ? string.Empty
+        : $"{report.DefinitionKey}|{report.SavedReportId}|{report.DefinitionVersion}|{report.Audience}|{report.From:O}|{report.To:O}|" +
+          $"{report.RecordsCounted}|{report.Cells}|{report.CellsSuppressed}";
+
     private IReadOnlyList<AuditSubject> SafeRequestSubjects(AuditRequestRule rule, TRequest request)
     {
         try
@@ -389,12 +447,12 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
     }
 
-    private static string CoalesceKey(AuditAccessEntry entry, string criteria)
+    private static string CoalesceKey(AuditAccessEntry entry, string criteria, string reportShown)
     {
         // Where from too: the same user on two devices, or the API beside a page, is two reads with a row each, even
         // before sign-in issues a session id (PR 4).
         var who = $"{entry.SessionId ?? entry.UserId?.ToString() ?? "system"}@{entry.Source}:{entry.ClientAddress}";
-        var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}:{s.RecordNumber}"));
+        var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}:{s.RecordNumber}")) + "\n" + reportShown;
         // The criteria in full, not the row's payload, which is only a length when they are long and "provided" for
         // every redacted value.
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(criteria + "\n" + what)));

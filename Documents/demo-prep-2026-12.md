@@ -297,6 +297,14 @@ session (the limit of two still holds, so the second track starts when Z merges)
 - **Tick** its line in the same PR, and record anything the spec got wrong under its Review section.
 - The owner's rulings at the end of the spec stand: Q2 and Q6 are per-agency settings, built in the PR
   that first needs them.
+- **PR 4 only, the owner's approval (1 December).** Add a one-time data step that gives edited roles
+  the permissions added since roles became editable, so that an agency whose Admin role was edited can
+  still give every default role and reset its users' sign-in. Its pattern is
+  `RestrictedJuvenileGrant`. It covers the Admin role (`reports.run` and the other permissions
+  missing from an edited list that its default holds) and the Command role (`reports.public`). It
+  adds only what the role's default holds and never removes a permission. It is idempotent, and it
+  records an audit row. This is the step the spec's Review recommends (PR 2, point 9) and that #448
+  left open on `RolePermissions.cs`. It overrides D28 for this one step.
 - **Owns:** what that line lists. One PR.
 
 ## Brief WA: the next warrants PR (Opus 5.5; `xhigh` for PRs 4 and 6, `high` for PR 5)
@@ -310,3 +318,46 @@ session (the limit of two still holds, so the second track starts when Z merges)
 - **PRs 4 and 6** decide who can see what: run `security-review` and a second reviewer briefed only
   on who can see and do what, and on what is audited, as the spec says.
 - **Tick** its line in the same PR. **Owns:** what that line lists. One PR.
+
+## Handoff (1 December, 02:15 UTC)
+
+The owner is moving this work to a Claude project. This conductor starts no new sessions. It sees
+the two running ones through to merge, then stops. A new conductor picks up from here.
+
+**Merged since the plan above:** DS #445, SC #443 (#368 closed), Z #446, reports PR 2 #448 (its eight
+declined review threads resolved by the owner), and the plan updates #444, #447 and #452.
+
+**Running when this was written** (the old conductor merges both):
+
+| Session | Work | Model |
+|---|---|---|
+| `session_01NCKqUhvck8KEbqyha6rv8V` | Reports 1.21 PR 3: fact projections | Opus 5.5, `xhigh` |
+| `session_01NCKqUigQjz9torV1Ug91ZD` | Warrants 1.16 PR 4: the HTTP API | Opus 5.5, `xhigh` |
+
+Check `gh api 'repos/jneb170/Authority.Records/pulls?state=open'` and each spec's Progress list.
+A merged PR ticks its own line there.
+
+**Next, in order:**
+1. **Warrants PR 5,** the React screens (Brief WA, Opus 5.5 `high`). It switches warrants on for the
+   demo only if it can merge before the freeze. It is the one big item that could be shown on
+   Wednesday.
+2. **Reports PR 4** (Brief R, Opus 5.5 `xhigh`), with the role data step the owner approved on
+   1 December (Brief R, "PR 4 only"). It also switches the Reports module off for the demo until
+   PR 6's screens (the spec's Review, PR 2 point 8).
+3. Then each track's next unticked line.
+
+**Rules that still hold:**
+- **Opus limit:** at most two Opus sessions at once.
+- **Usage:** the owner's seven-day usage was at the warning level on 30 November and resets at
+  05:00 UTC on Sunday 6 December.
+- **Freeze:** code freeze at the end of Monday 7 December (midnight UTC). The Nightly run deploys at
+  09:07 UTC on Tuesday 8 December, and the dress rehearsal follows. The showing is Wednesday
+  9 December.
+- **The day before the showing:** walk `Documents/demo-script-2026-12.md` on the live site after the
+  reset, and add a warrants step if PR 5 landed.
+- **Merging:**
+  - Push first, then mark ready separately. Otherwise a duplicate run is cancelled, and the
+    ruleset reads it as failing. If a merge is refused for a cancelled check, re-run that run once.
+  - Merge one PR at a time, only when it is green on a head holding master, or when the newer
+    master commits share no files with it.
+  - Never resolve a declined review thread without the owner.

@@ -45,9 +45,11 @@ public sealed class PermissionCatalogTests
     {
         // Command staff and analysts view agency-wide and change nothing (roadmap 1.3's default roles). Printing and
         // exporting (1.7) change no record: they are reads, logged as outputs. Seeing restricted records (restricted.*)
-        // widens what is read and changes nothing either.
+        // widens what is read and changes nothing either. Reports (1.21) change no record: a run reads, a saved report is a
+        // definition that holds no record (D25), and a public output is a disclosure logged as one (D40).
         static bool ChangesNothing(string p) => p.EndsWith(".read", StringComparison.Ordinal)
             || p.StartsWith("restricted.", StringComparison.Ordinal)
+            || p is Permissions.ReportsRun or Permissions.ReportsBuild or Permissions.ReportsOfficer or Permissions.ReportsPublic
             || p is Permissions.RecordsPrint or Permissions.RecordsExport;
         Assert.All(RolePermissions.For(RoleNames.Analyst), p => Assert.True(ChangesNothing(p), p));
         Assert.All(RolePermissions.For(RoleNames.Command), p => Assert.True(ChangesNothing(p), p));

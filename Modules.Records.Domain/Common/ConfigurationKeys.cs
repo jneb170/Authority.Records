@@ -644,6 +644,54 @@ public static class ConfigurationKeys
     public const string CourtOrderTargetDays = "CourtOrderTargetDays";
 
     public const int DefaultCourtOrderTargetDays = 30;
+
+    // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----
+
+    /// <summary>The day a report's week starts on (D3): <c>Sunday</c> to <c>Saturday</c>.</summary>
+    public const string ReportWeekStartsOn = "ReportWeekStartsOn";
+
+    public const string DefaultReportWeekStartsOn = "Sunday";
+
+    /// <summary>
+    /// The month the agency's fiscal year starts in, 1 to 12, for fiscal-year groupings (D3). The default comes from the
+    /// state (<see cref="StateProfile.DefaultFiscalYearStartMonth"/>).
+    /// </summary>
+    public const string ReportFiscalYearStartMonth = "ReportFiscalYearStartMonth";
+
+    /// <summary>The first day of one of the agency's 28-day periods, as yyyy-MM-dd; the others run 28 days apart from it (D3).</summary>
+    public const string ReportPeriodAnchorDate = "ReportPeriodAnchorDate";
+
+    /// <summary>4 January 2026, a Sunday (the spec's recommended anchor).</summary>
+    public const string DefaultReportPeriodAnchorDate = "2026-01-04";
+
+    /// <summary>
+    /// The smallest count public statistics print (D43): a demographic cell or a juvenile total below it prints "fewer
+    /// than" it. 5 to 20; 5 is the lowest common threshold, so an agency may only be more cautious.
+    /// </summary>
+    public const string PublicMinimumCellCount = "PublicMinimumCellCount";
+
+    public const int DefaultPublicMinimumCellCount = 5;
+    public const int MinPublicMinimumCellCount = 5;
+    public const int MaxPublicMinimumCellCount = 20;
+
+    /// <summary>How precisely public outputs give a location (D42): <c>HundredBlock</c>, or <c>Area</c> where blocks hold one house.</summary>
+    public const string PublicLocationPrecision = "PublicLocationPrecision";
+
+    /// <summary>NIBRS Group A codes the agency treats as sensitive on public outputs besides the fixed list (D39(b)); additions only.</summary>
+    public const string PublicSensitiveOffensesExtra = "PublicSensitiveOffensesExtra";
+
+    /// <summary>How precisely the media blotter gives when an offense occurred (D38): <c>Hour</c>, <c>FourHours</c> or <c>DateOnly</c>.</summary>
+    public const string BlotterTimePrecision = "BlotterTimePrecision";
+
+    /// <summary>Whether the person who prepared a public output, or confirmed one of its held rows, may also issue it (D40).</summary>
+    public const string PublicOutputIssueSeparation = "PublicOutputIssueSeparation";
+
+    /// <summary>The agency's line on the media blotter and on public statistics (D41).</summary>
+    public const string BlotterMarking = "BlotterMarking";
+
+    public const string DefaultBlotterMarking = "Preliminary information from reports received. It may change as cases are investigated.";
+
+    public const int MaxBlotterMarkingLength = 200;
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

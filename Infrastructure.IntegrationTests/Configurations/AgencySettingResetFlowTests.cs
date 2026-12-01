@@ -90,10 +90,11 @@ public sealed class AgencySettingResetFlowTests : IDisposable
 
         Assert.DoesNotContain(ConfigurationKeys.ReadModelRebuildSchedule, settings.Keys);
         Assert.Equal("RetiredKey", Assert.Single(view.UnrecognisedKeys).Key);
-        // Every setting is the administrator's, except the two that need a stricter permission as well: what readers
+        // Every setting is the administrator's, except the three that need a stricter permission as well: what readers
         // without the sealed-warrant permission see of sealed warrants (roadmap 1.16) is changed only by one who holds
-        // it, and the court order register's two-person rule (roadmap 1.20) only by one who may confirm in it.
-        string[] stricter = [ConfigurationKeys.SealedWarrantNotice, ConfigurationKeys.CourtOrderConfirmation];
+        // it, the court order register's two-person rule (roadmap 1.20) only by one who may confirm in it, and the
+        // two-person rule over public outputs (roadmap 1.21, D40) only by one who may prepare and issue them.
+        string[] stricter = [ConfigurationKeys.SealedWarrantNotice, ConfigurationKeys.CourtOrderConfirmation, ConfigurationKeys.PublicOutputIssueSeparation];
         Assert.All(settings.Values.Where(s => !stricter.Contains(s.Key)), s => Assert.True(s.CanChange));
         Assert.All(stricter, key => Assert.False(settings[key].CanChange));
     }

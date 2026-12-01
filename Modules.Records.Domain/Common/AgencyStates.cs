@@ -335,6 +335,13 @@ public sealed record StateProfile(string Code)
     /// </summary>
     public int ChildVictimAge => 18;
 
+    /// <summary>
+    /// The month a report's fiscal year starts in by default, 1 to 12 (roadmap 1.21, D3 and D44): October in Texas, where
+    /// many cities and counties start their budget year then; January elsewhere. A default only: each agency sets the
+    /// month its city or county uses (<see cref="ConfigurationKeys.ReportFiscalYearStartMonth"/>).
+    /// </summary>
+    public int DefaultFiscalYearStartMonth => IsTexas ? 10 : 1;
+
     private static readonly IReadOnlyList<StatutoryHoliday> TexasHolidays =
     [
         new("NewYearsDay", "New Year's Day", "Gov't Code 662.003(a)(1)", y => new DateOnly(y, 1, 1)),

@@ -38,6 +38,15 @@ public static class RolePermissions
         Permissions.WarrantWrite, Permissions.WarrantRecall, Permissions.WarrantValidate,
     ];
 
+    /// <summary>
+    /// Running and building reports (roadmap 1.21 and 1.28, D27): every role but Dispatcher runs them; Admin, Command,
+    /// Supervisor, Records and Analyst build them. Officer-level measures and public outputs are restricted access, given
+    /// role by role below.
+    /// </summary>
+    private static readonly string[] ReportRunning = [Permissions.ReportsRun];
+
+    private static readonly string[] ReportBuilding = [Permissions.ReportsRun, Permissions.ReportsBuild];
+
     private static readonly string[] Administration =
     [
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
@@ -54,14 +63,19 @@ public static class RolePermissions
             // So it sees juvenile and sensitive records only where it took part in them (D16, D27); an agency that wants its
             // administrators to see them adds the permission on its Roles page.
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
-                Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite]),
+                Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
+                .. ReportBuilding]),
+            // Command prepares and issues the outputs that leave the agency (1.21, D27 and the owner's ruling on open
+            // question 2), since it already holds both restricted-record permissions they need.
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead,
-                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive]),
+                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive,
+                .. ReportBuilding, Permissions.ReportsOfficer, Permissions.ReportsPublic]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
-                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive]),
-            [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork]),
-            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym]),
+                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive,
+                .. ReportBuilding, Permissions.ReportsOfficer]),
+            [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning]),
+            [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning]),
             // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
                 Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
@@ -69,10 +83,11 @@ public static class RolePermissions
                 Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue,
                 Permissions.RestrictedJuvenile,
                 // Court orders are the records unit's work (roadmap 1.20); nobody else holds them by default.
-                Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut]),
+                Permissions.CourtOrderRead, Permissions.CourtOrderWrite, Permissions.CourtOrderConfirm, Permissions.CourtOrderCarryOut,
+                .. ReportBuilding]),
             // Dispatchers take a court's recall at any hour (roadmap 1.16, D23).
             [RoleNames.Dispatcher] = Set([.. Reads, Permissions.WarrantRecall]),
-            [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport]),
+            [RoleNames.Analyst] = Set([.. Reads, Permissions.RecordsExport, .. ReportBuilding]),
         };
 
     /// <summary>
@@ -109,7 +124,11 @@ public static class RolePermissions
         Permissions.CourtOrderRead,
         Permissions.CourtOrderWrite,
         Permissions.CourtOrderConfirm,
-        Permissions.CourtOrderCarryOut);
+        Permissions.CourtOrderCarryOut,
+        // Reports (roadmap 1.21, D27): figures per officer or investigator are personnel information, and a public
+        // output, once issued, has left the agency and cannot be recalled.
+        Permissions.ReportsOfficer,
+        Permissions.ReportsPublic);
 
     /// <summary>The permissions <paramref name="role"/> holds by default; none for an unknown role.</summary>
     public static IReadOnlySet<string> For(string role)
