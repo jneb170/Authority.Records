@@ -50,11 +50,11 @@ one at a time. The PRs come from one branch (`claude/sprint-web-cases`), each af
   being sent and the send then fails with anything but a 409, the form can stay open on the old step or
   request (`CaseSteps.tsx`, the stale-read effect keyed on `[stale, pendingId]`). Fixed: the effect also runs
   when the send ends, and a 409 still keeps the form with the server's words.
-- [ ] **PR e. The case on the React incident screen**: `features/cases/IncidentCaseCard({ incident })`,
+- [x] **PR e. The case on the React incident screen**: `features/cases/IncidentCaseCard({ incident })`,
   gated on `case.read` inside it; the Incidents web session adds the one line in `IncidentScreen`'s
   "Record" aside. A card with the case's status, investigator and next due work, linking to the case
-  page, **Open case** where the classic `CasePanel` offers it, and its screening line. Not started; after
-  the sprint pause it waits for the owner's word.
+  page, **Open case** where the classic `CasePanel` offers it, and its screening line. Done 1 December on
+  the owner's word (`IncidentCaseCard.tsx`, one line in `IncidentScreen`; the by-incident read, no new endpoint).
 - [ ] **Item finished.** `ARCHITECTURE.md`'s screen list, the conventions skill if a shared piece
   changed, the final report to the conductor.
 

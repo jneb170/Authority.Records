@@ -2,7 +2,7 @@
 // the demo seeds few cases in each state, and a test that used one up would fail on its retry and on every later run.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { openFreeIncident, signInAsVisitor, watchForErrors } from './helpers';
 
 async function openCases(page: Page) {
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Cases' }).click();
@@ -85,5 +85,24 @@ test('a case addressed by an incident that does not exist is "Page not found"', 
   await signInAsVisitor(page);
   await page.goto('/app/cases/by-incident/987654321');
   await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+  noErrors();
+});
+
+test('the incident screen shows its case in the Record aside and links to the case page', async ({ page }) => {
+  const noErrors = watchForErrors(page, [404]);
+  await signInAsVisitor(page);
+  await openFreeIncident(page, 0);
+
+  // A visitor is a Supervisor: the card is there, and says one of the three things a report can be in (no case on a
+  // Draft, none yet, or the case with its way in). Nothing here changes the incident or its case.
+  const card = page.getByRole('complementary').getByRole('region', { name: 'Case' });
+  await expect(card).toBeVisible();
+  const link = card.getByRole('link', { name: 'Open case file' });
+  await expect(link.or(card.getByText(/No case/))).toBeVisible();
+  if (await link.isVisible()) {
+    await link.click();
+    await expect(page).toHaveURL(/\/app\/cases\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  }
   noErrors();
 });
