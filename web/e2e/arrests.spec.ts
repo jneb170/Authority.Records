@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
 
 /**
  * A draft arrest of this visitor's own, made through the API (the demo seeds only a few arrests, and tests that lock
@@ -258,8 +258,7 @@ test('links an incident and changes the arrestee in Modify, saved together and r
 
   // Another arrestee first (the page is read top to bottom): their details come from the name record on save.
   const arresteeSearch = page.getByRole('combobox', { name: 'Change the arrestee' });
-  await arresteeSearch.scrollIntoViewIfNeeded();
-  await arresteeSearch.focus();
+  await focusInView(arresteeSearch);
   await page.keyboard.type('Reyes');
   await page.getByRole('option', { name: /Reyes/ }).first().click();
   await expect(page.getByText(/Will be copied from Reyes/)).toBeVisible();
@@ -268,8 +267,7 @@ test('links an incident and changes the arrestee in Modify, saved together and r
   // Focus, then type as a user does: fill() can scroll the page, and React Aria closes a popover when it scrolls.
   const incidentSearch = page.getByRole('combobox', { name: 'Link an incident' });
   // Scrolled into view first: the page scrolling once the list is open would close it.
-  await incidentSearch.scrollIntoViewIfNeeded();
-  await incidentSearch.focus();
+  await focusInView(incidentSearch);
   // By the word only its description has: the test's own Draft incident, which no review holds (#250 refuses links to
   // a report under review), and the one option the search can return. Asserted by its ID, never by position.
   // What the picker's own search answered, attached on failure with the create's answer and the signed-in user: an
@@ -333,8 +331,7 @@ test('adds a charge and sets the location in Modify, saved together and read bac
   await expect(page.getByText('You are editing')).toBeVisible();
 
   const locationSearch = page.getByRole('combobox', { name: 'Location' });
-  await locationSearch.scrollIntoViewIfNeeded();
-  await locationSearch.focus();
+  await focusInView(locationSearch);
   // The house number: the address search matches one part of the address, and the option is told by its ID.
   await page.keyboard.type((location?.streetLine ?? '').split(' ')[0] ?? '');
   await page
@@ -343,8 +340,7 @@ test('adds a charge and sets the location in Modify, saved together and read bac
     .click();
 
   const chargeSearch = page.getByRole('combobox', { name: 'Add a charge' });
-  await chargeSearch.scrollIntoViewIfNeeded();
-  await chargeSearch.focus();
+  await focusInView(chargeSearch);
   await page.keyboard.type(charge?.offenseName ?? '');
   await page
     .getByRole('option', { name: new RegExp((charge?.offenseName ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })
@@ -380,8 +376,7 @@ test('a new arrest from the keyboard: the arrestee, a charge, Create, and the re
   await expect(page.getByText(/Details are copied from the name record/)).toBeVisible();
 
   const chargeSearch = page.getByRole('combobox', { name: 'Add a charge' });
-  await chargeSearch.scrollIntoViewIfNeeded();
-  await chargeSearch.focus();
+  await focusInView(chargeSearch);
   await page.keyboard.type(charge?.offenseName ?? '');
   await page
     .getByRole('option', { name: new RegExp((charge?.offenseName ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })
