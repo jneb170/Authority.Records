@@ -46,11 +46,15 @@ vi.mock('../../api/client', async (original) => ({
   api: { GET: reply('GET'), POST: reply('POST'), PUT: reply('PUT'), DELETE: reply('DELETE') },
 }));
 
-const { WarrantsOnName, noWarrantShown } = await import('./WarrantsOnName');
+const { WarrantsOnName, checkFailed, noWarrantShown } = await import('./WarrantsOnName');
 const { WarrantMarker, useWarrantMarkers } = await import('./WarrantMarker');
 const { ArrestWarrants, servicePreset } = await import('./ArrestWarrants');
 const { warrantMarkersQuery } = await import('./api');
 const { aWarrant, options } = await import('./testWarrant');
+const { ApiProblem } = await import('../../api/problems');
+/** A server error: ProblemMessage titles it in its own words, so what a warrant check must say is said beside it. */
+const serverError = () =>
+  new ApiProblem(500, { status: 500, code: 'server-error', title: 'Server error', traceId: '00-trace' });
 
 const reader = ['warrant.read', 'name.read'];
 const officer = [...reader, 'warrant.serve', 'arrest.read'];
@@ -171,18 +175,26 @@ describe('the name profile section', () => {
   it('on a record merged away, asks nothing and sends the reader to the name it was merged into', async () => {
     user.permissions = reader;
     answers.set('GET /api/v1/names/{id}/warrants', []);
-    mount(<WarrantsOnName nameId="n1" merged />);
+    mount(<WarrantsOnName nameId="n1" merged mergedIntoNameId="n9" />);
     expect(await screen.findByText(/This record was merged away/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the name it was merged into to see them.' })).toBeInTheDocument();
     expect(screen.queryByText(noWarrantShown)).toBeNull();
     await new Promise((r) => setTimeout(r, 0));
     expect(sent).toEqual([]);
   });
 
-  it('never takes a failed read for none', async () => {
+  it('never takes a failed read for none, and says to confirm whatever the error', async () => {
     user.permissions = reader;
     answers.set('GET /api/v1/names/{id}/warrants', new Error('offline'));
-    mount(<WarrantsOnName nameId="n1" />);
+    const offline = mount(<WarrantsOnName nameId="n1" />);
     expect(await screen.findByText(/Could not load the warrants on this person/)).toBeInTheDocument();
+    expect(screen.getByText(checkFailed)).toBeInTheDocument();
+    expect(screen.queryByText(noWarrantShown)).toBeNull();
+    offline.unmount();
+
+    answers.set('GET /api/v1/names/{id}/warrants', serverError());
+    mount(<WarrantsOnName nameId="n1" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(checkFailed);
     expect(screen.queryByText(noWarrantShown)).toBeNull();
   });
 });
@@ -429,6 +441,37 @@ describe('the arrest form warning', () => {
     mount(<ArrestWarrants nameId="n1" arrest={arrest} />);
     expect(await screen.findByText(/This arrest was made before warrant #60012 was issued/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Serve warrant/ })).toBeNull();
+  });
+
+  it('says to confirm when the arrestee’s warrants cannot be read, whatever the error', async () => {
+    user.permissions = officer;
+    answers.set('GET /api/v1/names/{id}/warrants', serverError());
+    mount(<ArrestWarrants nameId="n1" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(checkFailed);
+    expect(screen.queryByText(noWarrantShown)).toBeNull();
+  });
+
+  it('serves at the arrest’s own one of a repeated hour, whatever the agency assumes for a typed time', async () => {
+    user.permissions = officer;
+    answers.set('GET /api/v1/names/{id}/warrants', [active({ issuedOn: '2026-10-30' })]);
+    answers.set('GET /api/v1/arrests/{id}/warrants', []);
+    answers.set('GET /api/v1/warrants/{id}', aWarrant());
+    answers.set('GET /api/v1/warrants/options', options);
+    answers.set('POST /api/v1/warrants/{id}/service', { id: 'entry-1' });
+    // The second 01:30 of 1 November 2026 in Chicago (07:30 UTC); the agency assumes daylight time (the first).
+    mount(<ArrestWarrants nameId="n1" arrest={{ ...arrest, arrestedAtUtc: '2026-11-01T07:30:00' }} />);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Serve warrant #60012 with this arrest' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record service' });
+    expect(within(dialog).getByRole('button', { name: /The second/ })).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'Record service' }));
+    await waitFor(() =>
+      expect(sent).toContainEqual(expect.objectContaining({ method: 'POST', path: '/api/v1/warrants/{id}/service' })),
+    );
+    const service = sent.find((s) => s.path === '/api/v1/warrants/{id}/service')?.init as {
+      body: Record<string, unknown>;
+    };
+    expect(service.body.servedAt).toBe('2026-11-01T01:30:00-06:00');
   });
 
   it('opens the service on the one of a repeated hour the arrest was made in', () => {

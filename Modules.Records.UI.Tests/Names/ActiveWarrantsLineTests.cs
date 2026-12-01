@@ -47,9 +47,11 @@ public sealed class ActiveWarrantsLineTests : IDisposable
     {
         _user.Permissions = [Permissions.NameRead, Permissions.WarrantRead];
 
-        var line = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, NameId).Add(c => c.MergedAway, true));
+        var survivor = Guid.NewGuid();
+        var line = _context.Render<ActiveWarrantsLine>(p => p.Add(c => c.NameId, NameId).Add(c => c.MergedIntoNameId, survivor));
 
         Assert.Contains("This record was merged away", line.Find("p[role=note]").TextContent);
+        Assert.Equal($"/app/names/{survivor}", line.Find("a").GetAttribute("href"));
         Assert.DoesNotContain(ActiveWarrantsLine.NoWarrantShown, line.Markup);
         Assert.Empty(_sender.Sent);
     }

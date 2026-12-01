@@ -8,7 +8,7 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useAgencySettings } from '../../api/agency';
+import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -26,7 +26,7 @@ import {
 } from './api';
 import { EntryDialog, type Values } from './HistoryActions';
 import { AttentionBadges, WarrantStatusBadge } from './WarrantBadges';
-import { ActiveWarrant, activeToShow, noWarrantShown, useWarrantsOnName } from './WarrantsOnName';
+import { ActiveWarrant, activeToShow, checkFailed, noWarrantShown, useWarrantsOnName } from './WarrantsOnName';
 import styles from './warrants.module.css';
 
 /** What the warning needs of a saved arrest: whether it can serve a warrant now, and the time it was made. */
@@ -160,7 +160,8 @@ export function ArrestWarrants({
         (error ? (
           <ProblemMessage
             error={error}
-            action="Could not load the arrestee's warrants. Confirm in your state's system and NCIC before release"
+            action="Could not load the arrestee's warrants"
+            actions={<strong>{checkFailed}</strong>}
           />
         ) : !data ? (
           <p className={styles.muted}>Checking this agency's warrants on the arrestee…</p>
@@ -242,18 +243,11 @@ export function ArrestWarrants({
         )
       )}
       {serving && arrest && settings && (
-        <EntryDialog
-          kind="service"
-          warrant={serving.warrant}
-          options={serving.options}
-          timeZoneId={settings.timeZoneId}
-          timeModes={settings}
+        <ServiceDialog
+          arrest={arrest}
+          serving={serving}
+          settings={settings}
           userId={user.userId}
-          canValidate={false}
-          recallOnly
-          preset={servicePreset(arrest, settings.timeZoneId)}
-          // The dialog finds an arrest by its number; this one's id is known, so it is not read again (a View).
-          known={[[`arrests:${arrest.recordNumber}`, arrest.id]]}
           onClose={() => setServing(undefined)}
           onDone={() => {
             const sealed = serving.warrant.isSealed;
@@ -269,5 +263,45 @@ export function ArrestWarrants({
         />
       )}
     </section>
+  );
+}
+
+/**
+ * The warrant page's service dialog, opened from the arrest: its method, number, id and time filled in. An arrest in the
+ * hour the clocks repeat knows which of the two it was, so the dialog asks with that answer chosen, whatever occurrence
+ * the agency would otherwise assume for a time typed by hand.
+ */
+function ServiceDialog({
+  arrest,
+  serving,
+  settings,
+  userId,
+  onClose,
+  onDone,
+}: {
+  arrest: ArrestForWarrants;
+  serving: { warrant: Warrant; options: WarrantOptions };
+  settings: AgencySettings;
+  userId: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const preset = servicePreset(arrest, settings.timeZoneId);
+  return (
+    <EntryDialog
+      kind="service"
+      warrant={serving.warrant}
+      options={serving.options}
+      timeZoneId={settings.timeZoneId}
+      timeModes={preset.servedAtChoice ? { ...settings, ambiguousLocalTime: 'Ask' } : settings}
+      userId={userId}
+      canValidate={false}
+      recallOnly
+      preset={preset}
+      // The dialog finds an arrest by its number; this one's id is known, so it is not read again (a View).
+      known={[[`arrests:${arrest.recordNumber}`, arrest.id]]}
+      onClose={onClose}
+      onDone={onDone}
+    />
   );
 }

@@ -22,6 +22,14 @@ import styles from './warrants.module.css';
 export const noWarrantShown =
   "No warrant shown from this agency's file. Confirm in your state's system and NCIC before release.";
 
+/**
+ * Said with every failed read of a person's warrants, whatever the error: ProblemMessage titles a known code (a server
+ * error, a refusal) in its own words, so the warrant and what to do are said beside it, and a failed read is never
+ * taken for none.
+ */
+export const checkFailed =
+  "The warrant check did not complete: confirm in your state's system and NCIC before release.";
+
 /** Whether this user may see a person's warrants: the name section needs warrant.read and name.read (D29). */
 export function useCanSeeWarrantsOnName() {
   const user = useCurrentUser();
@@ -50,7 +58,15 @@ export function activeToShow(warrants: readonly WarrantOnName[] | undefined): Wa
  * merged away it asks nothing: a merge moves the warrants to the surviving name (D27), so this record would read as
  * having none, and the section sends the reader there instead.
  */
-export function WarrantsOnName({ nameId, merged = false }: { nameId: string; merged?: boolean | undefined }) {
+export function WarrantsOnName({
+  nameId,
+  merged = false,
+  mergedIntoNameId,
+}: {
+  nameId: string;
+  merged?: boolean | undefined;
+  mergedIntoNameId?: string | null | undefined;
+}) {
   const { canSee, data, error } = useWarrantsOnName(merged ? undefined : nameId);
   if (!canSee) return null;
   if (merged)
@@ -60,8 +76,14 @@ export function WarrantsOnName({ nameId, merged = false }: { nameId: string; mer
           Warrants
         </h2>
         <p className={styles.empty}>
-          This record was merged away, and its warrants moved with the person. Open the name it was merged into to see
-          them.
+          This record was merged away, and its warrants moved with the person.{' '}
+          {mergedIntoNameId ? (
+            <Link to="/names/$nameId" params={{ nameId: mergedIntoNameId }}>
+              Open the name it was merged into to see them.
+            </Link>
+          ) : (
+            'Open the name it was merged into to see them.'
+          )}
         </p>
       </section>
     );
@@ -77,7 +99,8 @@ export function WarrantsOnName({ nameId, merged = false }: { nameId: string; mer
         // Never taken for none: an officer must not release a person because the list failed to load.
         <ProblemMessage
           error={error}
-          action="Could not load the warrants on this person. Confirm in your state's system and NCIC before release"
+          action="Could not load the warrants on this person"
+          actions={<strong>{checkFailed}</strong>}
         />
       ) : !data ? (
         <p className={styles.muted}>Loading the warrants…</p>

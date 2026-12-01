@@ -97,7 +97,7 @@ else if (_citation is not null)
     <RecordDetailsTabs DetailsUrl="@DetailsTabUrl"
                        RelationshipsUrl="@RelationshipsTabUrl"
                        ActiveTab="Details" />
-    @* The defendant's active warrants in this agency's file (roadmap 1.16, D29); nothing without warrant.read. *@
+    @* The defendant's active warrants in this agency's file (roadmap 1.16, D29); nothing without warrant.read and name.read. *@
     <ActiveWarrantsLine NameId="_citation.DefendantNameId" />
 
     <StatusMessage Kind="error" Message="@_actionError" OnDismiss="() => _actionError = null" />
