@@ -95,6 +95,12 @@ internal static class ReportFactBuilder
     // The write loop
     // ---------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Tests only: run once, after a build's first read and before its write, in the build's own call chain, so a test
+    /// can save the record in between (a worker that read a record before a user saved it). Null in production.
+    /// </summary>
+    internal static readonly AsyncLocal<Func<CancellationToken, Task>?> AfterReadForTests = new();
+
     private static async Task<bool> RunAsync<TRows>(
         IApplicationDbContext db,
         Func<CancellationToken, Task<TRows>> read,
@@ -106,6 +112,12 @@ internal static class ReportFactBuilder
         for (var attempt = 1; ; attempt++)
         {
             var rows = await read(cancellationToken);
+            if (attempt == 1 && AfterReadForTests.Value is { } afterRead)
+            {
+                // Cleared first, so the builds the hook's own save runs do not run it again.
+                AfterReadForTests.Value = null;
+                await afterRead(cancellationToken);
+            }
             var touched = new List<object>();
             try
             {
