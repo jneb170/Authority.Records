@@ -216,8 +216,11 @@ public sealed class StandardReportTests : MasterIndexHarness
                 .SetProperty(a => a.LocationId, (Guid?)central).SetProperty(a => a.AreaZip, "78701").SetProperty(a => a.AreaCity, "AUSTIN"));
         }
         var inArea = Spring with { Columns = ReportDimensions.None, Areas = ["78701"] };
+        var inCity = Spring with { Columns = ReportDimensions.None, Areas = ["Austin"] };
         Assert.Equal(2m, (await RunAsync(StandardReports.Offenses, inArea)).Total!.Cells.Single().Value);
         Assert.Equal(1m, (await RunAsync(StandardReports.ArrestsByCharge, inArea)).Total!.Cells.Single().Value);
+        // By city: the two offenses there and the burglary at the other Austin location.
+        Assert.Equal(3m, (await RunAsync(StandardReports.Offenses, inCity)).Total!.Cells.Single().Value);
 
         // The location is deleted (directly, so its facts keep the area copied from it). Its records still count, under
         // "Location not readable", but its ZIP code no longer finds them: no filter reveals the area the rows hide.
@@ -232,6 +235,8 @@ public sealed class StandardReportTests : MasterIndexHarness
         Assert.Equal(4m, byZip.Total!.Cells[^1].Value);
         Assert.Equal(0m, (await RunAsync(StandardReports.Offenses, inArea)).Total!.Cells.Single().Value);
         Assert.Equal(0m, (await RunAsync(StandardReports.ArrestsByCharge, inArea)).Total!.Cells.Single().Value);
+        Assert.Equal(1m, (await RunAsync(StandardReports.Offenses, inCity)).Total!.Cells.Single().Value);
+        Assert.Equal(0m, (await RunAsync(StandardReports.ArrestsByCharge, inCity)).Total!.Cells.Single().Value);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -584,6 +589,8 @@ public sealed class StandardReportTests : MasterIndexHarness
         var f = await FixtureAsync();
         ActWith(Officer);
         Assert.False((await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last7Days))).Refreshing);
+        var cell = new GetReportCellRowsQuery(new ReportReference(StandardReports.Offenses), Spring, new ReportCellReference(M.Offenses, null, null));
+        Assert.False((await Send(cell)).Refreshing);
 
         // Work queued for the agency: the map says its figures are being refreshed (D34), as the reports do.
         await using (var db = CreateDb())
@@ -592,6 +599,7 @@ public sealed class StandardReportTests : MasterIndexHarness
             await db.SaveChangesAsync();
         }
         Assert.True((await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last7Days))).Refreshing);
+        Assert.True((await Send(cell)).Refreshing);
     }
 
     [Fact]
@@ -618,11 +626,23 @@ public sealed class StandardReportTests : MasterIndexHarness
                 .SetProperty(x => x.ArrestHour, (int?)null).SetProperty(x => x.ArrestedAtUtc, (DateTime?)Midnight(march5)));
             await db.CitationFacts.Where(x => x.IssueDate == march3).ExecuteUpdateAsync(set => set
                 .SetProperty(x => x.IssueHour, (int?)null).SetProperty(x => x.IssuedAtUtc, (DateTime?)Midnight(march3)));
+            // An arrest and a citation made today at the mapped location, with no time entered (the fixture's of 20 March
+            // and 4 March, moved).
+            var mapped = await db.IncidentFacts.Where(x => x.IncidentId == f.Today).Select(x => x.LocationId).SingleAsync();
+            await db.ArrestFacts.Where(x => x.ArrestDate == new DateOnly(2026, 3, 20)).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.ArrestDate, today).SetProperty(x => x.ArrestYear, today.Year).SetProperty(x => x.ArrestMonth, today.Month)
+                .SetProperty(x => x.ArrestDay, today.DayNumber).SetProperty(x => x.LocationId, mapped)
+                .SetProperty(x => x.ArrestHour, (int?)null).SetProperty(x => x.ArrestedAtUtc, (DateTime?)todayAt));
+            await db.CitationFacts.Where(x => x.IssueDate == new DateOnly(2026, 3, 4)).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.IssueDate, today).SetProperty(x => x.IssueYear, today.Year).SetProperty(x => x.IssueMonth, today.Month)
+                .SetProperty(x => x.IssueDay, today.DayNumber).SetProperty(x => x.LocationId, mapped)
+                .SetProperty(x => x.IssueHour, (int?)null).SetProperty(x => x.IssuedAtUtc, (DateTime?)todayAt));
         }
 
-        // The 24-hour map leaves out today's incident, which the seven-day map still shows by its date.
+        // The 24-hour map leaves out today's incident, arrest and citation, which the seven-day map still shows by their date.
         Assert.Empty((await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last24Hours))).Markers);
-        Assert.Equal([f.Today], (await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last7Days))).Markers.Select(m => m.RecordId));
+        Assert.Equal(["Arrest", "Citation", "Incident"],
+            (await Send(new GetAnalyticsMapQuery(AnalyticsMapWindow.Last7Days))).Markers.Select(m => m.RecordType).Order(StringComparer.Ordinal));
 
         // A shift from midnight holds neither the arrest nor the citation, though their placeholder instants fall in it.
         Assert.Empty((await Send(new GetDailyActivityQuery(null, march5.ToDateTime(TimeOnly.MinValue), march5.ToDateTime(new TimeOnly(8, 0))))).Arrests!);

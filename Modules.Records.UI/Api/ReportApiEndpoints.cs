@@ -58,8 +58,8 @@ public static class ReportApiEndpoints
                 + "measure, the row (null for the total row), the column (null or total for every column), which figure (Current, "
                 + "PriorPeriod or SamePeriodLastYear) and, for a rate, the part (Numerator or Denominator). The rows' total is the "
                 + "cell's: one per offense, victim, charge or record, or for a distinct count one per unit, naming its first record. "
-                + $"pageSize is at most {ListPaging.MaxPageSize}. Audited as a List naming the records on the page. A cell the result "
-                + "does not have is a 404.");
+                + $"pageSize is at most {ListPaging.MaxPageSize}. refreshing is true while the figures are being refreshed. Audited as a "
+                + "List naming the records on the page. A cell the result does not have is a 404.");
 
         reports.MapGet("/daily-activity", async ([AsParameters] DailyActivityParameters parameters, ISender sender, CancellationToken ct) =>
                 parameters.ToQuery(out var refused) is { } query

@@ -507,7 +507,10 @@ between (1.25 PR 5).
 - **Wall-clock response fields** (`ArrestDto.arrestedAt`, `CitationDto.issueDate`,
   `CitationOffenseDetailsDto.courtAppearanceDateTime`) are listed in
   `RecordsApi.WallClockResponseFields`, so the document gives them the same pattern and no
-  `date-time` format: a client must not read them as an instant in its own zone.
+  `date-time` format: a client must not read them as an instant in its own zone. A field
+  that is a time on the agency's clock rather than the record's (a report's window, such as
+  `DailyActivityDto.from` and `.to`) goes in `RecordsApi.AgencyWallClockResponseFields`
+  instead, whose description names the agency's time zone.
 - **Enums** serialize as numbers today (System.Text.Json's default, for example
   `ChargeDto.NibrsMappingKind` and the duplicate `matches[].action`). Switching to strings
   changes existing responses, so it is a decision to make before the first outside

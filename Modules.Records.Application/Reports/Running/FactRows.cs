@@ -246,7 +246,7 @@ internal static class FactRows
 
     /// <summary>
     /// The rows in one of the run's areas (D6), found through a location the reader may read now: the area copied onto a
-    /// fact counts only while its location is still in the reader's <c>Locations</c> (not deleted, the agency's own). A
+    /// fact counts only while its location is still in the reader's <c>Locations</c> (not deleted, the jurisdiction's). A
     /// record whose location is unreadable sits under "Location not readable" in the area rows (<see
     /// cref="Standard.ReportLabels.UnreadableLocationsAsync"/>), so a filter must not find it by that area either; else
     /// varying the filter would reveal what the rows hide. Such records still count in a run with no area filter.

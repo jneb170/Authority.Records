@@ -16932,6 +16932,9 @@
           "period": {
             "$ref": "#/components/schemas/ReportCellPeriod"
           },
+          "refreshing": {
+            "type": "boolean"
+          },
           "rowLabel": {
             "type": [
               "null",
@@ -16960,6 +16963,7 @@
           "part",
           "from",
           "to",
+          "refreshing",
           "items",
           "totalCount",
           "pageNumber",
@@ -35709,7 +35713,7 @@
     },
     "/api/v1/reports/cell-rows": {
       "post": {
-        "description": "Needs what the run needs. report names the report (standardKey), parameters are the run's, cell names the measure, the row (null for the total row), the column (null or total for every column), which figure (Current, PriorPeriod or SamePeriodLastYear) and, for a rate, the part (Numerator or Denominator). The rows' total is the cell's: one per offense, victim, charge or record, or for a distinct count one per unit, naming its first record. pageSize is at most 200. Audited as a List naming the records on the page. A cell the result does not have is a 404.",
+        "description": "Needs what the run needs. report names the report (standardKey), parameters are the run's, cell names the measure, the row (null for the total row), the column (null or total for every column), which figure (Current, PriorPeriod or SamePeriodLastYear) and, for a rate, the part (Numerator or Denominator). The rows' total is the cell's: one per offense, victim, charge or record, or for a distinct count one per unit, naming its first record. pageSize is at most 200. refreshing is true while the figures are being refreshed. Audited as a List naming the records on the page. A cell the result does not have is a 404.",
         "requestBody": {
           "content": {
             "application/json": {

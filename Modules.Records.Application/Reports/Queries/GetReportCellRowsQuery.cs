@@ -61,6 +61,7 @@ public sealed record ReportCellRow(
 }
 
 /// <summary>A page of a cell's rows, with what the cell is.</summary>
+/// <param name="Refreshing">The figures are being refreshed (D34): changes made since the last pass may not show yet.</param>
 public sealed record ReportCellRows(
     string Measure,
     string MeasureTitle,
@@ -71,6 +72,7 @@ public sealed record ReportCellRows(
     ReportCellPart? Part,
     DateOnly From,
     DateOnly To,
+    bool Refreshing,
     IReadOnlyList<ReportCellRow> Items,
     int TotalCount,
     int PageNumber,
@@ -151,6 +153,7 @@ public sealed class GetReportCellRowsHandler(
             cell.Part,
             range.From,
             range.To,
+            run.Readiness == Facts.ReportFactsStatus.Refreshing,
             pageRows.Select(r => new ReportCellRow(
                 r.Item.Record.Type,
                 r.Item.Record.Id,
