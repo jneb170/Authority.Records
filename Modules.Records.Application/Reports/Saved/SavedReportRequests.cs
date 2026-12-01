@@ -36,8 +36,10 @@ public enum ReportSharing
 /// does not learn whom it is about. <paramref name="NotIncluded"/> names each such filter and the permission it needs.
 /// </param>
 /// <param name="MayChange">
-/// The reader owns it, may build, and may read its whole definition: they edit, share and delete it. False while
-/// <paramref name="NotIncluded"/> withholds part of it, since a save of what they read would be refused.
+/// The reader owns it, may build, may read its whole definition and holds every permission it uses: offer to edit it and
+/// share it. False while <paramref name="NotIncluded"/> withholds part of it, or a save would refuse the reader a
+/// permission (an owner whose role changed). Such an owner is offered less than the server allows: it still takes their
+/// share, and <paramref name="MayUnshareOrDelete"/> offers to make the report private or delete it.
 /// </param>
 /// <param name="MayUnshareOrDelete">The reader may unshare or delete it: its owner, or a holder of <c>admin.config</c>.</param>
 /// <param name="NotIncluded">What the definition withholds from this reader, and why (D11's wording): empty for most.</param>
