@@ -559,11 +559,6 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     }
 
     /// <summary>
-    /// The unit setup screen's queries (roadmap 1.3): units and shifts with and without the inactive ones, the agency's
-    /// people across both contexts, each person's assignments, and each unit's members today, on a date before and after
-    /// it, with and without the units beneath. A <see cref="DateOnly"/> is a <c>date</c> column on PostgreSQL.
-    /// </summary>
-    /// <summary>
     /// Warrants (roadmap 1.16, PR 4): the list with every sort both ways, each filter and each date window, the number
     /// search in a body in mixed case, every seeded warrant read by id and number with its name section and the warrants
     /// its arrest served, the name list's markers, and a warrant entered, corrected and given a history through the API.
@@ -684,6 +679,11 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         }
     }
 
+    /// <summary>
+    /// The unit setup screen's queries (roadmap 1.3): units and shifts with and without the inactive ones, the agency's
+    /// people across both contexts, each person's assignments, and each unit's members today, on a date before and after
+    /// it, with and without the units beneath. A <see cref="DateOnly"/> is a <c>date</c> column on PostgreSQL.
+    /// </summary>
     [PostgresFact]
     public async Task TheOrganizationQueries_Run_ForEachUnit_AndEachPerson()
     {

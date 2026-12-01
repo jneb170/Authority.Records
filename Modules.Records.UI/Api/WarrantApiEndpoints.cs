@@ -27,8 +27,9 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 /// <remarks>
 /// <para>A warrant is its agency's only: another agency's warrant, a deleted one and a sealed one the caller may not read
-/// (D21) are a 404 on every route, writes included (a deleted one except on restore). Every route but the create finds the
-/// warrant as a reader does, so a role without <c>warrant.read</c> meets the same 404. With the module switched off its
+/// (D21) are a 404 on every route, writes included (a deleted one except on restore). A role without <c>warrant.read</c> is
+/// refused (403) by the routes whose request needs it (the reads, the lists, the lock steps but the takeover, confirmations
+/// and closing entries), and finds no warrant (404) on the others, which look it up as a reader does. With the module switched off its
 /// permissions are gone, so every route answers 403 (<c>module-switched-off</c>).</para>
 /// <para>No warrant, court or state file number travels in a URL: the list's number search is <c>POST /warrants/search</c>
 /// (#342), and the marker query is a POST so the page's name ids stay out of access logs.</para>
@@ -84,8 +85,8 @@ public static class WarrantApiEndpoints
             .WithSummary("Correct the warrant's facts (requires the lock while someone else may hold it); 200 with the warrant and its advisories")
             .WithDescription("Replaces every field in details; a field left out is cleared. Once the warrant is closed only its notes and the "
                 + "paper's location change. A change to what an NCIC entry carries clears the second-party check. expectedVersion is the "
-                + "version you read; a save over a newer one is a 409 (concurrency). Every route but the create finds the warrant as a "
-                + "reader does, so it needs warrant.read too.");
+                + "version you read; a save over a newer one is a 409 (concurrency). The warrant is looked up as a reader does, so a role "
+                + "without warrant.read finds none (404).");
         warrants.MapPut("/{id:guid}/links", LinkRecordsAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Set the incident, citation and case the warrant came from (requires the lock while someone else may hold it)")
             .WithDescription("Replaces the links: all three are required in the body (null for none), so a misspelt one is a 400 rather "
@@ -178,8 +179,9 @@ public static class WarrantApiEndpoints
             .WithDescription("Needs warrant.write. Refused while the subject's name record is deleted.");
         warrants.MapPost("/{id:guid}/checks", RecordCheckAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Record the second-party check of the entry against the warrant; 201 with the entry's id")
-            .WithDescription("Needs warrant.validate. Refused to whoever entered the warrant (or made its state file entry, or last changed "
-                + "its facts). A check is never withdrawn: a later change of the facts supersedes it.");
+            .WithDescription("Needs warrant.validate. Refused to whoever last changed the warrant's facts, to whoever made or recorded the "
+                + "state file entry that stands, and, while none stands, to whoever entered the warrant (warrant.check.self). A check is "
+                + "never withdrawn: a later change of the facts or a new state file entry supersedes it.");
         warrants.MapPost("/{id:guid}/validations", RecordValidationAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Record a validation with the court, clerk or prosecutor; 201 with the entry's id")
             .WithDescription("Needs warrant.validate. NoLongerValid leaves the warrant active, reading \"do not act on it\", until a closing "

@@ -35011,7 +35011,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field in details; a field left out is cleared. Once the warrant is closed only its notes and the paper's location change. A change to what an NCIC entry carries clears the second-party check. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency). Every route but the create finds the warrant as a reader does, so it needs warrant.read too.",
+        "description": "Replaces every field in details; a field left out is cleared. Once the warrant is closed only its notes and the paper's location change. A change to what an NCIC entry carries clears the second-party check. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency). The warrant is looked up as a reader does, so a role without warrant.read finds none (404).",
         "parameters": [
           {
             "in": "path",
@@ -35138,7 +35138,7 @@
     },
     "/api/v1/warrants/{id}/checks": {
       "post": {
-        "description": "Needs warrant.validate. Refused to whoever entered the warrant (or made its state file entry, or last changed its facts). A check is never withdrawn: a later change of the facts supersedes it.",
+        "description": "Needs warrant.validate. Refused to whoever last changed the warrant's facts, to whoever made or recorded the state file entry that stands, and, while none stands, to whoever entered the warrant (warrant.check.self). A check is never withdrawn: a later change of the facts or a new state file entry supersedes it.",
         "parameters": [
           {
             "in": "path",

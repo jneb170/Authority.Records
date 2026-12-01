@@ -109,8 +109,7 @@ public sealed class PostgresWarrantQueriesTests : IDisposable
             var handlers = new GetWarrantsForNameHandlers(db, Tenant(), new Holding(Permissions.NameRead));
             var section = await handlers.Handle(new GetWarrantsForNameQuery(w.Subject), CancellationToken.None);
             Assert.Equal(new HashSet<Guid?> { w.Overdue, w.Located, w.Sealed, w.LateRecall, w.OtherAgency }, section.Select(s => s.Id).ToHashSet());
-            Assert.All(section.TakeWhile(s => s.IsActive), s => Assert.True(s.IsActive));
-            Assert.False(section.SkipWhile(s => s.IsActive).Any(s => s.IsActive)); // active first
+            Assert.DoesNotContain(section.SkipWhile(s => s.IsActive), s => s.IsActive); // active first
 
             var markers = await handlers.Handle(new GetActiveWarrantsForNamesQuery([w.Subject, w.DeceasedName, Guid.NewGuid()]), CancellationToken.None);
             Assert.Equal(4, markers.Single(m => m.NameId == w.Subject).ActiveCount);
