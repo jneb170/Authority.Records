@@ -297,6 +297,14 @@ session (the limit of two still holds, so the second track starts when Z merges)
 - **Tick** its line in the same PR, and record anything the spec got wrong under its Review section.
 - The owner's rulings at the end of the spec stand: Q2 and Q6 are per-agency settings, built in the PR
   that first needs them.
+- **PR 4 only, the owner's approval (1 December).** Add a one-time data step that gives edited roles
+  the permissions added since roles became editable, so that an agency whose Admin role was edited can
+  still give every default role and reset its users' sign-in. Its pattern is
+  `RestrictedJuvenileGrant`. It covers the Admin role (`reports.run` and the other permissions
+  missing from an edited list that its default holds) and the Command role (`reports.public`). It
+  adds only what the role's default holds and never removes a permission. It is idempotent, and it
+  records an audit row. This is the step the spec's Review recommends (PR 2, point 9) and that #448
+  left open on `RolePermissions.cs`. It overrides D28 for this one step.
 - **Owns:** what that line lists. One PR.
 
 ## Brief WA: the next warrants PR (Opus 5.5; `xhigh` for PRs 4 and 6, `high` for PR 5)
