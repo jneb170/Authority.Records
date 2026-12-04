@@ -305,7 +305,7 @@
                     <label class="form-label small mb-1" for="nibrs-offense-location">Location type (DE 9)</label>
                     <select id="nibrs-offense-location" class="form-select form-select-sm" @bind="_offense.LocationType">
                         <option value="">—</option>
-                        @foreach (var c in NibrsCodes.LocationType.Codes.Where(c => c.Code != "58" || code.Length == 0 || NibrsOffenseFields.AllowsCyberspace(code)))
+                        @foreach (var c in NibrsCodes.LocationType.Codes.Where(c => c.Code != NibrsCodes.CyberspaceLocationType || code.Length == 0 || NibrsOffenseFields.AllowsCyberspace(code)))
                         {
                             <option value="@c.Code">@c.Meaning</option>
                         }
@@ -334,7 +334,7 @@
                         <select id="nibrs-bias-@index" aria-label="@(index == 0 ? null : $"Bias motivation {index + 1}")" class="form-select form-select-sm mb-1" value="@_offense.Bias[index]"
                                 @onchange="e => _offense.Bias[index] = e.Value?.ToString()">
                             <option value="">@(index == 0 ? "—" : "Add another bias…")</option>
-                            @foreach (var c in NibrsCodes.BiasMotivation.Codes.Where(c => index == 0 || c.Code is not ("88" or "99")))
+                            @foreach (var c in NibrsCodes.BiasMotivation.Codes.Where(c => index == 0 || !NibrsCodeRules.StandsAlone(NibrsCodes.BiasMotivation, c.Code)))
                             {
                                 <option value="@c.Code">@c.Meaning</option>
                             }
@@ -355,7 +355,7 @@
                                 <select id="nibrs-weapon-@index" aria-label="@(index == 0 ? null : $"Weapon or force {index + 1}")" class="form-select form-select-sm" value="@_offense.Weapons[index]"
                                         @onchange="e => _offense.Weapons[index] = e.Value?.ToString()">
                                     <option value="">@(index == 0 ? "—" : "Add another…")</option>
-                                    @foreach (var c in NibrsCodes.WeaponForce.Codes.Where(c => index == 0 || c.Code != "99"))
+                                    @foreach (var c in NibrsCodes.WeaponForce.Codes.Where(c => index == 0 || !NibrsCodeRules.StandsAlone(NibrsCodes.WeaponForce, c.Code)))
                                     {
                                         <option value="@c.Code">@c.Meaning</option>
                                     }
@@ -413,7 +413,7 @@
                 {
                     <div class="col-md-3">
                         <label class="form-label small mb-1" for="nibrs-premises">Rooms or units entered (DE 10)</label>
-                        <input id="nibrs-premises" type="number" min="1" max="99" class="form-control form-control-sm" @bind="_offense.PremisesEntered" />
+                        <input id="nibrs-premises" type="number" min="1" max="@IncidentOffense.MaxPremisesEntered" class="form-control form-control-sm" @bind="_offense.PremisesEntered" />
                     </div>
                 }
             </div>
@@ -489,7 +489,7 @@
                                             <a href="/names/@v.NameRecordNumber">@v.NameDisplay</a>
                                         }
                                     </div>
-                                    @if (d.VictimType is NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement)
+                                    @if (NibrsCodes.PersonVictimTypes.Contains(d.VictimType))
                                     {
                                         <div class="small text-muted">@PersonSummary(d.Age, d.Sex, d.Race, d.Ethnicity)</div>
                                     }
@@ -613,14 +613,14 @@
                             <select id="nibrs-circ-@index" aria-label="@(index == 0 ? null : $"Circumstances {index + 1}")" class="form-select form-select-sm mb-1" value="@_victim.Circumstances[index]"
                                     @onchange="e => _victim.Circumstances[index] = e.Value?.ToString()">
                                 <option value="">@(index == 0 ? "—" : "Add another…")</option>
-                                @foreach (var c in circumstances.Where(c => index == 0 || (NibrsCodeRules.NibrsCircumstanceCategory(c.Code) == "assault" && c.Code != "10")))
+                                @foreach (var c in circumstances.Where(c => index == 0 || !NibrsCodeRules.StandsAlone(NibrsCodes.Circumstances, c.Code)))
                                 {
                                     <option value="@c.Code">@c.Meaning</option>
                                 }
                             </select>
                         }
                     </div>
-                    @if (_victim.Circumstances.Any(c => c is "20" or "21"))
+                    @if (NibrsOffenseFields.UsesJustifiableHomicideCircumstance(_victim.Circumstances.OfType<string>()))
                     {
                         <div class="col-md-6">
                             <label class="form-label small mb-1" for="nibrs-justifiable">Justifiable homicide circumstance (DE 32)</label>
@@ -1231,9 +1231,9 @@
     // A multi-value field is a column of selects: the next one appears once the one above is filled
     // and is not a value that must stand alone. The form and ToDetails use the same test, so a value
     // left in a slot that is no longer shown is never saved.
-    private static bool EndsBiasList(string code) => code is "88" or "99";
-    private static bool EndsWeaponList(string code) => code == "99";
-    private static bool EndsCircumstanceList(string code) => NibrsCodeRules.NibrsCircumstanceCategory(code) != "assault" || code == "10";
+    private static bool EndsBiasList(string code) => NibrsCodeRules.StandsAlone(NibrsCodes.BiasMotivation, code);
+    private static bool EndsWeaponList(string code) => NibrsCodeRules.StandsAlone(NibrsCodes.WeaponForce, code);
+    private static bool EndsCircumstanceList(string code) => NibrsCodeRules.StandsAlone(NibrsCodes.Circumstances, code);
     private static bool EndsNoList(string code) => false;
 
     private static bool ShowsSlot(string?[] slots, int index, Func<string, bool> endsList) =>
@@ -1294,7 +1294,7 @@
                 OffenderSuspectedOfUsing = NibrsCodes.OffenderSuspectedOfUsing.Codes.Select(c => c.Code).Where(Using.Contains).ToList(),
                 BiasMotivations = ShownSlots(Bias, EndsBiasList).Select(i => Value(Bias[i])).OfType<string>().Distinct().ToList(),
                 // 58 = Cyberspace drops out of the list for an offense that does not allow it (edit 205).
-                LocationType = Value(LocationType) is "58" && !NibrsOffenseFields.AllowsCyberspace(Code) ? null : Value(LocationType),
+                LocationType = Value(LocationType) == NibrsCodes.CyberspaceLocationType && !NibrsOffenseFields.AllowsCyberspace(Code) ? null : Value(LocationType),
                 PremisesEntered = NibrsOffenseFields.UsesPremisesEntered(Code, LocationType) ? PremisesEntered : null,
                 MethodOfEntry = NibrsOffenseFields.UsesMethodOfEntry(Code) ? Value(MethodOfEntry) : null,
                 CriminalActivities = ShownSlots(Activities, EndsNoList).Select(i => Value(Activities[i])).OfType<string>().Where(allowedActivities.Contains).Distinct().ToList(),
@@ -1333,7 +1333,7 @@
         public HashSet<string> Injuries { get; } = [];
         public Dictionary<int, string?> Relationships { get; } = [];
 
-        public bool IsPerson => Type is NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement;
+        public bool IsPerson => NibrsCodes.PersonVictimTypes.Contains(Type);
 
         public static VictimForm From(IncidentVictimDto v)
         {
@@ -1385,7 +1385,7 @@
                 OfficerAssignment = officer ? Value(OfficerAssignment) : null,
                 OfficerOtherOri = officer ? Value(OfficerOri) : null,
                 Circumstances = circumstances,
-                JustifiableHomicideCircumstance = circumstances.Any(c => c is "20" or "21") ? Value(Justifiable) : null,
+                JustifiableHomicideCircumstance = NibrsOffenseFields.UsesJustifiableHomicideCircumstance(circumstances) ? Value(Justifiable) : null,
                 Injuries = IsPerson && NibrsOffenseFields.UsesInjury(codes)
                     ? NibrsCodes.Injury.Codes.Select(c => c.Code).Where(Injuries.Contains).ToList()
                     : [],

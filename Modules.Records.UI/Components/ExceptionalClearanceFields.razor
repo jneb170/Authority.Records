@@ -20,10 +20,10 @@
 <fieldset class="record-field-span-full small">
     <legend class="form-label small mb-1">The four conditions</legend>
     <ul class="mb-1 ps-3" data-testid="clearance-conditions">
-        <li>The offender is identified.</li>
-        <li>There is enough to arrest, charge and turn the offender over to the court for prosecution.</li>
-        <li>The offender's exact location is known, so the offender could be taken into custody now.</li>
-        <li>A reason outside the agency's control prevents arresting, charging and prosecuting the offender.</li>
+        @foreach (var condition in NibrsCodes.ExceptionalClearanceConditions)
+        {
+            <li>@condition</li>
+        }
     </ul>
     <div class="form-check">
         <input id="@($"{IdPrefix}-conditions")" type="checkbox" class="form-check-input" @bind="Form.ConditionsConfirmed" />

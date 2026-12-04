@@ -149,7 +149,7 @@ The general rules in `SKILL.md` apply to all of them.
 - **The lock's expiry:** `lockExpiresAtUtc` says when a live lock lapses unless renewed, by
   the reader's agency timeout; null when no live lock is held.
 
-## NIBRS (roadmap 1.2 PRs 6a and 6b)
+## NIBRS (roadmap 1.2 PRs 6a, 6b and 6c)
 
 - **Routes under the incident** (`NibrsApiEndpoints`): `GET /incidents/{id}/nibrs`, `PUT .../cargo-theft`,
   `PUT .../clearance` and `POST .../clearance/removal`, `PUT .../texas/family-violence`, `POST`, `PUT`, `DELETE
@@ -182,5 +182,10 @@ The general rules in `SKILL.md` apply to all of them.
 - **The confirmation number** (`reference`) travels in the acceptance's body only: the acceptance answers 204 and echoes
   nothing, the request and command records do not print it, and the audit trail scrubs it as typed text (#369). The
   incident's view returns it as the record keeps it.
+- **Code lists** (PR 6c): `GET /nibrs/code-lists` (`incident.read`, a reference read) gives the segment editors every
+  value, limit and field rule they follow, read from the domain's tables (`NibrsCodes`, `NibrsCodeRules`,
+  `NibrsOffenseFields`, `TexasNibrsCodes`), never copied into the endpoint or the screen; its `texas` part is null outside
+  Texas. A new rule a screen needs goes into those tables and this read, not into the client. Each finding's
+  `sourceLabel` (`NibrsRules.Describe`) names its source.
 - **Enumerations** are strings over HTTP (`NibrsApiEndpoints.AddJsonConverters`), but `NibrsMappingKind`, which reached
   the API earlier as a number.

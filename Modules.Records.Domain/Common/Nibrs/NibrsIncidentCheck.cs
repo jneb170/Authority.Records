@@ -15,7 +15,14 @@ public sealed record NibrsFinding(
     string Segment,
     Guid? ItemId,
     string ItemLabel,
-    string Message);
+    string Message)
+{
+    /// <summary>
+    /// Who defines the rule and its number, as a screen names it (<see cref="NibrsRules.Describe"/>): "FBI error 557",
+    /// "DPS warning T-1863", "RMS check RMS-001", or "RMS check" for a finding no rule numbers.
+    /// </summary>
+    public string SourceLabel => NibrsRules.Describe(ErrorNumber);
+}
 
 /// <summary>
 /// Checks an incident's offense, victim and offender segments against the FBI edits in
@@ -30,7 +37,19 @@ public static partial class NibrsIncidentCheck
     public const int IncidentNumberMaxLength = 12;
 
     // Offense groups named by the edits that use them.
-    private static readonly HashSet<string> Homicides = ["09A", "09B", "09C"];
+    internal static readonly HashSet<string> Homicides = ["09A", "09B", "09C"];
+
+    /// <summary>The DE 13 value a homicide can't take (edit 267): 99 = None.</summary>
+    internal static readonly IReadOnlySet<string> HomicideWeaponsNotAllowed = new HashSet<string> { "99" };
+
+    /// <summary>13B Simple Assault, which can't involve a firearm (edit 269): it would be 13A.</summary>
+    internal const string SimpleAssault = "13B";
+
+    /// <summary>09C Justifiable Homicide, whose only bias motivation is <see cref="JustifiableHomicideBias"/> (edit 270).</summary>
+    internal const string JustifiableHomicide = "09C";
+
+    /// <summary>The only DE 8A value a justifiable homicide takes (edit 270): 88 = None.</summary>
+    internal static readonly IReadOnlySet<string> JustifiableHomicideBias = new HashSet<string> { "88" };
     internal static readonly HashSet<string> MustBeCompleted = ["09A", "09B", "09C", "13A", "13B", "13C"];
 
     internal static readonly HashSet<string> CyberspaceAllowed =
@@ -38,6 +57,18 @@ public static partial class NibrsIncidentCheck
         "210", "250", "270", "280", "290", "370", "510", "26A", "26B", "26C", "26D", "26E", "26F", "26G",
         "39A", "39B", "39C", "13C", "35A", "35B", "520", "64A", "64B", "40A", "40B", "40C",
     ];
+
+    /// <summary>The offenses that take DE 11 Method of Entry (edits 253, 254): 220 Burglary.</summary>
+    internal static readonly IReadOnlySet<string> MethodOfEntryOffenses = new HashSet<string> { "220" };
+
+    /// <summary>The offenses that take DE 10 Number of Premises Entered at <see cref="PremisesEnteredLocations"/> (edits 252, 257): 220 Burglary.</summary>
+    internal static readonly IReadOnlySet<string> PremisesEnteredOffenses = new HashSet<string> { "220" };
+
+    /// <summary>The DE 9 locations at which a burglary takes DE 10 Number of Premises Entered (edits 252, 257): 14 = Hotel/Motel/Etc. and 19 = Rental Storage Facility.</summary>
+    internal static readonly IReadOnlySet<string> PremisesEnteredLocations = new HashSet<string> { "14", "19" };
+
+    /// <summary>A person victim connected to the offense is related to each known offender (DE 34, 35): a crime against a person, robbery (120), or one that is not a crime (justifiable homicide).</summary>
+    internal static bool RequiresRelationships(NibrsOffense offense) => offense.CrimeAgainst is "Person" or "Not a Crime" || offense.Code == "120";
 
     internal static readonly HashSet<string> WeaponOffenses =
     [
@@ -274,23 +305,24 @@ public static partial class NibrsIncidentCheck
         var bias = offense.BiasMotivationCodes;
         if (bias.Count == 0)
             Report("201", "DE 8A Bias Motivation is blank. Enter 88 = None if there was no bias.");
-        else if (code == "09C" && !(bias.Count == 1 && bias[0] == "88"))
+        else if (code == JustifiableHomicide && !(bias.Count == 1 && JustifiableHomicideBias.Contains(bias[0])))
             Report("270", "A justifiable homicide has bias motivation 88 = None.");
 
         if (offense.LocationType is null)
             Report("201", "DE 9 Location Type is blank.");
-        else if (offense.LocationType == "58" && !CyberspaceAllowed.Contains(code))
+        else if (offense.LocationType == NibrsCodes.CyberspaceLocationType && !CyberspaceAllowed.Contains(code))
             Report("205", $"58 = Cyberspace is not a valid location for {label}.");
 
-        var hotelOrStorage = offense.LocationType is "14" or "19";
-        if (code == "220" && hotelOrStorage && offense.PremisesEntered is null)
+        var usesPremises = NibrsOffenseFields.UsesPremisesEntered(code, offense.LocationType);
+        if (usesPremises && offense.PremisesEntered is null)
             Report("257", "Enter the number of rooms or units entered (DE 10) for a burglary of a hotel or rental storage facility.");
-        else if (offense.PremisesEntered is not null && !(code == "220" && hotelOrStorage))
+        else if (offense.PremisesEntered is not null && !usesPremises)
             Report("252", "DE 10 Number of Premises Entered applies only to a burglary of a hotel (14) or rental storage facility (19). Clear it.");
 
-        if (code == "220" && offense.MethodOfEntry is null)
+        var usesMethodOfEntry = NibrsOffenseFields.UsesMethodOfEntry(code);
+        if (usesMethodOfEntry && offense.MethodOfEntry is null)
             Report("253", "Enter the method of entry (DE 11): F = Force or N = No Force.");
-        else if (code != "220" && offense.MethodOfEntry is not null)
+        else if (!usesMethodOfEntry && offense.MethodOfEntry is not null)
             Report("254", "DE 11 Method of Entry applies only to a burglary. Clear it.");
 
         CheckCriminalActivity(offense, Report);
@@ -306,10 +338,10 @@ public static partial class NibrsIncidentCheck
             Report("222", $"DE 13 Type Weapon/Force Involved can't be entered for {label}. Clear it.");
         }
 
-        if (Homicides.Contains(code) && weapons.Any(w => w.Code == "99"))
+        if (Homicides.Contains(code) && weapons.Any(w => HomicideWeaponsNotAllowed.Contains(w.Code)))
             Report("267", "A homicide always involves a weapon or force. Replace 99 = None; use 95 = Unknown if it isn't known.");
 
-        if (code == "13B" && weapons.Any(w => NibrsCodes.FirearmWeapons.Contains(w.Code)))
+        if (code == SimpleAssault && weapons.Any(w => NibrsCodes.FirearmWeapons.Contains(w.Code)))
             Report("269", "A firearm was involved, so this is 13A Aggravated Assault, not 13B Simple Assault. Reclassify the offense.");
     }
 
@@ -465,7 +497,7 @@ public static partial class NibrsIncidentCheck
             }
         }
 
-        var justifiableCircumstance = circumstances.Any(c => c is "20" or "21");
+        var justifiableCircumstance = NibrsOffenseFields.UsesJustifiableHomicideCircumstance(circumstances);
         if (justifiableCircumstance && victim.JustifiableHomicideCircumstance is null)
             report("455", "Enter the additional justifiable homicide circumstance (DE 32).");
         else if (!justifiableCircumstance && victim.JustifiableHomicideCircumstance is not null)
@@ -501,7 +533,7 @@ public static partial class NibrsIncidentCheck
         Action<string, string> report)
     {
         var relationships = victim.RelationshipList;
-        var needsRelationships = isPerson && connected.Any(o => o.CrimeAgainst is "Person" or "Not a Crime" || o.Code == "120");
+        var needsRelationships = isPerson && connected.Any(RequiresRelationships);
         var known = offenders.Where(o => !o.IsUnknown).OrderBy(o => o.SequenceNumber).Take(IncidentVictim.MaxRelationships).ToList();
 
         if (needsRelationships)

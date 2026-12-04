@@ -16,7 +16,24 @@ public sealed record NibrsAge
     public const string OneToSixDays = "NB";
     public const string SevenTo364Days = "BB";
 
-    private static readonly HashSet<string> InfantCodes = [UnderOneDay, OneToSixDays, SevenTo364Days];
+    private static readonly IReadOnlySet<string> InfantCodes = new HashSet<string> { UnderOneDay, OneToSixDays, SevenTo364Days };
+
+    /// <summary>
+    /// DE 26 and DE 37's coded values, beside an age in years (01 to 98) or a range of two ages, the younger first, from
+    /// 01 up to 99 (2530).
+    /// The infant codes (<see cref="VictimOnlyCodes"/>) are for a victim only.
+    /// </summary>
+    public static readonly NibrsCodeList Codes = new("DE 26/37", "Age",
+    [
+        new(UnderOneDay, "Under 24 Hours"),
+        new(OneToSixDays, "1-6 Days Old"),
+        new(SevenTo364Days, "7-364 Days Old"),
+        new(OverNinetyEight, "Over 98 Years Old"),
+        new(Unknown, "Unknown"),
+    ]);
+
+    /// <summary>The age codes a victim may take and an offender may not: NN, NB and BB.</summary>
+    public static IReadOnlySet<string> VictimOnlyCodes => InfantCodes;
 
     private NibrsAge(string value, int? low, int? high)
     {

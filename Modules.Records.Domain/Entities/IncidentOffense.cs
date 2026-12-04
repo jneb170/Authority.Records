@@ -47,6 +47,9 @@ public sealed class IncidentOffense
 {
     public const int MaxPerIncident = 10;
 
+    /// <summary>DE 10 Number of Premises Entered is from 1 to this (error 202).</summary>
+    public const int MaxPremisesEntered = 99;
+
     public Guid Id { get; private set; }
     public Guid IncidentId { get; private set; }
 
@@ -107,17 +110,17 @@ public sealed class IncidentOffense
     internal void Apply(IncidentOffenseDetails details)
     {
         var attemptedCompleted = NibrsCodeRules.Single(NibrsCodes.AttemptedCompleted, details.AttemptedCompleted);
-        var suspectedOfUsing = NibrsCodeRules.Many(NibrsCodes.OffenderSuspectedOfUsing, details.OffenderSuspectedOfUsing, 3);
-        var bias = NibrsCodeRules.Many(NibrsCodes.BiasMotivation, details.BiasMotivations, 5);
+        var suspectedOfUsing = NibrsCodeRules.Many(NibrsCodes.OffenderSuspectedOfUsing, details.OffenderSuspectedOfUsing, NibrsCodeRules.MaxSuspectedOfUsing);
+        var bias = NibrsCodeRules.Many(NibrsCodes.BiasMotivation, details.BiasMotivations, NibrsCodeRules.MaxBiasMotivations);
         var locationType = NibrsCodeRules.Single(NibrsCodes.LocationType, details.LocationType);
         var methodOfEntry = NibrsCodeRules.Single(NibrsCodes.MethodOfEntry, details.MethodOfEntry);
         var activities = NibrsCodeRules.CriminalActivities(details.CriminalActivities);
         var weapons = NibrsCodeRules.Weapons(details.Weapons);
 
-        if (details.PremisesEntered is { } premises && premises is < 1 or > 99)
+        if (details.PremisesEntered is { } premises && (premises < 1 || premises > MaxPremisesEntered))
         {
             throw new Common.Exceptions.DomainException("nibrs.offense.premises-range",
-                "DE 10 Number of Premises Entered must be from 1 to 99 (error 202).");
+                $"DE 10 Number of Premises Entered must be from 1 to {MaxPremisesEntered} (error 202).");
         }
 
         AttemptedCompleted = attemptedCompleted;
