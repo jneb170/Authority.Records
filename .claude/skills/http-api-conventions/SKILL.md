@@ -151,7 +151,12 @@ One per line, so two PRs adding different areas merge cleanly:
 - Audit is the pipeline's too (roadmap 1.4): `AuditBehavior` records every request the
   endpoint sends, with `Source` `Api`, the client's address and the session, refusals
   included, from the request's `[Audited]`. The endpoint writes no audit of its own. A
-  read whose row cannot be written is refused with 503 `audit-unavailable`.
+  read whose row cannot be written is refused with 503 `audit-unavailable`. An endpoint
+  given a permission policy of its own (the API's routes ask only for a signed-in user)
+  would be refused before any request runs; `PageRefusalResultHandler` records that
+  refusal as a `Denied` row (1.4 PR 4c). Data served outside a request (a file stream, a
+  minimal endpoint) still loads through an audited request: `UiDataAccessArchitectureTests`
+  keeps the UI host off the database contexts.
 - Before exposing a command, check every text it takes, nested inputs included, against
   its column width: a page's input `maxlength` bounded it, a client is not behind one,
   and a longer value is a 500 on SQL Server and PostgreSQL (SQLite does not enforce

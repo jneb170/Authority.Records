@@ -34,10 +34,28 @@ namespace Modules.Records.UI.Services.Audit;
 /// A method whose name starts with <c>Get</c> or <c>Is</c> is a read and fails closed when its row cannot be written
 /// (D9). A call made inside a MediatR request is covered by that request's row (D4).
 /// </para>
+/// <para>
+/// A page load reads twice, in prerender and in the circuit, so a successful read is coalesced with its twin (D18), and
+/// the lookups in <see cref="ReferenceLookups"/>, which name no record and return none, are <see cref="AuditKind.Reference"/>
+/// reads, recorded only when refused or failed (roadmap 1.4 PR 4c). The list is explicit, so a read added later is an
+/// administrative read, always recorded, until someone decides otherwise.
+/// </para>
 /// </remarks>
 public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : class
 {
     private const int MaxSubjects = 5_000;
+
+    /// <summary>
+    /// Reads about the caller's own reach, naming no other record: the roles the signed-in administrator may grant, and
+    /// the agencies they may manage (their own memberships, or none for a Super), which the user page reads to build its
+    /// form. They hold no criminal justice information and no one else's account, so they are
+    /// <see cref="AuditKind.Reference"/> reads, as a picklist read through MediatR is (roadmap 1.4 PR 4c, by the spec).
+    /// </summary>
+    internal static readonly IReadOnlySet<(Type Service, string Method)> ReferenceLookups = new HashSet<(Type, string)>
+    {
+        (typeof(IUserManagementService), nameof(IUserManagementService.GetAvailableRolesAsync)),
+        (typeof(IUserManagementService), nameof(IUserManagementService.GetManageableAgencyIdsAsync)),
+    };
 
     private static readonly MethodInfo RecordTyped =
         typeof(AdminServiceAuditProxy<TService>).GetMethod(nameof(RecordTypedAsync), BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -226,7 +244,8 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
             ? (RequestExceptionClassifier.Classify(exception), (IReadOnlyList<string>?)null)
             : hasResult ? Outcome(result, isRead, isRead && ReturnsOneRecord(method)) : (AuditOutcomes.Succeeded, null);
 
-        return new AdminCallAudit(name, isRead, arguments, subjects, outcome, started, elapsed, codes, resultCount, exception);
+        return new AdminCallAudit(name, isRead, arguments, subjects, outcome, started, elapsed, codes, resultCount, exception,
+            IsReference: isRead && ReferenceLookups.Contains((typeof(TService), method.Name)));
     }
 
     /// <summary>What a call is about, from its arguments: the user, agency or jurisdiction it names.</summary>

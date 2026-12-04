@@ -174,7 +174,18 @@ namespace Modules.Records.Domain.Entities
         /// <summary>The refusal of <see cref="Archive"/> for an arrest that is not final.</summary>
         public const string ArchiveNotFinalCode = "arrest.archive.not-final";
 
-        public void Finalize() => IsFinalized = true;
+        /// <summary>
+        /// Makes the arrest final, and records it with <see cref="ArrestFinalizedDomainEvent"/> (roadmap 1.4 PR 4c). An
+        /// arrest that is already final stays so, and raises nothing: nothing changed.
+        /// </summary>
+        public void Finalize()
+        {
+            if (IsFinalized)
+                return;
+
+            IsFinalized = true;
+            AddDomainEvent(new ArrestFinalizedDomainEvent(Id, JurisdictionId, AgencyId));
+        }
 
         /// <param name="agencyTimeZone">
         /// The agency's zone at save time. When <paramref name="arrestedAt"/> changes it was entered now, on a

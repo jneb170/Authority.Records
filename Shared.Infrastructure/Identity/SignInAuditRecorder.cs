@@ -1,8 +1,8 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
@@ -27,11 +27,16 @@ namespace Shared.Infrastructure.Identity;
 /// A row takes the account's agency and jurisdiction (D19). A Super account, an unknown user name and an account with
 /// no agency are written with neither.
 /// </para>
+/// <para>
+/// The accounts it reads (whether an account is Super, whether an e-mail domain is one an account uses) come from an
+/// accounts context of their own for each call (<see cref="AccountsContextLease"/>; roadmap 1.4 PR 4c, #338), never
+/// the scope's, so whatever holds the recorder shares no context with the scope's other requests.
+/// </para>
 /// </remarks>
 public sealed partial class SignInAuditRecorder(
     IAuditWriter writer,
     IAuditOrigin origin,
-    UserManager<ApplicationUser> users,
+    IServiceScopeFactory scopes,
     IAuditIdentifierTokenizer tokenizer,
     ILogger<SignInAuditRecorder> logger)
 {
@@ -95,7 +100,8 @@ public sealed partial class SignInAuditRecorder(
         var suffix = "@" + domain.ToUpperInvariant();
         try
         {
-            return await users.Users.AnyAsync(u => u.NormalizedEmail != null && u.NormalizedEmail.EndsWith(suffix))
+            await using var accounts = AccountsContextLease.Create(scopes);
+            return await accounts.Context.Users.AnyAsync(u => u.NormalizedEmail != null && u.NormalizedEmail.EndsWith(suffix))
                 ? domain.ToLowerInvariant()
                 : null;
         }
@@ -140,7 +146,8 @@ public sealed partial class SignInAuditRecorder(
         if (user.AgencyId == Guid.Empty || user.JurisdictionId == Guid.Empty)
             return null;
         // Super belongs to no agency (D19), as its claims say (RecordsUserClaimsPrincipalFactory).
-        return await users.IsInRoleAsync(user, RoleNames.Super) ? null : (user.JurisdictionId, user.AgencyId);
+        await using var accounts = AccountsContextLease.Create(scopes);
+        return await accounts.Users.IsInRoleAsync(user, RoleNames.Super) ? null : (user.JurisdictionId, user.AgencyId);
     }
 
     private async Task WriteAsync(AuditAccessEntry entry, bool issuesSession)

@@ -30,6 +30,10 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
 
     private readonly IdentityTestHost _host = new(auditAccountChanges: true);
     private readonly Rows _rows = new();
+    private readonly FakeClock _clock = new();
+    private readonly AuditReadCoalescer _coalescer;
+
+    public AdminServiceAuditProxyTests() => _coalescer = new AuditReadCoalescer(_clock);
 
     public static TheoryData<Type> Services => [typeof(IUserManagementService), typeof(IAgencyManagementService), typeof(IJurisdictionManagementService)];
 
@@ -169,12 +173,13 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     }
 
     [Fact]
-    public async Task A_supers_unlimited_answer_is_a_successful_read_not_a_missing_record()
+    public async Task A_supers_unlimited_answer_is_a_successful_lookup_not_a_missing_record()
     {
-        // GetManageableAgencyIds returns null for a Super: no limit, which is an answer.
+        // GetManageableAgencyIds returns null for a Super: no limit, which is an answer. A Reference lookup that succeeds
+        // writes nothing (roadmap 1.4 PR 4c); read as a missing record it would have written a NotFound row.
         Assert.Null(await Users(Super()).GetManageableAgencyIdsAsync());
 
-        Assert.Equal(AuditOutcomes.Succeeded, Assert.Single(_rows.Entries).Outcome);
+        Assert.Empty(_rows.Entries);
     }
 
     [Fact]
@@ -244,6 +249,113 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         Assert.False(await Users(Super()).IsDemoAccountAsync(user.Id));
 
         Assert.Equal(AuditOutcomes.Succeeded, Assert.Single(_rows.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task A_successful_read_repeated_by_the_same_session_moments_later_is_one_row()
+    {
+        // Roadmap 1.4 PR 4c (QA's round 10 on #330): a page load reads in prerender and again in the circuit (D18).
+        var jurisdiction = Guid.NewGuid();
+        await _host.CreateUserAsync("one@example.test", jurisdictionId: jurisdiction);
+
+        await Users(Super()).GetByJurisdictionAsync(jurisdiction);
+        await Users(Super()).GetByJurisdictionAsync(jurisdiction);
+
+        Assert.Single(_rows.Entries);
+    }
+
+    [Fact]
+    public async Task A_read_is_written_again_once_the_window_has_passed_or_when_it_reads_something_else()
+    {
+        var jurisdiction = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        await _host.CreateUserAsync("one@example.test", jurisdictionId: jurisdiction);
+
+        await Users(Super()).GetByJurisdictionAsync(jurisdiction);
+        await Users(Super()).GetByJurisdictionAsync(other);
+        _clock.Advance(AuditReadCoalescer.Window);
+        await Users(Super()).GetByJurisdictionAsync(jurisdiction);
+
+        Assert.Equal(3, _rows.Entries.Count);
+    }
+
+    [Fact]
+    public async Task A_read_that_found_nothing_is_coalesced_with_its_twin_as_a_view_is()
+    {
+        var missing = Guid.NewGuid().ToString();
+
+        Assert.Null(await Users(Super()).GetByIdAsync(missing));
+        Assert.Null(await Users(Super()).GetByIdAsync(missing));
+
+        Assert.Equal(AuditOutcomes.NotFound, Assert.Single(_rows.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task A_change_or_a_refusal_is_never_coalesced()
+    {
+        var user = await _host.CreateUserAsync("officer@example.test");
+
+        await Users(Super()).UnlockAsync(user.Id);
+        await Users(Super()).UnlockAsync(user.Id);
+        await Users(Outsider()).UnlockAsync(user.Id);
+        await Users(Outsider()).UnlockAsync(user.Id);
+
+        Assert.Equal(2, _rows.Entries.Count(r => r.RequestName == "UserManagementService.Unlock" && r.Outcome == AuditOutcomes.Succeeded));
+        Assert.Equal(2, _rows.Entries.Count(r => r.RequestName == "UserManagementService.Unlock" && r.Outcome == AuditOutcomes.Denied));
+    }
+
+    [Fact]
+    public async Task A_read_whose_first_row_failed_is_not_coalesced()
+    {
+        // Only a written row lets an identical read be coalesced, so a read refused for want of its row is tried afresh.
+        var jurisdiction = Guid.NewGuid();
+        _rows.Fail = true;
+        await Assert.ThrowsAsync<AuditUnavailableException>(() => Users(Super()).GetByJurisdictionAsync(jurisdiction));
+        _rows.Fail = false;
+
+        await Users(Super()).GetByJurisdictionAsync(jurisdiction);
+
+        Assert.Single(_rows.Entries);
+    }
+
+    [Fact]
+    public async Task A_lookup_that_names_no_record_writes_nothing_when_it_succeeds()
+    {
+        // GetAvailableRoles and GetManageableAgencyIds build the user page's form: Reference reads (roadmap 1.4 PR 4c).
+        await Users(Super()).GetAvailableRolesAsync();
+        await Users(Outsider()).GetManageableAgencyIdsAsync();
+
+        Assert.Empty(_rows.Entries);
+    }
+
+    [Fact]
+    public void The_reference_lookups_name_no_record_and_return_none()
+    {
+        // The list is explicit, so a read added later is always recorded; each entry must stay a lookup about nothing.
+        foreach (var (service, name) in AdminServiceAuditProxy<IUserManagementService>.ReferenceLookups)
+        {
+            var method = Assert.Single(service.GetMethods(), m => m.Name == name);
+            Assert.True(method.Name.StartsWith("Get", StringComparison.Ordinal), $"{name} is not a read.");
+            Assert.Empty(method.GetParameters());
+            var returns = method.ReturnType.GetGenericArguments().Single();
+            Assert.DoesNotContain(new[] { typeof(UserDto), typeof(ApplicationUser), typeof(Agency), typeof(Jurisdiction) },
+                t => t == returns || returns.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericArguments().Contains(t)));
+        }
+    }
+
+    [Fact]
+    public async Task A_lookup_that_names_no_record_is_a_reference_row_when_it_fails()
+    {
+        // A refused or failed lookup is still an attempt (CJIS AU-2): one row, as a Reference read.
+        var users = AdminServiceAuditProxy<IUserManagementService>.Create(
+            DispatchProxy.Create<IUserManagementService, FailingLookups>(), Recorder());
+
+        await Assert.ThrowsAsync<TimeoutException>(() => users.GetAvailableRolesAsync());
+
+        var row = Assert.Single(_rows.Entries);
+        Assert.Equal(AuditCategories.Of(AuditKind.Reference), row.Category);
+        Assert.Equal(nameof(AuditKind.Reference), row.ActionType);
+        Assert.Equal(AuditOutcomes.Failed, row.Outcome);
     }
 
     [Fact]
@@ -348,8 +460,18 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
             new Origin(),
             NullLogger<UserManagementService>.Instance);
         var recorder = new AdminCallAuditRecorder(
-            _rows, new Origin(), new Tenant(actor ?? AdminUser), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
+            _rows, new Origin(), new Tenant(actor ?? AdminUser), new NoAuditIdentifierTokenizer(), _coalescer, NullLogger<AdminCallAuditRecorder>.Instance);
         return AdminServiceAuditProxy<IUserManagementService>.Create(service, recorder);
+    }
+
+    private AdminCallAuditRecorder Recorder() => new(
+        _rows, new Origin(), new Tenant(AdminUser), new NoAuditIdentifierTokenizer(), _coalescer, NullLogger<AdminCallAuditRecorder>.Instance);
+
+    /// <summary>A user service whose lookups fail, for the row a failed Reference read writes.</summary>
+    public class FailingLookups : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            throw new TimeoutException("The accounts database did not answer.");
     }
 
     private IAgencyManagementService Agencies(ClaimsPrincipal caller)
@@ -359,7 +481,7 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
             scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(),
             new FixedAuthState(caller));
         var recorder = new AdminCallAuditRecorder(
-            _rows, new Origin(), new Tenant(AdminUser), new NoAuditIdentifierTokenizer(), NullLogger<AdminCallAuditRecorder>.Instance);
+            _rows, new Origin(), new Tenant(AdminUser), new NoAuditIdentifierTokenizer(), _coalescer, NullLogger<AdminCallAuditRecorder>.Instance);
         return AdminServiceAuditProxy<IAgencyManagementService>.Create(service, recorder);
     }
 
@@ -370,6 +492,15 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
         [new Claim(ClaimTypes.NameIdentifier, AdminUser.ToString()), new Claim(ClaimTypes.Role, "Admin")], "test"));
 
     public void Dispose() => _host.Dispose();
+
+    private sealed class FakeClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
 
     private sealed class Rows : IAuditWriter
     {

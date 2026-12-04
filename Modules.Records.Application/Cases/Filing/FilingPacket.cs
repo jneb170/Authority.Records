@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Modules.Records.Application.Abstractions.Audit;
 
 namespace Modules.Records.Application.Cases.Filing;
 
@@ -48,9 +49,19 @@ public sealed record FilingPacket(
     IReadOnlyList<FilingPacketActivity> Activities,
     IReadOnlyList<FilingPacketChecklistItem> Checklist,
     FilingPacketStatement? Statement,
-    IReadOnlyList<string> Notices)
+    IReadOnlyList<string> Notices) : IAuditSubjects
 {
     public const int CurrentSchemaVersion = 1;
+
+    /// <summary>
+    /// The records this packet sends out, for the export's audit row (roadmap 1.4 PR 4c): the case, its incident, the
+    /// defendant, the arrest, and each narrative in the packet. Set by the export, never stored with the packet nor
+    /// returned to a client: a stored packet is the record of what was disclosed, and stays as it was sent.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<AuditSubject> ExportedRecords { get; init; } = [];
+
+    IEnumerable<AuditSubject> IAuditSubjects.GetAuditSubjects() => ExportedRecords;
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -82,7 +93,27 @@ public sealed record FilingPacketPerson(
     string? Address,
     string? Phone,
     bool IsProtected,
-    bool IsJuvenile);
+    bool IsJuvenile)
+{
+    /// <summary>What <see cref="Identifiers"/> ends with: the person's name record number, "MNI 1234".</summary>
+    public const string NameRecordPrefix = "MNI ";
+
+    /// <summary>
+    /// The person's name record number, read from the end of <see cref="Identifiers"/>, where the builder always puts
+    /// it; null for a person the packet could not find. A stored packet holds no other id for the people on the report,
+    /// so this is how its export names them (roadmap 1.4 PR 4c).
+    /// </summary>
+    public long? NameRecordNumber()
+    {
+        if (Identifiers is not { Length: > 0 } identifiers)
+            return null;
+        var last = identifiers[(identifiers.LastIndexOf("; ", StringComparison.Ordinal) + 1)..].Trim();
+        return last.StartsWith(NameRecordPrefix, StringComparison.Ordinal)
+               && long.TryParse(last[NameRecordPrefix.Length..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number)
+            ? number
+            : null;
+    }
+}
 
 public sealed record FilingPacketArrest(string ArrestNumber, string ArrestedAt, string? Location, string? ArrestingOfficer);
 

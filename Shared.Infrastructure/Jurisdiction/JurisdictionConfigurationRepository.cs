@@ -31,47 +31,4 @@ public sealed class JurisdictionConfigurationRepository
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.JurisdictionId == jurisdictionId, cancellationToken);
     }
-
-    public async Task SaveHotkeysAsync(
-        Guid jurisdictionId,
-        string? hotkeyNew,
-        string? hotkeyModify,
-        string? hotkeySave,
-        string? hotkeyRelease,
-        CancellationToken cancellationToken)
-    {
-        await using var lease = _contexts.Create();
-        var context = lease.Context;
-        var entity = await context.JurisdictionConfigurations
-            .FirstOrDefaultAsync(x => x.JurisdictionId == jurisdictionId, cancellationToken);
-
-        if (entity is null)
-        {
-            entity = new JurisdictionConfiguration(jurisdictionId, false, false);
-            context.JurisdictionConfigurations.Add(entity);
-        }
-
-        entity.UpdateHotkeys(hotkeyNew, hotkeyModify, hotkeySave, hotkeyRelease);
-        await context.SaveChangesAsync(cancellationToken);
-    }
-
-    public async Task SaveGoogleMapsApiKeyAsync(
-        Guid jurisdictionId,
-        string? apiKey,
-        CancellationToken cancellationToken)
-    {
-        await using var lease = _contexts.Create();
-        var context = lease.Context;
-        var entity = await context.JurisdictionConfigurations
-            .FirstOrDefaultAsync(x => x.JurisdictionId == jurisdictionId, cancellationToken);
-
-        if (entity is null)
-        {
-            entity = new JurisdictionConfiguration(jurisdictionId, false, false);
-            context.JurisdictionConfigurations.Add(entity);
-        }
-
-        entity.UpdateGoogleMapsApiKey(apiKey);
-        await context.SaveChangesAsync(cancellationToken);
-    }
 }
