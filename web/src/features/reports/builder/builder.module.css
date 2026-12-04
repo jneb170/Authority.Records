@@ -1,0 +1,507 @@
+/* The custom report builder (roadmap 1.28). Tokens only (web/src/theme/tokens.css). The line and its markers are
+   --color-accent-text on the surface, the bars' pair, which web/src/theme/tokens.test.ts checks (at least 3:1 for a
+   graphic). */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+
+.section {
+  margin: 0;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  min-width: 0;
+}
+
+.legend {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  font-size: var(--font-size-400);
+  font-weight: 600;
+}
+
+/* A fieldset's legend sits on its border unless it floats; this one is a heading of the box's content. */
+fieldset > .legend {
+  float: left;
+  width: 100%;
+}
+
+fieldset > .legend + * {
+  clear: both;
+}
+
+.legendSmall {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.help {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-3);
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0 var(--space-3);
+}
+
+/* A long list of values scrolls inside its box, which takes the focus so a keyboard can scroll it too. */
+.checksLong {
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.checklist {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.sectionErrors {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-4);
+  color: var(--color-danger);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+.fieldError {
+  margin: 0 0 var(--space-2);
+  color: var(--color-danger);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+/* The filters. */
+.filterList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.filterItem {
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.filterHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+}
+
+.filterName {
+  font-weight: 600;
+}
+
+.addFilter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.addFilter > :first-child {
+  flex: 1 1 16rem;
+  max-width: 24rem;
+}
+
+.chargeValues {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-left: var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: var(--font-size-300);
+}
+
+/* Run. */
+.runForm {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.runActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.runActions .help {
+  margin: 0;
+}
+
+.result {
+  scroll-margin-top: calc(var(--header-height) + var(--space-3));
+}
+
+.resultHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.downloads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+/* A figure that opens its records is a button that reads as a link. */
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent-text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.linkButton:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+button.barRowButton {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.barRowButton:hover {
+  background: var(--color-row-hover);
+}
+
+button.barRowButton:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.cellRows {
+  margin: 0 0 var(--space-5);
+  scroll-margin-top: calc(var(--header-height) + var(--space-3));
+}
+
+.cellRowsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cellRowsHead h2:focus {
+  outline: none;
+}
+
+/* The summary of a definition. */
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.summary dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+.summary dd {
+  margin: 0;
+}
+
+.summaryList {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dialogForm .help {
+  margin: 0;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* The line chart: one series, a 2px line from a zero baseline, markers of at least 8px, recessive axes. */
+.lineChart {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.lineChartSmall {
+  margin: 0;
+  padding: var(--space-3);
+}
+
+.lineCaption {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-3);
+}
+
+.lineTitle {
+  font-size: var(--font-size-400);
+  font-weight: 600;
+}
+
+.lineTitleSmall {
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
+.lineSubtitle {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.linePlotArea {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-2);
+}
+
+.lineAxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-100);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.linePlot {
+  position: relative;
+  height: 12rem;
+  margin: var(--space-2) var(--space-3);
+}
+
+.lineChartSmall .linePlot {
+  height: 6rem;
+}
+
+.lineSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.linePath {
+  fill: none;
+  stroke: var(--color-accent-text);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.lineBaseline {
+  stroke: var(--color-border-strong);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.lineCrosshair {
+  stroke: var(--color-border-strong);
+  stroke-width: 1px;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.lineMarkers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lineMarkerItem {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+/* The hit target is the touch target; the dot inside it is the mark. */
+.lineMarker {
+  display: grid;
+  place-items: center;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: default;
+}
+
+button.lineMarker {
+  cursor: pointer;
+}
+
+button.lineMarker:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(var(--focus-ring-offset) * -1);
+}
+
+.lineDot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid var(--color-surface);
+  border-radius: 50%;
+  background: var(--color-accent-text);
+}
+
+.lineTooltip {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1) var(--space-2);
+  transform: translate(-50%, calc(-100% - var(--space-3)));
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-text);
+  font-size: var(--font-size-200);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.lineTicks {
+  display: flex;
+  justify-content: space-between;
+  margin-left: var(--space-6);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-100);
+}
+
+.multiples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+@media (forced-colors: active) {
+  .linePath {
+    stroke: CanvasText;
+  }
+
+  .lineDot {
+    background: CanvasText;
+  }
+}
+
+/* Code groups. */
+.groupList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.groupItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.groupName {
+  margin: 0;
+  font-size: var(--font-size-400);
+  font-weight: 600;
+}
+
+.groupCodes {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-200);
+  overflow-wrap: anywhere;
+}
+
+.groupActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

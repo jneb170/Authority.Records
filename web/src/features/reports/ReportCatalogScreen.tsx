@@ -1,24 +1,35 @@
 // The reports catalog (spec "UI (React)", /app/reports): the standard reports this reader may run, each with the
-// question it answers. The server lists only those whose records the reader can read (D11), so a report the reader may
-// not run is absent rather than refused. "Mine" and "Shared with me" come with the builder (1.28, PRs 7 and 8), and a
-// section shows only where it has entries, so for now there is one.
-import { useEffect } from 'react';
+// question it answers, then the custom reports (1.28): Mine, Shared with me and, for an administrator, the agency's
+// others (builder/SavedReportsSections.tsx). The server lists only the standard reports whose records the reader can
+// read (D11), so a report the reader may not run is absent rather than refused, and a section shows only where it has
+// entries.
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { BarChart3, CalendarDays, ChartNoAxesColumn } from 'lucide-react';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { SavedReportsSections } from './builder/SavedReportsSections';
+import './builder/notice';
 import { dailyActivityKey, reportCatalogQuery } from './api';
 import styles from './reports.module.css';
 
 export function ReportCatalogScreen() {
   const { data: catalog, error } = useQuery(reportCatalogQuery);
   const user = useCurrentUser();
+  const navigate = useNavigate();
   useEffect(() => {
     document.title = 'Reports — Authority Records';
   }, []);
+  // A custom report just deleted, said once: the history entry's state is cleared, so Back or a reload does not repeat it.
+  const noticeInState = useRouterState({ select: (s) => s.location.state.reportNotice });
+  const [notice, setNotice] = useState(noticeInState);
+  useEffect(() => {
+    if (noticeInState !== undefined) void navigate({ to: '/reports', search: {}, state: {}, replace: true });
+  }, [noticeInState, navigate]);
 
   const standard = catalog?.standard ?? [];
   return (
@@ -28,6 +39,7 @@ export function ReportCatalogScreen() {
         Counts include only the records you may open. Each report says how it counts, and every figure lists the records
         it counted.
       </p>
+      {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {hasPermission(user, Permissions.reportsRun) && (
         <p>
           <Link to="/analytics" search={{}} className={styles.inlineLink}>
@@ -74,6 +86,7 @@ export function ReportCatalogScreen() {
           )}
         </section>
       )}
+      <SavedReportsSections />
     </>
   );
 }
