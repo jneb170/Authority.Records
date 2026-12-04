@@ -1,3 +1,4 @@
+using Modules.Records.Application.Abstractions.Audit;
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
@@ -16,7 +17,8 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     [Fact]
     public async Task AnArrest_IsCreatedEditedUnderItsLock_AndTakenThroughItsLifecycle()
     {
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(officerAccount);
         var incidentId = await CreateIncidentAsync(officer);
         var incidentNumber = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incidentId}"))).GetProperty("recordNumber").GetInt64();
         var nameId = await CreatePersonAsync(officer);
@@ -66,6 +68,13 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("isFinalized").GetBoolean());
         Assert.True((await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/finalize"))).GetProperty("isFinalized").GetBoolean());
+
+        // Roadmap 1.4 PR 4c: finalising is a change row of its own, written once; a second finalize changes nothing.
+        Assert.True((await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/finalize"))).GetProperty("isFinalized").GetBoolean());
+        var finalized = Assert.Single(await host.AuditRowsForAsync(officerAccount.UserId),
+            r => r.Category == AuditCategories.Change && r.ActionType == "Finalized");
+        Assert.Equal(("Arrest", id, "Arrest finalized."), (finalized.RecordType, finalized.AggregateId, finalized.Message));
+
         Assert.Equal("Closed", (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/close"))).GetProperty("status").GetString());
         Assert.Equal("Archived", (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/archive"))).GetProperty("status").GetString());
 

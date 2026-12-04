@@ -6,10 +6,12 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.UI.Authorization;
 using Modules.Records.UI.Components;
 using Modules.Records.UI.Services;
+using Modules.Records.UI.Services.Audit;
 
 namespace Modules.Records.UI.Tests.Authorization;
 
@@ -41,6 +43,26 @@ public sealed class PageNotAuthorizedTests
         var html = await fixture.HtmlAsync();
         Assert.Contains(RoleMessage, html);
         Assert.DoesNotContain(SwitchedOff, html);
+    }
+
+    [Fact]
+    public async Task A_refusal_by_the_router_is_one_denied_row_however_often_it_is_explained_again()
+    {
+        // Roadmap 1.4 PR 4c (CJIS AU-2): the router refuses an in-app navigation before any request runs. One row per
+        // page refused: explaining it again after an agency switch, or rendering it again, is not another attempt.
+        await using var fixture = await Fixture.StartAsync(AgencyB);
+        await fixture.HtmlAsync();
+        await fixture.SwitchAgencyAsync(AgencyA, announce: true);
+        await fixture.RenderAgainAsync();
+        await fixture.HtmlAsync();
+
+        var row = Assert.Single(fixture.Rows);
+        Assert.Equal((nameof(AuditKind.View), AuditOutcomes.Denied), (row.Category, row.Outcome));
+        Assert.Equal((PageRefusalAuditRecorder.EventType, nameof(Pages.Citations.CitationCreate)), (row.EventType, row.RequestName));
+        Assert.Equal(AgencyB, row.AgencyId);
+        Assert.Equal(("203.0.113.9", "session-9"), (row.ClientAddress, row.SessionId));
+        Assert.Contains("\"Refusal\":\"Role\"", row.Payload);
+        Assert.Contains(Permissions.CitationWrite, row.Payload);
     }
 
     [Fact]
@@ -87,6 +109,12 @@ public sealed class PageNotAuthorizedTests
             services.AddScoped(sp => new PageRefusalExplainer(
                 sp.GetRequiredService<ICurrentUserContext>(), sp.GetRequiredService<IAgencyModules>(),
                 sp.GetRequiredService<ITenantProvider>(), sp.GetRequiredService<IActiveAgencyContext>()));
+            var rows = new Rows();
+            services.AddSingleton(rows);
+            services.AddSingleton<IAuditWriter>(rows);
+            services.AddSingleton<IAuditOrigin>(new CircuitOrigin());
+            services.AddSingleton<IAuditIdentifierTokenizer, NoAuditIdentifierTokenizer>();
+            services.AddScoped<PageRefusalAuditRecorder>();
             var provider = services.BuildServiceProvider();
             var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
 
@@ -96,6 +124,8 @@ public sealed class PageNotAuthorizedTests
             await root.QuiescenceTask;
             return new Fixture(provider, renderer, root, host!, agency);
         }
+
+        public IReadOnlyList<AuditAccessEntry> Rows => _provider.GetRequiredService<Rows>().Entries;
 
         public async Task SwitchAgencyAsync(Guid agencyId, bool announce)
         {
@@ -145,6 +175,27 @@ public sealed class PageNotAuthorizedTests
             builder.AddAttribute(1, nameof(PageNotAuthorized.PageType), RefusedPage);
             builder.CloseComponent();
         }
+    }
+
+    private sealed class Rows : IAuditWriter
+    {
+        private readonly List<AuditAccessEntry> _entries = [];
+
+        public IReadOnlyList<AuditAccessEntry> Entries { get { lock (_entries) return [.. _entries]; } }
+
+        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+        {
+            lock (_entries)
+                _entries.Add(entry);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CircuitOrigin : IAuditOrigin
+    {
+        public string Source => AuditSources.Web;
+        public string? ClientAddress => "203.0.113.9";
+        public string? SessionId => "session-9";
     }
 
     private sealed class FakeActiveAgency(Guid agencyId) : IActiveAgencyContext

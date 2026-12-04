@@ -8,7 +8,7 @@
                     @* A signed-in user is told why (roadmap 1.3): a switched-off module, a page not found, or the role. *@
                     @if (authState.User.Identity?.IsAuthenticated == true)
                     {
-                        <PageNotAuthorized PageType="routeData.PageType" />
+                        <PageNotAuthorized PageType="routeData.PageType" RouteValues="routeData.RouteValues" />
                     }
                     else
                     {

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Modules.Records.UI.Api;
 using Modules.Records.UI.Pages.Account;
+using Modules.Records.UI.Services.Audit;
 
 namespace Modules.Records.UI.Authorization;
 
@@ -12,26 +13,45 @@ namespace Modules.Records.UI.Authorization;
 /// cannot read at all answers 404, which the status code pages show as the app's not-found page. Other refusals, the
 /// API and signed-out visitors keep the default. The interactive router decides the same way (Components/PageNotAuthorized).
 /// </summary>
+/// <remarks>
+/// Every refusal of a signed-in user, a page's or an endpoint's, the API's included, is also written to the audit trail
+/// as a <c>Denied</c> row before it is answered (<see cref="PageRefusalAuditRecorder"/>; roadmap 1.4 PR 4c, CJIS AU-2):
+/// it is decided before any MediatR request runs, so the pipeline never sees it.
+/// </remarks>
 public sealed class PageRefusalResultHandler : IAuthorizationMiddlewareResultHandler
 {
     private readonly AuthorizationMiddlewareResultHandler _default = new();
 
     public async Task HandleAsync(RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult authorizeResult)
     {
-        if (authorizeResult.Forbidden
-            && !ApiRoutes.IsApiRequest(context)
-            && context.User.Identity?.IsAuthenticated == true
-            && authorizeResult.AuthorizationFailure is { } failure
-            && context.RequestServices.GetService<PageRefusalExplainer>() is { } explainer)
+        if (authorizeResult.Forbidden && context.User.Identity?.IsAuthenticated == true)
         {
-            var refused = failure.FailedRequirements.OfType<PermissionRequirement>()
+            var refused = authorizeResult.AuthorizationFailure?.FailedRequirements.OfType<PermissionRequirement>()
                 .Select(r => PermissionPolicyProvider.AnyOf([.. r.AnyOf]))
-                .ToList();
-            var refusal = refused.Count == 0 ? PageRefusal.Role : await explainer.ExplainAsync(refused);
-            switch (refusal.Kind)
+                .ToList() ?? [];
+            PageRefusal? refusal = null;
+            if (!ApiRoutes.IsApiRequest(context)
+                && authorizeResult.AuthorizationFailure is not null
+                && context.RequestServices.GetService<PageRefusalExplainer>() is { } explainer)
+            {
+                refusal = refused.Count == 0 ? PageRefusal.Role : await explainer.ExplainAsync(refused);
+            }
+
+            if (context.RequestServices.GetService<PageRefusalAuditRecorder>() is { } recorder)
+            {
+                // What the page needs, as the router's refusal names it (every policy on the page).
+                await recorder.RecordAsync(
+                    PageRefusalAuditRecorder.TargetOf(context),
+                    policy.Requirements.OfType<PermissionRequirement>().Select(r => PermissionPolicyProvider.AnyOf([.. r.AnyOf])),
+                    refusal?.Kind,
+                    context.Request.RouteValues,
+                    changes: !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)));
+            }
+
+            switch (refusal?.Kind)
             {
                 case PageRefusalKind.ModuleSwitchedOff:
-                    context.Response.Redirect(AccessDeniedModel.ModuleSwitchedOffPath(refusal.Module!.Key));
+                    context.Response.Redirect(AccessDeniedModel.ModuleSwitchedOffPath(refusal!.Module!.Key));
                     return;
                 case PageRefusalKind.NotFound:
                     context.Response.StatusCode = StatusCodes.Status404NotFound;

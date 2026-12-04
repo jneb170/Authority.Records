@@ -14,9 +14,15 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 /// every export is recorded (who, when, which filing and disclosure) in the audit trail. For the
 /// case's primary investigator, or a supervisor or admin.
 /// </summary>
+/// <remarks>
+/// An <see cref="AuditKind.Export"/> (roadmap 1.4 PR 4c): its access row is always written, refused, failed or not, and
+/// names the filing and every record the packet sends out (<see cref="FilingPacket.ExportedRecords"/>), so "who exported
+/// this record" can be answered. The packet is not handed over when that row cannot be written (D9). The filing's own
+/// export log (<c>CaseFilingExport</c>) and its change row stay as they were.
+/// </remarks>
 /// <param name="DisclosureNumber">Which disclosure's packet; null for a draft's preview.</param>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
+[Audited(AuditKind.Export, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
 public sealed record ExportFilingPacketCommand(Guid FilingId, int? DisclosureNumber) : IRequest<FilingPacket>;
 
 public sealed class ExportFilingPacketValidator : AbstractValidator<ExportFilingPacketCommand>
@@ -64,6 +70,28 @@ public sealed class ExportFilingPacketHandler(
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        return packet;
+        return packet with { ExportedRecords = ExportedRecords(caseRecord, filing, packet) };
+    }
+
+    /// <summary>
+    /// The records the packet sends out: the case, its incident, the defendant and the arrest the filing names, and each
+    /// narrative (the report and its supplements) in the packet, as it holds them. A stored packet names no person but the
+    /// defendant by id, so the other people on the report are not listed; the incident they are on is.
+    /// </summary>
+    private static IReadOnlyList<AuditSubject> ExportedRecords(
+        Modules.Records.Domain.Entities.Case caseRecord, Modules.Records.Domain.Entities.CaseFiling filing, FilingPacket packet)
+    {
+        var records = new List<AuditSubject>
+        {
+            AuditSubject.ById(AuditSubjects.Case, caseRecord.Id),
+            new(AuditSubjects.Incident, caseRecord.IncidentId, packet.IncidentRecordNumber),
+            AuditSubject.ById(AuditSubjects.Name, filing.DefendantNameId),
+        };
+        if (filing.ArrestId is { } arrestId)
+            records.Add(AuditSubject.ById(AuditSubjects.Arrest, arrestId));
+        records.AddRange(packet.Narratives
+            .Select(n => AuditSubject.ByNumber(AuditSubjects.Narrative, n.RecordNumber))
+            .Distinct());
+        return records;
     }
 }

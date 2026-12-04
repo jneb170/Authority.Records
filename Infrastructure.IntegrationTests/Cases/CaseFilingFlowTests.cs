@@ -3,6 +3,8 @@ using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
@@ -233,6 +235,21 @@ public sealed partial class CaseManagementFlowTests
         Assert.Contains(audit, a => a.ActionType == "FilingPacketExported");
         Assert.DoesNotContain(audit, a => a.Payload.Contains("DOYLE") || a.Payload.Contains("bartender"));
         Assert.Single(await db.CaseFilingPackets.IgnoreQueryFilters().ToListAsync());
+
+        // Roadmap 1.4 PR 4c: the export is an Export access row naming the filing and every record the packet sends out,
+        // so "who exported this record" can be answered. What it names is never part of the packet itself.
+        var export = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.Category == nameof(AuditKind.Export) && a.RequestName == nameof(ExportFilingPacketCommand)).ToListAsync());
+        Assert.Equal(AuditOutcomes.Succeeded, export.Outcome);
+        var named = await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => x.AuditEntryId == export.Id).ToListAsync();
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.CaseFiling && x.RecordId == filingId);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Case && x.RecordId == s.CaseId);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Incident && x.RecordId == s.Incident.Id && x.RecordNumber == packet.IncidentRecordNumber);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Name && x.RecordId == s.DefendantId);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Arrest && x.RecordId == s.ArrestId);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Narrative && x.RecordNumber == Assert.Single(packet.Narratives).RecordNumber);
+        Assert.DoesNotContain(nameof(FilingPacket.ExportedRecords), packet.Serialize());
+        Assert.DoesNotContain(nameof(FilingPacket.ExportedRecords), System.Text.Json.JsonSerializer.Serialize(packet, System.Text.Json.JsonSerializerOptions.Web));
     }
 
     [Fact]

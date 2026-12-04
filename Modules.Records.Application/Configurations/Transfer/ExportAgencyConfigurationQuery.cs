@@ -17,11 +17,11 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// </summary>
 /// <remarks>
 /// A stored value the rules now refuse (shown as Refused on the settings page) is left out, so the file holds only
-/// values an import accepts; the other agency gets the default instead. Audited as an administrative read (roadmap 1.4):
-/// always recorded, and refused when its row cannot be written.
+/// values an import accepts; the other agency gets the default instead. Audited as an export of the agency's setup
+/// (roadmap 1.4 PR 4c, #288): always recorded, naming the agency, and refused when its row cannot be written (D9).
 /// </remarks>
 [RequiresPermission(Permissions.AdminConfig)]
-[Audited(AuditKind.Admin)]
+[Audited(AuditKind.Export)]
 public sealed record ExportAgencyConfigurationQuery : IRequest<AgencyConfigurationDocument>;
 
 public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAgencyConfigurationQuery, AgencyConfigurationDocument>
@@ -105,7 +105,10 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             sections,
             exported,
             picklists,
-            roles);
+            roles)
+        {
+            ExportedFromAgencyId = agencyId == Guid.Empty ? null : agencyId,
+        };
     }
 
     private bool May(string section) =>

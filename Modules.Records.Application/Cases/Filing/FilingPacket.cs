@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Modules.Records.Application.Abstractions.Audit;
 
 namespace Modules.Records.Application.Cases.Filing;
 
@@ -48,9 +49,19 @@ public sealed record FilingPacket(
     IReadOnlyList<FilingPacketActivity> Activities,
     IReadOnlyList<FilingPacketChecklistItem> Checklist,
     FilingPacketStatement? Statement,
-    IReadOnlyList<string> Notices)
+    IReadOnlyList<string> Notices) : IAuditSubjects
 {
     public const int CurrentSchemaVersion = 1;
+
+    /// <summary>
+    /// The records this packet sends out, for the export's audit row (roadmap 1.4 PR 4c): the case, its incident, the
+    /// defendant, the arrest, and each narrative in the packet. Set by the export, never stored with the packet nor
+    /// returned to a client: a stored packet is the record of what was disclosed, and stays as it was sent.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<AuditSubject> ExportedRecords { get; init; } = [];
+
+    IEnumerable<AuditSubject> IAuditSubjects.GetAuditSubjects() => ExportedRecords;
 
     private static readonly JsonSerializerOptions Json = new()
     {
