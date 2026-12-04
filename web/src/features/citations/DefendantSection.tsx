@@ -16,7 +16,6 @@ import { NewNameDialog } from '../arrests/NewNameDialog';
 import { PicklistField } from '../arrests/PicklistField';
 import { snapshotFields } from '../arrests/arrestForm';
 import { NameTypeField, SsnField } from '../arrests/SnapshotSection';
-import { useAnnouncement } from '../arrests/useAnnouncement';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { CitationPicklists, type NameSnapshot } from './api';
 import type { CitationFormValues } from './citationForm';
@@ -57,8 +56,12 @@ export interface DefendantSectionProps {
    * on a save of typed details alike, so it says neither.
    */
   lastRecorded: string | undefined;
-  /** Said by the screen-reader status when a change is staged from outside this section (the discard dialog). */
-  notice?: string | undefined;
+  /**
+   * The section's screen-reader status (useAnnouncement), owned by the editor so a change staged from outside this
+   * section (the discard dialog) is said through the same region as the section's own choices.
+   */
+  announcement: string;
+  say: (message: string) => void;
   /** Another defendant chosen, waiting for the save. */
   staged: { id: string; label: string } | undefined;
   /** "Copy from the name record" asked for, waiting for the save. */
@@ -86,7 +89,8 @@ export function DefendantSection({
   snapshot,
   defendant,
   lastRecorded,
-  notice,
+  announcement,
+  say,
   staged,
   copyStaged,
   onChoose,
@@ -98,7 +102,6 @@ export function DefendantSection({
   canCreateNames,
   canReadLocations,
 }: DefendantSectionProps) {
-  const [announcement, say] = useAnnouncement();
   const [creatingName, setCreatingName] = useState(false);
   const [nameTyped, setNameTyped] = useState('');
   const isReadOnly = !editing;
@@ -363,7 +366,7 @@ export function DefendantSection({
         </>
       )}
       <p role="status" className="sr-only">
-        {announcement || notice}
+        {announcement}
       </p>
     </section>
   );

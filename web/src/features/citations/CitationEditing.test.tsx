@@ -3,7 +3,7 @@
 // agency requires; the save body carries the change and sends every other part back as the newest read has it.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -114,8 +114,9 @@ vi.mock('./api', async (original) => ({
 
 const { CitationScreen } = await import('./CitationScreen');
 
+let client: QueryClient;
 function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <CitationScreen id={id} />
@@ -342,6 +343,7 @@ describe('the defendant and the snapshot', () => {
     await screen.findByRole('option', { name: /Diaz, Marco/ });
     await userEvent.keyboard('{ArrowDown}{Enter}');
     const dialog = await screen.findByRole('alertdialog', { name: /Discard your changes to the defendant/ });
+    expect((await axe(dialog)).violations).toEqual([]);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Discard them' }));
     expect(await screen.findByText(/copied from Diaz, Marco’s name record/)).toBeInTheDocument();
     // Staged from the dialog: said to a screen reader as a choice in the search is.
@@ -349,6 +351,44 @@ describe('the defendant and the snapshot', () => {
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ defendantNameId: 'name2', atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('discards the typed snapshot for good: Undo of the staged defendant shows the details as recorded', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'First name' }), 'x');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
+    await screen.findByRole('option', { name: /Diaz, Marco/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    const dialog = await screen.findByRole('alertdialog', { name: /Discard your changes to the defendant/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard them' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo the change of defendant' }));
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Ana');
+    // Nothing is left to save: Release lets go without asking.
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    expect(screen.queryByRole('alertdialog', { name: 'Release without saving?' })).toBeNull();
+  });
+
+  it('ends a saved change of defendant: Modify again starts from the new one with nothing staged', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
+    await screen.findByRole('option', { name: /Diaz, Marco/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await save();
+    await screen.findByText('Saved.');
+    // As the server does: Diaz's details copied into the snapshot.
+    record = {
+      ...record,
+      atTimeOfName: { ...withDefendant.atTimeOfName, lastOrBusinessName: 'Diaz', firstName: 'Marco' },
+    } as Citation;
+    await modify();
+    expect(screen.queryByText(/copied from Diaz/)).toBeNull();
+    await userEvent.type(await screen.findByDisplayValue('Marco'), 'x');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(2));
+    // The edit is for the defendant just saved, not refused as if someone else had changed it.
+    expect(saved[1]).toMatchObject({ defendantNameId: 'name2', atTimeOfName: { firstName: 'Marcox' } });
   });
 
   it('undoes a staged defendant, and the save keeps the one recorded', async () => {
@@ -386,7 +426,13 @@ describe('the defendant and the snapshot', () => {
   it('keeps person-only values of a business on screen, with a note, and names the business', async () => {
     record = {
       ...withDefendant,
-      atTimeOfName: { ...withDefendant.atTimeOfName, nameType: 'Business', lastOrBusinessName: 'Acme Haulage' },
+      atTimeOfName: {
+        ...withDefendant.atTimeOfName,
+        nameType: 'Business',
+        lastOrBusinessName: 'Acme Haulage',
+        // The first name is the only person value: clearing it is the last one.
+        socialSecurityNumber: null,
+      },
     } as Citation;
     mount();
     await modify();
@@ -408,6 +454,26 @@ describe('the defendant and the snapshot', () => {
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ defendantNameId: 'name1', atTimeOfName: null, refreshAtTimeOfName: true });
+  });
+
+  it('keeps the snapshot typed for one defendant off another read while editing, and sends nothing', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'First name' }), 'x');
+    // Another user links another name; this screen reads it while the edit is open (as on focus).
+    record = {
+      ...record,
+      defendantNameId: 'name9',
+      version: 'v8',
+      atTimeOfName: { ...withDefendant.atTimeOfName, lastOrBusinessName: 'Ortiz' },
+    } as Citation;
+    await act(() => client.invalidateQueries({ queryKey: ['citations'] }));
+    // The untouched fields follow the newer read; the typed one stays.
+    await screen.findByDisplayValue('Ortiz');
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Anax');
+    await save();
+    expect(await screen.findByText('The defendant changed while you were editing')).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
   });
 
   it('sends nothing when another user changed the defendant after the snapshot was edited', async () => {

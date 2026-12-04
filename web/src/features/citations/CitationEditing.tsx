@@ -49,6 +49,7 @@ import {
   toUpdateCitationRequest,
   type CitationFormValues,
 } from './citationForm';
+import { useAnnouncement } from '../arrests/useAnnouncement';
 import { DefendantSection, defendantCopyId, defendantSearchId, keepRecordedId } from './DefendantSection';
 import styles from './citations.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
@@ -246,7 +247,6 @@ export function useCitationEditing(
         setStagedDefendant(undefined);
         setCopyStaged(false);
         setDefendantChanged(false);
-        setNotice(undefined);
         setSaved(true);
         // The edit is over once it is saved, as on the incident: nothing on the server needs the lock kept, and a
         // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again.
@@ -298,7 +298,6 @@ export function useCitationEditing(
     await lock.stopEditing();
   };
   const clearStaged = () => {
-    setNotice(undefined);
     setStagedDefendant(undefined);
     setCopyStaged(false);
     setDefendantChanged(false);
@@ -317,8 +316,8 @@ export function useCitationEditing(
   const snapshotDirty = snapshotTyped;
   const [pendingDefendant, setPendingDefendant] = useState<{ id: string; label: string }>();
   const [pendingCopy, setPendingCopy] = useState(false);
-  // What the discard dialog staged, for the screen-reader status (the section announces its own choices).
-  const [notice, setNotice] = useState<string>();
+  // The defendant section's screen-reader status, here so the discard dialog's choice is said through it too.
+  const [announcement, say] = useAnnouncement();
   const discardSnapshotEdits = () => {
     for (const f of snapshotFields) form.resetField(f, { defaultValue: defaults[f] });
   };
@@ -573,19 +572,18 @@ export function useCitationEditing(
       snapshot={citation.atTimeOfName}
       defendant={{ id: citation.defendantNameId, recordNumber: citation.defendantNameRecordNumber }}
       lastRecorded={lastRecorded}
-      notice={notice}
+      announcement={announcement}
+      say={say}
       staged={stagedDefendant}
       copyStaged={copyStaged}
       onChoose={chooseDefendant}
       onUndo={() => {
         lock.noteActivity();
-        setNotice(undefined);
         setStagedDefendant(undefined);
       }}
       onCopy={copyFromName}
       onUndoCopy={() => {
         lock.noteActivity();
-        setNotice(undefined);
         setCopyStaged(false);
       }}
       onActivity={lock.noteActivity}
@@ -612,7 +610,7 @@ export function useCitationEditing(
           discardSnapshotEdits();
           if (pendingDefendant) stageDefendant(pendingDefendant);
           else stageCopy();
-          setNotice(
+          say(
             pendingDefendant
               ? `${pendingDefendant.label} will be the defendant on save.`
               : 'The details will be copied from the name record on save.',
