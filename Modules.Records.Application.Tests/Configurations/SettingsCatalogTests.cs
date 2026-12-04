@@ -285,6 +285,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.PublicOutputIssueSeparation, "Anyone" },
         { ConfigurationKeys.BlotterMarking, null }, { ConfigurationKeys.BlotterMarking, "" }, { ConfigurationKeys.BlotterMarking, " For the press. " },
         { ConfigurationKeys.BlotterMarking, new string('B', ConfigurationKeys.MaxBlotterMarkingLength + 1) },
+        { ConfigurationKeys.BlotterNeutralChargeLabel, null }, { ConfigurationKeys.BlotterNeutralChargeLabel, " Charge withheld " },
+        { ConfigurationKeys.BlotterNeutralChargeLabel, "  " },
+        { ConfigurationKeys.BlotterNeutralChargeLabel, new string('L', ConfigurationKeys.MaxBlotterNeutralChargeLabelLength + 1) },
         { ConfigurationKeys.PublicOutputPreparerRoles, null }, { ConfigurationKeys.PublicOutputPreparerRoles, " records , command " },
         { ConfigurationKeys.PublicOutputPreparerRoles, "none" }, { ConfigurationKeys.PublicOutputPreparerRoles, "Command,Janitor" },
         { ConfigurationKeys.PublicStatisticsRestrictedRecords, null }, { ConfigurationKeys.PublicStatisticsRestrictedRecords, " LeaveOut " },
@@ -463,6 +466,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.BlotterTimePrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterTimePrecision;
             case ConfigurationKeys.PublicOutputIssueSeparation: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicOutputIssueSeparation;
             case ConfigurationKeys.BlotterMarking: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterMarking;
+            case ConfigurationKeys.BlotterNeutralChargeLabel: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterNeutralChargeLabel;
             case ConfigurationKeys.PublicOutputPreparerRoles:
                 return List((await ReportSettings.ReadAsync(db, agencyId, ct)).PreparerRoles, PublicOutputPreparerRoles.None);
             case ConfigurationKeys.PublicStatisticsRestrictedRecords:

@@ -226,7 +226,7 @@ internal static class ReportFactBuilder
 
         // D3: occurred in the incident's own zone (the agency's when none is recorded); the entered date when unknown.
         var entered = AgencyLocal(incident.CreatedAt, agency.TimeZone);
-        var occurredLocal = OccurredLocal(incident, agency.TimeZone);
+        var occurredLocal = OccurredLocal(incident.OccurredOn, incident.OccurredOnOffsetMinutes, incident.TimeZoneId, agency.TimeZone);
         var occurred = occurredLocal is { } o ? ReportDate.Of(o) : entered.Date;
 
         // D3: the day it first left Draft; for one opened before that was recorded, its first approval, else its creation.
@@ -417,17 +417,30 @@ internal static class ReportFactBuilder
     /// <summary>A firearm among DE 13's weapons: 11 to 15.</summary>
     private static bool UsedFirearm(IncidentOffense offense) => offense.WeaponList.Any(w => w.Code is "11" or "12" or "13" or "14" or "15");
 
-    private static DateTime? OccurredLocal(Incident incident, TimeZoneInfo agencyZone)
+    private static DateTime? OccurredLocal(DateTime? occurredOn, short? offsetMinutes, string? timeZoneId, TimeZoneInfo agencyZone)
     {
-        if (incident.OccurredOn is not { } occurred)
+        if (occurredOn is not { } occurred)
             return null;
         // The offset recorded with the time (#134) rebuilds the wall clock the officer saw; a row not yet backfilled is
         // read in its own zone, or the agency's when it has none, as the 1.7 print reads it.
-        if (AgencyLocalTime.FromStored(occurred, incident.OccurredOnOffsetMinutes, incident.TimeZoneId) is { } stored)
+        if (AgencyLocalTime.FromStored(occurred, offsetMinutes, timeZoneId) is { } stored)
             return stored.Local;
-        var zone = RecordTimeZone.Resolve(incident.TimeZoneId, agencyZone) ?? agencyZone;
+        var zone = RecordTimeZone.Resolve(timeZoneId, agencyZone) ?? agencyZone;
         return AgencyLocalTime.FromUtc(occurred, zone).Local;
     }
+
+    /// <summary>
+    /// The date an incident's facts count it on (D3): when it occurred, in its own zone (the agency's for one with none
+    /// recorded), else the agency-local date it was entered. For an incident with no facts yet, a draft, so a rule about what
+    /// its facts will say reads the date they will give it (the owner's ruling of 4 December: public tables only for a period
+    /// whose blotters have all closed, <c>PublicPeriods</c>).
+    /// </summary>
+    internal static DateOnly OccurredDateOf(DateTime? occurredOn, short? offsetMinutes, string? timeZoneId, DateTime createdAt, TimeZoneInfo agencyZone) =>
+        OccurredLocal(occurredOn, offsetMinutes, timeZoneId, agencyZone) is { } local ? ReportDate.Of(local).Date : AgencyLocal(createdAt, agencyZone).Date.Date;
+
+    /// <summary>The date an arrest's facts count it on (D3): its date in its own zone (#134), as <see cref="OccurredDateOf"/> for an incident.</summary>
+    internal static DateOnly ArrestDateOf(DateTime arrestedAt, DateTime? arrestedAtUtc, short? offsetMinutes, string? timeZoneId, TimeZoneInfo agencyZone) =>
+        ReportDate.Of(OwnZoneTime(arrestedAt, arrestedAtUtc, offsetMinutes, timeZoneId, timeUnknown: false, agencyZone).Local).Date;
 
     // ---------------------------------------------------------------------------------------------
     // Arrests

@@ -694,6 +694,18 @@ public static class ConfigurationKeys
     public const int MaxBlotterMarkingLength = 200;
 
     /// <summary>
+    /// What the media blotter prints in place of an arrest charge's catalog description when the charge is in an offense
+    /// category that can reveal family violence or a child (the owner's ruling of 4 December; spec 1.21, D38): a crime against
+    /// a person or a robbery (the categories family violence is decided for, D5), a nonviolent family offense (90F),
+    /// pornography (370), or a charge with no NIBRS code. The charge's level still prints. 1 to 60 characters.
+    /// </summary>
+    public const string BlotterNeutralChargeLabel = "BlotterNeutralChargeLabel";
+
+    public const string DefaultBlotterNeutralChargeLabel = "Charge not described";
+
+    public const int MaxBlotterNeutralChargeLabelLength = 60;
+
+    /// <summary>
     /// The roles whose members may prepare the media blotter and public statistics (D40; the owner's ruling on the spec's
     /// question 2): role names separated by commas, or <c>None</c>. Default <c>Command</c>. A named role must hold
     /// <c>reports.public</c>, <c>restricted.juvenile</c> and <c>restricted.sensitive</c> in the agency, or the setting refuses

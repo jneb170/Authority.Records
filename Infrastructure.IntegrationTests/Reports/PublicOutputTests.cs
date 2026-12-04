@@ -69,10 +69,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal("ZIP code 78702", assaultRow.Printed.Where);
         Assert.Equal("Aggravated Assault", assaultRow.Printed.What);
         // An arrest for a property charge prints its masked location and the incident it is linked to; an assault arrest
-        // prints no location, since an assault's is often the victim's home.
+        // prints no location, since an assault's is often the victim's home. A robbery is one of the categories family
+        // violence is decided for, so its charge prints the agency's neutral label with its level (the owner's ruling of
+        // 4 December).
         var arrestRow = Row(blotter, arrestOnBurglary);
         Assert.Equal(BlotterTreatment.Full, arrestRow.Treatment);
-        Assert.Equal("ROBBERY, Felony, 2nd degree", arrestRow.Printed.What);
+        Assert.Equal("Charge not described, Felony, 2nd degree", arrestRow.Printed.What);
         Assert.Equal("1200 block of Main", arrestRow.Printed.Where);
         Assert.Equal("26-100001", arrestRow.Printed.LinkedIncident);
         Assert.Null(arrestRow.Printed.Number);
@@ -790,6 +792,105 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     // ---------------------------------------------------------------------------------------------
+    // The owner's rulings of 4 December (spec 1.21, "Owner's rulings (4 December 2026)")
+    // ---------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_public_table_is_prepared_and_issued_only_once_every_blotter_of_its_period_has_closed()
+    {
+        var (start, occurred) = LastMonth();
+        var burglary = await IncidentAsync("26-960001", null, occurred, ("220", Plain()));
+        await OpenAsync(burglary);
+
+        // Approved today, the burglary is on today's blotter, which closes only when the agency's day ends: every table that
+        // reads reports waits; a table of arrests alone does not.
+        var today = await PeriodOpenAsync(PublicTables.OffensesByMonth, start);
+        Assert.Contains("approved today", today.Message);
+        await PeriodOpenAsync(PublicTables.OffensesByArea, start);
+        await PeriodOpenAsync(PublicTables.ClearancesByCategory, start);
+        await PrepareStatisticsAsync(PublicTables.ArrestsByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+
+        // A day later its blotter has closed. A draft of another month holds nothing open.
+        await TodaysApprovalsClosedAsync();
+        await IncidentAsync("26-960002", null, occurred.AddMonths(-1), ("13B", Plain(weapon: "40")));
+        var prepared = await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+        Assert.Equal(1, prepared.Table.Total!.Cells.Single().Value);
+
+        // A late report of the period is begun: a draft, restricted Internal, so its preparer cannot open it and it will never
+        // be on a blotter. Read to decide, it holds the period open, and the refusal says neither how many nor which.
+        var late = await IncidentAsync("26-960003", null, occurred.AddDays(5), ("13B", Plain(weapon: "40")));
+        await RestrictAsync(late, RestrictableRecordTypes.Incident, RecordRestrictions.Internal);
+        var draft = await PeriodOpenAsync(PublicTables.OffensesByMonth, start);
+        Assert.Contains("has not left draft", draft.Message);
+        Assert.DoesNotContain("26-960003", draft.Message);
+        // The table prepared before it is not issued either, though it would build the same: a draft has no figures yet.
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        var issue = await Assert.ThrowsAsync<DomainException>(() => Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version))));
+        Assert.Equal(PublicOutputCodes.PeriodOpen, issue.Code);
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+
+        // Approved, the late report is on today's blotter until the day ends; then the period has closed again.
+        await OpenAsync(late);
+        Assert.Contains("approved today", (await PeriodOpenAsync(PublicTables.OffensesByMonth, start)).Message);
+        await TodaysApprovalsClosedAsync();
+        Assert.Equal(2, (await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false))
+            .Table.Total!.Cells.Single().Value);
+
+        // An arrest made in the period that is still a draft holds the tables of arrests open, never a table of reports alone.
+        await Send(new CreateArrestCommand(await CreateNameAsync("LATER", "ENTERED", new DateTime(1980, 1, 1)), occurred, [], "AR-960001"));
+        Assert.Contains("an arrest made in it is still a draft", (await PeriodOpenAsync(PublicTables.ArrestsByMonth, start)).Message);
+        await PeriodOpenAsync(PublicTables.ClearancesByCategory, start);
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+    }
+
+    [Fact]
+    public async Task An_arrest_charge_whose_category_can_reveal_family_violence_or_a_child_prints_the_agencys_neutral_label()
+    {
+        // Arrests of adults linked to no incident: nothing on the records but the charge's catalog name says that a family
+        // member or a child was involved, so no other rule reduces their rows.
+        async Task<Guid> ArrestFor(string number, Guid charge) =>
+            await ArrestAsync(await CreateNameAsync("ARRESTEE" + number, "ADULT", new DateTime(1980, 1, 1)), number, null, [charge]);
+        var familyAssault = await ArrestFor("AR-L1",
+            await ChargeAsync("13990031", "ASSAULT CAUSES BODILY INJURY FAMILY MEMBER", ["13A", "13B"], OffenseLevel.ClassAMisdemeanor));
+        var childInjury = await ArrestFor("AR-L2",
+            await ChargeAsync("13990043", "INJ CHILD/ELDERLY/DISABLED W/INT BODILY INJ", ["13A", "13B"], OffenseLevel.ThirdDegreeFelony));
+        var endangerment = await ArrestFor("AR-L3",
+            await ChargeAsync("38990040", "ABANDON/ENDANGER CHILD INDV W/O INTENT RETURN", ["90F", "90Z"], OffenseLevel.ThirdDegreeFelony));
+        var pornography = await ArrestFor("AR-L4",
+            await ChargeAsync("37040027", "POSS OF CHILD PORNOGRAPHY <10 VISUAL DEPIC", "370", OffenseLevel.SecondDegreeFelony));
+        var unmapped = await ArrestFor("AR-L5", await ChargeAsync("99990001", "CURFEW VIOLATION BY A MINOR", [], OffenseLevel.ClassCMisdemeanor));
+        var vehicleBurglary = await ArrestFor("AR-L6", await ChargeAsync("22990005", "BURGLARY OF VEHICLE", "23F", OffenseLevel.ClassAMisdemeanor));
+        var dwi = await ArrestFor("AR-L7", await ChargeAsync("54040009", "DRIVING WHILE INTOXICATED", "90D", OffenseLevel.ClassBMisdemeanor));
+        var today = PublicOutputRulesToday();
+
+        var blotter = await PrepareBlotterAsync(today);
+
+        Assert.All(blotter.Rows, r => Assert.Equal(BlotterTreatment.Full, r.Treatment));
+        Assert.Equal($"Charge not described, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(blotter, familyAssault).Printed.What);
+        Assert.Equal($"Charge not described, {OffenseLevel.ThirdDegreeFelony.Label()}", Row(blotter, childInjury).Printed.What);
+        Assert.Equal($"Charge not described, {OffenseLevel.ThirdDegreeFelony.Label()}", Row(blotter, endangerment).Printed.What);
+        Assert.Equal($"Charge not described, {OffenseLevel.SecondDegreeFelony.Label()}", Row(blotter, pornography).Printed.What);
+        // A charge with no NIBRS code: its category is not known, so it fails closed.
+        Assert.Equal($"Charge not described, {OffenseLevel.ClassCMisdemeanor.Label()}", Row(blotter, unmapped).Printed.What);
+        // Other categories print the catalog description, as D38 says.
+        Assert.Equal($"BURGLARY OF VEHICLE, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(blotter, vehicleBurglary).Printed.What);
+        Assert.Equal($"DRIVING WHILE INTOXICATED, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, dwi).Printed.What);
+        var printed = PrintedText(blotter);
+        foreach (var never in new[] { "FAMILY", "CHILD", "PORNOGRAPHY", "MINOR" })
+            Assert.DoesNotContain(never, printed);
+        Assert.Contains(blotter.Notes, n => n.Contains("\"Charge not described\", with its level", StringComparison.Ordinal));
+
+        // The label is the agency's own words.
+        await SetAsync(ConfigurationKeys.BlotterNeutralChargeLabel, " Charge withheld ");
+        var relabelled = await PrepareBlotterAsync(today);
+        Assert.Equal($"Charge withheld, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(relabelled, familyAssault).Printed.What);
+        Assert.Contains(relabelled.Notes, n => n.Contains("\"Charge withheld\", with its level", StringComparison.Ordinal));
+        Assert.NotEqual(blotter.Fingerprint, relabelled.Fingerprint);
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // The hundred block stays current (spec Review, PR 3, item 12)
     // ---------------------------------------------------------------------------------------------
 
@@ -1004,8 +1105,15 @@ public sealed class PublicOutputTests : MasterIndexHarness
         }
     }
 
-    private async Task<PreparedStatisticsDto> PrepareStatisticsAsync(string table, string period, DateOnly start)
+    /// <summary>
+    /// A table prepared by a Command user (UserA). The reports these tests approve today are on today's blotter, so unless the
+    /// test is about that, a day passes for them first: a table waits until its period's blotters have all closed (the owner's
+    /// ruling of 4 December).
+    /// </summary>
+    private async Task<PreparedStatisticsDto> PrepareStatisticsAsync(string table, string period, DateOnly start, bool closeTodaysBlotter = true)
     {
+        if (closeTodaysBlotter)
+            await TodaysApprovalsClosedAsync();
         await FactsReadyAsync();
         ActAs(UserA, AgencyA);
         ActInRole(RoleNames.Command);
@@ -1016,6 +1124,49 @@ public sealed class PublicOutputTests : MasterIndexHarness
         finally
         {
             ActWith(null);
+        }
+    }
+
+    /// <summary>A month's table refused while its period is still being blottered (the owner's ruling of 4 December).</summary>
+    private async Task<DomainException> PeriodOpenAsync(string table, DateOnly start)
+    {
+        await FactsReadyAsync();
+        ActAs(UserA, AgencyA);
+        ActInRole(RoleNames.Command);
+        try
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new PreparePublicStatisticsCommand(table, PublicOutputs.Month, start)));
+            Assert.Equal(PublicOutputCodes.PeriodOpen, refused.Code);
+            return refused;
+        }
+        finally
+        {
+            ActWith(null);
+        }
+    }
+
+    /// <summary>
+    /// A day passes for every report of the agency approved today: each first left Draft a day earlier, so the blotter it is
+    /// on has closed. Its facts are built again, as the projector would have built them then.
+    /// </summary>
+    private async Task TodaysApprovalsClosedAsync()
+    {
+        var startOfToday = TimeZoneInfo.ConvertTimeToUtc(PublicOutputRulesToday().ToDateTime(TimeOnly.MinValue), Zone);
+        List<Guid> moved;
+        await using (var db = CreateDb())
+        {
+            var incidents = await db.Incidents.IgnoreQueryFilters()
+                .Where(i => i.AgencyId == AgencyA && i.FirstOpenedAtUtc != null && i.FirstOpenedAtUtc >= startOfToday)
+                .ToListAsync();
+            foreach (var incident in incidents)
+                db.Entry(incident).Property(i => i.FirstOpenedAtUtc).CurrentValue = incident.FirstOpenedAtUtc!.Value.AddDays(-1);
+            await db.SaveChangesAsync();
+            moved = incidents.Select(i => i.Id).ToList();
+        }
+        foreach (var id in moved)
+        {
+            await using var db = CreateDb();
+            await ReportFactBuilder.BuildIncidentAsync(db, id, default);
         }
     }
 

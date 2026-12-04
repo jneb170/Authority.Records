@@ -37,7 +37,9 @@ public sealed record PrepareMediaBlotterCommand(
 
 /// <summary>
 /// Prepares a table of public statistics from the fixed catalogue (D41) for one complete calendar period, starting on
-/// <see cref="Start"/>. Audited as a Report naming no record (D30), with its figures and how many were suppressed.
+/// <see cref="Start"/>, once the period's media blotters have all closed (<c>public-output-period-open</c>, 422, until then:
+/// the owner's ruling of 4 December, <see cref="PublicPeriods"/>). Audited as a Report naming no record (D30), with its figures
+/// and how many were suppressed.
 /// </summary>
 [RequiresPermission(Permissions.ReportsPublic)]
 [Audited(AuditKind.Report)]
@@ -179,6 +181,8 @@ public sealed class PreparePublicStatisticsHandler(
         if (to >= PublicOutputRules.Today(settings))
             throw new DomainException("public-output.period", "Public statistics are issued only for a calendar period that has ended.");
         await PublicOutputAccess.RequireReadyAsync(db, agencyId, cancellationToken);
+        // The owner's ruling of 4 December: never for a period still being blottered.
+        await PublicPeriods.RequireBlottersClosedAsync(db, settings, table, request.Period, from, to, cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
@@ -287,7 +291,8 @@ public sealed class GetPreparedPublicOutputsHandler(
 
 /// <summary>
 /// Issues a prepared output (D40): the output is built again now, and refused when it differs from what was prepared
-/// (<c>public-output-changed</c>, 409) or a held row is undecided (<c>public-output-held-rows</c>, 422). With the agency's
+/// (<c>public-output-changed</c>, 409), a held row is undecided (<c>public-output-held-rows</c>, 422), or a table's period is
+/// being blottered again (<c>public-output-period-open</c>, 422; <see cref="PublicPeriods"/>). With the agency's
 /// default separation, nobody who prepared it or decided a held row may issue it (<c>reports.separation</c>, 422). The PDF
 /// is drawn here, before the save, and stored as issued with its SHA-256; the output log row (kind Release), the issued
 /// output with its records or figures, and its file are saved together. Audited as an Export naming the records the
@@ -376,6 +381,10 @@ public sealed class IssuePublicOutputHandler(
         else
         {
             var table = PublicTables.Find(prepared.Table)!;
+            // The owner's ruling of 4 December, checked again: a record of the period may have gone back to Draft, or a late
+            // report of it begun, since it was prepared.
+            await PublicPeriods.RequireBlottersClosedAsync(db, settings, table, prepared.Period!, prepared.PeriodStart!.Value, prepared.PeriodEnd!.Value,
+                cancellationToken);
             var before = await PublicOutputRules.EarlierIssuesAsync(db, table.Key, prepared.Period!, prepared.PeriodStart!.Value, cancellationToken);
             statistics = await PublicStatistics.BuildAsync(db, settings, printer.AdultCriminalAge, table, prepared.Period!, prepared.PeriodStart!.Value,
                 prepared.PeriodEnd!.Value, prepared.PreparedAtUtc, before, cancellationToken);

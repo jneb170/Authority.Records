@@ -119,6 +119,27 @@ public sealed class PublicOutputRulesTests
         Assert.True(withholdTotal);
     }
 
+    /// <summary>
+    /// The known limit the owner accepted on 4 December (spec 1.21, "Owner's rulings (4 December 2026)", ruling 3): a
+    /// correction that can be worked out because every other figure is unchanged. Withholding every figure and the total is
+    /// the most the rules do, and it is not enough against a reader who assumes the rest unchanged.
+    /// </summary>
+    [Fact]
+    public void A_correction_worked_out_because_every_other_figure_is_unchanged_is_the_accepted_limit()
+    {
+        // Issued: M 6, F 5, U 0, total 11. Corrected: one male victim's sex was in fact not known, so M 5, F 5, U 1, total 11.
+        // F and the total are what the first issue printed, so they protect nothing.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([5, 5, 1], 5, null, knownBefore: new HashSet<int> { 1 }, totalKnownBefore: true);
+
+        // The most the rules do: every figure and the total withheld.
+        Assert.Equal([Complement, Complement, Small], cells);
+        Assert.True(withholdTotal);
+        // The limit: assuming F (5) and the total (11) unchanged, M and U make 6, U is "fewer than 5" and a withheld M is 0 or at
+        // least 5, so U can only be 1. The spec records this as accepted rather than withholding issues of the table altogether.
+        var possible = Enumerable.Range(1, 4).Where(u => (11 - 5 - u) is 0 or >= 5).ToList();
+        Assert.Equal([1], possible);
+    }
+
     [Fact]
     public void A_lone_figure_above_zero_withholds_the_zeros_so_it_is_never_the_lines_total()
     {
@@ -177,6 +198,41 @@ public sealed class PublicOutputRulesTests
         Assert.Equal(PublicOutputContent.Fingerprint(without), PublicOutputContent.Fingerprint(with));
         Assert.NotEqual(PublicOutputContent.Fingerprint(without), PublicOutputContent.Fingerprint(with with { Rows = [full, held with { Treatment = BlotterTreatment.Full }] }));
         Assert.NotEqual(PublicOutputContent.Fingerprint(without), PublicOutputContent.Fingerprint(without with { Marking = "Other" }));
+    }
+
+    /// <summary>
+    /// The owner's ruling of 4 December on charge names: the categories that can reveal family violence or a child print the
+    /// agency's neutral label, by category, never by the description's wording; a charge of no known category fails closed.
+    /// </summary>
+    [Theory]
+    [InlineData("13B", null, true)]                 // ASSAULT CAUSES BODILY INJURY FAMILY MEMBER: a crime against a person
+    [InlineData("13A, 13B", null, true)]            // a DPS row mapped to several codes, as D39(b) reads it
+    [InlineData("09A", null, true)]
+    [InlineData("100", null, true)]                 // INTERFERENCE WITH CHILD CUSTODY maps to 100 and 90F
+    [InlineData("11A", null, true)]                 // the fixed sensitive codes are crimes against a person (and reduce anyway)
+    [InlineData("120", null, true)]                 // robbery, which family violence is decided for (D5)
+    [InlineData("90F, 90Z", null, true)]            // ABANDON/ENDANGER CHILD; VIOL BOND/PROTECTIVE ORDER
+    [InlineData("370", null, true)]                 // POSS OF CHILD PORNOGRAPHY
+    [InlineData("", null, true)]                    // no NIBRS code: its category is not known
+    [InlineData("999", null, true)]                 // the Texas table's "not reportable": not a NIBRS offense
+    [InlineData("90Z", "Person", true)]             // the catalog itself says a crime against a person
+    [InlineData("220", null, false)]                // burglary
+    [InlineData("23F", null, false)]
+    [InlineData("90D", null, false)]                // DRIVING WHILE INTOXICATED
+    [InlineData("35A", null, false)]
+    [InlineData("90Z", null, false)]                // all other offenses: its code says nothing about a family or a child
+    [InlineData("90Z", "Person, Property, Society", false)]
+    public void A_charge_whose_category_can_reveal_family_violence_or_a_child_prints_the_neutral_label(string codes, string? crimeAgainst, bool neutral) =>
+        Assert.Equal(neutral, BlotterChargeNames.UsesNeutralLabel(codes.Split(',', StringSplitOptions.TrimEntries), crimeAgainst));
+
+    [Fact]
+    public void The_blotter_says_how_it_names_those_charges_in_the_agencys_words()
+    {
+        var settings = new ReportSettings(StateProfile.Texas, DayOfWeek.Sunday, 10, new DateOnly(2026, 1, 4), 5, ReportSettingValues.HundredBlock, [],
+            ReportSettingValues.ToTheHour, ReportSettingValues.AnotherUser, "Marking") { BlotterNeutralChargeLabel = "Charge withheld" };
+
+        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings),
+            n => n.Contains("\"Charge withheld\", with its level", StringComparison.Ordinal));
     }
 
     [Theory]

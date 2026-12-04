@@ -37731,7 +37731,7 @@
     },
     "/api/v1/reports/public-outputs/prepared/statistics": {
       "post": {
-        "description": "Needs reports.public, restricted.juvenile, restricted.sensitive and the table's reads (GET /tables), and a role the agency names in PublicOutputPreparerRoles. table is a key of the catalogue, period Month, Quarter or Year as the table allows, start the period's first day. The figures count what the agency's NIBRS submission counts (sealed, nondisclosure-restricted and internal records included unless the agency's PublicStatisticsRestrictedRecords says LeaveOut), and name no record. A suppressed figure's value is null and shown says why (\"fewer than 5\", \"withheld\"). Audited as a Report.",
+        "description": "Needs reports.public, restricted.juvenile, restricted.sensitive and the table's reads (GET /tables), and a role the agency names in PublicOutputPreparerRoles. table is a key of the catalogue, period Month, Quarter or Year as the table allows, start the period's first day. The figures count what the agency's NIBRS submission counts (sealed, nondisclosure-restricted and internal records included unless the agency's PublicStatisticsRestrictedRecords says LeaveOut), and name no record. A suppressed figure's value is null and shown says why (\"fewer than 5\", \"withheld\"). 422 public-output-period-open while the period is still being blottered: while a report of it has not left draft or was approved today, or, for a table of arrests, an arrest made in it is still a draft. Audited as a Report.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -37794,7 +37794,7 @@
     },
     "/api/v1/reports/public-outputs/prepared/{id}/issue": {
       "post": {
-        "description": "Needs reports.public and the preparer's reads, but no preparer role. expectedVersion is the version you read. The output is built again now: 409 public-output-changed if it differs from what was prepared, 422 public-output-held-rows while a held row is undecided, 422 reports.separation if you prepared it or decided a held row under the agency's default separation. The PDF is stored as issued, with its SHA-256, under an output number; a later issue of the same day, or the same table and period, replaces this one. Audited as an Export naming the records the blotter holds.",
+        "description": "Needs reports.public and the preparer's reads, but no preparer role. expectedVersion is the version you read. The output is built again now: 409 public-output-changed if it differs from what was prepared, 422 public-output-held-rows while a held row is undecided, 422 public-output-period-open if a table's period is being blottered again, 422 reports.separation if you prepared it or decided a held row under the agency's default separation. The PDF is stored as issued, with its SHA-256, under an output number; a later issue of the same day, or the same table and period, replaces this one. Audited as an Export naming the records the blotter holds.",
         "parameters": [
           {
             "in": "path",

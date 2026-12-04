@@ -225,6 +225,12 @@ public static class PublicOutputCodes
 
     /// <summary>The preparer, or someone who decided a held row, may not issue it under the agency's separation (422).</summary>
     public const string Separation = "reports.separation";
+
+    /// <summary>
+    /// The table's period is still being blottered: a record it counts can still reach a media blotter (422; the owner's ruling
+    /// of 4 December, public statistics only for a period whose blotters have all closed).
+    /// </summary>
+    public const string PeriodOpen = "public-output-period-open";
 }
 
 /// <summary>A record an issued blotter holds (D40): a <c>Sent</c> store, so a court order's list of copies that left finds it.</summary>

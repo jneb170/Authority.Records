@@ -17,7 +17,8 @@ namespace Modules.Records.UI.Api;
 /// output built again at issue differs from what was prepared; <c>public-output-held-rows</c> (422) while a held row is
 /// undecided; <c>reports.separation</c> (422) when the preparer, or someone who decided a held row, tries to issue it under the
 /// agency's default separation; <c>public-output-unclassified-restriction</c> (422) when a record a table would count carries
-/// a restriction the public rules do not know; <c>concurrency</c> (409) for an issue against an older version.</para>
+/// a restriction the public rules do not know; <c>public-output-period-open</c> (422) when a table's period is still being
+/// blottered; <c>concurrency</c> (409) for an issue against an older version.</para>
 /// <para>The request bodies live here, not in <c>ApiContracts.cs</c>, as <c>ReportApiEndpoints</c>' do.</para>
 /// </remarks>
 public static class PublicOutputApiEndpoints
@@ -64,7 +65,9 @@ public static class PublicOutputApiEndpoints
                 + "as the table allows, start the period's first day. The figures count what the agency's NIBRS submission counts "
                 + "(sealed, nondisclosure-restricted and internal records included unless the agency's PublicStatisticsRestrictedRecords "
                 + "says LeaveOut), and name no record. A suppressed figure's value is null and shown says why (\"fewer than 5\", "
-                + "\"withheld\"). Audited as a Report.");
+                + "\"withheld\"). 422 public-output-period-open while the period is still being blottered: while a report of it has "
+                + "not left draft or was approved today, or, for a table of arrests, an arrest made in it is still a draft. Audited as a "
+                + "Report.");
 
         outputs.MapGet("/prepared/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetPreparedPublicOutputQuery(id), ct) is { } prepared
@@ -82,8 +85,9 @@ public static class PublicOutputApiEndpoints
             .WithSummary("Issue a prepared output: it leaves the agency and cannot be recalled")
             .WithDescription("Needs reports.public and the preparer's reads, but no preparer role. expectedVersion is the version you read. "
                 + "The output is built again now: 409 public-output-changed if it differs from what was prepared, 422 "
-                + "public-output-held-rows while a held row is undecided, 422 reports.separation if you prepared it or decided a held "
-                + "row under the agency's default separation. The PDF is stored as issued, with its SHA-256, under an output number; a "
+                + "public-output-held-rows while a held row is undecided, 422 public-output-period-open if a table's period is being "
+                + "blottered again, 422 reports.separation if you prepared it or decided a held row under the agency's default "
+                + "separation. The PDF is stored as issued, with its SHA-256, under an output number; a "
                 + "later issue of the same day, or the same table and period, replaces this one. Audited as an Export naming the "
                 + "records the blotter holds.");
 
