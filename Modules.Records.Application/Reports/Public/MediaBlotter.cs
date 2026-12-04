@@ -70,7 +70,8 @@ internal static class BlotterChargeNames
 
     /// <summary>
     /// Whether a charge prints the neutral label: its own crime-against value is a person; or any NIBRS code it maps to (the
-    /// code on its fact, its catalog code, or any candidate the catalog lists, as D39(b) reads a charge mapped to several) is a
+    /// code on its fact, its catalog code, or any candidate the catalog lists, as D39(b) reads a charge mapped to several), or
+    /// the arrest's own NIBRS arrest offense (DE 45), is a
     /// crime against a person or a robbery (the categories family violence is decided for, D5, which hold every fixed
     /// sensitive code) or one of <see cref="FamilyOrChildCategories"/>; or none of its codes is a NIBRS offense, so its
     /// category is not known (failing closed).
@@ -316,7 +317,8 @@ internal static class MediaBlotter
                 // The owner's ruling of 4 December: a charge whose category can reveal family violence or a child is named by
                 // the agency's neutral label, never its catalog description; its level still prints.
                 var fact = arrestCharges.FirstOrDefault(c => c.ChargeId == chargeId);
-                var codes = (chargeCodes.GetValueOrDefault(chargeId) ?? []).Append(fact?.NibrsCode);
+                // The arrest's own NIBRS arrest offense (DE 45) counts too, as D39(b) reads it for this arrest.
+                var codes = (chargeCodes.GetValueOrDefault(chargeId) ?? []).Append(fact?.NibrsCode).Append(segment.Offense);
                 name = BlotterChargeNames.UsesNeutralLabel(codes, fact?.CrimeAgainst) ? settings.BlotterNeutralChargeLabel : charge.Name;
                 level = charge.Level is { } l ? l.Label() : a.MostSeriousLevel;
             }

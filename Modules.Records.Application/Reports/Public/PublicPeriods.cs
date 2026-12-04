@@ -20,6 +20,8 @@ namespace Modules.Records.Application.Reports.Public;
 /// <item>an incident whose facts would count it in the period (D3: occurred then, or entered then when the occurrence is not
 /// known) has not left Draft (a draft, or awaiting its first review), for a table that reads incidents;</item>
 /// <item>an incident of the period left Draft today, so it is on today's blotter, which closes when the agency's day ends;</item>
+/// <item>for the clearance table, which also counts a report of an earlier period cleared in this one: such a report that
+/// left Draft today, or that has not left it;</item>
 /// <item>an arrest made in the period is still a draft, for a table that reads arrests. Citations are never on a blotter.</item>
 /// </list>
 /// Each is read to decide, whatever the preparer can open and whatever its restrictions (a sealed or Internal record never
@@ -44,7 +46,7 @@ internal static class PublicPeriods
         if (open.Count > 0)
             throw new DomainException(PublicOutputCodes.PeriodOpen,
                 $"{PublicOutputs.PeriodLabel(period, from)} is still being blottered: {string.Join("; ", open)}. Public statistics are " +
-                "issued only for a period whose media blotters have all closed. Finish, approve or void its drafts, and prepare the " +
+                "issued only for a period whose media blotters have all closed. Finish and approve its drafts, or delete them, and prepare the " +
                 "table the day after its last report is approved.");
     }
 
@@ -73,12 +75,35 @@ internal static class PublicPeriods
             if (drafts.Any(d => InPeriod(ReportFactBuilder.OccurredDateOf(d.OccurredOn, d.OccurredOnOffsetMinutes, d.TimeZoneId, d.CreatedAt, zone))))
                 open.Add("a report of it has not left draft or is waiting for its first review");
 
-            // An incident of the period on today's blotter: the day it first left Draft has not ended.
+            // An incident the table counts on today's blotter: the day it first left Draft has not ended. The clearance table
+            // also counts a report of any earlier period cleared in this one (by an arrest or citation, or exceptionally).
             var (start, end) = (from.DayNumber, to.DayNumber);
             var today = PublicOutputRules.Today(settings).DayNumber;
-            if (await db.IncidentFacts.AsNoTracking()
-                    .AnyAsync(f => f.AgencyId == agencyId && f.OccurredDay >= start && f.OccurredDay <= end && f.ApprovedDay >= today, cancellationToken))
+            var approvedToday = db.IncidentFacts.AsNoTracking().Where(f => f.AgencyId == agencyId && f.ApprovedDay >= today);
+            var counted = table.Key == PublicTables.ClearancesByCategory
+                ? approvedToday.Where(f => (f.OccurredDay >= start && f.OccurredDay <= end)
+                                           || (f.ExceptionalClearanceDay >= start && f.ExceptionalClearanceDay <= end)
+                                           || db.ClearanceFacts.Any(c => c.IncidentId == f.IncidentId && c.ClearedDay >= start && c.ClearedDay <= end))
+                : approvedToday.Where(f => f.OccurredDay >= start && f.OccurredDay <= end);
+            if (await counted.AnyAsync(cancellationToken))
                 open.Add("a report of it was approved today, so it is on today's blotter, which has not closed");
+
+            // And a draft of any period that the clearance table will count as cleared in this one once it leaves Draft: one
+            // cleared exceptionally in the period, or linked as an arrestee's report to an arrest or citation of the period
+            // that the facts count, as the facts' clearances are built (ReportFactBuilder).
+            if (table.Key == PublicTables.ClearancesByCategory)
+            {
+                var draftIds = db.Incidents.AsNoTracking().ReadToDecide(access)
+                    .Where(i => !i.IsDeleted && i.Status == RecordStatus.Draft)
+                    .Select(i => new { i.Id, i.ExceptionalClearanceDate });
+                var ids = draftIds.Select(i => i.Id);
+                if (await draftIds.AnyAsync(i => i.ExceptionalClearanceDate >= from && i.ExceptionalClearanceDate <= to, cancellationToken)
+                    || await db.IncidentArrestLinks.AsNoTracking().AnyAsync(l => l.ReportAsArrestee && ids.Contains(l.IncidentId)
+                        && db.ArrestFacts.Any(f => f.ArrestId == l.ArrestId && f.AgencyId == agencyId && f.ArrestDay >= start && f.ArrestDay <= end), cancellationToken)
+                    || await db.IncidentCitationLinks.AsNoTracking().AnyAsync(l => l.ReportAsArrestee && ids.Contains(l.IncidentId)
+                        && db.CitationFacts.Any(f => f.CitationId == l.CitationId && f.AgencyId == agencyId && f.IssueDay >= start && f.IssueDay <= end), cancellationToken))
+                    open.Add("a report it counts as cleared in it has not left draft");
+            }
         }
 
         if (table.Reads.Contains(Permissions.ArrestRead))

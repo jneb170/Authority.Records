@@ -846,6 +846,31 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_clearance_table_waits_for_a_report_of_an_earlier_period_it_counts_as_cleared_in_this_one()
+    {
+        var (start, occurred) = LastMonth();
+        // A report of the month before, cleared by an arrest made in the period, and approved today: the clearance table
+        // counts it as cleared in the period while it is on today's blotter; a table of the period's offenses does not count it.
+        var earlier = await IncidentAsync("26-961001", null, occurred.AddMonths(-1), ("13B", Plain(weapon: "40")));
+        await OpenAsync(earlier);
+        await ArrestAsync(await CreateNameAsync("CLEARED", "LATER", new DateTime(1980, 1, 1)), "AR-961001", null, [], earlier, occurred);
+
+        Assert.Contains("approved today", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+
+        // A day later its blotter has closed.
+        await TodaysApprovalsClosedAsync();
+        await PrepareStatisticsAsync(PublicTables.ClearancesByCategory, PublicOutputs.Month, start, closeTodaysBlotter: false);
+
+        // A report of the month before still in Draft, reported as its arrestee's by an arrest made in the period: once out of
+        // Draft the clearance table counts it as cleared in the period, so the period waits for it; the offenses table does not.
+        var draft = await IncidentAsync("26-961002", null, occurred.AddMonths(-1), ("13B", Plain(weapon: "40")));
+        await ArrestAsync(await CreateNameAsync("CLEARED", "DRAFT", new DateTime(1980, 1, 1)), "AR-961002", null, [], draft, occurred);
+        Assert.Contains("counts as cleared in it has not left draft", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+    }
+
+    [Fact]
     public async Task An_arrest_charge_whose_category_can_reveal_family_violence_or_a_child_prints_the_agencys_neutral_label()
     {
         // Arrests of adults linked to no incident: nothing on the records but the charge's catalog name says that a family
@@ -863,6 +888,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var unmapped = await ArrestFor("AR-L5", await ChargeAsync("99990001", "CURFEW VIOLATION BY A MINOR", [], OffenseLevel.ClassCMisdemeanor));
         var vehicleBurglary = await ArrestFor("AR-L6", await ChargeAsync("22990005", "BURGLARY OF VEHICLE", "23F", OffenseLevel.ClassAMisdemeanor));
         var dwi = await ArrestFor("AR-L7", await ChargeAsync("54040009", "DRIVING WHILE INTOXICATED", "90D", OffenseLevel.ClassBMisdemeanor));
+        // A charge in "all other offenses" (90Z) whose arrest's NIBRS arrest offense (DE 45) is an assault: the arrest's own
+        // offense puts it in a labelled category.
+        var protectiveOrder = await ArrestFor("AR-L8",
+            await ChargeAsync("13990039", "MODIFICATION OF ORDER ON CONV FOR FAMILY VIOL", "90Z", OffenseLevel.ClassBMisdemeanor));
+        await Send(new AcquireArrestLockCommand(protectiveOrder));
+        await Send(new UpdateArrestNibrsCommand(protectiveOrder, new NibrsArresteeDetails { ArrestOffenseCode = "13B" }));
         var today = PublicOutputRulesToday();
 
         var blotter = await PrepareBlotterAsync(today);
@@ -877,6 +908,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // Other categories print the catalog description, as D38 says.
         Assert.Equal($"BURGLARY OF VEHICLE, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(blotter, vehicleBurglary).Printed.What);
         Assert.Equal($"DRIVING WHILE INTOXICATED, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, dwi).Printed.What);
+        Assert.Equal($"Charge not described, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, protectiveOrder).Printed.What);
         var printed = PrintedText(blotter);
         foreach (var never in new[] { "FAMILY", "CHILD", "PORNOGRAPHY", "MINOR" })
             Assert.DoesNotContain(never, printed);
