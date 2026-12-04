@@ -7,6 +7,7 @@ using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -113,6 +114,34 @@ public sealed class PostgresPublicOutputTests : IDisposable
         Assert.Equal(first.Id, second.ReplacesId);
         await using (var app = Database.CreateAppContext())
             Assert.True(await app.IssuedPublicOutputs.Where(o => o.Id == second.Id).SelectMany(o => o.Cells).AnyAsync());
+
+        // A late report and a late arrest of the month, still drafts: the month is being blottered again, so its tables are
+        // refused (the owner's ruling of 4 December), each by what it reads; the month before is not held open by them.
+        await SeedDraftsAsync();
+        var month = new DateOnly(Day.Year, 12, 1);
+        var reports = await Assert.ThrowsAsync<DomainException>(() => PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, month));
+        Assert.Equal((PublicOutputCodes.PeriodOpen, false), (reports.Code, reports.Message.Contains("arrest", StringComparison.Ordinal)));
+        var arrests = await Assert.ThrowsAsync<DomainException>(() => PrepareStatisticsAsync(PublicTables.ArrestsByMonth, PublicOutputs.Month, month));
+        Assert.Equal((PublicOutputCodes.PeriodOpen, true), (arrests.Code, arrests.Message.Contains("arrest made in it is still a draft", StringComparison.Ordinal)));
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, new DateOnly(Day.Year, 11, 1));
+    }
+
+    /// <summary>A report and an arrest on <see cref="Day"/>, both still drafts.</summary>
+    private async Task SeedDraftsAsync()
+    {
+        var zone = AgencyTimeZone.FromConfigValue(null);
+        var at = TimeZoneInfo.ConvertTimeToUtc(Day.ToDateTime(new TimeOnly(23, 30)), zone);
+        await using var app = Database.CreateAppContext();
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = Database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = "25-000302", LocalNum = "", Description = "Late", CFSNum = "" },
+        });
+        incident.UpdateDetails(incident.Details, at, new Editor(Preparer), zone);
+        app.Incidents.Add(incident);
+        app.Arrests.Add(new Arrest(Database.TenantId, Database.AgencyId, null, Day.ToDateTime(new TimeOnly(23, 30)), "AR-25-302", null, zone));
+        await app.SaveChangesAsync();
     }
 
     private async Task<PreparedBlotterDto> PrepareBlotterAsync(IReadOnlyList<string> confirmedAges)

@@ -29,10 +29,16 @@ public static class BlotterElements
     /// <summary>When it occurred (an arrest: when it was made), at <c>BlotterTimePrecision</c>; a reduced row, the date alone.</summary>
     public const string When = nameof(BlotterPrintedRow.When);
 
-    /// <summary>Each Group A offense as its FBI offense name, with "attempted"; an arrest's most serious charge and level (D8).</summary>
+    /// <summary>
+    /// Each Group A offense as its FBI offense name, with "attempted"; an arrest's most serious charge and level (D8), the charge
+    /// named by the agency's neutral label where its category can reveal family violence or a child (<see cref="BlotterChargeNames"/>).
+    /// </summary>
     public const string What = nameof(BlotterPrintedRow.What);
 
-    /// <summary>The location masked (D42); the area alone for a crime against a person; none for an arrest unless every charge is against property or society.</summary>
+    /// <summary>
+    /// The location masked (D42); the area alone for a crime against a person; none for an arrest unless every charge is
+    /// against property or society and its charge is not given by the neutral label.
+    /// </summary>
     public const string Where = nameof(BlotterPrintedRow.Where);
 
     /// <summary>An incident's status, Open or Closed only: clearance is never printed (D38).</summary>
@@ -45,6 +51,47 @@ public static class BlotterElements
 
     /// <summary>Never on a blotter (D38): a name, an age, a sex, a race, a date of birth, an identifier, free text, a description or a narrative.</summary>
     public const string NeverPrinted = "A name, age, sex, race, date of birth, identifier, free text, description or narrative.";
+}
+
+/// <summary>
+/// Which arrest charges the media blotter names by the agency's neutral label (<c>BlotterNeutralChargeLabel</c>) instead of
+/// their catalog description (the owner's ruling of 4 December; spec 1.21, D38): the offense categories that can reveal family
+/// violence or a child (those D39 reduces a row for family violence in, D5, and those named for a family or a child). So a
+/// description such as "ASSAULT CAUSES BODILY INJURY FAMILY
+/// MEMBER" or "INJ CHILD/ELDERLY/DISABLED" never says what the records' own data does not (an arrest linked to no incident, or
+/// to one whose victim segment or relationships were never filled in). The rule is by category, never by the wording of a
+/// description: every charge of a category prints the same label, so the label says nothing about one arrest that the
+/// category does not.
+/// </summary>
+internal static class BlotterChargeNames
+{
+    /// <summary>
+    /// The categories named for a family or a child besides the crimes against a person and robbery: nonviolent family offenses
+    /// (90F: neglect, abandonment, endangerment and nonsupport of a family member or a child, and in Texas a protective order's
+    /// violation) and pornography (370, which holds child pornography).
+    /// </summary>
+    public static readonly IReadOnlySet<string> FamilyOrChildCategories = new HashSet<string>(StringComparer.Ordinal) { "90F", "370" };
+
+    /// <summary>
+    /// Whether a charge prints the neutral label: its own crime-against value is a person; or any NIBRS code it maps to (the
+    /// code on its fact, its catalog code, or any candidate the catalog lists, as D39(b) reads a charge mapped to several) is
+    /// a crime against a person or a robbery (the categories family violence is decided for, D5, which hold every fixed
+    /// sensitive code), or one of <see cref="FamilyOrChildCategories"/>; or none of its own codes is a NIBRS offense, so its
+    /// category is not known (failing closed). The arrest's NIBRS arrest offense (DE 45) can only add a labelled category:
+    /// it never supplies the category of a charge that has none.
+    /// </summary>
+    public static bool UsesNeutralLabel(IEnumerable<string?> codes, string? crimeAgainst, string? arrestOffense = null)
+    {
+        if (string.Equals(crimeAgainst?.Trim(), "Person", StringComparison.OrdinalIgnoreCase))
+            return true;
+        var known = Known(codes);
+        return known.Count == 0 || known.Any(Labelled) || Known([arrestOffense]).Any(Labelled);
+    }
+
+    private static List<string> Known(IEnumerable<string?> codes) =>
+        codes.OfType<string>().Select(c => c.Trim().ToUpperInvariant()).Where(c => NibrsOffenses.Find(c) is not null).ToList();
+
+    private static bool Labelled(string code) => NibrsOffenseGroups.IsPersonCrimeOrRobbery(code) || FamilyOrChildCategories.Contains(code);
 }
 
 /// <summary>A blotter built for one date: the rows, what was left out under D39(a), and the records on it.</summary>
@@ -274,15 +321,24 @@ internal static class MediaBlotter
             var key = $"arrest.{a.ArrestId}";
             string name = "Charge not recorded";
             string? level = a.MostSeriousLevel;
+            var labelled = false;
             if (a.MostSeriousChargeId is { } chargeId && chargeNames.TryGetValue(chargeId, out var charge))
             {
-                name = charge.Name;
+                // The owner's ruling of 4 December: a charge whose category can reveal family violence or a child is named by
+                // the agency's neutral label, never its catalog description; its level still prints. The arrest's own NIBRS
+                // arrest offense (DE 45) can add such a category, as D39(b) reads it for this arrest.
+                var fact = arrestCharges.FirstOrDefault(c => c.ChargeId == chargeId);
+                var codes = (chargeCodes.GetValueOrDefault(chargeId) ?? []).Append(fact?.NibrsCode);
+                labelled = BlotterChargeNames.UsesNeutralLabel(codes, fact?.CrimeAgainst, segment.Offense);
+                name = labelled ? settings.BlotterNeutralChargeLabel : charge.Name;
                 level = charge.Level is { } l ? l.Label() : a.MostSeriousLevel;
             }
             // D38: the arrest location only when every charge is against property or society (an assault's is often the
             // victim's home), and never for an arrest with no charge whose kind is known; nor for an arrest linked to an
-            // incident with an offense against a person, whose place the incident's row gives only by area.
-            var placeShown = arrestCharges.Count > 0 && arrestCharges.All(c => c.CrimeAgainst is "Property" or "Society")
+            // incident with an offense against a person, whose place the incident's row gives only by area. Never for a
+            // charge given by the neutral label either: the few labelled categories that are not against a person
+            // (pornography, robbery, a family offense) would otherwise be told apart from the rest by their place.
+            var placeShown = !labelled && arrestCharges.Count > 0 && arrestCharges.All(c => c.CrimeAgainst is "Property" or "Society")
                              && linked.All(id => incidentFacts.GetValueOrDefault(id) is { PersonCrime: false });
             var printed = reduced
                 ? new BlotterPrintedRow(ArrestType, null, DateText(a.ArrestDate, false), Groups(arrestCharges.Select(c => c.CrimeAgainst)), null, null, null)
@@ -315,6 +371,9 @@ internal static class MediaBlotter
             ? "Locations are given by area only."
             : "Locations are given to the hundred block, and only by area for a crime against a person.");
         notes.Add("Some entries give only the kind of crime and the date, to protect the people involved. No entry names a person.");
+        // Which categories is the spec's, not the blotter's: naming them would narrow each labelled row to a rarer few.
+        notes.Add($"An arrest may give its charge as \"{settings.BlotterNeutralChargeLabel}\", with its level, since a charge's name can " +
+                  "say who was involved.");
         return notes;
     }
 

@@ -23,7 +23,7 @@ namespace Modules.Records.Application.Reports;
 /// <param name="BlotterMarking">The agency's line on the media blotter and public statistics (D41).</param>
 /// <remarks>
 /// The owner's rulings on the spec's questions 2 and 6 are <see cref="PreparerRoles"/> and
-/// <see cref="PublicStatisticsCountRestricted"/>.
+/// <see cref="PublicStatisticsCountRestricted"/>; the ruling of 4 December on charge names is <see cref="BlotterNeutralChargeLabel"/>.
 /// </remarks>
 public sealed record ReportSettings(
     StateProfile State,
@@ -51,6 +51,12 @@ public sealed record ReportSettings(
     /// owner's ruling on question 6; default yes, D37).
     /// </summary>
     public bool PublicStatisticsCountRestricted { get; init; } = true;
+
+    /// <summary>
+    /// What the media blotter prints in place of an arrest charge's catalog description for the offense categories that can
+    /// reveal family violence or a child (the owner's ruling of 4 December; <see cref="Public.BlotterChargeNames"/>).
+    /// </summary>
+    public string BlotterNeutralChargeLabel { get; init; } = ConfigurationKeys.DefaultBlotterNeutralChargeLabel;
 
     /// <summary>True when nobody who prepared a public output, or confirmed one of its held rows, may issue it (D40).</summary>
     public bool RequiresAnotherIssuer => PublicOutputIssueSeparation != ReportSettingValues.PreparerMayIssue;
@@ -81,6 +87,7 @@ public sealed record ReportSettings(
             PreparerRoles = PublicOutputPreparerRoles.Parse(settings.Effective(ConfigurationKeys.PublicOutputPreparerRoles)),
             PublicStatisticsCountRestricted =
                 settings.Effective(ConfigurationKeys.PublicStatisticsRestrictedRecords) != ReportSettingValues.LeaveRestrictedOut,
+            BlotterNeutralChargeLabel = settings.Effective(ConfigurationKeys.BlotterNeutralChargeLabel) ?? ConfigurationKeys.DefaultBlotterNeutralChargeLabel,
         };
     }
 }

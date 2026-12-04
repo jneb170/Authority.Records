@@ -1332,6 +1332,22 @@ public static class SettingsCatalog
             Check = v => v.Trim().Length <= ConfigurationKeys.MaxBlotterMarkingLength ? null
                 : $"BlotterMarking is at most {ConfigurationKeys.MaxBlotterMarkingLength} characters.",
         },
+        new()
+        {
+            Key = ConfigurationKeys.BlotterNeutralChargeLabel,
+            Area = SettingAreas.Reports,
+            Title = "Charge label on the media blotter",
+            Description = "What the media blotter prints in place of an arrest charge's name when the charge is an offense against a " +
+                          "person, a robbery, a nonviolent family offense or pornography, or has no NIBRS code, since a charge's name " +
+                          "can say that a family member or a child was involved. The charge's level still prints. From 1 to " +
+                          $"{ConfigurationKeys.MaxBlotterNeutralChargeLabelLength} characters.",
+            Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxBlotterNeutralChargeLabelLength,
+            DefaultFor = _ => ConfigurationKeys.DefaultBlotterNeutralChargeLabel,
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxBlotterNeutralChargeLabelLength ? null
+                : $"BlotterNeutralChargeLabel is printed in place of a charge's name, from 1 to {ConfigurationKeys.MaxBlotterNeutralChargeLabelLength} characters.",
+        },
 
         // ---- Maps ----
         new()

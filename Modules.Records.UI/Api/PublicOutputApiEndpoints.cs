@@ -17,7 +17,8 @@ namespace Modules.Records.UI.Api;
 /// output built again at issue differs from what was prepared; <c>public-output-held-rows</c> (422) while a held row is
 /// undecided; <c>reports.separation</c> (422) when the preparer, or someone who decided a held row, tries to issue it under the
 /// agency's default separation; <c>public-output-unclassified-restriction</c> (422) when a record a table would count carries
-/// a restriction the public rules do not know; <c>concurrency</c> (409) for an issue against an older version.</para>
+/// a restriction the public rules do not know; <c>public-output-period-open</c> (422) when a table's period is still being
+/// blottered; <c>concurrency</c> (409) for an issue against an older version.</para>
 /// <para>The request bodies live here, not in <c>ApiContracts.cs</c>, as <c>ReportApiEndpoints</c>' do.</para>
 /// </remarks>
 public static class PublicOutputApiEndpoints
@@ -32,8 +33,8 @@ public static class PublicOutputApiEndpoints
             .Produces<IReadOnlyList<PublicTableDefinition>>()
             .WithSummary("The fixed catalogue of public statistics tables")
             .WithDescription("Needs reports.public. Each table has a fixed shape and is issued only for a whole calendar period (periods: "
-                + "Month, Quarter, Year); a demographic table only for a year. reads are the read permissions its preparer and issuer need. "
-                + "A table that reads a switched-off module is not listed.");
+                + "Month, Quarter, Year) whose media blotters have all closed; a demographic table only for a year. reads are the read "
+                + "permissions its preparer and issuer need. A table that reads a switched-off module is not listed.");
 
         outputs.MapGet("/prepared", (ISender sender, CancellationToken ct) => sender.Send(new GetPreparedPublicOutputsQuery(), ct))
             .Produces<IReadOnlyList<PreparedPublicOutputSummary>>()
@@ -51,7 +52,9 @@ public static class PublicOutputApiEndpoints
                 + "a Group A offense that is not unfounded, and custodial arrests made that day. A sealed or internal record never "
                 + "enters it. A juvenile's or a sensitive record is left out and counted in leftOut, for you only. A row with a sensitive "
                 + "offense or charge, family violence, a bias motivation, or a child or pseudonym victim prints reduced: the kind of crime "
-                + "and the date. A row concerning a person whose age is unknown is held: list in confirmedAges the keys of its heldPeople "
+                + "and the date. An arrest's charge whose offense category can reveal family violence or a child (a crime against a "
+                + "person, a robbery, a nonviolent family offense, pornography, or a charge with no NIBRS code) prints as the agency's "
+                + "BlotterNeutralChargeLabel with its level, and its row prints no place. A row concerning a person whose age is unknown is held: list in confirmedAges the keys of its heldPeople "
                 + "you confirm were not under the age at the time, or its key in leftOutRows to leave it out, and prepare again. "
                 + "printed is exactly what each row prints. Audited as a List naming every record on it, held rows included.");
 
@@ -64,7 +67,10 @@ public static class PublicOutputApiEndpoints
                 + "as the table allows, start the period's first day. The figures count what the agency's NIBRS submission counts "
                 + "(sealed, nondisclosure-restricted and internal records included unless the agency's PublicStatisticsRestrictedRecords "
                 + "says LeaveOut), and name no record. A suppressed figure's value is null and shown says why (\"fewer than 5\", "
-                + "\"withheld\"). Audited as a Report.");
+                + "\"withheld\"). 422 public-output-period-open while the period is still being blottered: while a report of it has "
+                + "not left draft or was approved today, for a table of arrests while an arrest made in it is still a draft, and for the "
+                + "clearance table while a report of an earlier period it counts as cleared in it has not left draft or was approved "
+                + "today. Audited as a Report.");
 
         outputs.MapGet("/prepared/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetPreparedPublicOutputQuery(id), ct) is { } prepared
@@ -82,8 +88,9 @@ public static class PublicOutputApiEndpoints
             .WithSummary("Issue a prepared output: it leaves the agency and cannot be recalled")
             .WithDescription("Needs reports.public and the preparer's reads, but no preparer role. expectedVersion is the version you read. "
                 + "The output is built again now: 409 public-output-changed if it differs from what was prepared, 422 "
-                + "public-output-held-rows while a held row is undecided, 422 reports.separation if you prepared it or decided a held "
-                + "row under the agency's default separation. The PDF is stored as issued, with its SHA-256, under an output number; a "
+                + "public-output-held-rows while a held row is undecided, 422 public-output-period-open if a table's period is being "
+                + "blottered again, 422 reports.separation if you prepared it or decided a held row under the agency's default "
+                + "separation. The PDF is stored as issued, with its SHA-256, under an output number; a "
                 + "later issue of the same day, or the same table and period, replaces this one. Audited as an Export naming the "
                 + "records the blotter holds.");
 

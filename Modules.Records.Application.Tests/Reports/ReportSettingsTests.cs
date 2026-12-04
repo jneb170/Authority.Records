@@ -23,7 +23,7 @@ public sealed class ReportSettingsTests
         ConfigurationKeys.ReportWeekStartsOn, ConfigurationKeys.ReportFiscalYearStartMonth, ConfigurationKeys.ReportPeriodAnchorDate,
         ConfigurationKeys.PublicMinimumCellCount, ConfigurationKeys.PublicLocationPrecision, ConfigurationKeys.PublicSensitiveOffensesExtra,
         ConfigurationKeys.BlotterTimePrecision, ConfigurationKeys.PublicOutputIssueSeparation, ConfigurationKeys.BlotterMarking,
-        ConfigurationKeys.PublicOutputPreparerRoles, ConfigurationKeys.PublicStatisticsRestrictedRecords,
+        ConfigurationKeys.PublicOutputPreparerRoles, ConfigurationKeys.PublicStatisticsRestrictedRecords, ConfigurationKeys.BlotterNeutralChargeLabel,
     ];
 
     /// <summary>The settings that decide what leaves the agency or who prepares and issues it: changed only with reports.public too.</summary>
@@ -31,7 +31,7 @@ public sealed class ReportSettingsTests
         [ConfigurationKeys.PublicOutputIssueSeparation, ConfigurationKeys.PublicOutputPreparerRoles, ConfigurationKeys.PublicStatisticsRestrictedRecords];
 
     [Fact]
-    public void The_eleven_settings_make_up_the_Reports_area()
+    public void The_twelve_settings_make_up_the_Reports_area()
         => Assert.Equal(Keys.Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(d => d.Area == SettingAreas.Reports).Select(d => d.Key).Order(StringComparer.Ordinal));
 
@@ -55,6 +55,8 @@ public sealed class ReportSettingsTests
         // The owner's rulings on questions 2 and 6: Command prepares, and public statistics count what NIBRS counts.
         Assert.Equal([RoleNames.Command], settings.PreparerRoles);
         Assert.True(settings.PublicStatisticsCountRestricted);
+        // The owner's ruling of 4 December: the blotter's neutral charge label.
+        Assert.Equal("Charge not described", settings.BlotterNeutralChargeLabel);
     }
 
     // --- Who prepares outputs for the public (the owner's ruling on question 2) -------------------------------------
