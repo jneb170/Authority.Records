@@ -8585,6 +8585,10 @@
               "string"
             ]
           },
+          "preparedId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "replacesId": {
             "format": "uuid",
             "type": [
@@ -8623,7 +8627,8 @@
           "issuedAtUtc",
           "issuedBy",
           "preparedBy",
-          "replacesId"
+          "replacesId",
+          "preparedId"
         ],
         "type": "object"
       },

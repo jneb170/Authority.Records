@@ -170,6 +170,7 @@ internal static class MediaBlotter
         var restricted = await RestrictionsAsync(db, everyIncident.Concat(arrestIds).ToList(), cancellationToken);
         var childAge = Math.Max(printer.State.ChildVictimAge, printer.AdultCriminalAge);
         var incidentFacts = await IncidentFactsAsync(db, access, everyIncident, sensitive, printer.State, childAge, cancellationToken);
+        var juvenileBySegment = await JuvenileBySegmentAsync(db, access, everyIncident, printer.AdultCriminalAge, cancellationToken);
 
         var protections = new Dictionary<Guid, ReleaseProtections?>();
         async Task<ReleaseProtections?> IncidentProtectionsAsync(Guid incidentId)
@@ -196,7 +197,9 @@ internal static class MediaBlotter
             }
             var facts = incidentFacts.GetValueOrDefault(i.IncidentId);
             var p = await IncidentProtectionsAsync(i.IncidentId);
-            if (p?.Refusal == "release.juvenile")
+            // A juvenile offender, arrestee or cited person (D39(a)): by the people on the record, or by the age the NIBRS
+            // segment of an arrest or citation linked to it gives.
+            if (p?.Refusal == "release.juvenile" || juvenileBySegment.Contains(i.IncidentId))
             {
                 leftOut++;
                 continue;
@@ -255,7 +258,8 @@ internal static class MediaBlotter
                 ps.Add(await IncidentProtectionsAsync(incidentId));
             var segment = arrestDetails.GetValueOrDefault(a.ArrestId);
             // A juvenile arrestee (D39(a)), by the people on the record or by the age its NIBRS arrestee segment gives.
-            if (ps.Any(p => p?.Refusal == "release.juvenile") || ExportJuveniles.ReportedAgeUnder(segment.Age, printer.AdultCriminalAge))
+            if (ps.Any(p => p?.Refusal == "release.juvenile") || ExportJuveniles.ReportedAgeUnder(segment.Age, printer.AdultCriminalAge)
+                || linked.Any(juvenileBySegment.Contains))
             {
                 leftOut++;
                 continue;
@@ -396,6 +400,39 @@ internal static class MediaBlotter
     /// relationship (OK or CO) still waits for the officer to say whether it is family violence. The facts count only a yes (D5).
     /// </summary>
     internal static bool ReducesAsFamilyViolence(TexasFamilyViolenceIndicator indicator) => indicator.Effective == true || indicator.NeedsChoice;
+
+    /// <summary>
+    /// The incidents an arrest or citation linked to them (any day, read to decide) concerns a juvenile by its NIBRS segment's
+    /// age (DE 47): an age, or a range whose youngest age, under the adult age. The people on the records are the protections'.
+    /// </summary>
+    private static async Task<HashSet<Guid>> JuvenileBySegmentAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> incidentIds, int adultAge, CancellationToken cancellationToken)
+    {
+        if (incidentIds.Count == 0)
+            return [];
+        var arrestLinks = await db.IncidentArrestLinks.AsNoTracking().Where(l => incidentIds.Contains(l.IncidentId))
+            .Select(l => new { l.IncidentId, l.ArrestId }).ToListAsync(cancellationToken);
+        var linkedArrests = arrestLinks.Select(l => l.ArrestId).Distinct().ToList();
+        var arrests = await db.Arrests.AsNoTracking().ReadToDecide(access)
+            .Where(a => linkedArrests.Contains(a.Id) || (a.PrimaryIncidentId != null && incidentIds.Contains(a.PrimaryIncidentId.Value)))
+            .Select(a => new { a.Id, a.PrimaryIncidentId, a.NibrsAge })
+            .ToListAsync(cancellationToken);
+        var citationLinks = await db.IncidentCitationLinks.AsNoTracking().Where(l => incidentIds.Contains(l.IncidentId))
+            .Select(l => new { l.IncidentId, l.CitationId }).ToListAsync(cancellationToken);
+        var linkedCitations = citationLinks.Select(l => l.CitationId).Distinct().ToList();
+        var citations = linkedCitations.Count == 0
+            ? []
+            : await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => linkedCitations.Contains(c.Id))
+                .Select(c => new { c.Id, c.NibrsAge }).ToListAsync(cancellationToken);
+
+        var juvenileArrests = arrests.Where(a => ExportJuveniles.ReportedAgeUnder(a.NibrsAge, adultAge)).ToList();
+        var juvenileCitations = citations.Where(c => ExportJuveniles.ReportedAgeUnder(c.NibrsAge, adultAge)).Select(c => c.Id).ToHashSet();
+        var juvenile = juvenileArrests.Select(a => a.PrimaryIncidentId).OfType<Guid>().ToHashSet();
+        var arrestIds = juvenileArrests.Select(a => a.Id).ToHashSet();
+        juvenile.UnionWith(arrestLinks.Where(l => arrestIds.Contains(l.ArrestId)).Select(l => l.IncidentId));
+        juvenile.UnionWith(citationLinks.Where(l => juvenileCitations.Contains(l.CitationId)).Select(l => l.IncidentId));
+        return juvenile;
+    }
 
     /// <summary>Whether a NIBRS segment's age gives any age: not blank, not unknown ("00"), and readable.</summary>
     private static bool HasAge(string? reported) =>

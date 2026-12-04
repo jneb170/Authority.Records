@@ -7,7 +7,7 @@ namespace Infrastructure.IntegrationTests.Reports;
 /// <summary>
 /// Stands in for the PDF renderer, which lives in the UI host: writes every text the print model holds, header and footer
 /// included, as UTF-8, so a test can look for what an issued public output holds and for what it must never hold. The UI tests
-/// extract the text of a real PDF.
+/// (<c>PublicOutputPdfRendererTests</c>) extract the text of a real PDF drawn from the same print model.
 /// </summary>
 public sealed class TextPublicOutputRenderer : IPublicOutputRenderer
 {

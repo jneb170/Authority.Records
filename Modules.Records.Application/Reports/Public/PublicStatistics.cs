@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Domain.Common;
@@ -194,9 +195,12 @@ internal static class PublicStatistics
                 .SelectMany(v => v.OffenseCodes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 .Select(code => (i.Id, code)))
             .ToHashSet();
+        // And a person in the Victim role who was a child by a known date of birth or an estimated age, as 1.19's protections
+        // find one: every offense of that incident (an involvement is the incident's, not one offense's).
+        var childIncidents = await ChildVictimIncidentsAsync(read.Db, incidentIds, childAge, settings.TimeZone, cancellationToken);
         var sensitive = settings.SensitiveOffenses;
         var offenses = all.Where(o => !sensitive.Contains(o.OffenseCode) && !o.FamilyViolence && !o.Bias
-                                      && !childVictims.Contains((o.IncidentId, o.OffenseCode)))
+                                      && !childVictims.Contains((o.IncidentId, o.OffenseCode)) && !childIncidents.Contains(o.IncidentId))
             .ToList();
 
         var areas = offenses.Select(o => o.Zip).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
@@ -353,6 +357,15 @@ internal static class PublicStatistics
                     .Select(r => r.RecordId)
                     .ToListAsync(cancellationToken))
                 .ToHashSet();
+            // Or by the age the arrest's or citation's NIBRS segment gives (DE 47), as the blotter reads it.
+            var arrestIds = apprehensions.SelectMany(a => a.Records.Where(r => r.IsArrest).Select(r => r.Id)).ToList();
+            var citationIds = apprehensions.SelectMany(a => a.Records.Where(r => !r.IsArrest).Select(r => r.Id)).ToList();
+            var access = read.Db.Access;
+            var segmentAges = (await read.Db.Arrests.AsNoTracking().ReadToDecide(access).Where(x => arrestIds.Contains(x.Id))
+                    .Select(x => new { x.Id, x.NibrsAge }).ToListAsync(cancellationToken))
+                .Concat(await read.Db.Citations.AsNoTracking().ReadToDecide(access).Where(x => citationIds.Contains(x.Id))
+                    .Select(x => new { x.Id, x.NibrsAge }).ToListAsync(cancellationToken));
+            juvenile.UnionWith(segmentAges.Where(x => ExportJuveniles.ReportedAgeUnder(x.NibrsAge, adultAge)).Select(x => x.Id));
             values = [("juvenile", $"Juveniles (under {adultAge} at the time)"), ("adult", "Adults, or age not known")];
             valueOf = a => a.Records.Any(r => juvenile.Contains(r.Id)) ? "juvenile" : "adult";
         }
@@ -430,6 +443,46 @@ internal static class PublicStatistics
     private const string CountKey = "count";
 
     private static IReadOnlyList<PublicHeading> CountColumn(string unit) => [new(CountKey, unit)];
+
+    /// <summary>
+    /// The incidents with a person in the Victim role who was under <paramref name="childAge"/> (D43), by every known date of
+    /// birth (the name record and the incident's copy of the person) at the occurrence or the involvement, or by the youngest
+    /// age estimated on the involvement. Read to decide; nothing is shown.
+    /// </summary>
+    private static async Task<HashSet<Guid>> ChildVictimIncidentsAsync(
+        IApplicationDbContext db, IReadOnlyList<Guid> incidentIds, int childAge, TimeZoneInfo zone, CancellationToken cancellationToken)
+    {
+        if (incidentIds.Count == 0)
+            return [];
+        var involvements = await db.NameInvolvements.AsNoTracking().ReadToDecide(db.Access)
+            .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && incidentIds.Contains(x.OwnerId))
+            .Select(x => new
+            {
+                x.OwnerId, x.NameId, x.RoleId, x.InvolvedOn, Born = x.Snapshot != null ? x.Snapshot.DateOfBirth : null,
+                x.EstimatedAgeLow, x.EstimatedAgeHigh,
+            })
+            .ToListAsync(cancellationToken);
+        if (involvements.Count == 0)
+            return [];
+        var roleIds = involvements.Select(x => x.RoleId).Distinct().ToList();
+        var victimRoles = (await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(p => roleIds.Contains(p.Id))
+                .Select(p => new { p.Id, p.Value })
+                .ToListAsync(cancellationToken))
+            .Where(p => string.Equals(p.Value, "Victim", StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.Id)
+            .ToHashSet();
+        var victims = involvements.Where(x => victimRoles.Contains(x.RoleId)).ToList();
+        if (victims.Count == 0)
+            return [];
+        var facts = new LinkedRecordFacts(db);
+        await facts.LoadAsync(victims.Select(v => (Guid?)v.NameId).Distinct(), victims.Select(v => (Guid?)v.OwnerId).Distinct(), cancellationToken);
+        return victims
+            .Where(v => ExportContext.WasJuvenile([facts.BirthOf(v.NameId), v.Born], [facts.OccurredOn(v.OwnerId, zone), v.InvolvedOn], childAge)
+                        || (v.EstimatedAgeLow ?? v.EstimatedAgeHigh) is { } youngest && youngest < childAge)
+            .Select(v => v.OwnerId)
+            .ToHashSet();
+    }
 
     /// <summary>
     /// One demographic, one column, and its total: every figure under the small-number rules, across issues too (D43). The

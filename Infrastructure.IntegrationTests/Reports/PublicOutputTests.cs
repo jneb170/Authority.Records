@@ -252,6 +252,14 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var youngBySegment = await ArrestAsync(await CreateNameAsync("NOBIRTH", "DATE", null), "AR-N3", null, [theft]);
         await Send(new AcquireArrestLockCommand(youngBySegment));
         await Send(new UpdateArrestNibrsCommand(youngBySegment, new NibrsArresteeDetails { Age = "15" }));
+        // An incident whose only juvenile is that arrestee of a linked arrest, by DE 47 alone: left out, never held for its
+        // preparer to confirm an age the record already gives.
+        var main = await LocationAsync("1234", "Main", "78701");
+        var burglary = await IncidentAsync("26-410003", main, ("220", Plain()));
+        await OpenAsync(burglary);
+        var youngOnIncident = await ArrestAsync(await CreateNameAsync("NOBIRTH", "EITHER", null), "AR-N4", main, [theft], burglary);
+        await Send(new AcquireArrestLockCommand(youngOnIncident));
+        await Send(new UpdateArrestNibrsCommand(youngOnIncident, new NibrsArresteeDetails { Age = "15" }));
         // Victims recorded only on the NIBRS victim segment, with no name: a child, and one of unknown age.
         var childVictim = await IncidentAsync("26-410001", null, ("13B", Plain(weapon: "40")));
         await Send(new SaveIncidentVictimCommand(childVictim, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "09", Sex = "F", Race = "W" }));
@@ -271,8 +279,10 @@ public sealed class PublicOutputTests : MasterIndexHarness
             Assert.DoesNotContain("between", row.Printed.When);
         }
         Assert.DoesNotContain("SEXUAL", PrintedText(blotter));
-        Assert.DoesNotContain(blotter.Rows, r => r.RecordId == youngBySegment);
-        Assert.Equal(1, blotter.LeftOut);
+        foreach (var never in new[] { youngBySegment, burglary, youngOnIncident })
+            Assert.DoesNotContain(blotter.Rows, r => r.RecordId == never);
+        Assert.DoesNotContain("26-410003", PrintedText(blotter));
+        Assert.Equal(3, blotter.LeftOut);
     }
 
     [Fact]
@@ -465,7 +475,8 @@ public sealed class PublicOutputTests : MasterIndexHarness
         ActInRole(RoleNames.Command);
 
         // Issued once: a correction is a new prepare and issue, which replaces it and says so.
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version))));
+        Assert.Equal("public-output.issued",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version))))).Code);
         Guid current;
         await using (var db = CreateDb())
             current = await db.PreparedPublicOutputs.Where(p => p.Id == prepared.Id).Select(p => p.ContentVersion).SingleAsync();
@@ -512,8 +523,10 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await using (var db = CreateDb())
             Assert.Equal(RecordOutputs.Prepared, (await db.RecordOutputs.SingleAsync(o => o.Kind == RecordOutputs.Release)).Outcome);
 
+        // Found from the issued list, and confirmed with the version its issuer read before the issue changed it.
         ActInRole(RoleNames.Command);
-        var again = await Send(new IssuePublicOutputCommand(prepared.Id, version));
+        Assert.Equal(prepared.Id, Assert.Single(await Send(new GetIssuedPublicOutputsQuery())).PreparedId);
+        var again = await Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version)));
         Assert.Equal((issued.Id, issued.OutputNumber, issued.Sha256), (again.Id, again.OutputNumber, again.Sha256));
         await using (var db = CreateDb())
         {
@@ -621,11 +634,15 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var mayBeChild = await IncidentAsync("26-910005", maple, occurred, ("13B", Plain(weapon: "40")));
         await Send(new SaveIncidentVictimCommand(mayBeChild, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "1620", Sex = "F", Race = "W" }));
         await OpenAsync(mayBeChild);
+        // A child known by the date of birth on her name, in the Victim role, with no victim segment at all.
+        var childByBirth = await IncidentAsync("26-910006", maple, occurred, ("13B", Plain(weapon: "40")));
+        await LinkAsync(childByBirth, await CreateNameAsync("SMALL", "SUE", occurred.Date.AddYears(-9)), "Victim");
+        await OpenAsync(childByBirth);
 
         var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start)).Table;
 
-        // 78702 holds only a hate crime and two assaults whose victims are, or may be, children: it gets no column, since one
-        // of zeros would say that agency-only offenses sit there.
+        // 78702 holds only a hate crime and three assaults whose victims are, or may be, children: it gets no column, since
+        // one of zeros would say that agency-only offenses sit there.
         Assert.Equal(["78701", "none", "total"], table.Columns.Select(c => c.Key));
         var property = table.Rows.Single(r => r.Key == NibrsOffenseGroups.Property);
         // The plain burglary and the burglary beside the rape (a sensitive code is left out by offense); never the hate crime's.
@@ -706,6 +723,25 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var total = corrected.Table.Total!.Cells.Single();
         Assert.NotEqual(PublicSuppression.None, total.Suppression);
         Assert.Null(total.Value);
+    }
+
+    [Fact]
+    public async Task The_juvenile_arrest_total_counts_an_arrestee_the_nibrs_segment_gives_as_a_juvenile()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var arrest = await ArrestAsync(await CreateNameAsync("NOBIRTH", "DATE", null), "AR-Y1", null, [theft], arrestedAt: new DateTime(year, 6, 15, 14, 0, 0));
+        await Send(new AcquireArrestLockCommand(arrest));
+        await Send(new UpdateArrestNibrsCommand(arrest, new NibrsArresteeDetails { Age = "15" }));
+
+        var prepared = await PrepareStatisticsAsync(PublicTables.ArrestsByAge, PublicOutputs.Year, new DateOnly(year, 1, 1));
+
+        // One arrest is a line under the minimum, so nothing prints; what was counted is stored with the prepared output.
+        await using var db = CreateDb();
+        var json = await db.PreparedPublicOutputs.Where(p => p.Id == prepared.Id).Select(p => p.ContentJson).SingleAsync();
+        var content = PublicOutputContent.Deserialize<PublicTableContent>(json);
+        Assert.Equal(1, content.Rows.Single(r => r.Key == "juvenile").Cells.Single().Value);
+        Assert.Equal(0, content.Rows.Single(r => r.Key == "adult").Cells.Single().Value);
     }
 
     [Fact]

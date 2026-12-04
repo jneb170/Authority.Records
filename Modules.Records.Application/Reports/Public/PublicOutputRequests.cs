@@ -327,7 +327,6 @@ public sealed class IssuePublicOutputHandler(
         var agencyId = PublicOutputRules.RequireAgency(tenant);
         var prepared = await db.PreparedPublicOutputs.FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken)
             ?? throw new InvalidOperationException("Prepared output not found.");
-        prepared.EnsureVersion(request.ExpectedVersion);
         var settings = await ReportSettings.ReadAsync(db, agencyId, cancellationToken);
 
         // D40: what is issued cannot be recalled, so by default someone other than its preparer issues it.
@@ -356,6 +355,8 @@ public sealed class IssuePublicOutputHandler(
             }
             throw new DomainException("public-output.issued", "This output was already issued. Prepare it again to issue a correction.");
         }
+        // Checked after the retry above: issuing changed the version the issuer read, and confirming it needs no new content.
+        prepared.EnsureVersion(request.ExpectedVersion);
 
         await PublicOutputAccess.RequireReadyAsync(db, agencyId, cancellationToken);
 
@@ -420,9 +421,11 @@ public sealed class IssuePublicOutputHandler(
 public sealed record GetIssuedPublicOutputsQuery : IRequest<IReadOnlyList<IssuedPublicOutputSummary>>;
 
 /// <summary>An issued output in the list: what it is, its number, who prepared and who issued it, and what it replaced.</summary>
+/// <param name="PreparedId">The prepared output it was issued from: an issue whose audit row was not written is confirmed by
+/// issuing that prepared output again.</param>
 public sealed record IssuedPublicOutputSummary(
     Guid Id, string Kind, DateOnly? Date, string? Table, string? Period, DateOnly? From, DateOnly? To, string OutputNumber, string Sha256,
-    int Entries, DateTime IssuedAtUtc, string? IssuedBy, string? PreparedBy, Guid? ReplacesId);
+    int Entries, DateTime IssuedAtUtc, string? IssuedBy, string? PreparedBy, Guid? ReplacesId, Guid PreparedId);
 
 public sealed class GetIssuedPublicOutputsHandler(IApplicationDbContext db, ITenantProvider tenant, IUserLookupService users)
     : IRequestHandler<GetIssuedPublicOutputsQuery, IReadOnlyList<IssuedPublicOutputSummary>>
@@ -438,12 +441,13 @@ public sealed class GetIssuedPublicOutputsHandler(IApplicationDbContext db, ITen
             .Select(o => new
             {
                 o.Id, o.Kind, o.BlotterDate, o.Table, o.Period, o.PeriodStart, o.PeriodEnd, o.OutputNumber, o.Sha256, o.RowCount, o.IssuedAtUtc,
-                o.IssuedByUserId, o.PreparedByUserId, o.ReplacesId,
+                o.IssuedByUserId, o.PreparedByUserId, o.ReplacesId, o.PreparedOutputId,
             })
             .ToListAsync(cancellationToken);
         var names = await users.GetDisplayNamesAsync(issued.SelectMany(o => new[] { o.IssuedByUserId, o.PreparedByUserId }).Distinct(), cancellationToken);
         return issued.Select(o => new IssuedPublicOutputSummary(o.Id, o.Kind, o.BlotterDate, o.Table, o.Period, o.PeriodStart, o.PeriodEnd, o.OutputNumber,
-                o.Sha256, o.RowCount, o.IssuedAtUtc, names.GetValueOrDefault(o.IssuedByUserId), names.GetValueOrDefault(o.PreparedByUserId), o.ReplacesId))
+                o.Sha256, o.RowCount, o.IssuedAtUtc, names.GetValueOrDefault(o.IssuedByUserId), names.GetValueOrDefault(o.PreparedByUserId), o.ReplacesId,
+                o.PreparedOutputId))
             .ToList();
     }
 }
