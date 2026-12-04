@@ -159,7 +159,7 @@ public static class IncidentNibrsSupport
         if (details.NameId is not { } nameId)
             return details;
 
-        if (details.VictimType is not (NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement))
+        if (!NibrsCodes.PersonVictimTypes.Contains(details.VictimType))
             throw new InvalidOperationException("Only an individual or law enforcement officer victim can be linked to a name.");
 
         nameId = await ActiveNameIdAsync(db, incident, nameId, cancellationToken);

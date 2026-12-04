@@ -301,7 +301,7 @@ Read `references/areas.md` only when the endpoint is in one of these areas:
 - The name index's tools (1.25 PR 12c)
 - Persons on an incident (1.25 slice F)
 - Arrests: what a screen sends and reads (1.25 PR 8)
-- NIBRS (roadmap 1.2 PRs 6a and 6b)
+- NIBRS (roadmap 1.2 PRs 6a, 6b and 6c)
 
 ## Record versions (optimistic concurrency)
 

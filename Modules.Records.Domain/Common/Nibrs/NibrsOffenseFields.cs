@@ -21,10 +21,31 @@ public static class NibrsOffenseFields
     public static bool AllowsCyberspace(string code) => NibrsIncidentCheck.CyberspaceAllowed.Contains(code);
 
     /// <summary>DE 10 Number of Premises Entered applies (edits 252, 257).</summary>
-    public static bool UsesPremisesEntered(string code, string? locationType) => code == "220" && locationType is "14" or "19";
+    public static bool UsesPremisesEntered(string code, string? locationType) =>
+        locationType is not null && PremisesEnteredLocationTypes(code).Contains(locationType);
+
+    /// <summary>The DE 9 locations at which the offense takes DE 10 (edits 252, 257): a burglary of a hotel or rental storage; none for any other offense.</summary>
+    public static IReadOnlySet<string> PremisesEnteredLocationTypes(string code) =>
+        NibrsIncidentCheck.PremisesEnteredOffenses.Contains(code) ? NibrsIncidentCheck.PremisesEnteredLocations : NoCodes;
 
     /// <summary>DE 11 Method of Entry applies (edits 253, 254).</summary>
-    public static bool UsesMethodOfEntry(string code) => code == "220";
+    public static bool UsesMethodOfEntry(string code) => NibrsIncidentCheck.MethodOfEntryOffenses.Contains(code);
+
+    /// <summary>DE 32 applies to a victim with these DE 31 circumstances: one of a justifiable homicide's (edits 455, 457).</summary>
+    public static bool UsesJustifiableHomicideCircumstance(IEnumerable<string> circumstances) =>
+        circumstances.Any(NibrsCodes.JustifiableHomicideCircumstances.Contains);
+
+    private static readonly IReadOnlySet<string> NoCodes = new HashSet<string>();
+
+    /// <summary>The DE 13 values the offense can't take (edits 267, 269): 99 = None for a homicide, a firearm for 13B Simple Assault.</summary>
+    public static IReadOnlySet<string> WeaponsNotAllowed(string code) =>
+        NibrsIncidentCheck.Homicides.Contains(code) ? NibrsIncidentCheck.HomicideWeaponsNotAllowed
+        : code == NibrsIncidentCheck.SimpleAssault ? NibrsCodes.FirearmWeapons
+        : NoCodes;
+
+    /// <summary>The only DE 8A values the offense takes (edit 270: 88 = None for a justifiable homicide); empty when any value may be entered.</summary>
+    public static IReadOnlySet<string> OnlyBiasMotivations(string code) =>
+        code == NibrsIncidentCheck.JustifiableHomicide ? NibrsIncidentCheck.JustifiableHomicideBias : NoCodes;
 
     /// <summary>DE 13 Type Weapon/Force Involved applies and is required (edits 221, 222).</summary>
     public static bool UsesWeapons(string code) => NibrsIncidentCheck.WeaponOffenses.Contains(code);
@@ -55,5 +76,5 @@ public static class NibrsOffenseFields
 
     /// <summary>DE 34 and DE 35 relationships are required for a person victim connected to the codes.</summary>
     public static bool RequiresRelationships(IEnumerable<string> codes) =>
-        codes.Select(NibrsOffenses.Find).OfType<NibrsOffense>().Any(o => o.CrimeAgainst is "Person" or "Not a Crime" || o.Code == "120");
+        codes.Select(NibrsOffenses.Find).OfType<NibrsOffense>().Any(NibrsIncidentCheck.RequiresRelationships);
 }

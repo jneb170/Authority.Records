@@ -1,0 +1,297 @@
+using MediatR;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Configurations;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Incidents.Nibrs.Queries;
+
+/// <summary>
+/// What a screen needs to edit an incident's NIBRS segments without holding a NIBRS rule of its own (roadmap 1.2; the
+/// React incident's NIBRS section, <c>Documents/specs/web-incidents.md</c>): the FBI code lists with their meanings,
+/// which fields each Group A offense uses, how many values each multi-valued element takes and which values stand
+/// alone, and, for an agency whose state has the Texas DPS addendum only, the Segment 9 sex offense codes. Everything is
+/// read from the domain's tables (<see cref="NibrsCodes"/>, <see cref="NibrsOffenseFields"/>,
+/// <see cref="NibrsCodeRules"/>, <see cref="TexasNibrsCodes"/>), the ones the saves and <see cref="NibrsIncidentCheck"/>
+/// apply, so the screen and the server cannot disagree. The incident's own findings stay the check's
+/// (<see cref="GetIncidentNibrsQuery"/>).
+/// </summary>
+/// <remarks>
+/// The FBI's code tables are national reference data, not criminal justice information, so the read is audited as a
+/// reference read. It needs <see cref="Permissions.IncidentRead"/>, as the NIBRS view does.
+/// </remarks>
+[RequiresPermission(Permissions.IncidentRead)]
+[Audited(AuditKind.Reference)]
+public sealed record GetNibrsCodeListsQuery : IRequest<NibrsCodeListsDto>;
+
+/// <summary>The NIBRS code lists and the rules an incident's segment editors follow.</summary>
+/// <param name="Offenses">
+/// DE 6: the Group A offenses an agency reports on an incident (none federal-only), in the FBI's order, each with the
+/// fields it uses.
+/// </param>
+/// <param name="ClearedExceptionally">DE 4, without N = Not Applicable (no exceptional clearance); the four conditions are in <see cref="NibrsSegmentRulesDto.ExceptionalClearanceConditions"/>.</param>
+/// <param name="AttemptedCompleted">DE 7.</param>
+/// <param name="OffenderSuspectedOfUsing">DE 8.</param>
+/// <param name="BiasMotivation">DE 8A.</param>
+/// <param name="LocationType">DE 9. <see cref="NibrsSegmentRulesDto.CyberspaceLocationType"/> only where the offense allows it.</param>
+/// <param name="MethodOfEntry">DE 11.</param>
+/// <param name="CriminalActivity">DE 12: every value; an offense allows only its own (<see cref="NibrsOffenseFieldsDto.CriminalActivities"/>).</param>
+/// <param name="WeaponForce">DE 13.</param>
+/// <param name="VictimType">DE 25.</param>
+/// <param name="OfficerActivity">DE 25A.</param>
+/// <param name="OfficerAssignment">DE 25B.</param>
+/// <param name="Sex">DE 27 and DE 38.</param>
+/// <param name="Race">DE 28 and DE 39.</param>
+/// <param name="Ethnicity">DE 29 and DE 39A.</param>
+/// <param name="ResidentStatus">DE 30.</param>
+/// <param name="Circumstances">DE 31: every value; a victim's offenses allow only theirs (<see cref="NibrsOffenseFieldsDto.Circumstances"/>).</param>
+/// <param name="JustifiableHomicideCircumstance">DE 32.</param>
+/// <param name="Injury">DE 33.</param>
+/// <param name="Relationship">DE 35.</param>
+/// <param name="Rules">The rules that are not a list's or an offense's.</param>
+/// <param name="Texas">The Texas DPS addendum's codes, or null for an agency whose state has no addendum.</param>
+public sealed record NibrsCodeListsDto(
+    IReadOnlyList<NibrsOffenseFieldsDto> Offenses,
+    NibrsCodeListDto ClearedExceptionally,
+    NibrsCodeListDto AttemptedCompleted,
+    NibrsCodeListDto OffenderSuspectedOfUsing,
+    NibrsCodeListDto BiasMotivation,
+    NibrsCodeListDto LocationType,
+    NibrsCodeListDto MethodOfEntry,
+    NibrsCodeListDto CriminalActivity,
+    NibrsCodeListDto WeaponForce,
+    NibrsCodeListDto VictimType,
+    NibrsCodeListDto OfficerActivity,
+    NibrsCodeListDto OfficerAssignment,
+    NibrsCodeListDto Sex,
+    NibrsCodeListDto Race,
+    NibrsCodeListDto Ethnicity,
+    NibrsCodeListDto ResidentStatus,
+    NibrsCodeListDto Circumstances,
+    NibrsCodeListDto JustifiableHomicideCircumstance,
+    NibrsCodeListDto Injury,
+    NibrsCodeListDto Relationship,
+    NibrsSegmentRulesDto Rules,
+    NibrsTexasCodeListsDto? Texas);
+
+/// <summary>The allowed values of one NIBRS data element, in the FBI's order. The stored value is always the code.</summary>
+/// <param name="DataElement">The element's number, such as "DE 13".</param>
+/// <param name="Name">The element's name, such as "Type Weapon/Force Involved".</param>
+/// <param name="Codes">Each value: the code and the FBI's meaning.</param>
+/// <param name="MaxValues">How many values the element takes: 1 for a single-valued one.</param>
+/// <param name="StandAlone">
+/// Values entered only by themselves (edits 207, 407 and, for DE 31, 456): a list of slots ends at one of them, and
+/// ticking one clears the rest.
+/// </param>
+/// <param name="Exclusions">Values that cannot be entered with certain others although each may stand with the rest (DE 12's N with J or G).</param>
+public sealed record NibrsCodeListDto(
+    string DataElement,
+    string Name,
+    IReadOnlyList<NibrsCode> Codes,
+    int MaxValues,
+    IReadOnlyList<string> StandAlone,
+    IReadOnlyList<NibrsCodeExclusionDto> Exclusions)
+{
+    internal static NibrsCodeListDto From(NibrsCodeList list, int maxValues = 1) => new(
+        list.DataElement,
+        list.Name,
+        list.Codes,
+        maxValues,
+        maxValues == 1 ? [] : list.Codes.Select(c => c.Code).Where(code => NibrsCodeRules.StandsAlone(list, code)).ToList(),
+        ReferenceEquals(list, NibrsCodes.CriminalActivity)
+            ? NibrsCodeRules.CriminalActivityExclusions.Select(e => new NibrsCodeExclusionDto(e.Key, e.Value.Order(StringComparer.Ordinal).ToList())).ToList()
+            : []);
+}
+
+/// <summary>A value that cannot be entered with the values in <paramref name="NotWith"/>.</summary>
+public sealed record NibrsCodeExclusionDto(string Code, IReadOnlyList<string> NotWith);
+
+/// <summary>
+/// One Group A offense (DE 6), the fields it uses and the values the FBI allows it in those fields
+/// (<see cref="NibrsOffenseFields"/>, the tables the check reads), so a form shows and offers what the check expects. A
+/// victim connected to several offenses takes injuries and the officer type when any of them does, the circumstances any
+/// of them allows, and needs relationships when any of them does. The check's rules that compare values across fields or
+/// segments (a victim's type against the crime it suffered, offenses that exclude each other), and a state program's own
+/// edits (Texas DPS T-rules), are not here: they are findings, which the incident's NIBRS view carries and the screen shows.
+/// </summary>
+/// <param name="Code">DE 6, such as "13A".</param>
+/// <param name="Name">The FBI's name of the offense.</param>
+/// <param name="CrimeAgainst">Person, Property, Society or Not a Crime.</param>
+/// <param name="MustBeCompleted">DE 7 must be C = Completed (edit 256).</param>
+/// <param name="AllowsCyberspace">DE 9 may be <see cref="NibrsSegmentRulesDto.CyberspaceLocationType"/> (edit 205).</param>
+/// <param name="UsesMethodOfEntry">DE 11 applies and is required (edits 253, 254).</param>
+/// <param name="PremisesEnteredLocationTypes">The DE 9 values with which DE 10 Number of Premises Entered applies and is required (edits 252, 257); empty when it never does.</param>
+/// <param name="UsesWeapons">DE 13 applies and is required (edits 221, 222).</param>
+/// <param name="WeaponsNotAllowed">The DE 13 values the offense can't take (edits 267, 269): 99 = None for a homicide, a firearm for 13B.</param>
+/// <param name="OnlyBiasMotivations">The only DE 8A values the offense takes (edit 270: 88 for 09C); empty when any may be entered.</param>
+/// <param name="CriminalActivities">The DE 12 values the offense allows (edit 219); empty when DE 12 does not apply.</param>
+/// <param name="RequiresCriminalActivity">DE 12 is required (edit 220).</param>
+/// <param name="UsesInjury">DE 33 applies to a person victim connected to it (edit 419).</param>
+/// <param name="Circumstances">The DE 31 values a victim connected to it may take; empty when DE 31 does not apply.</param>
+/// <param name="AllowsOfficerVictim">DE 25 L = Law Enforcement Officer is allowed for a victim connected to it (edit 482).</param>
+/// <param name="RequiresRelationships">DE 34 and 35 are required for a person victim connected to it.</param>
+public sealed record NibrsOffenseFieldsDto(
+    string Code,
+    string Name,
+    string CrimeAgainst,
+    bool MustBeCompleted,
+    bool AllowsCyberspace,
+    bool UsesMethodOfEntry,
+    IReadOnlyList<string> PremisesEnteredLocationTypes,
+    bool UsesWeapons,
+    IReadOnlyList<string> WeaponsNotAllowed,
+    IReadOnlyList<string> OnlyBiasMotivations,
+    IReadOnlyList<string> CriminalActivities,
+    bool RequiresCriminalActivity,
+    bool UsesInjury,
+    IReadOnlyList<string> Circumstances,
+    bool AllowsOfficerVictim,
+    bool RequiresRelationships)
+{
+    internal static NibrsOffenseFieldsDto From(NibrsOffense offense)
+    {
+        var code = offense.Code;
+        string[] codes = [code];
+        return new NibrsOffenseFieldsDto(
+            code,
+            offense.Name,
+            offense.CrimeAgainst,
+            NibrsOffenseFields.MustBeCompleted(code),
+            NibrsOffenseFields.AllowsCyberspace(code),
+            NibrsOffenseFields.UsesMethodOfEntry(code),
+            NibrsCodes.LocationType.Codes.Select(c => c.Code).Where(NibrsOffenseFields.PremisesEnteredLocationTypes(code).Contains).ToList(),
+            NibrsOffenseFields.UsesWeapons(code),
+            NibrsCodes.WeaponForce.Codes.Select(c => c.Code).Where(NibrsOffenseFields.WeaponsNotAllowed(code).Contains).ToList(),
+            NibrsCodes.BiasMotivation.Codes.Select(c => c.Code).Where(NibrsOffenseFields.OnlyBiasMotivations(code).Contains).ToList(),
+            NibrsOffenseFields.CriminalActivities(code).Select(c => c.Code).ToList(),
+            NibrsOffenseFields.RequiresCriminalActivity(code),
+            NibrsOffenseFields.UsesInjury(codes),
+            NibrsOffenseFields.Circumstances(codes).Select(c => c.Code).ToList(),
+            NibrsOffenseFields.AllowsOfficerVictim(codes),
+            NibrsOffenseFields.RequiresRelationships(codes));
+    }
+}
+
+/// <summary>The segment rules that belong to no one list or offense.</summary>
+/// <param name="CyberspaceLocationType">DE 9 58 = Cyberspace, offered only for an offense that allows it.</param>
+/// <param name="AutomaticWeapons">The DE 13 values that may be marked automatic: the firearms (edit 255).</param>
+/// <param name="PersonVictimTypes">
+/// The DE 25 types that are people (I, L): only they carry age, sex, race, ethnicity, resident status, injuries and
+/// relationships, and only they are linked to a person of the name index.
+/// </param>
+/// <param name="OfficerVictimType">DE 25 L: the type that carries DE 25A, 25B and 25C.</param>
+/// <param name="SocietyVictimType">DE 25 S: the type of a crime against society's victim (edit 465).</param>
+/// <param name="JustifiableHomicideCircumstances">The DE 31 values with which DE 32 applies and is required (edits 455, 457).</param>
+/// <param name="MaxOffenses">How many offenses an incident reports.</param>
+/// <param name="MaxVictims">How many victims an incident reports.</param>
+/// <param name="MaxOffenders">How many numbered offenders an incident reports.</param>
+/// <param name="MaxOffensesPerVictim">How many offenses one victim is connected to (DE 24).</param>
+/// <param name="MaxRelationships">How many offenders one victim is related to (DE 34).</param>
+/// <param name="AgeCodes">
+/// DE 26 and DE 37's coded values. Beside them an age is a number of years from 01 to 98, or a range of two ages, the
+/// younger first, from 01 up to 99 ("2530"); the save reads the text (<c>NibrsAge</c>) and refuses anything else with the
+/// reason.
+/// </param>
+/// <param name="VictimOnlyAgeCodes">The age codes a victim may take and an offender may not (NN, NB, BB).</param>
+/// <param name="MaxPremisesEntered">DE 10 is a number from 1 to this (error 202).</param>
+/// <param name="OriLength">An ORI, such as DE 25C's other agency, is this many capital letters and digits.</param>
+/// <param name="ClearanceReasonMaxLength">The longest reason an exceptional clearance, its change or its removal takes.</param>
+/// <param name="ExceptionalClearanceConditions">The four conditions the user confirms to clear an incident by exceptional means (<c>conditionsConfirmed</c>).</param>
+public sealed record NibrsSegmentRulesDto(
+    string CyberspaceLocationType,
+    IReadOnlyList<string> AutomaticWeapons,
+    IReadOnlyList<string> PersonVictimTypes,
+    string OfficerVictimType,
+    string SocietyVictimType,
+    IReadOnlyList<string> JustifiableHomicideCircumstances,
+    int MaxOffenses,
+    int MaxVictims,
+    int MaxOffenders,
+    int MaxOffensesPerVictim,
+    int MaxRelationships,
+    NibrsCodeListDto AgeCodes,
+    IReadOnlyList<string> VictimOnlyAgeCodes,
+    int MaxPremisesEntered,
+    int OriLength,
+    int ClearanceReasonMaxLength,
+    IReadOnlyList<string> ExceptionalClearanceConditions);
+
+/// <summary>The Texas DPS addendum's codes (Segment 9), for an agency whose state has it.</summary>
+/// <param name="SexOffense">The Texas sex offense codes, with the Penal Code section DPS gives for each.</param>
+/// <param name="ExtendedCodes">The codes whose line carries its own victim and offender data, the extended block (T-935).</param>
+/// <param name="MaxExtendedWeapons">How many weapons the extended block takes.</param>
+/// <param name="MaxExtendedInjuries">How many injuries the extended block takes.</param>
+/// <param name="MaxExtendedSuspectedOfUsing">How many "offender suspected of using" values the extended block takes.</param>
+/// <param name="MaxExtendedBias">How many bias motivations the extended block takes.</param>
+public sealed record NibrsTexasCodeListsDto(
+    NibrsCodeListDto SexOffense,
+    IReadOnlyList<string> ExtendedCodes,
+    int MaxExtendedWeapons,
+    int MaxExtendedInjuries,
+    int MaxExtendedSuspectedOfUsing,
+    int MaxExtendedBias);
+
+public sealed class GetNibrsCodeListsHandler(IApplicationDbContext db, ITenantProvider tenant)
+    : IRequestHandler<GetNibrsCodeListsQuery, NibrsCodeListsDto>
+{
+    /// <summary>The lists every agency gets: national code tables, the same for every caller.</summary>
+    private static readonly NibrsCodeListsDto National = Build();
+
+    public async Task<NibrsCodeListsDto> Handle(GetNibrsCodeListsQuery request, CancellationToken cancellationToken)
+    {
+        var state = (await AgencyStateSettings.GetAsync(db, tenant.GetAgencyId(), cancellationToken)).State;
+        return state.HasTexasNibrsAddendum ? National with { Texas = TexasLists } : National;
+    }
+
+    private static readonly NibrsTexasCodeListsDto TexasLists = new(
+        NibrsCodeListDto.From(TexasNibrsCodes.SexOffense, TexasNibrsCodes.MaxSexOffenseCodes),
+        TexasNibrsCodes.SexOffense.Codes.Select(c => c.Code).Where(TexasNibrsCodes.ExtendedCodes.Contains).ToList(),
+        TexasNibrsCodes.MaxExtendedWeapons,
+        TexasNibrsCodes.MaxExtendedInjuries,
+        TexasNibrsCodes.MaxExtendedSuspectedOfUsing,
+        TexasNibrsCodes.MaxExtendedBias);
+
+    private static NibrsCodeListsDto Build() => new(
+        NibrsOffenseFields.IncidentOffenses.Select(NibrsOffenseFieldsDto.From).ToList(),
+        NibrsCodeListDto.From(NibrsCodes.ClearedExceptionally),
+        NibrsCodeListDto.From(NibrsCodes.AttemptedCompleted),
+        NibrsCodeListDto.From(NibrsCodes.OffenderSuspectedOfUsing, NibrsCodeRules.MaxSuspectedOfUsing),
+        NibrsCodeListDto.From(NibrsCodes.BiasMotivation, NibrsCodeRules.MaxBiasMotivations),
+        NibrsCodeListDto.From(NibrsCodes.LocationType),
+        NibrsCodeListDto.From(NibrsCodes.MethodOfEntry),
+        NibrsCodeListDto.From(NibrsCodes.CriminalActivity, NibrsCodeRules.MaxCriminalActivities),
+        NibrsCodeListDto.From(NibrsCodes.WeaponForce, NibrsCodeRules.MaxWeapons),
+        NibrsCodeListDto.From(NibrsCodes.VictimType),
+        NibrsCodeListDto.From(NibrsCodes.OfficerActivity),
+        NibrsCodeListDto.From(NibrsCodes.OfficerAssignment),
+        NibrsCodeListDto.From(NibrsCodes.Sex),
+        NibrsCodeListDto.From(NibrsCodes.Race),
+        NibrsCodeListDto.From(NibrsCodes.Ethnicity),
+        NibrsCodeListDto.From(NibrsCodes.ResidentStatus),
+        NibrsCodeListDto.From(NibrsCodes.Circumstances, NibrsCodeRules.MaxCircumstances),
+        NibrsCodeListDto.From(NibrsCodes.JustifiableHomicideCircumstance),
+        NibrsCodeListDto.From(NibrsCodes.Injury, NibrsCodeRules.MaxInjuries),
+        NibrsCodeListDto.From(NibrsCodes.Relationship),
+        new NibrsSegmentRulesDto(
+            NibrsCodes.CyberspaceLocationType,
+            NibrsCodes.WeaponForce.Codes.Select(c => c.Code).Where(NibrsCodes.FirearmWeapons.Contains).ToList(),
+            NibrsCodes.VictimType.Codes.Select(c => c.Code).Where(NibrsCodes.PersonVictimTypes.Contains).ToList(),
+            NibrsCodes.VictimLawEnforcement,
+            NibrsCodes.VictimSociety,
+            NibrsCodes.Circumstances.Codes.Select(c => c.Code).Where(NibrsCodes.JustifiableHomicideCircumstances.Contains).ToList(),
+            IncidentOffense.MaxPerIncident,
+            IncidentVictim.MaxPerIncident,
+            IncidentOffender.MaxPerIncident,
+            IncidentVictim.MaxOffenses,
+            IncidentVictim.MaxRelationships,
+            NibrsCodeListDto.From(NibrsAge.Codes),
+            NibrsAge.Codes.Codes.Select(c => c.Code).Where(NibrsAge.VictimOnlyCodes.Contains).ToList(),
+            IncidentOffense.MaxPremisesEntered,
+            NibrsSettings.OriLength,
+            Incident.ClearanceReasonMaxLength,
+            NibrsCodes.ExceptionalClearanceConditions),
+        Texas: null);
+}

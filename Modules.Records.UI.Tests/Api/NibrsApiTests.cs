@@ -16,7 +16,7 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// NIBRS over HTTP (roadmap 1.2, PRs 6a and 6b): the incident's NIBRS view, its offense, victim and offender segments
+/// NIBRS over HTTP (roadmap 1.2, PRs 6a, 6b and 6c): the incident's NIBRS view, its offense, victim and offender segments
 /// and its administrative and Texas answers under the incident's lock rules, an arrest's and a citation's arrestee
 /// report and link flag under their own edit rules, recording the state's acceptance and deletion, and the work queue.
 /// The routes send the requests the pages send, so the permissions, locks, the Texas gate and what each reader is
@@ -143,6 +143,168 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.True(withoutReport.GetProperty("isReported").GetBoolean());
         Assert.Equal(JsonValueKind.Null, withoutReport.GetProperty("currentFingerprint").ValueKind);
     }
+
+    [Fact]
+    public async Task EachFinding_NamesItsSource_AndADpsRuleIsFoundOnlyInATexasAgency()
+    {
+        // A robbery with weapon 99 = None: DPS refuses it in Texas (T-221), the FBI's own edits do not.
+        var unarmedRobbery = new { offenseCode = "120", details = Robbery with { Weapons = [new NibrsWeapon("99")] } };
+        var oklahoma = Guid.NewGuid();
+        await host.SetAgencySettingAsync(oklahoma, ConfigurationKeys.AgencyState, "OK");
+
+        foreach (var (agency, texas) in new[] { (ApiTestHost.AgencyA, true), (oklahoma, false) })
+        {
+            using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+            var id = await CreateIncidentAsync(officer);
+            await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/nibrs/offenses", unarmedRobbery), HttpStatusCode.Created);
+
+            var findings = (await NibrsAsync(officer, id)).GetProperty("findings").EnumerateArray().ToList();
+            Assert.NotEmpty(findings);
+            Assert.All(findings, f => Assert.Equal(NibrsRules.Describe(f.GetProperty("errorNumber").GetString()!), f.GetProperty("sourceLabel").GetString()));
+            Assert.Contains(findings, f => f.GetProperty("sourceLabel").GetString()!.StartsWith("FBI error ", StringComparison.Ordinal));
+            if (texas)
+                Assert.Contains(findings, f => f.GetProperty("errorNumber").GetString() == "T-221" && f.GetProperty("sourceLabel").GetString() == "DPS error T-221");
+            else
+            {
+                Assert.DoesNotContain(findings, f => f.GetProperty("errorNumber").GetString()!.StartsWith("T-", StringComparison.Ordinal));
+                Assert.DoesNotContain(findings, f => f.GetProperty("sourceLabel").GetString()!.StartsWith("DPS", StringComparison.Ordinal));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TheCodeLists_AreTheTablesTheSavesAndTheCheckApply()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var lists = await JsonAsync(await officer.GetAsync("/api/v1/nibrs/code-lists"));
+
+        // DE 6: the Group A offenses an incident reports, each with the fields it uses.
+        var offenses = lists.GetProperty("offenses").EnumerateArray().ToDictionary(o => o.GetProperty("code").GetString()!);
+        Assert.Equal(NibrsOffenseFields.IncidentOffenses.Select(o => o.Code), offenses.Keys);
+        foreach (var offense in NibrsOffenseFields.IncidentOffenses)
+        {
+            var json = offenses[offense.Code];
+            string[] code = [offense.Code];
+            Assert.Equal(offense.Name, json.GetProperty("name").GetString());
+            Assert.Equal(offense.CrimeAgainst, json.GetProperty("crimeAgainst").GetString());
+            Assert.Equal(NibrsOffenseFields.MustBeCompleted(offense.Code), json.GetProperty("mustBeCompleted").GetBoolean());
+            Assert.Equal(NibrsOffenseFields.AllowsCyberspace(offense.Code), json.GetProperty("allowsCyberspace").GetBoolean());
+            Assert.Equal(NibrsOffenseFields.UsesMethodOfEntry(offense.Code), json.GetProperty("usesMethodOfEntry").GetBoolean());
+            Assert.Equal(NibrsOffenseFields.PremisesEnteredLocationTypes(offense.Code).Order(), Strings(json, "premisesEnteredLocationTypes"));
+            Assert.Equal(NibrsOffenseFields.UsesWeapons(offense.Code), json.GetProperty("usesWeapons").GetBoolean());
+            Assert.Equal(NibrsOffenseFields.WeaponsNotAllowed(offense.Code).Order(), Strings(json, "weaponsNotAllowed").Order());
+            Assert.Equal(NibrsOffenseFields.OnlyBiasMotivations(offense.Code).Order(), Strings(json, "onlyBiasMotivations").Order());
+            Assert.Equal(NibrsOffenseFields.CriminalActivities(offense.Code).Select(c => c.Code), Strings(json, "criminalActivities"));
+            Assert.Equal(NibrsOffenseFields.RequiresCriminalActivity(offense.Code), json.GetProperty("requiresCriminalActivity").GetBoolean());
+            Assert.Equal(NibrsOffenseFields.UsesInjury(code), json.GetProperty("usesInjury").GetBoolean());
+            Assert.Equal(NibrsOffenseFields.Circumstances(code).Select(c => c.Code), Strings(json, "circumstances"));
+            Assert.Equal(NibrsOffenseFields.AllowsOfficerVictim(code), json.GetProperty("allowsOfficerVictim").GetBoolean());
+            Assert.Equal(NibrsOffenseFields.RequiresRelationships(code), json.GetProperty("requiresRelationships").GetBoolean());
+        }
+        Assert.Equal(["14", "19"], Strings(offenses["220"], "premisesEnteredLocationTypes"));
+        Assert.Equal(["20", "21"], Strings(offenses["09C"], "circumstances"));
+        Assert.Equal(["99"], Strings(offenses["09A"], "weaponsNotAllowed"));
+        Assert.Equal(["11", "12", "13", "14", "15"], Strings(offenses["13B"], "weaponsNotAllowed"));
+        Assert.Equal(["88"], Strings(offenses["09C"], "onlyBiasMotivations"));
+        Assert.Empty(Strings(offenses["13A"], "onlyBiasMotivations"));
+
+        // Each list is the domain's, in its order, with how many values the save takes and which stand alone.
+        foreach (var (property, list, max) in new (string, NibrsCodeList, int)[]
+                 {
+                     ("clearedExceptionally", NibrsCodes.ClearedExceptionally, 1),
+                     ("attemptedCompleted", NibrsCodes.AttemptedCompleted, 1),
+                     ("offenderSuspectedOfUsing", NibrsCodes.OffenderSuspectedOfUsing, NibrsCodeRules.MaxSuspectedOfUsing),
+                     ("biasMotivation", NibrsCodes.BiasMotivation, NibrsCodeRules.MaxBiasMotivations),
+                     ("locationType", NibrsCodes.LocationType, 1),
+                     ("methodOfEntry", NibrsCodes.MethodOfEntry, 1),
+                     ("criminalActivity", NibrsCodes.CriminalActivity, NibrsCodeRules.MaxCriminalActivities),
+                     ("weaponForce", NibrsCodes.WeaponForce, NibrsCodeRules.MaxWeapons),
+                     ("victimType", NibrsCodes.VictimType, 1),
+                     ("officerActivity", NibrsCodes.OfficerActivity, 1),
+                     ("officerAssignment", NibrsCodes.OfficerAssignment, 1),
+                     ("sex", NibrsCodes.Sex, 1),
+                     ("race", NibrsCodes.Race, 1),
+                     ("ethnicity", NibrsCodes.Ethnicity, 1),
+                     ("residentStatus", NibrsCodes.ResidentStatus, 1),
+                     ("circumstances", NibrsCodes.Circumstances, NibrsCodeRules.MaxCircumstances),
+                     ("justifiableHomicideCircumstance", NibrsCodes.JustifiableHomicideCircumstance, 1),
+                     ("injury", NibrsCodes.Injury, NibrsCodeRules.MaxInjuries),
+                     ("relationship", NibrsCodes.Relationship, 1),
+                 })
+        {
+            var json = lists.GetProperty(property);
+            Assert.Equal(list.DataElement, json.GetProperty("dataElement").GetString());
+            Assert.Equal(list.Name, json.GetProperty("name").GetString());
+            Assert.Equal(list.Codes.Select(c => (c.Code, c.Meaning)),
+                json.GetProperty("codes").EnumerateArray().Select(c => (c.GetProperty("code").GetString()!, c.GetProperty("meaning").GetString()!)));
+            Assert.Equal(max, json.GetProperty("maxValues").GetInt32());
+            Assert.Equal(max == 1 ? [] : list.Codes.Select(c => c.Code).Where(c => NibrsCodeRules.StandsAlone(list, c)), Strings(json, "standAlone"));
+        }
+        Assert.Equal(["10", "20", "21", "30", "31", "32", "33", "34"], Strings(lists.GetProperty("circumstances"), "standAlone"));
+        var exclusion = Assert.Single(lists.GetProperty("criminalActivity").GetProperty("exclusions").EnumerateArray());
+        Assert.Equal("N", exclusion.GetProperty("code").GetString());
+        Assert.Equal(["G", "J"], Strings(exclusion, "notWith"));
+        Assert.Empty(lists.GetProperty("weaponForce").GetProperty("exclusions").EnumerateArray());
+
+        var rules = lists.GetProperty("rules");
+        Assert.Equal(NibrsCodes.CyberspaceLocationType, rules.GetProperty("cyberspaceLocationType").GetString());
+        Assert.Equal(["11", "12", "13", "14", "15"], Strings(rules, "automaticWeapons"));
+        Assert.Equal(["I", "L"], Strings(rules, "personVictimTypes"));
+        Assert.Equal(("L", "S"), (rules.GetProperty("officerVictimType").GetString(), rules.GetProperty("societyVictimType").GetString()));
+        Assert.Equal(["20", "21"], Strings(rules, "justifiableHomicideCircumstances"));
+        Assert.Equal((IncidentOffense.MaxPerIncident, IncidentVictim.MaxPerIncident, IncidentOffender.MaxPerIncident, IncidentVictim.MaxOffenses,
+                IncidentVictim.MaxRelationships),
+            (rules.GetProperty("maxOffenses").GetInt32(), rules.GetProperty("maxVictims").GetInt32(), rules.GetProperty("maxOffenders").GetInt32(),
+                rules.GetProperty("maxOffensesPerVictim").GetInt32(), rules.GetProperty("maxRelationships").GetInt32()));
+
+        Assert.Equal(NibrsAge.Codes.Codes.Select(c => c.Code), rules.GetProperty("ageCodes").GetProperty("codes").EnumerateArray().Select(c => c.GetProperty("code").GetString()));
+        Assert.Equal(["NN", "NB", "BB"], Strings(rules, "victimOnlyAgeCodes"));
+        Assert.Equal((IncidentOffense.MaxPremisesEntered, NibrsSettings.OriLength, Incident.ClearanceReasonMaxLength),
+            (rules.GetProperty("maxPremisesEntered").GetInt32(), rules.GetProperty("oriLength").GetInt32(), rules.GetProperty("clearanceReasonMaxLength").GetInt32()));
+        Assert.Equal(NibrsCodes.ExceptionalClearanceConditions, Strings(rules, "exceptionalClearanceConditions"));
+        Assert.Equal(4, NibrsCodes.ExceptionalClearanceConditions.Count);
+
+        // The default agency is in Texas: the Segment 9 codes come with the lists.
+        var texas = lists.GetProperty("texas");
+        Assert.Equal(TexasNibrsCodes.SexOffense.Codes.Select(c => c.Code),
+            texas.GetProperty("sexOffense").GetProperty("codes").EnumerateArray().Select(c => c.GetProperty("code").GetString()));
+        Assert.Equal(TexasNibrsCodes.MaxSexOffenseCodes, texas.GetProperty("sexOffense").GetProperty("maxValues").GetInt32());
+        Assert.Equal(["03", "06", "08"], Strings(texas, "extendedCodes"));
+        Assert.Equal((TexasNibrsCodes.MaxExtendedWeapons, TexasNibrsCodes.MaxExtendedInjuries, TexasNibrsCodes.MaxExtendedSuspectedOfUsing,
+                TexasNibrsCodes.MaxExtendedBias),
+            (texas.GetProperty("maxExtendedWeapons").GetInt32(), texas.GetProperty("maxExtendedInjuries").GetInt32(),
+                texas.GetProperty("maxExtendedSuspectedOfUsing").GetInt32(), texas.GetProperty("maxExtendedBias").GetInt32()));
+    }
+
+    [Fact]
+    public async Task TheCodeLists_HaveNoTexasPartOutsideTexas_AndNeedIncidentRead()
+    {
+        using var texan = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var texasLists = await JsonAsync(await texan.GetAsync("/api/v1/nibrs/code-lists"));
+
+        var oklahoma = Guid.NewGuid();
+        await host.SetAgencySettingAsync(oklahoma, ConfigurationKeys.AgencyState, "OK");
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, oklahoma));
+        var lists = await JsonAsync(await officer.GetAsync("/api/v1/nibrs/code-lists"));
+
+        // No DPS code outside Texas; the FBI's lists are the same for every state.
+        Assert.Equal(JsonValueKind.Null, lists.GetProperty("texas").ValueKind);
+        Assert.DoesNotContain("Penal Code", lists.GetRawText());
+        foreach (var property in texasLists.EnumerateObject().Where(p => p.Name != "texas"))
+            Assert.Equal(property.Value.GetRawText(), lists.GetProperty(property.Name).GetRawText());
+
+        // incident.read, as the NIBRS view: every default role holds it, so an agency's edited role takes it away.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Dispatcher,
+            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.IncidentRead).ToArray());
+        using var withoutRead = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await withoutRead.GetAsync("/api/v1/nibrs/code-lists"), HttpStatusCode.Forbidden)));
+        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher));
+        Assert.Equal(HttpStatusCode.OK, (await dispatcher.GetAsync("/api/v1/nibrs/code-lists")).StatusCode);
+    }
+
+    private static string[] Strings(JsonElement element, string property) =>
+        element.GetProperty(property).EnumerateArray().Select(v => v.GetString()!).ToArray();
 
     [Fact]
     public async Task AnAcceptance_IsRecordedAgainstTheReportShown_AndAStaleFingerprintIs409()
@@ -380,7 +542,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         using var anonymous = host.NewClient();
         var arrest = await CreateArrestAsync(officer);
         var citation = await CreateCitationAsync(officer);
-        var all = Routes(id).Append((HttpMethod.Get, "/api/v1/nibrs/queue", null))
+        var all = Routes(id).Append((HttpMethod.Get, "/api/v1/nibrs/queue", null)).Append((HttpMethod.Get, "/api/v1/nibrs/code-lists", null))
             .Concat(ArresteeRoutes("arrests", arrest, id)).Concat(ArresteeRoutes("citations", citation, id)).ToList();
 
         foreach (var (method, url, body) in all)
@@ -636,6 +798,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                      ("/api/v1/citations/{id}/nibrs/acceptance", ["post"]),
                      ("/api/v1/citations/{id}/nibrs/deletion", ["post"]),
                      ("/api/v1/nibrs/queue", ["get"]),
+                     ("/api/v1/nibrs/code-lists", ["get"]),
                  })
         {
             Assert.True(paths.TryGetProperty(path, out var item), path);

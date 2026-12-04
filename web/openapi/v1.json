@@ -12752,6 +12752,185 @@
         ],
         "type": "object"
       },
+      "NibrsCode": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "meaning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "meaning"
+        ],
+        "type": "object"
+      },
+      "NibrsCodeExclusionDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "notWith": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "notWith"
+        ],
+        "type": "object"
+      },
+      "NibrsCodeListDto": {
+        "properties": {
+          "codes": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsCode"
+            },
+            "type": "array"
+          },
+          "dataElement": {
+            "type": "string"
+          },
+          "exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsCodeExclusionDto"
+            },
+            "type": "array"
+          },
+          "maxValues": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "standAlone": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataElement",
+          "name",
+          "codes",
+          "maxValues",
+          "standAlone",
+          "exclusions"
+        ],
+        "type": "object"
+      },
+      "NibrsCodeListsDto": {
+        "properties": {
+          "attemptedCompleted": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "biasMotivation": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "circumstances": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "clearedExceptionally": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "criminalActivity": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "ethnicity": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "injury": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "justifiableHomicideCircumstance": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "locationType": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "methodOfEntry": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "offenderSuspectedOfUsing": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "offenses": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsOffenseFieldsDto"
+            },
+            "type": "array"
+          },
+          "officerActivity": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "officerAssignment": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "race": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "relationship": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "residentStatus": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/NibrsSegmentRulesDto"
+          },
+          "sex": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "texas": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NibrsTexasCodeListsDto"
+              }
+            ]
+          },
+          "victimType": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "weaponForce": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          }
+        },
+        "required": [
+          "offenses",
+          "clearedExceptionally",
+          "attemptedCompleted",
+          "offenderSuspectedOfUsing",
+          "biasMotivation",
+          "locationType",
+          "methodOfEntry",
+          "criminalActivity",
+          "weaponForce",
+          "victimType",
+          "officerActivity",
+          "officerAssignment",
+          "sex",
+          "race",
+          "ethnicity",
+          "residentStatus",
+          "circumstances",
+          "justifiableHomicideCircumstance",
+          "injury",
+          "relationship",
+          "rules",
+          "texas"
+        ],
+        "type": "object"
+      },
       "NibrsFinding": {
         "properties": {
           "errorNumber": {
@@ -12775,6 +12954,12 @@
           },
           "severity": {
             "$ref": "#/components/schemas/NibrsFindingSeverity"
+          },
+          "sourceLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -12881,6 +13066,92 @@
           "crimeAgainst",
           "group",
           "federalOnly"
+        ],
+        "type": "object"
+      },
+      "NibrsOffenseFieldsDto": {
+        "properties": {
+          "allowsCyberspace": {
+            "type": "boolean"
+          },
+          "allowsOfficerVictim": {
+            "type": "boolean"
+          },
+          "circumstances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "code": {
+            "type": "string"
+          },
+          "crimeAgainst": {
+            "type": "string"
+          },
+          "criminalActivities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mustBeCompleted": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "onlyBiasMotivations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "premisesEnteredLocationTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "requiresCriminalActivity": {
+            "type": "boolean"
+          },
+          "requiresRelationships": {
+            "type": "boolean"
+          },
+          "usesInjury": {
+            "type": "boolean"
+          },
+          "usesMethodOfEntry": {
+            "type": "boolean"
+          },
+          "usesWeapons": {
+            "type": "boolean"
+          },
+          "weaponsNotAllowed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "crimeAgainst",
+          "mustBeCompleted",
+          "allowsCyberspace",
+          "usesMethodOfEntry",
+          "premisesEnteredLocationTypes",
+          "usesWeapons",
+          "weaponsNotAllowed",
+          "onlyBiasMotivations",
+          "criminalActivities",
+          "requiresCriminalActivity",
+          "usesInjury",
+          "circumstances",
+          "allowsOfficerVictim",
+          "requiresRelationships"
         ],
         "type": "object"
       },
@@ -13064,6 +13335,142 @@
           "GroupAIncident",
           "GroupBArrest"
         ]
+      },
+      "NibrsSegmentRulesDto": {
+        "properties": {
+          "ageCodes": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "automaticWeapons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "clearanceReasonMaxLength": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "cyberspaceLocationType": {
+            "type": "string"
+          },
+          "exceptionalClearanceConditions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "justifiableHomicideCircumstances": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxOffenders": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxOffenses": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxOffensesPerVictim": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxPremisesEntered": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxRelationships": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxVictims": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "officerVictimType": {
+            "type": "string"
+          },
+          "oriLength": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "personVictimTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "societyVictimType": {
+            "type": "string"
+          },
+          "victimOnlyAgeCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cyberspaceLocationType",
+          "automaticWeapons",
+          "personVictimTypes",
+          "officerVictimType",
+          "societyVictimType",
+          "justifiableHomicideCircumstances",
+          "maxOffenses",
+          "maxVictims",
+          "maxOffenders",
+          "maxOffensesPerVictim",
+          "maxRelationships",
+          "ageCodes",
+          "victimOnlyAgeCodes",
+          "maxPremisesEntered",
+          "oriLength",
+          "clearanceReasonMaxLength",
+          "exceptionalClearanceConditions"
+        ],
+        "type": "object"
+      },
+      "NibrsTexasCodeListsDto": {
+        "properties": {
+          "extendedCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxExtendedBias": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxExtendedInjuries": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxExtendedSuspectedOfUsing": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxExtendedWeapons": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sexOffense": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          }
+        },
+        "required": [
+          "sexOffense",
+          "extendedCodes",
+          "maxExtendedWeapons",
+          "maxExtendedInjuries",
+          "maxExtendedSuspectedOfUsing",
+          "maxExtendedBias"
+        ],
+        "type": "object"
       },
       "NibrsWeapon": {
         "properties": {
@@ -35387,6 +35794,27 @@
         "summary": "Restore a deleted narrative",
         "tags": [
           "Narratives"
+        ]
+      }
+    },
+    "/api/v1/nibrs/code-lists": {
+      "get": {
+        "description": "Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the Segment 9 sex offense codes) is null for an agency whose state has no Texas DPS addendum. The incident's findings stay in GET /incidents/{id}/nibrs.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsCodeListsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The NIBRS code lists and the rules an incident's offense, victim and offender editors follow",
+        "tags": [
+          "NIBRS"
         ]
       }
     },
