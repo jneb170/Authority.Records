@@ -19,7 +19,7 @@ internal sealed class NarrativeConfiguration : IEntityTypeConfiguration<Narrativ
 
         builder.Property(x => x.Title).HasMaxLength(Narrative.MaxTitleLength).IsRequired();
 
-        // Content is long-form: left unbounded (nvarchar(max)/TEXT). The MaxContentLength
+        // Content is long-form: left unbounded (text). The MaxContentLength
         // ceiling is enforced in the domain, not as a column length.
         builder.Property(x => x.Content).IsRequired();
 
