@@ -253,6 +253,12 @@ regenerate" rule). `dotnet ef` writes a set's first snapshot under `Shared.Infra
 that happened once, at the cutover, and the files were moved into the folders above, where later runs update them in
 place.
 
+**A migration generated before 1.6D PR 7 (#491) merged:** its designer file names `SqlServerValueGenerationStrategy`
+(the `SqlServer:` annotations on each `RecordNumber`), a type from the package PR 7 deleted. Git merges it with
+`master` cleanly, but `Shared.Infrastructure` no longer compiles (`CS0103` in the designer). Regenerate it after
+merging `master`, as above; the new designer carries no SQL Server annotations. The same applies to a merged snapshot
+that still holds them.
+
 **A branch from before the cutover that still carries SQLite and SQL Server migrations:** merge `master`, delete the
 migration and designer files the branch added under the old folders (they no longer exist on `master`; do not restore
 a snapshot), then run the command above once. Raw SQL in a migration is PostgreSQL: identifiers in double quotes,
