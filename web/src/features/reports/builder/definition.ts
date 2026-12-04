@@ -160,6 +160,24 @@ export function sortChoices(d: Definition, source?: ReportSource): Set<string> {
   return new Set([...d.rows, ...(byNameOnly ? [] : d.measures)]);
 }
 
+/**
+ * The keys of a definition that the reader's catalog does not offer for their use (a dimension, filter or column that
+ * needs a permission the reader lacks, or a Texas field outside Texas): the catalog leaves such a field out (D23), so
+ * the definition cannot be edited or saved by this reader, though a saved report by its id still runs (or is refused,
+ * naming the permission).
+ */
+export function fieldsOutside(d: Definition, source: ReportSource): string[] {
+  const outside = (key: string, use: FieldUse) => !canUse(fieldOf(source, key), use);
+  const keys = [
+    ...d.rows.filter((k) => outside(k, 'Dimension')),
+    ...(d.columns && d.columns !== periodColumns && outside(d.columns, 'Dimension') ? [d.columns] : []),
+    ...d.filters.map((f) => f.field).filter((k) => outside(k, 'Filter')),
+    ...(d.output === 'Rows' ? d.rowFields.filter((k) => outside(k, 'Row')) : []),
+    ...d.measures.filter((m) => !source.measures.includes(m)),
+  ];
+  return [...new Set(keys)];
+}
+
 /** Where a problem sits on the form, so its message can be put beside the right section. */
 export type DefinitionSection = 'dimensions' | 'measures' | 'filters' | 'columns' | 'output' | 'sort' | 'date';
 

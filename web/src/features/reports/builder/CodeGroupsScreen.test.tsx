@@ -41,6 +41,7 @@ const group = (id: string, name: string, over: Partial<CodeGroup> = {}): CodeGro
 
 let groups = { mine: [] as CodeGroup[], sharedWithMe: [] as CodeGroup[], others: [] as CodeGroup[] };
 const created: SaveCodeGroupRequest[] = [];
+let reads = 0;
 let createFailure: unknown;
 vi.mock('../api', async (original) => ({
   ...(await original<typeof import('../api')>()),
@@ -51,7 +52,14 @@ vi.mock('../api', async (original) => ({
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  codeGroupsQuery: { queryKey: ['reports', 'code-groups'], queryFn: () => Promise.resolve(groups) },
+  codeGroupsQuery: {
+    queryKey: ['reports', 'code-groups'],
+    queryFn: () => {
+      reads += 1;
+      return Promise.resolve(groups);
+    },
+  },
+  shareCodeGroup: () => Promise.reject(new ApiProblem(409, { code: 'concurrency', detail: 'Changed meanwhile.' })),
   createCodeGroup: (body: SaveCodeGroupRequest) => {
     created.push(body);
     return createFailure ? Promise.reject(createFailure) : Promise.resolve(group('g9', body.name));
@@ -71,6 +79,7 @@ beforeEach(() => {
   permissions = ['reports.run', 'reports.build'];
   groups = { mine: [], sharedWithMe: [], others: [] };
   created.length = 0;
+  reads = 0;
   createFailure = undefined;
 });
 
@@ -130,4 +139,29 @@ it('offers no new group without reports.build', async () => {
   mount();
   await screen.findByText('There are no code groups you may use yet.');
   expect(screen.queryByRole('button', { name: 'New code group' })).toBeNull();
+});
+
+it('reads the list again when a group changed meanwhile, and says so', async () => {
+  groups = { mine: [group('g1', 'Our Part 1')], sharedWithMe: [], others: [] };
+  const user = userEvent.setup();
+  mount();
+  const mine = await screen.findByRole('region', { name: 'Mine (1)' });
+  await user.click(within(mine).getByRole('button', { name: 'Share Our Part 1' }));
+  const dialog = await screen.findByRole('dialog');
+  await user.click(within(dialog).getByRole('button', { name: 'Save sharing' }));
+  expect(await screen.findByText('Someone saved this record meanwhile')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(reads).toBe(2);
+});
+
+it('reads codes one to a line as well as separated by commas', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByText('There are no code groups you may use yet.');
+  await user.click(screen.getByRole('button', { name: 'New code group' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New code group' });
+  await user.type(within(dialog).getByRole('textbox', { name: /Name/ }), 'Assaults');
+  await user.type(within(dialog).getByRole('textbox', { name: /Codes/ }), '13a{Enter}13b');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(created[0]?.codes).toEqual(['13A', '13B']));
 });

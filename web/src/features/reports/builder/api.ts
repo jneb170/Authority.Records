@@ -70,7 +70,9 @@ export const savedReportQuery = (id: string) =>
   queryOptions({
     queryKey: builderKeys.savedReport(id),
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/reports/saved/{id}', { signal, params: { path: { id } } })),
-    // The definition being edited is the screen's; a read on focus would only replace its base version.
+    // Read for each visit (the screen waits for it), never shown from an older copy: a run by its id runs the report as
+    // it now is. The definition being edited is the screen's; a read on focus would only replace its base version.
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
   });
 

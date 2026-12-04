@@ -50,6 +50,7 @@ import { DefinitionForm } from './DefinitionForm';
 import { DefinitionSummary } from './DefinitionSummary';
 import {
   definitionProblems,
+  fieldsOutside,
   newDefinition,
   normalize,
   rowsLabel,
@@ -94,8 +95,9 @@ export function BuilderScreen({ savedId, fromId }: BuilderScreenProps) {
   const readId = savedId ?? fromId;
   const saved = useQuery({ ...savedReportQuery(readId ?? ''), enabled: !!readId });
 
-  if (catalog.error) return <ProblemMessage error={catalog.error} action="Could not load the reports you may run" />;
-  if (readId && saved.error) {
+  if (catalog.error && !catalog.data)
+    return <ProblemMessage error={catalog.error} action="Could not load the reports you may run" />;
+  if (readId && saved.error && !saved.data) {
     return (
       <>
         <PageHeader
@@ -110,7 +112,10 @@ export function BuilderScreen({ savedId, fromId }: BuilderScreenProps) {
       </>
     );
   }
-  if (!catalog.data || (readId && !saved.data)) return <p role="status">Loading the report…</p>;
+  // A saved report is shown from a read made for this visit, never from an older copy in the cache: the owner may have
+  // changed it since, and a run by its id runs it as it is now.
+  if (!catalog.data || (readId && (!saved.data || !saved.isFetchedAfterMount)))
+    return <p role="status">Loading the report…</p>;
   if (!savedId && (!canBuild || catalog.data.sources.length === 0)) {
     return (
       <>
@@ -181,7 +186,10 @@ function Builder({
   const source = sources.find((s) => s.key === definition?.source);
   const withheld = (report ?? copyOf)?.notIncluded ?? [];
   // A definition read with withheld values cannot be sent back (a filter with no values is a 400): it is not edited.
-  const editable = canBuild && !!source && withheld.length === 0;
+  // A definition this reader's catalog cannot hold (a field that needs a permission they lack, a Texas field outside
+  // Texas) is neither edited nor copied: the server refuses a save of it (each field's permission is checked as a run).
+  const unusable = definition && source ? fieldsOutside(definition, source) : [];
+  const editable = canBuild && !!source && withheld.length === 0 && unusable.length === 0;
   const changedFromSaved = !!report && !!definition && !!base && !sameDefinition(definition, base);
 
   const [choice, setChoice] = useState<RunChoice>({ period: 'YearToDate', from: '', to: '', comparison: 'None' });
@@ -269,22 +277,23 @@ function Builder({
     const reference: BuilderReference =
       report && !changedFromSaved ? { savedReportId: report.id } : { definition: toRequest(definition) };
     const next: Submitted = { reference, parameters: p, definition, title };
-    if (submitted && JSON.stringify([submitted.reference, submitted.parameters]) === JSON.stringify([reference, p])) {
-      // Run with nothing changed runs it again (a new audited run the user asked for): only what is on screen, never a
+    const runKey = ['reports', 'builder-run', reference, p];
+    const rowsKey = ['reports', 'builder-rows', reference, p];
+    // A result cached from an earlier run of the same reference (a saved report before its save, a definition changed
+    // and changed back) is not this run: it goes, so Run runs and shows the report as it is now.
+    queryClient.removeQueries({ queryKey: runKey, exact: true, type: 'inactive' });
+    queryClient.removeQueries({ queryKey: rowsKey, type: 'inactive' });
+    const sameRun =
+      !!submitted && JSON.stringify([submitted.reference, submitted.parameters]) === JSON.stringify([reference, p]);
+    const sameKind = !!submitted && (submitted.definition.output === 'Rows') === (definition.output === 'Rows');
+    if (sameRun && sameKind) {
+      // The same request as the one on screen (Run with nothing changed, or a saved report Run again after its save,
+      // which runs by the same id): it runs again, a new audited run the user asked for. Only what is on screen: never a
       // list page cached from earlier, whose run would log records the user does not see.
-      void queryClient.refetchQueries({
-        queryKey: ['reports', 'builder-run', reference, p],
-        exact: true,
-        type: 'active',
-      });
-      void queryClient.refetchQueries({ queryKey: ['reports', 'builder-rows', reference, p], type: 'active' });
-    } else {
-      // A result cached from an earlier run of the same reference (a saved report before its save, a definition changed
-      // and changed back) is not this run: it goes, so Run runs and shows the report as it is now.
-      queryClient.removeQueries({ queryKey: ['reports', 'builder-run', reference, p], exact: true, type: 'inactive' });
-      queryClient.removeQueries({ queryKey: ['reports', 'builder-rows', reference, p], type: 'inactive' });
-      setSubmitted(next);
+      void queryClient.refetchQueries({ queryKey: definition.output === 'Rows' ? rowsKey : runKey, type: 'active' });
     }
+    // The screen follows this run's definition (its output, title and rows), whatever was run before.
+    setSubmitted(next);
     resultRef.current?.scrollIntoView?.({ block: 'start' });
   };
 
@@ -387,9 +396,11 @@ function Builder({
   if (!definition) return null;
   const isOwner = !!report?.isMine;
   const canChange = !!report && report.mayChange && editable;
-  const canCopy = canBuild && withheld.length === 0 && !!source;
-  const canShare = !!report && (report.mayChange || (isOwner && canBuild && withheld.length === 0));
-  const adminOnly = !!report && !isOwner && report.mayUnshareOrDelete;
+  const canCopy = editable;
+  // Share while `mayChange` (Review "PR 7", item 14); otherwise the owner who lost a permission, or an administrator,
+  // may only make it private.
+  const canShare = !!report && report.mayChange && editable;
+  const adminOnly = !!report && !canShare && report.mayUnshareOrDelete;
   const owner = report ? (report.isMine ? 'You' : (names?.[report.ownerUserId] ?? 'Another user')) : undefined;
   const sharingWords = report ? describeSharing(report, units) : undefined;
   const concurrency = actionProblem instanceof ApiProblem && actionProblem.problem.code === ProblemCodes.concurrency;
@@ -483,6 +494,12 @@ function Builder({
             ))}
           </ul>
           <p>Running this report needs the same permission, and it cannot be changed or copied from here.</p>
+        </StatusMessage>
+      )}
+      {unusable.length > 0 && withheld.length === 0 && !(report && !report.mayChange && isOwner) && (
+        <StatusMessage kind="info" title="You cannot change or copy this report">
+          It uses {unusable.length === 1 ? 'a field' : 'fields'} you may not build with ({unusable.join(', ')}). A run
+          of it needs the same permission, and says which.
         </StatusMessage>
       )}
       {report && !report.mayChange && isOwner && withheld.length === 0 && (
@@ -701,7 +718,7 @@ function Builder({
           sharing={report.sharing}
           unitIds={report.sharedUnitIds}
           units={units}
-          privateOnly={adminOnly && !report.mayChange}
+          privateOnly={adminOnly}
           onCancel={() => setSharing(false)}
           onShare={async (s, ids) => {
             try {
@@ -785,7 +802,7 @@ export function describeSharing(
 
 /** Which part of the form a server validation error belongs to, by the request's property name. */
 function sectionOf(key: string): DefinitionSection | 'period' | undefined {
-  const name = key.replace(/^Definition\./, '');
+  const name = key.replace(/^(Report\.)?Definition\./, '');
   if (/^(Rows|Columns|Grouping)/.test(name)) return 'dimensions';
   if (name.startsWith('Measures')) return 'measures';
   if (name.startsWith('Filters')) return 'filters';
@@ -794,5 +811,6 @@ function sectionOf(key: string): DefinitionSection | 'period' | undefined {
   if (name.startsWith('DateField')) return 'date';
   if (name.startsWith('Output') || name === 'Source') return 'output';
   if (/^(Parameters\.)?(From|To|Relative|Comparison)/.test(name)) return 'period';
-  return undefined;
+  // Anything else the server says about the request is still said, at the head of the form.
+  return 'output';
 }

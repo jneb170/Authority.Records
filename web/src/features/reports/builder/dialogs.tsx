@@ -3,42 +3,16 @@
 // units beneath them, or with the agency; D25, D26). Each is a modal labelled by its heading that traps focus and puts
 // it on the first field; Escape cancels. The server decides: a refusal stays in the dialog, and a field's own error
 // beside the field.
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { useState, type FormEvent } from 'react';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
 import { Button } from '../../../components/Button';
+import { FormDialog } from '../../../components/FormDialog';
 import { CheckboxField, SelectField, TextField } from '../../../components/fields';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import type { ReportSharing } from './api';
 import { limits } from './definition';
 import type { Option } from './FilterList';
 import styles from './builder.module.css';
-
-/** A modal form dialog, labelled by its heading. */
-export function FormDialog({
-  isOpen,
-  title,
-  onCancel,
-  children,
-}: {
-  isOpen: boolean;
-  title: string;
-  onCancel: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <ModalOverlay isOpen={isOpen} onOpenChange={(open) => !open && onCancel()} isDismissable className={styles.overlay}>
-      <Modal className={styles.modal}>
-        <Dialog className={styles.dialog}>
-          <Heading slot="title" className={styles.dialogTitle}>
-            {title}
-          </Heading>
-          {children}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
-  );
-}
 
 /** A validation error's messages for one of the request's properties (`Name`, `Description`). */
 const fieldErrors = (problem: unknown, name: string) =>

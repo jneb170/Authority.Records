@@ -30,6 +30,12 @@ export interface LineChartProps {
   formatValue?: (value: number) => string;
 }
 
+/**
+ * The most points whose markers are controls: past it (a year by day), a tab stop and a touch target per point would
+ * crowd the plot, so the markers are only marks and the table below lists each figure's records.
+ */
+const maxControls = 40;
+
 export function LineChart({ title, subtitle, points, max, small, formatValue }: LineChartProps) {
   const [active, setActive] = useState<number | null>(null);
   const top = Math.max(max ?? 0, ...points.map((p) => p.value ?? 0));
@@ -48,6 +54,7 @@ export function LineChart({ title, subtitle, points, max, small, formatValue }: 
   if (current.length) segments.push(current.join(' '));
   const shown = active !== null ? points[active] : undefined;
   const at = active ?? 0;
+  const controls = points.length <= maxControls;
 
   return (
     <figure className={small ? `${styles.lineChart} ${styles.lineChartSmall}` : styles.lineChart}>
@@ -68,7 +75,7 @@ export function LineChart({ title, subtitle, points, max, small, formatValue }: 
               <polyline key={s} className={styles.linePath} points={s} />
             ))}
           </svg>
-          <ol className={styles.lineMarkers}>
+          <ol className={styles.lineMarkers} aria-hidden={controls ? undefined : true}>
             {points.map((p, i) => {
               if (p.value === null) return null;
               const name = `${p.label}: ${p.text}`;
@@ -81,7 +88,7 @@ export function LineChart({ title, subtitle, points, max, small, formatValue }: 
               return (
                 // The marker's place is the one computed style (frontend-conventions: no inline style but a computed value).
                 <li key={p.key} className={styles.lineMarkerItem} style={place} {...events}>
-                  {p.link ? (
+                  {controls && p.link ? (
                     p.link({
                       className: styles.lineMarker ?? '',
                       label: `${name}, list the records counted`,
@@ -90,7 +97,7 @@ export function LineChart({ title, subtitle, points, max, small, formatValue }: 
                   ) : (
                     <span className={styles.lineMarker}>
                       <span className={styles.lineDot} />
-                      <span className="sr-only">{name}</span>
+                      {controls && <span className="sr-only">{name}</span>}
                     </span>
                   )}
                 </li>

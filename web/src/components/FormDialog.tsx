@@ -1,0 +1,32 @@
+import type { ReactNode } from 'react';
+import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import styles from './FormDialog.module.css';
+
+export interface FormDialogProps {
+  isOpen: boolean;
+  title: string;
+  /** Escape, or a press outside the dialog, cancels. */
+  onCancel: () => void;
+  /** The form: its fields, its own error and its actions. */
+  children: ReactNode;
+}
+
+/**
+ * A modal dialog that asks for something (a name, a choice), as ConfirmDialog asks a question: React Aria traps focus,
+ * labels it by its heading, closes on Escape (as cancel) and returns focus to where it was. The form inside puts the
+ * focus on its first field (the dialog pattern) and owns its buttons.
+ */
+export function FormDialog({ isOpen, title, onCancel, children }: FormDialogProps) {
+  return (
+    <ModalOverlay isOpen={isOpen} onOpenChange={(open) => !open && onCancel()} isDismissable className={styles.overlay}>
+      <Modal className={styles.modal}>
+        <Dialog className={styles.dialog}>
+          <Heading slot="title" className={styles.title}>
+            {title}
+          </Heading>
+          {children}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

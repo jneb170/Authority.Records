@@ -14,6 +14,7 @@ import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
+import { FormDialog } from '../../../components/FormDialog';
 import { SelectField, TextField } from '../../../components/fields';
 import { PageHeader } from '../../../components/PageHeader';
 import { ProblemMessage } from '../../../components/ProblemMessage';
@@ -32,7 +33,7 @@ import {
 } from './api';
 import { changedOn, describeSharing } from './BuilderScreen';
 import { limits, typedValues } from './definition';
-import { FormDialog, ShareDialog } from './dialogs';
+import { ShareDialog } from './dialogs';
 import styles from './builder.module.css';
 import reportStyles from '../reports.module.css';
 
@@ -71,6 +72,14 @@ export function CodeGroupsScreen() {
   }, []);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: builderKeys.codeGroups });
+  // A group changed meanwhile: its dialog closes, the refusal is said, and the list is read again, so a second try
+  // starts from the newest version.
+  const stale = async (e: unknown) => {
+    setEditing(null);
+    setSharing(null);
+    setProblem(e);
+    await refresh();
+  };
   const remove = async (group: CodeGroup) => {
     setDeleting(null);
     setProblem(undefined);
@@ -80,6 +89,7 @@ export function CodeGroupsScreen() {
       setNotice(`"${group.name}" was deleted. Reports that filter on it no longer run until it is taken out of them.`);
     } catch (e) {
       setProblem(e);
+      if (isStale(e)) await refresh();
     }
   };
 
@@ -176,6 +186,7 @@ export function CodeGroupsScreen() {
           group={editing === 'new' ? undefined : editing}
           texas={texas}
           onCancel={() => setEditing(null)}
+          onStale={stale}
           onSaved={async (name) => {
             setEditing(null);
             await refresh();
@@ -193,11 +204,17 @@ export function CodeGroupsScreen() {
           privateOnly={!sharing.mayChange}
           onCancel={() => setSharing(null)}
           onShare={async (s, ids) => {
-            await shareCodeGroup(sharing.id, {
-              sharing: s,
-              unitIds: s === 'Units' ? ids : null,
-              expectedVersion: sharing.version,
-            });
+            try {
+              await shareCodeGroup(sharing.id, {
+                sharing: s,
+                unitIds: s === 'Units' ? ids : null,
+                expectedVersion: sharing.version,
+              });
+            } catch (e) {
+              if (!isStale(e)) throw e;
+              await stale(e);
+              return;
+            }
             setSharing(null);
             await refresh();
             setNotice(s === 'Private' ? `"${sharing.name}" is private.` : `The sharing of "${sharing.name}" is saved.`);
@@ -222,11 +239,14 @@ function GroupDialog({
   texas,
   onCancel,
   onSaved,
+  onStale,
 }: {
   group: CodeGroup | undefined;
   texas: boolean;
   onCancel: () => void;
   onSaved: (name: string) => Promise<void>;
+  /** Someone changed the group meanwhile (409): the dialog closes and the list is read again. */
+  onStale: (error: unknown) => Promise<void>;
 }) {
   const [name, setName] = useState(group?.name ?? '');
   const [kind, setKind] = useState<CodeGroupKind>(group?.kind ?? 'Nibrs');
@@ -238,7 +258,8 @@ function GroupDialog({
     problem instanceof ApiProblem && problem.problem.code === ProblemCodes.validation
       ? problem.problem.errors
       : undefined;
-  const list = typedValues(kind === 'Nibrs' ? 'nibrs-code' : 'dps-code', codes);
+  // Codes one to a line read as well as codes separated by commas.
+  const list = typedValues(kind === 'Nibrs' ? 'nibrs-code' : 'dps-code', codes.replace(/\s*\n\s*/g, ','));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || list.length === 0 || list.length > groupLimits.maxCodes) {
@@ -252,7 +273,8 @@ function GroupDialog({
       await (group ? updateCodeGroup(group.id, body) : createCodeGroup(body));
       await onSaved(body.name);
     } catch (err) {
-      setProblem(err);
+      if (isStale(err)) await onStale(err);
+      else setProblem(err);
     } finally {
       setBusy(false);
     }
@@ -316,3 +338,5 @@ function GroupDialog({
     </FormDialog>
   );
 }
+
+const isStale = (e: unknown) => e instanceof ApiProblem && e.problem.code === ProblemCodes.concurrency;

@@ -162,6 +162,7 @@ const savedReport = (over: Partial<SavedReport> = {}): SavedReport => ({
 
 let saved: SavedReport = savedReport();
 let runFailure: unknown;
+let rowFailure: unknown;
 const runs: { reference: BuilderReference; parameters: ReportParameters }[] = [];
 const rowReads: { reference: BuilderReference; page: number }[] = [];
 const cellReads: { reference: BuilderReference; parameters: ReportParameters; cell: ReportCellReference }[] = [];
@@ -171,13 +172,23 @@ const shared: ShareRequest[] = [];
 let updateFailure: unknown;
 const deleted: [string, string][] = [];
 
+// As the real queries: a run is sent once per Run, never again on focus or mount.
+const runOnce = { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnMount: false, retry: false } as const;
+let updatedDefinition: SavedReport['definition'] | undefined;
+
 vi.mock('../api', async (original) => ({
   ...(await original<typeof import('../api')>()),
   reportCatalogQuery: { queryKey: ['reports', 'catalog'], queryFn: () => Promise.resolve(catalog) },
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  savedReportQuery: (id: string) => ({ queryKey: ['reports', 'saved', id], queryFn: () => Promise.resolve(saved) }),
+  savedReportQuery: (id: string) => ({
+    queryKey: ['reports', 'saved', id],
+    queryFn: () => Promise.resolve(saved),
+    // As the real query, and fresh in the cache as an app's default stale time keeps it: the screen still reads anew.
+    refetchOnMount: 'always' as const,
+    staleTime: 60_000,
+  }),
   codeGroupsQuery: {
     queryKey: ['reports', 'code-groups'],
     queryFn: () => Promise.resolve({ mine: [], sharedWithMe: [], others: [] }),
@@ -188,16 +199,15 @@ vi.mock('./api', async (original) => ({
       runs.push({ reference, parameters });
       return runFailure ? Promise.reject(runFailure) : Promise.resolve(result);
     },
-    staleTime: Infinity,
-    retry: false,
+    ...runOnce,
   }),
-  builderRowsQuery: (reference: BuilderReference, _parameters: ReportParameters, p: number) => ({
-    queryKey: ['reports', 'builder-rows', reference, p],
+  builderRowsQuery: (reference: BuilderReference, parameters: ReportParameters, p: number, size: number) => ({
+    queryKey: ['reports', 'builder-rows', reference, parameters, p, size],
     queryFn: () => {
       rowReads.push({ reference, page: p });
-      return Promise.resolve(page);
+      return rowFailure ? Promise.reject(rowFailure) : Promise.resolve(page);
     },
-    staleTime: Infinity,
+    ...runOnce,
   }),
   builderCellRowsQuery: (reference: BuilderReference, parameters: ReportParameters, cell: ReportCellReference) => ({
     queryKey: ['reports', 'builder-cell-rows', reference, parameters, cell],
@@ -231,7 +241,7 @@ vi.mock('./api', async (original) => ({
         pageSize: 50,
       });
     },
-    staleTime: Infinity,
+    ...runOnce,
   }),
   createSavedReport: (body: SaveReportRequest) => {
     created.push(body);
@@ -241,7 +251,9 @@ vi.mock('./api', async (original) => ({
     updated.push(body);
     return updateFailure
       ? Promise.reject(updateFailure)
-      : Promise.resolve(savedReport({ name: body.name, version: 'v2' }));
+      : Promise.resolve(
+          savedReport({ name: body.name, version: 'v2', definition: updatedDefinition ?? savedReport().definition }),
+        );
   },
   deleteSavedReport: (id: string, version: string) => {
     deleted.push([id, version]);
@@ -274,7 +286,9 @@ beforeEach(() => {
   saved = savedReport();
   routerState = {};
   runFailure = undefined;
+  rowFailure = undefined;
   updateFailure = undefined;
+  updatedDefinition = undefined;
   for (const list of [runs, rowReads, cellReads, created, updated, shared, deleted]) list.length = 0;
   navigate.mockClear();
 });
@@ -459,6 +473,97 @@ it('lists the records of a list a page at a time, and prints it only for records
   // A list is records in bulk: its PDF and CSV need records.export (D32).
   expect(screen.queryByRole('button', { name: /Print/ })).toBeNull();
   expect(screen.queryByRole('button', { name: /Export/ })).toBeNull();
+});
+
+it("offers a list's PDF and CSV to records.export, and a table's PDF to records.print", async () => {
+  const user = userEvent.setup();
+  permissions = ['reports.run', 'reports.build', 'records.export'];
+  const { unmount } = mount();
+  await screen.findByRole('heading', { name: 'New custom report' });
+  await choose(user, /Show as$/, 'List of records');
+  await user.click(screen.getByRole('button', { name: 'Run' }));
+  await screen.findByRole('grid', { name: 'New custom report' });
+  expect(screen.getByRole('button', { name: 'Print the list' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Export to CSV' })).toBeInTheDocument();
+  unmount();
+
+  permissions = ['reports.run', 'reports.build', 'records.print'];
+  mount();
+  await user.click(await screen.findByRole('button', { name: 'Run' }));
+  await screen.findByRole('table', { name: 'New custom report' });
+  expect(screen.getByRole('button', { name: 'Print' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Export to CSV' })).toBeNull();
+});
+
+it('runs again on Run with nothing changed, and a 400 on a list puts its message beside its section', async () => {
+  const user = userEvent.setup();
+  mount();
+  await user.click(await screen.findByRole('button', { name: 'Run' }));
+  await screen.findByRole('table', { name: 'New custom report' });
+  await user.click(screen.getByRole('button', { name: 'Run' }));
+  await vi.waitFor(() => expect(runs).toHaveLength(2));
+  expect(runs[1]).toEqual(runs[0]);
+
+  await choose(user, /Show as$/, 'List of records');
+  rowFailure = new ApiProblem(400, {
+    code: 'validation',
+    title: 'Validation failed',
+    errors: { 'Report.Definition.Filters[0].Values': ['Not a value of zip code: 123.'] },
+  });
+  await user.click(screen.getByRole('button', { name: 'Run' }));
+  const filters = await screen.findByRole('group', { name: 'Filters' });
+  expect(await within(filters).findByText('Not a value of zip code: 123.')).toBeInTheDocument();
+});
+
+it('after a save, Run runs the saved report as it now is', async () => {
+  const user = userEvent.setup();
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Open incidents by status' });
+  await user.click(screen.getByRole('button', { name: 'Run' }));
+  await screen.findByRole('table');
+  await choose(user, /Show as$/, 'List of records');
+  updatedDefinition = {
+    ...savedReport().definition,
+    output: 'Rows',
+    rows: [],
+    measures: [],
+    rowFields: ['status', 'zip'],
+  };
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Save the report' });
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await screen.findByText('Saved.');
+  await user.click(screen.getByRole('button', { name: 'Run' }));
+  await screen.findByRole('grid', { name: 'Open incidents by status' });
+  expect(rowReads.at(-1)?.reference).toEqual({ savedReportId: 'r1' });
+  // The table of the run before the save is gone, and no run of figures was sent for the list.
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(runs).toHaveLength(1);
+});
+
+it('neither edits nor copies a report whose fields the reader may not build with', async () => {
+  saved = savedReport({
+    isMine: false,
+    mayChange: false,
+    mayUnshareOrDelete: false,
+    sharing: 'Agency',
+    definition: { ...savedReport().definition, rows: ['officer'] },
+  });
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Open incidents by status' });
+  expect(screen.getByText(/It uses a field you may not build with \(officer\)/)).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'How this report counts' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save as' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Share/ })).toBeNull();
+});
+
+it('offers an owner who lost a permission no share, only to make it private', async () => {
+  saved = savedReport({ mayChange: false, sharing: 'Agency' });
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Open incidents by status' });
+  expect(screen.getByText('You cannot change this report now')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Make private' })).toBeInTheDocument();
 });
 
 it('says a report just saved once', async () => {
