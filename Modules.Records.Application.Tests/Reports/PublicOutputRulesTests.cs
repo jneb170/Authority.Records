@@ -2,6 +2,7 @@ using System.Reflection;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 
 namespace Modules.Records.Application.Tests.Reports;
 
@@ -160,6 +161,16 @@ public sealed class PublicOutputRulesTests
     [InlineData(ReportSettingValues.HundredBlock, null, null, null)]
     public void A_location_is_masked_or_given_by_its_area(string precision, string? block, string? zip, string? expected) =>
         Assert.Equal(expected, MediaBlotter.Masked(block, zip, precision));
+
+    [Theory]
+    [InlineData(true, true, null, true)]     // derived yes
+    [InlineData(true, null, true, true)]     // the officer said yes
+    [InlineData(true, null, null, true)]     // waiting for the officer's choice: reduced, failing closed
+    [InlineData(true, null, false, false)]   // the officer said no
+    [InlineData(true, false, null, false)]   // derived no
+    [InlineData(false, null, null, false)]   // no crime against a person or robbery
+    public void An_undecided_texas_family_violence_flag_reduces_the_row(bool applies, bool? derived, bool? set, bool reduces) =>
+        Assert.Equal(reduces, MediaBlotter.ReducesAsFamilyViolence(new TexasFamilyViolenceIndicator(applies, derived, set, "")));
 
     [Fact]
     public void The_catalogue_is_fixed_tables_with_demographics_for_a_year_only()

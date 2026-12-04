@@ -343,7 +343,7 @@ internal static class MediaBlotter
             var codes = i.Offenses.Select(o => o.OffenseCode).ToList();
             // D5: the Texas addendum's flag where the state has it, else the relationship rule.
             var familyViolence = state.HasTexasNibrsAddendum
-                ? TexasFamilyViolence.Evaluate(i).Effective == true
+                ? ReducesAsFamilyViolence(TexasFamilyViolence.Evaluate(i))
                 : NibrsOffenseGroups.IsFamilyViolence(codes, i.Victims.SelectMany(v => v.RelationshipList).Select(r => r.Code));
             return new IncidentPublicFacts(
                 i.IncidentNum,
@@ -352,6 +352,12 @@ internal static class MediaBlotter
                 i.Offenses.Any(o => o.BiasMotivationCodes.Any(c => c is not "88" and not "99")));
         });
     }
+
+    /// <summary>
+    /// Whether the Texas family violence flag reduces a row (D39(b)): when it says yes, and, failing closed, while a victim's
+    /// relationship (OK or CO) still waits for the officer to say whether it is family violence. The facts count only a yes (D5).
+    /// </summary>
+    internal static bool ReducesAsFamilyViolence(TexasFamilyViolenceIndicator indicator) => indicator.Effective == true || indicator.NeedsChoice;
 
     private static bool IsGroupA(string code) => NibrsOffenses.Find(code)?.Group == NibrsOffenseGroup.GroupA;
 
