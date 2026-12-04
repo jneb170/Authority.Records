@@ -754,13 +754,21 @@ internal static partial class AuditLogEntryFactory
             case ReportPropertySnapshotRefreshedDomainEvent:
                 return new AuditLogMetadata("Information", "Involvement", "PropertySnapshotRefreshed",
                     "A report's copy of a property item was refreshed from the index.");
+            // What a report says about a vehicle (roadmap 1.9): changed field names only, never a plate, damage or remarks.
+            case VehicleInvolvementDetailsUpdatedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "VehicleDetailsUpdated",
+                    "Details of a vehicle on a report updated.");
+            case ReportVehicleSnapshotRefreshedDomainEvent:
+                return new AuditLogMetadata("Information", "Involvement", "VehicleSnapshotRefreshed",
+                    "A report's copy of a vehicle was refreshed from the index.");
             case NameLinkMovedDomainEvent moved:
                 return new AuditLogMetadata("Information", moved.RecordType switch
                     {
                         NameLinkRecordTypes.Arrest => "Arrest",
                         NameLinkRecordTypes.Citation => "Citation",
                         NameLinkRecordTypes.CaseFiling => "Case",
-                        NameLinkRecordTypes.Involvement or NameLinkRecordTypes.PropertyOwner => "Involvement",
+                        NameLinkRecordTypes.Involvement or NameLinkRecordTypes.PropertyOwner
+                            or NameLinkRecordTypes.VehicleDriver or NameLinkRecordTypes.VehicleOwner => "Involvement",
                         NameLinkRecordTypes.IncidentVictim or NameLinkRecordTypes.IncidentOffender => "Incident",
                         _ => "Name"
                     },

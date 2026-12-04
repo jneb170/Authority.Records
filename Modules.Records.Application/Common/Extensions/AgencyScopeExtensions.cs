@@ -53,9 +53,9 @@ internal static class AgencyScopeExtensions
             : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.IncidentId);
 
     /// <summary>
-    /// Involvements of the agency's reports, only on report types the user can read, and only of names and locations
-    /// when the user can read that index. Other indices (vehicles, property) gate their involvements with their own
-    /// read permission when they are built.
+    /// Involvements of the agency's reports, only on report types the user can read, and only of names, locations and
+    /// vehicles when the user can read that index. Property involvements are read through the property queries, which
+    /// ask for the property read themselves.
     /// <para>
     /// A person on a report goes with the report (D30): the read model keeps the involvements of a deleted report, so
     /// a restore brings them back, and they are kept here only for a user who may see that type's deleted records, as
@@ -73,10 +73,13 @@ internal static class AgencyScopeExtensions
         var agencyId = access.AgencyId;
         var names = access.CanReadNames;
         var locations = access.CanReadLocations;
+        // A vehicle on a report is part of the vehicle index too (roadmap 1.9): without its read it is left out.
+        var vehicles = access.CanReadVehicles;
         query = query.Where(x => x.AgencyId == agencyId
                                  && types.Contains(x.OwnerType)
                                  && (names || x.IndexType != MasterIndexTypes.Name)
-                                 && (locations || x.IndexType != MasterIndexTypes.Location));
+                                 && (locations || x.IndexType != MasterIndexTypes.Location)
+                                 && (vehicles || x.IndexType != MasterIndexTypes.Vehicle));
 
         // Asked of the read models, which have no query filters to be switched off: the incident's keeps a deleted
         // incident flagged, and a deleted arrest or citation leaves its own.

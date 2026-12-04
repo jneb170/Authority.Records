@@ -330,9 +330,16 @@ public sealed class RebuildReadModelsHandler
             .Where(x => x.JurisdictionId == jid)
             .ToListAsync(cancellationToken);
 
+        var vehicleInvolvements = await _db.VehicleInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .AsNoTracking()
+            .Where(x => x.JurisdictionId == jid)
+            .ToListAsync(cancellationToken);
+
         var involvementReadModels = nameInvolvements.Cast<InvolvementLink>()
             .Concat(locationInvolvements)
             .Concat(propertyInvolvements)
+            .Concat(vehicleInvolvements)
             .Select(InvolvementReadModel.From)
             .ToList();
 
@@ -352,9 +359,14 @@ public sealed class RebuildReadModelsHandler
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
             .Where(x => x.JurisdictionId == jid && x.IsDeleted)
             .Select(x => x.Id);
+        var unlinkedVehicleInvolvements = _db.VehicleInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            .Where(x => x.JurisdictionId == jid && x.IsDeleted)
+            .Select(x => x.Id);
         await _db.InvolvementReadModels
             .Where(r => r.JurisdictionId == jid
-                && (unlinkedNameInvolvements.Contains(r.Id) || unlinkedLocationInvolvements.Contains(r.Id) || unlinkedPropertyInvolvements.Contains(r.Id)))
+                && (unlinkedNameInvolvements.Contains(r.Id) || unlinkedLocationInvolvements.Contains(r.Id)
+                    || unlinkedPropertyInvolvements.Contains(r.Id) || unlinkedVehicleInvolvements.Contains(r.Id)))
             .ExecuteDeleteAsync(cancellationToken);
 
         // ── 11. Rebuild the property index (every agency's items) ────────────

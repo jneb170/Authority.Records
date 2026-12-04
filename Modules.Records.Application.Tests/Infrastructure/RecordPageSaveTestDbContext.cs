@@ -74,6 +74,8 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<Warrant> Warrants { get; set; } = null!;
     public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
     public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;
+    public DbSet<VehicleInvolvement> VehicleInvolvements { get; set; } = null!;
+    public DbSet<ReportVehicleNumber> ReportVehicleNumbers { get; set; } = null!;
     public DbSet<MugshotReadModel> MugshotReadModels => throw new NotImplementedException();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
     public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();
@@ -119,6 +121,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
         // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
         modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
         modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
+        modelBuilder.Entity<VehicleInvolvement>().OwnsOne(x => x.Snapshot);
 
         // Unused here, and its JSON-converted values need the production mapping.
 

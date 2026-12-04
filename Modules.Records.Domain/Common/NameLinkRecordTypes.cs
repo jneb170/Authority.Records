@@ -27,6 +27,12 @@ public static class NameLinkRecordTypes
     /// <summary>The owner a report records for a property item (roadmap 1.10, D11).</summary>
     public const string PropertyOwner = "PropertyOwner";
 
+    /// <summary>The driver a report records for a vehicle on it (roadmap 1.9, D12).</summary>
+    public const string VehicleDriver = "VehicleDriver";
+
+    /// <summary>The owner a report records for a vehicle on it (roadmap 1.9, D12).</summary>
+    public const string VehicleOwner = "VehicleOwner";
+
     /// <summary>A photo of the name. Moved by a merge only.</summary>
     public const string Mugshot = "Mugshot";
 
@@ -41,7 +47,8 @@ public static class NameLinkRecordTypes
 
     /// <summary>The records a reviewer can relink one at a time.</summary>
     public static readonly IReadOnlyList<string> Relinkable =
-        [Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty, WarrantSubject];
+        [Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, VehicleDriver, VehicleOwner, ProtectionOrderParty,
+         WarrantSubject];
 
     public static bool IsRelinkable(string? recordType) => recordType is not null && Relinkable.Contains(recordType);
 
@@ -52,6 +59,8 @@ public static class NameLinkRecordTypes
         CaseFiling => "prosecutor filing",
         Involvement => "report involvement",
         PropertyOwner => "property owner on a report",
+        VehicleDriver => "vehicle driver on a report",
+        VehicleOwner => "vehicle owner on a report",
         IncidentVictim => "NIBRS victim",
         IncidentOffender => "NIBRS offender",
         Mugshot => "photo",

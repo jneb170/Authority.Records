@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Entities;
@@ -145,8 +146,45 @@ internal static class InvolvementRules
             .Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId && x.PropertyItemId == indexEntryId && x.RoleId == roleId)
             .Select(x => (Guid?)x.Id)
             .FirstOrDefaultAsync(cancellationToken),
+        MasterIndexTypes.Vehicle => db.VehicleInvolvements
+            .Where(x => x.OwnerType == ownerType && x.OwnerId == ownerId && x.VehicleId == indexEntryId && x.RoleId == roleId)
+            .Select(x => (Guid?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken),
         _ => throw new InvalidOperationException($"Unsupported master index type '{indexType}'.")
     };
+
+    /// <summary>
+    /// The date rules every report entry with a date of its own shares (roadmap 1.10, 1.9): no date is after today in the
+    /// agency's zone, and on an incident with an occurred date no date is before the incident's local date (the occurred
+    /// time is stored in UTC, so an evening incident is already the next day in UTC). No date passes.
+    /// </summary>
+    public static async Task EnsureReportDateAsync(
+        IApplicationDbContext db,
+        Guid agencyId,
+        string ownerType,
+        Guid ownerId,
+        DateTime? involvedOn,
+        CancellationToken cancellationToken)
+    {
+        if (involvedOn is null)
+            return;
+
+        var date = involvedOn.Value.Date;
+        var zoneId = await db.AgencyConfigurations.AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.TimeZoneId)
+            .Select(c => c.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (date > IncidentNibrsSupport.ToAgencyDate(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(zoneId)))
+            throw new InvalidOperationException("The date cannot be in the future.");
+
+        if (ownerType != InvolvementOwnerTypes.Incident)
+            return;
+        var incident = await db.Incidents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == ownerId, cancellationToken);
+        if (incident is not null
+            && await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, cancellationToken) is { } occurredOn
+            && date < occurredOn)
+            throw new InvalidOperationException("The date cannot be before the incident occurred.");
+    }
 
     /// <summary>Adds a new involvement to the set for its index.</summary>
     public static void Add(IApplicationDbContext db, InvolvementLink involvement)
@@ -161,6 +199,9 @@ internal static class InvolvementRules
                 break;
             case PropertyInvolvement property:
                 db.PropertyInvolvements.Add(property);
+                break;
+            case VehicleInvolvement vehicle:
+                db.VehicleInvolvements.Add(vehicle);
                 break;
             default:
                 throw new InvalidOperationException($"Unsupported master index type '{involvement.IndexType}'.");
@@ -219,6 +260,7 @@ internal static class InvolvementRules
         MasterIndexTypes.Location => db.LocationInvolvements,
         // The drug lines go with a property involvement moved to another role.
         MasterIndexTypes.Property => db.PropertyInvolvements.Include(x => x.DrugLines),
+        MasterIndexTypes.Vehicle => db.VehicleInvolvements,
         _ => throw new InvalidOperationException($"Unsupported master index type '{indexType}'.")
     };
 }

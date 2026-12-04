@@ -39,7 +39,8 @@ public sealed class InvolvementCommandValidatorTests
     [Theory]
     [InlineData(MasterIndexTypes.Name, true)]
     [InlineData(MasterIndexTypes.Location, true)]
-    [InlineData("Vehicle", false)]
+    [InlineData(MasterIndexTypes.Vehicle, true)]
+    [InlineData("Organization", false)]
     [InlineData("", false)]
     public void UpdateAndUnlink_OnlyAcceptKnownIndices(string indexType, bool valid)
     {

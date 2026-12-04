@@ -191,6 +191,28 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             CountLink(involvement.AgencyId);
         }
 
+        // The driver and owner recorded on vehicle involvements (roadmap 1.9, D12), current ones only, in every agency,
+        // as for the property owners above. Neither is a role, so nothing can be listed twice; each moved link counts.
+        var vehicleLinked = await _db.VehicleInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(i => i.JurisdictionId == jurisdictionId && (i.DriverNameId == retiredId || i.OwnerNameId == retiredId))
+            .ToListAsync(cancellationToken);
+        foreach (var involvement in vehicleLinked)
+        {
+            if (involvement.DriverNameId == retiredId)
+            {
+                involvement.MoveDriverLink(retiredId, survivorId, merge.Id, null, userId);
+                merge.Record(NameMergeEntryKinds.VehicleDriver, involvement.Id);
+                CountLink(involvement.AgencyId);
+            }
+            if (involvement.OwnerNameId == retiredId)
+            {
+                involvement.MoveOwnerLink(retiredId, survivorId, merge.Id, null, userId);
+                merge.Record(NameMergeEntryKinds.VehicleOwner, involvement.Id);
+                CountLink(involvement.AgencyId);
+            }
+        }
+
         // NIBRS victims and offenders. A segment stays when the incident already lists the survivor
         // as a victim, or as an offender, since NIBRS reports a person once in each.
         var incidents = await _db.Incidents

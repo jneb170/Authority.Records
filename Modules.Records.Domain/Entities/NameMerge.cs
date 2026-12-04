@@ -230,6 +230,12 @@ public static class NameMergeEntryKinds
     /// <summary>The owner on a property involvement (roadmap 1.10, D11).</summary>
     public const string PropertyOwner = "PropertyOwner";
 
+    /// <summary>The driver on a vehicle involvement (roadmap 1.9, D12).</summary>
+    public const string VehicleDriver = "VehicleDriver";
+
+    /// <summary>The owner on a vehicle involvement (roadmap 1.9, D12).</summary>
+    public const string VehicleOwner = "VehicleOwner";
+
     /// <summary>An incident's NIBRS victim moved to the survivor. Detail holds the incident's id.</summary>
     public const string IncidentVictim = "IncidentVictim";
 
@@ -266,8 +272,8 @@ public static class NameMergeEntryKinds
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
-        Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender, Mugshot, EmployerReference, ProtectionOrderParty,
-        WarrantSubject, VehiclePerson
+        Arrest, Citation, CaseFiling, Involvement, PropertyOwner, VehicleDriver, VehicleOwner, IncidentVictim, IncidentOffender, Mugshot,
+        EmployerReference, ProtectionOrderParty, WarrantSubject, VehiclePerson
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);
@@ -276,7 +282,8 @@ public static class NameMergeEntryKinds
     /// The kinds that are links on an agency's records (arrests, citations, filings, people on reports, NIBRS victims and
     /// offenders), as opposed to changes to the shared index's names themselves, which every reader of the names sees.
     /// </summary>
-    public static readonly IReadOnlyList<string> ReportLinks = [Arrest, Citation, CaseFiling, Involvement, PropertyOwner, IncidentVictim, IncidentOffender];
+    public static readonly IReadOnlyList<string> ReportLinks =
+        [Arrest, Citation, CaseFiling, Involvement, PropertyOwner, VehicleDriver, VehicleOwner, IncidentVictim, IncidentOffender];
 
     /// <summary>True for a link on an agency's records (<see cref="ReportLinks"/>).</summary>
     public static bool IsReportLink(string? kind) => kind is not null && ReportLinks.Contains(kind);

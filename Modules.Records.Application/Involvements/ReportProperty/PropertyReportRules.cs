@@ -86,9 +86,8 @@ internal static class PropertyReportRules
     }
 
     /// <summary>
-    /// The date rules: a recovery has a date (NIBRS DE 17); no date is after today in the agency's
-    /// zone; on an incident with an occurred date, no date is before the incident's local date (the
-    /// occurred time is stored in UTC, so an evening incident is already the next day in UTC).
+    /// The date rules: a recovery has a date (NIBRS DE 17), and the rules every report entry shares
+    /// (<see cref="InvolvementRules.EnsureReportDateAsync"/>): not after today, not before the incident.
     /// </summary>
     public static async Task EnsureDateAsync(
         IApplicationDbContext db,
@@ -99,28 +98,9 @@ internal static class PropertyReportRules
         DateTime? involvedOn,
         CancellationToken cancellationToken)
     {
-        if (involvedOn is null)
-        {
-            if (PropertyInvolvementRoles.IsRecovered(roleValue))
-                throw new InvalidOperationException("Give the date the property was recovered.");
-            return;
-        }
-
-        var date = involvedOn.Value.Date;
-        var zoneId = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.TimeZoneId)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (date > IncidentNibrsSupport.ToAgencyDate(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(zoneId)))
-            throw new InvalidOperationException("The date cannot be in the future.");
-
-        if (ownerType != InvolvementOwnerTypes.Incident)
-            return;
-        var incident = await db.Incidents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == ownerId, cancellationToken);
-        if (incident is not null
-            && await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, cancellationToken) is { } occurredOn
-            && date < occurredOn)
-            throw new InvalidOperationException("The date cannot be before the incident occurred.");
+        if (involvedOn is null && PropertyInvolvementRoles.IsRecovered(roleValue))
+            throw new InvalidOperationException("Give the date the property was recovered.");
+        await InvolvementRules.EnsureReportDateAsync(db, agencyId, ownerType, ownerId, involvedOn, cancellationToken);
     }
 
     /// <summary>

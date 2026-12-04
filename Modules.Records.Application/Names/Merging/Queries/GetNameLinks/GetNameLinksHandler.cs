@@ -169,6 +169,37 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                     i.InvolvedOn ?? i.LinkedAtUtc)));
         }
 
+        // The driver and owner a report records for a vehicle on it (roadmap 1.9, D12), as the property owners: the agency
+        // filter limits them to the reader's agency, the read model filtered by what the reader may see gives the report.
+        // Not listed without the vehicle read.
+        var vehicleLinks = _currentUser.HasPermission(Permissions.VehicleRead)
+            ? await _db.VehicleInvolvements
+                .AsNoTracking()
+                .Where(v => v.DriverNameId == request.NameId || v.OwnerNameId == request.NameId)
+                .Select(v => new { v.Id, Driver = v.DriverNameId == request.NameId, Owner = v.OwnerNameId == request.NameId })
+                .ToListAsync(cancellationToken)
+            : [];
+        if (vehicleLinks.Count > 0)
+        {
+            var linkedIds = vehicleLinks.Select(v => v.Id).ToList();
+            var vehicleRows = await _db.InvolvementReadModels
+                .AsNoTracking()
+                .Where(i => linkedIds.Contains(i.Id))
+                .WhereVisibleTo(access, _db)
+                .ToListAsync(cancellationToken);
+            var onReports = await InvolvementDtoMapper.ToDtosAsync(_db, vehicleRows, cancellationToken);
+            foreach (var i in onReports.Where(i => i.OwnerRecordNumber is not null))
+            {
+                var link = vehicleLinks.First(v => v.Id == i.Id);
+                var where = $"({i.RoleLabel ?? "involved"}) on {OwnerLabel(i.OwnerType)} {i.OwnerNumber}";
+                var path = $"/{OwnerPath(i.OwnerType)}/{i.OwnerRecordNumber}";
+                if (link.Driver)
+                    links.Add(new NameLinkDto(NameLinkRecordTypes.VehicleDriver, i.Id, $"Driver of a vehicle {where}", path, i.InvolvedOn ?? i.LinkedAtUtc));
+                if (link.Owner)
+                    links.Add(new NameLinkDto(NameLinkRecordTypes.VehicleOwner, i.Id, $"Owner of a vehicle {where}", path, i.InvolvedOn ?? i.LinkedAtUtc));
+            }
+        }
+
         return links.OrderByDescending(l => l.Date).ThenBy(l => l.Description).ToList();
     }
 

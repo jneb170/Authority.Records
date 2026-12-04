@@ -195,6 +195,7 @@ internal static partial class DemoDataset
             await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await DemoVehicles.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrsReports.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
@@ -219,11 +220,12 @@ internal static partial class DemoDataset
                 logger.LogWarning(ex, "Demo dataset: could not continue the incident number sequence.");
             }
 
-            // The NIBRS segments and the property are part of the original reports, so they go in while the reports are
+            // The NIBRS segments, the property and the vehicles are part of the original reports, so they go in while the reports are
             // drafts: an approved report changes only in an amendment (roadmap 1.1 PR 3), and the demo shows none. Then
             // the reports are approved, closed or submitted, and the opened ones get their cases.
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            await DemoVehicles.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await seeder.FinishAsync();
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);

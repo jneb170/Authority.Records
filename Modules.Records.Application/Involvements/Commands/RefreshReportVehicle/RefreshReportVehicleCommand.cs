@@ -1,0 +1,45 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Involvements.Commands.RefreshReportVehicle;
+
+/// <summary>
+/// Replaces the report's copy of a vehicle, and of the plate seen, with them as they are now, for a vehicle corrected while
+/// the report was still being written (roadmap 1.9, D12). Refused once the incident is closed (D14).
+/// </summary>
+[RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
+public sealed record RefreshReportVehicleCommand(Guid InvolvementId) : IRequest;
+
+public sealed class RefreshReportVehicleHandler : IRequestHandler<RefreshReportVehicleCommand>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
+
+    public RefreshReportVehicleHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
+    }
+
+    public async Task Handle(RefreshReportVehicleCommand request, CancellationToken cancellationToken)
+    {
+        VehicleReportRules.EnsureCanReadVehicles(_currentUser);
+        var involvement = await _dbContext.VehicleInvolvements
+            .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
+            ?? throw new InvalidOperationException("The vehicle is not on this report.");
+
+        await VehicleReportRules.EnsureReportMayChangeAsync(
+            _dbContext, involvement.OwnerType, involvement.OwnerId, replacingCopy: true, cancellationToken);
+
+        var vehicle = await VehicleReportRules.FindVehicleAsync(_dbContext, involvement.VehicleId, cancellationToken);
+        involvement.RefreshSnapshot(vehicle, _tenantProvider.GetUserId());
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+}
