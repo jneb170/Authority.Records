@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { ReportSource } from './api';
 import {
   definitionProblems,
+  fieldsOutside,
   filterEditor,
   fitSort,
   newDefinition,
@@ -146,6 +147,13 @@ describe('definition', () => {
     expect(definitionProblems(withFilter({ ...d, rows: ['code-group'] }, 'code-group', ['g1']), source)).toEqual([]);
     const list = withOutput(d, 'Rows', source);
     expect(definitionProblems({ ...list, rowFields: [] }, source)[0]?.section).toBe('columns');
+  });
+
+  it("names the dimensions and filters the reader's catalog leaves out, but not a list's columns", () => {
+    const d = { ...newDefinition(source), rows: ['officer-gone'], filters: [{ field: 'dps-code', values: ['1'] }] };
+    expect(fieldsOutside(d, source)).toEqual(['officer-gone', 'dps-code']);
+    const list = { ...withOutput(newDefinition(source), 'Rows', source), rowFields: ['zip', 'juvenile'] };
+    expect(fieldsOutside(list, source)).toEqual([]);
   });
 
   it('sends a grouping only with period columns, and columns of its own only for a list', () => {

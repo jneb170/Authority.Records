@@ -60,6 +60,15 @@ vi.mock('./api', async (original) => ({
     },
   },
   shareCodeGroup: () => Promise.reject(new ApiProblem(409, { code: 'concurrency', detail: 'Changed meanwhile.' })),
+  updateCodeGroup: () =>
+    Promise.reject(
+      new ApiProblem(400, {
+        code: 'validation',
+        title: 'Validation failed',
+        detail: 'One or more fields are not valid.',
+        errors: { Kind: ['DPS offense code groups are offered only to a Texas agency.'] },
+      }),
+    ),
   createCodeGroup: (body: SaveCodeGroupRequest) => {
     created.push(body);
     return createFailure ? Promise.reject(createFailure) : Promise.resolve(group('g9', body.name));
@@ -164,4 +173,21 @@ it('reads codes one to a line as well as separated by commas', async () => {
   await user.type(within(dialog).getByRole('textbox', { name: /Codes/ }), '13a{Enter}13b');
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
   await vi.waitFor(() => expect(created[0]?.codes).toEqual(['13A', '13B']));
+});
+
+it('says a refusal of the kind when changing a group whose kind is not offered here', async () => {
+  groups = {
+    mine: [group('g1', 'Our DPS codes', { kind: 'DpsOffense', codes: ['13150008'] })],
+    sharedWithMe: [],
+    others: [],
+  };
+  const user = userEvent.setup();
+  mount();
+  const mine = await screen.findByRole('region', { name: 'Mine (1)' });
+  await user.click(within(mine).getByRole('button', { name: 'Change Our DPS codes' }));
+  const dialog = await screen.findByRole('dialog');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  expect(
+    await within(dialog).findByText('DPS offense code groups are offered only to a Texas agency.'),
+  ).toBeInTheDocument();
 });

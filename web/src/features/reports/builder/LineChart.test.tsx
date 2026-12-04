@@ -47,3 +47,16 @@ it('shares a scale given by small multiples', () => {
   render(<LineChart small title="Open" max={20} points={[{ key: '1', label: 'Jan', value: 2, text: '2' }]} />);
   expect(screen.getByText('20')).toBeInTheDocument();
 });
+
+it('makes the markers marks only past 40 points, leaving the records to the table', () => {
+  const points = Array.from({ length: 41 }, (_, i) => ({
+    key: String(i),
+    label: `Day ${i + 1}`,
+    value: i,
+    text: String(i),
+    link: button(() => undefined),
+  }));
+  const { container } = render(<LineChart title="Incidents by day" points={points} />);
+  expect(screen.queryAllByRole('button')).toHaveLength(0);
+  expect(container.querySelector('ol')).toHaveAttribute('aria-hidden', 'true');
+});

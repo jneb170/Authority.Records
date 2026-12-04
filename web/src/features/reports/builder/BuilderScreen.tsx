@@ -79,6 +79,8 @@ interface Submitted {
   parameters: ReportParameters;
   definition: Definition;
   title: string;
+  /** Which Run this is: a list starts again at its first page on each. */
+  serial: number;
 }
 
 export interface BuilderScreenProps {
@@ -94,10 +96,15 @@ export function BuilderScreen({ savedId, fromId }: BuilderScreenProps) {
   const catalog = useQuery(reportCatalogQuery);
   const readId = savedId ?? fromId;
   const saved = useQuery({ ...savedReportQuery(readId ?? ''), enabled: !!readId });
+  // When this visit began: a copy read before it is the cache's, not this visit's.
+  const [visitStart] = useState(() => Date.now());
+  const readThisVisit = !!saved.data && saved.dataUpdatedAt >= visitStart;
 
   if (catalog.error && !catalog.data)
     return <ProblemMessage error={catalog.error} action="Could not load the reports you may run" />;
-  if (readId && saved.error && !saved.data) {
+  // The visit's read failed (deleted, or no longer shared): the report is not found, whatever an older copy in the cache
+  // says. A later failed read (Show the newest version) keeps the screen and its edits.
+  if (readId && saved.error && !readThisVisit) {
     return (
       <>
         <PageHeader
@@ -114,8 +121,7 @@ export function BuilderScreen({ savedId, fromId }: BuilderScreenProps) {
   }
   // A saved report is shown from a read made for this visit, never from an older copy in the cache: the owner may have
   // changed it since, and a run by its id runs it as it is now.
-  if (!catalog.data || (readId && (!saved.data || !saved.isFetchedAfterMount)))
-    return <p role="status">Loading the report…</p>;
+  if (!catalog.data || (readId && !readThisVisit)) return <p role="status">Loading the report…</p>;
   if (!savedId && (!canBuild || catalog.data.sources.length === 0)) {
     return (
       <>
@@ -276,7 +282,7 @@ function Builder({
     // A saved report as saved runs as itself (reports.run); a definition being composed or changed runs as one.
     const reference: BuilderReference =
       report && !changedFromSaved ? { savedReportId: report.id } : { definition: toRequest(definition) };
-    const next: Submitted = { reference, parameters: p, definition, title };
+    const next: Submitted = { reference, parameters: p, definition, title, serial: (submitted?.serial ?? 0) + 1 };
     const runKey = ['reports', 'builder-run', reference, p];
     const rowsKey = ['reports', 'builder-rows', reference, p];
     // A result cached from an earlier run of the same reference (a saved report before its save, a definition changed
@@ -286,11 +292,14 @@ function Builder({
     const sameRun =
       !!submitted && JSON.stringify([submitted.reference, submitted.parameters]) === JSON.stringify([reference, p]);
     const sameKind = !!submitted && (submitted.definition.output === 'Rows') === (definition.output === 'Rows');
-    if (sameRun && sameKind) {
+    if (sameRun && sameKind && definition.output !== 'Rows') {
       // The same request as the one on screen (Run with nothing changed, or a saved report Run again after its save,
-      // which runs by the same id): it runs again, a new audited run the user asked for. Only what is on screen: never a
-      // list page cached from earlier, whose run would log records the user does not see.
-      void queryClient.refetchQueries({ queryKey: definition.output === 'Rows' ? rowsKey : runKey, type: 'active' });
+      // which runs by the same id): it runs again, a new audited run the user asked for.
+      void queryClient.refetchQueries({ queryKey: runKey, exact: true, type: 'active' });
+    } else if (sameRun && sameKind) {
+      // A list starts again at its first page (the list is keyed on the Run): no page cached from before is kept, and
+      // only the first page is read, never one the user is not shown.
+      queryClient.removeQueries({ queryKey: rowsKey });
     }
     // The screen follows this run's definition (its output, title and rows), whatever was run before.
     setSubmitted(next);
@@ -499,7 +508,7 @@ function Builder({
       {unusable.length > 0 && withheld.length === 0 && !(report && !report.mayChange && isOwner) && (
         <StatusMessage kind="info" title="You cannot change or copy this report">
           It uses {unusable.length === 1 ? 'a field' : 'fields'} you may not build with ({unusable.join(', ')}). A run
-          of it needs the same permission, and says which.
+          of it that needs one is refused, saying what it needs.
         </StatusMessage>
       )}
       {report && !report.mayChange && isOwner && withheld.length === 0 && (
@@ -508,21 +517,23 @@ function Builder({
         </StatusMessage>
       )}
 
+      {formProblems.length > 0 && (
+        <StatusMessage kind="error" title="The report cannot run yet">
+          <ul className={reportStyles.plainList}>
+            {formProblems.map((p) => (
+              <li key={`${p.section}:${p.message}`}>
+                {editable ? (
+                  <a href={`#builder-${p.section === 'date' ? 'output' : p.section}`}>{p.message}</a>
+                ) : (
+                  p.message
+                )}
+              </li>
+            ))}
+          </ul>
+        </StatusMessage>
+      )}
       {editable && source ? (
         <>
-          {formProblems.length > 0 && (
-            <StatusMessage kind="error" title="The report cannot run yet">
-              <ul className={reportStyles.plainList}>
-                {formProblems.map((p) => (
-                  <li key={`${p.section}:${p.message}`}>
-                    <a href={`#builder-${p.section === 'date' ? 'output' : p.section === 'sort' ? 'sort' : p.section}`}>
-                      {p.message}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </StatusMessage>
-          )}
           <DefinitionForm
             definition={definition}
             sources={sources}
@@ -654,7 +665,7 @@ function Builder({
             </div>
             {isList ? (
               <RecordsResult
-                key={JSON.stringify([submitted.reference, submitted.parameters])}
+                key={submitted.serial}
                 reference={submitted.reference}
                 parameters={submitted.parameters}
                 title={submitted.title}

@@ -162,6 +162,7 @@ const savedReport = (over: Partial<SavedReport> = {}): SavedReport => ({
 
 let saved: SavedReport = savedReport();
 let runFailure: unknown;
+let readFailure: unknown;
 let rowFailure: unknown;
 const runs: { reference: BuilderReference; parameters: ReportParameters }[] = [];
 const rowReads: { reference: BuilderReference; page: number }[] = [];
@@ -184,7 +185,7 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   savedReportQuery: (id: string) => ({
     queryKey: ['reports', 'saved', id],
-    queryFn: () => Promise.resolve(saved),
+    queryFn: () => (readFailure ? Promise.reject(readFailure) : Promise.resolve(saved)),
     // As the real query, and fresh in the cache as an app's default stale time keeps it: the screen still reads anew.
     refetchOnMount: 'always' as const,
     staleTime: 60_000,
@@ -267,8 +268,10 @@ vi.mock('./api', async (original) => ({
 
 const { BuilderScreen } = await import('./BuilderScreen');
 
-function mount(props: { savedId?: string; fromId?: string } = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mount(
+  props: { savedId?: string; fromId?: string } = {},
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <BuilderScreen {...props} />
@@ -286,6 +289,8 @@ beforeEach(() => {
   saved = savedReport();
   routerState = {};
   runFailure = undefined;
+  readFailure = undefined;
+  page.totalCount = 1;
   rowFailure = undefined;
   updateFailure = undefined;
   updatedDefinition = undefined;
@@ -585,4 +590,46 @@ it('deletes on confirmation with the version it read, and leaves for the catalog
     to: '/reports',
     state: { reportNotice: '"Open incidents by status" was deleted.' },
   });
+});
+
+it('says a report deleted since an earlier visit is not found, never its cached copy', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const first = mount({ savedId: 'r1' }, client);
+  await screen.findByRole('heading', { name: 'Open incidents by status' });
+  first.unmount();
+  readFailure = new ApiProblem(404, { code: 'not-found', detail: 'Saved report not found.' });
+  mount({ savedId: 'r1' }, client);
+  expect(await screen.findByRole('heading', { name: 'Report not found' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Run' })).toBeNull();
+});
+
+it('tells a reader shown the definition in words why the server refused a run', async () => {
+  permissions = ['reports.run'];
+  saved = savedReport({ isMine: false, mayChange: false, mayUnshareOrDelete: false, sharing: 'Agency' });
+  runFailure = new ApiProblem(400, {
+    code: 'validation',
+    title: 'Validation failed',
+    errors: { 'Definition.Filters[0].Values': ['A code group this report uses no longer exists.'] },
+  });
+  const user = userEvent.setup();
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'How this report counts' });
+  await user.click(screen.getByRole('button', { name: 'Run' }));
+  expect(await screen.findByText('A code group this report uses no longer exists.')).toBeInTheDocument();
+});
+
+it('starts a list again at its first page on Run', async () => {
+  page.totalCount = 120;
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: 'New custom report' });
+  await choose(user, /Show as$/, 'List of records');
+  await user.click(screen.getByRole('button', { name: 'Run' }));
+  await screen.findByRole('grid', { name: 'New custom report' });
+  await user.click(screen.getByRole('button', { name: 'Next page' }));
+  await vi.waitFor(() => expect(rowReads.at(-1)?.page).toBe(2));
+  await user.click(screen.getByRole('button', { name: 'Run' }));
+  await vi.waitFor(() => expect(rowReads.at(-1)?.page).toBe(1));
+  // Only the first page was read again, never the page the user had left.
+  expect(rowReads.map((r) => r.page)).toEqual([1, 2, 1]);
 });

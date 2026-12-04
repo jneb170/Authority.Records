@@ -286,6 +286,10 @@ function GroupDialog({
         ? `A group holds at most ${groupLimits.maxCodes} codes.`
         : (errors?.Codes?.[0] ?? Object.entries(errors ?? {}).find(([k]) => k.startsWith('Codes['))?.[1][0]);
   const nameError = missing && !name.trim() ? 'Enter a name.' : errors?.Name?.[0];
+  // The kind is chosen only for a new group in Texas; a refusal of it otherwise (a DPS group of an agency no longer in
+  // Texas) is said above the dialog's buttons.
+  const kindShown = texas && !group;
+  const kindError = !kindShown ? errors?.Kind?.[0] : undefined;
   const other = problem !== undefined && !codesError && !nameError && !errors?.Kind ? problem : undefined;
   return (
     <FormDialog isOpen title={group ? `Change "${group.name}"` : 'New code group'} onCancel={onCancel}>
@@ -302,7 +306,7 @@ function GroupDialog({
           maxLength={groupLimits.nameMaxLength}
           error={nameError}
         />
-        {texas && !group && (
+        {kindShown && (
           <SelectField
             label="Codes of"
             options={(Object.keys(kindLabels) as CodeGroupKind[]).map((k) => ({ id: k, label: kindLabels[k] }))}
@@ -316,8 +320,8 @@ function GroupDialog({
           isRequired
           description={
             kind === 'Nibrs'
-              ? 'NIBRS offense codes, separated by commas (13A, 13B, 220).'
-              : 'Texas DPS offense codes of eight digits, separated by commas.'
+              ? 'NIBRS offense codes, separated by commas or one to a line (13A, 13B, 220).'
+              : 'Texas DPS offense codes of eight digits, separated by commas or one to a line.'
           }
           multiline
           rows={3}
@@ -327,6 +331,11 @@ function GroupDialog({
           maxLength={limits.filterValueMaxLength * groupLimits.maxCodes}
           error={codesError}
         />
+        {kindError && (
+          <p className={styles.fieldError} role="alert">
+            {kindError}
+          </p>
+        )}
         {other !== undefined && <ProblemMessage error={other} action="Could not save the code group" />}
         <div className={styles.dialogActions}>
           <Button onPress={onCancel}>Cancel</Button>
