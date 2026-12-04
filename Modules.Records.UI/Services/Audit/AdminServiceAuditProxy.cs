@@ -46,8 +46,10 @@ public class AdminServiceAuditProxy<TService> : DispatchProxy where TService : c
     private const int MaxSubjects = 5_000;
 
     /// <summary>
-    /// Reads that name no record and return none: what the signed-in administrator may grant and manage, as the user
-    /// page reads to build its form. <see cref="AuditKind.Reference"/>, as a picklist read through MediatR is.
+    /// Reads about the caller's own reach, naming no other record: the roles the signed-in administrator may grant, and
+    /// the agencies they may manage (their own memberships, or none for a Super), which the user page reads to build its
+    /// form. They hold no criminal justice information and no one else's account, so they are
+    /// <see cref="AuditKind.Reference"/> reads, as a picklist read through MediatR is (roadmap 1.4 PR 4c, by the spec).
     /// </summary>
     internal static readonly IReadOnlySet<(Type Service, string Method)> ReferenceLookups = new HashSet<(Type, string)>
     {

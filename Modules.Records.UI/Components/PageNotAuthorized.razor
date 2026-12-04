@@ -43,13 +43,16 @@ else
     /// <summary>The refused page's component type, whose [Authorize] policies say what it needs.</summary>
     [Parameter, EditorRequired] public Type PageType { get; set; } = default!;
 
-    /// <summary>The refused page's route values, for its audit row.</summary>
-    [Parameter] public IReadOnlyDictionary<string, object?>? RouteValues { get; set; }
+    /// <summary>The router's answer for this navigation: its route values go on the audit row.</summary>
+    [Parameter] public RouteData? RouteData { get; set; }
 
     private PageRefusal? _refusal;
 
-    // The navigation whose refusal has been recorded: one row per page refused, not per agency explained.
-    private (Type Page, string? Route)? _recordedFor;
+    // The navigation whose refusal has been recorded. The router builds a new RouteData for every navigation, the same
+    // page tried again included, and passes the same one when it only renders again (an agency explained again, the
+    // layout rendering again), so its identity tells a new attempt from a render: one row per attempt. Not the route
+    // values: the router shares one empty dictionary between every page that has none.
+    private (Type Page, RouteData? Navigation)? _recordedFor;
     private (Type Page, Guid Agency)? _explainedFor;
     private int _explanation;
 
@@ -59,9 +62,22 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        // This attempt is known now, before its explanation: a navigation that follows while it is explained replaces the
+        // explanation, and must not lose this attempt's row.
+        var page = PageType;
+        var navigation = RouteData;
+        var record = IsNewAttempt(page, navigation);
+
         await ExplainAsync();
-        if (_refusal is { } refusal)
-            await RecordAsync(refusal);
+        var refusal = _explainedFor?.Page == page ? _refusal : null;
+        if (refusal is not null)
+        {
+            // Show the refusal now: the user is not kept on the spinner while its row is written (up to the write's bound).
+            StateHasChanged();
+        }
+
+        if (record)
+            await RefusalAudit.RecordAsync(PageRefusalAuditRecorder.TargetOf(page), PageRefusal.PoliciesOf(page), refusal?.Kind, navigation?.RouteValues);
     }
 
     private async Task ExplainAsync()
@@ -80,19 +96,18 @@ else
         _explainedFor = (PageType, Explainer.ActiveAgencyId);
     }
 
-    private async Task RecordAsync(PageRefusal refusal)
+    /// <summary>Whether this render is a new attempt at a refused page, to record (and marks it recorded).</summary>
+    private bool IsNewAttempt(Type page, RouteData? navigation)
     {
         // An interactive page's prerender is followed by the circuit's own render of the same refusal, which is the one
         // recorded. A page rendered only statically is recorded as it renders.
         if (!RendererInfo.IsInteractive && AssignedRenderMode is not null)
-            return;
+            return false;
 
-        var route = RouteValues is null ? null : string.Join("&", RouteValues.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => $"{v.Key}={v.Value}"));
-        if (_recordedFor == (PageType, route))
-            return;
-        _recordedFor = (PageType, route);
-
-        await RefusalAudit.RecordAsync(PageRefusalAuditRecorder.TargetOf(PageType), PageRefusal.PoliciesOf(PageType), refusal.Kind, RouteValues);
+        if (_recordedFor is { } recorded && recorded.Page == page && ReferenceEquals(recorded.Navigation, navigation))
+            return false;
+        _recordedFor = (page, navigation);
+        return true;
     }
 
     private void OnAgencyChanged() => _ = InvokeAsync(async () =>

@@ -66,6 +66,19 @@ public sealed class PageNotAuthorizedTests
     }
 
     [Fact]
+    public async Task Trying_the_same_refused_page_again_is_another_denied_row()
+    {
+        // Each navigation is an attempt (CJIS AU-2), the same page clicked again included: the router answers each with
+        // a new RouteData, and renders again with the same one.
+        await using var fixture = await Fixture.StartAsync(AgencyB);
+        await fixture.HtmlAsync();
+        await fixture.NavigateAgainAsync();
+        await fixture.HtmlAsync();
+
+        Assert.Equal(2, fixture.Rows.Count);
+    }
+
+    [Fact]
     public async Task The_page_rendered_again_after_an_agency_switch_is_explained_for_the_new_agency()
     {
         // The layout refreshes the page after a switch, so the router renders this again with the same page type.
@@ -139,6 +152,12 @@ public sealed class PageNotAuthorizedTests
             await _root.QuiescenceTask;
         }
 
+        public async Task NavigateAgainAsync()
+        {
+            await _renderer.Dispatcher.InvokeAsync(_host.NavigateAgain);
+            await _root.QuiescenceTask;
+        }
+
         /// <summary>The page once every pending render and explanation has finished.</summary>
         public async Task<string> HtmlAsync()
         {
@@ -167,12 +186,22 @@ public sealed class PageNotAuthorizedTests
 
         protected override void OnInitialized() => Created?.Invoke(this);
 
+        // The router's answer for the current navigation: a new one for each, the same one when it only renders again.
+        private RouteData _navigation = new(RefusedPage, new Dictionary<string, object?>());
+
         public void RenderAgain() => StateHasChanged();
+
+        public void NavigateAgain()
+        {
+            _navigation = new RouteData(RefusedPage, new Dictionary<string, object?>());
+            StateHasChanged();
+        }
 
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             builder.OpenComponent<PageNotAuthorized>(0);
             builder.AddAttribute(1, nameof(PageNotAuthorized.PageType), RefusedPage);
+            builder.AddAttribute(2, nameof(PageNotAuthorized.RouteData), _navigation);
             builder.CloseComponent();
         }
     }

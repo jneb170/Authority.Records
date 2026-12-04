@@ -106,6 +106,8 @@ public sealed class PageRefusalAuditRecorder(
         bool unreadable = false)
     {
         var kind = changes ? AuditKind.Change : AuditKind.View;
+        // An endpoint is named "{method} {route}" (TargetOf(HttpContext)); a page by its component or path, with no space.
+        var noun = target.Contains(' ', StringComparison.Ordinal) ? "endpoint" : "page";
         var (jurisdictionId, agencyId, userId) = AuditActor.Of(tenant);
         var payload = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -136,8 +138,8 @@ public sealed class PageRefusalAuditRecorder(
             SessionId = origin.SessionId,
             CorrelationId = Guid.NewGuid(),
             Message = refusal == PageRefusalKind.ModuleSwitchedOff
-                ? $"Refused (module switched off): page {target}."
-                : $"Refused (no permission): page {target}.",
+                ? $"Refused (module switched off): {noun} {target}."
+                : $"Refused (no permission): {noun} {target}.",
             Payload = System.Text.Json.JsonSerializer.Serialize(payload),
         };
     }

@@ -18,7 +18,9 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 /// An <see cref="AuditKind.Export"/> (roadmap 1.4 PR 4c): its access row is always written, refused, failed or not, and
 /// names the filing and every record the packet sends out (<see cref="FilingPacket.ExportedRecords"/>), so "who exported
 /// this record" can be answered. The packet is not handed over when that row cannot be written (D9). The filing's own
-/// export log (<c>CaseFilingExport</c>) and its change row stay as they were.
+/// export log (<c>CaseFilingExport</c>) and its change row stay as they were: they are saved before that row is written,
+/// so they record the attempt, and a packet refused for want of its access row (an alert, CJIS AU-5) still has its log
+/// entry. Whether a packet was handed over is that access row's outcome, as for 1.7's outputs.
 /// </remarks>
 /// <param name="DisclosureNumber">Which disclosure's packet; null for a draft's preview.</param>
 [RequiresPermission(Permissions.CaseWork)]
