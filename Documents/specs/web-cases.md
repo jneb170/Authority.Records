@@ -40,7 +40,7 @@ one at a time. The PRs come from one branch (`claude/sprint-web-cases`), each af
   tasks; record the solvability factors; write and edit supplements on the shared narratives card, which
   gains a per-narrative edit rule, its own add label and default title (`offersModify: false` from #361
   for the empty-list hint). Two independent reviews (the first found important issues); both rounds fixed.
-- [ ] **PR d. Filings.** Start and edit a draft (defendant, arrest, custody, office, charges with the
+- [x] **PR d. Filings** (#381, merged). Start and edit a draft (defendant, arrest, custody, office, charges with the
   shared `ChargePicker`, checklist), discard, file with the certification, disclose what was not sent,
   record the prosecutor's decision, the prosecutor's number, refile a returned filing, the packet. Two
   independent reviews (the first found important issues); both rounds fixed. Left for later: an Accepted

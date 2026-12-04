@@ -50,6 +50,30 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.Equal("/app/", response.Headers.Location?.OriginalString);
     }
 
+    [Fact]
+    public async Task The_project_panel_describes_what_is_built_and_the_stack_in_use()
+    {
+        using var client = host.NewClient();
+
+        var html = await client.Http.GetStringAsync("/account/login");
+
+        var stack = Regex.Match(html, "class=\"ar-auth-about-stack\"[^>]*>(?<body>.*?)</div>", RegexOptions.Singleline).Groups["body"].Value;
+        var chips = Regex.Matches(stack, "<span>(.*?)</span>").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).ToArray();
+        Assert.Equal(
+            [".NET 10", "ASP.NET Core", "Blazor Server", "React", "TypeScript", "HTTP API + OpenAPI", "PostgreSQL", "EF Core",
+             "CQRS + MediatR", "Domain-driven design", "Docker & Caddy on AWS Lightsail", "xUnit", "Vitest", "Playwright", "axe"],
+            chips);
+
+        var list = Regex.Match(html, "class=\"ar-auth-about-list\"[^>]*>(?<body>.*?)</ul>", RegexOptions.Singleline).Groups["body"].Value;
+        Assert.InRange(Regex.Matches(list, "<li>").Count, 6, 8);
+        Assert.Contains("Warrants and protection orders", list);
+        Assert.Contains("audit of every view, search, print and change", list);
+        // Not built yet, so not promised.
+        Assert.DoesNotContain("vehicle", list, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("report builder", list, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Explore the live demo", html);
+    }
+
     [Theory]
     [InlineData("/incidents/3f1c2a0e-5d4b-4c8a-9e7f-1a2b3c4d5e6f")] // a classic page
     [InlineData("/app/incidents?sort=incident&desc=false")] // a React route, with its search parameters

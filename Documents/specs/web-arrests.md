@@ -79,9 +79,12 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
     `arrestedAtTimeUnknown` on the save (sent as `null`; the create sends it).
   - `arrestedAtUtc`, `arrestedAtTimeZoneId` and `lockExpiresAtUtc` on `ArrestDto` (nothing reads them).
 - [ ] **Still to come from the API track:**
-  - A deleted-arrests list (the list has no deleted view; Undo after a delete is the only way back here).
-  - API PR 9: the allowed lifecycle actions with refusal reasons (then `arrestActions` in `lifecycle.ts` goes).
-  - Mugshot routes with the names slice (E); mugshots are still on the classic page.
+  - A deleted-arrests list (the list has no deleted view; Undo after a delete is the only way back here). Still
+    not served: `ArrestApiEndpoints.cs` has no deleted list (1.25 PR 8).
+  - API PR 9: the allowed lifecycle actions with refusal reasons are on `master` (#364, `GET /arrests/{id}/actions`),
+    but `arrestActions` in `lifecycle.ts` still decides the screen's actions; switching it over is left.
+  - Mugshot routes: on `master` with the names slice (#373); the arrest screen has no mugshots yet, they are still
+    on the classic page.
 - [ ] **Item finished.**
   - [x] `ARCHITECTURE.md` updated (the arrests line under "Screens so far"); the conventions skill needed no change.
   - [ ] Report to the conductor, with the API gaps above, once this PR merges.
