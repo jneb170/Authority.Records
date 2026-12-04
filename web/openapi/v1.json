@@ -1148,6 +1148,123 @@
       "AssignmentPosition": {
         "type": "integer"
       },
+      "BlotterHeldPerson": {
+        "properties": {
+          "confirmed": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "confirmed"
+        ],
+        "type": "object"
+      },
+      "BlotterPrintedRow": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "linkedIncident": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "what": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          },
+          "where": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "number",
+          "when",
+          "what",
+          "where",
+          "status",
+          "linkedIncident"
+        ],
+        "type": "object"
+      },
+      "BlotterRowContent": {
+        "properties": {
+          "heldPeople": {
+            "items": {
+              "$ref": "#/components/schemas/BlotterHeldPerson"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "printed": {
+            "$ref": "#/components/schemas/BlotterPrintedRow"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "treatment": {
+            "$ref": "#/components/schemas/BlotterTreatment"
+          },
+          "unreadable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "recordType",
+          "recordId",
+          "reference",
+          "treatment",
+          "heldPeople",
+          "unreadable",
+          "printed"
+        ],
+        "type": "object"
+      },
+      "BlotterTreatment": {
+        "enum": [
+          "Full",
+          "Reduced",
+          "Held",
+          "LeftOut"
+        ]
+      },
       "BradyIndicator": {
         "enum": [
           "NotDetermined",
@@ -8359,6 +8476,157 @@
         ],
         "type": "object"
       },
+      "IssuePublicOutputRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "IssuedPublicOutputDto": {
+        "properties": {
+          "entries": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "issuedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "outputNumber": {
+            "type": "string"
+          },
+          "replacesId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "outputNumber",
+          "sha256",
+          "entries",
+          "replacesId",
+          "issuedAtUtc"
+        ],
+        "type": "object"
+      },
+      "IssuedPublicOutputSummary": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entries": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "from": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "issuedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "issuedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "outputNumber": {
+            "type": "string"
+          },
+          "period": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preparedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "replacesId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "table": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "date",
+          "table",
+          "period",
+          "from",
+          "to",
+          "outputNumber",
+          "sha256",
+          "entries",
+          "issuedAtUtc",
+          "issuedBy",
+          "preparedBy",
+          "replacesId"
+        ],
+        "type": "object"
+      },
       "LicenceAddressRequest": {
         "properties": {
           "asOf": {
@@ -13674,6 +13942,302 @@
         ],
         "type": "object"
       },
+      "PrepareBlotterRequest": {
+        "properties": {
+          "confirmedAges": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "leftOutRows": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "type": "object"
+      },
+      "PrepareStatisticsRequest": {
+        "properties": {
+          "period": {
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "period",
+          "start"
+        ],
+        "type": "object"
+      },
+      "PreparedBlotterDto": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "entries": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "held": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "leftOut": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "marking": {
+            "type": "string"
+          },
+          "mayIssue": {
+            "type": "boolean"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "preparedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "preparedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/BlotterRowContent"
+            },
+            "type": "array"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "date",
+          "fingerprint",
+          "status",
+          "preparedAtUtc",
+          "preparedBy",
+          "mayIssue",
+          "leftOut",
+          "held",
+          "entries",
+          "marking",
+          "notes",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "PreparedPublicOutputDto": {
+        "properties": {
+          "blotter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PreparedBlotterDto"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "statistics": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PreparedStatisticsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "blotter",
+          "statistics"
+        ],
+        "type": "object"
+      },
+      "PreparedPublicOutputSummary": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entries": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "from": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "held": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "mayIssue": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preparedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "preparedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "preparedByYou": {
+            "type": "boolean"
+          },
+          "table": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "date",
+          "table",
+          "period",
+          "from",
+          "to",
+          "entries",
+          "held",
+          "preparedAtUtc",
+          "preparedBy",
+          "preparedByYou",
+          "mayIssue"
+        ],
+        "type": "object"
+      },
+      "PreparedStatisticsDto": {
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mayIssue": {
+            "type": "boolean"
+          },
+          "preparedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "preparedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "table": {
+            "$ref": "#/components/schemas/PublicTableDto"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "fingerprint",
+          "status",
+          "preparedAtUtc",
+          "preparedBy",
+          "mayIssue",
+          "table"
+        ],
+        "type": "object"
+      },
       "PreviewConfigurationImportRequest": {
         "properties": {
           "changeStateAndTimeZone": {
@@ -16327,6 +16891,204 @@
           "byUserId",
           "atUtc",
           "reason"
+        ],
+        "type": "object"
+      },
+      "PublicHeading": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
+      "PublicSuppression": {
+        "enum": [
+          "None",
+          "Small",
+          "Complementary"
+        ]
+      },
+      "PublicTableCellDto": {
+        "properties": {
+          "column": {
+            "type": "string"
+          },
+          "shown": {
+            "type": "string"
+          },
+          "suppression": {
+            "$ref": "#/components/schemas/PublicSuppression"
+          },
+          "value": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "column",
+          "value",
+          "suppression",
+          "shown"
+        ],
+        "type": "object"
+      },
+      "PublicTableDefinition": {
+        "properties": {
+          "counting": {
+            "type": "string"
+          },
+          "demographic": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "periods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reads": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rowHeading": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "unit",
+          "rowHeading",
+          "periods",
+          "reads",
+          "demographic",
+          "counting"
+        ],
+        "type": "object"
+      },
+      "PublicTableDto": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/PublicHeading"
+            },
+            "type": "array"
+          },
+          "counting": {
+            "type": "string"
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "marking": {
+            "type": "string"
+          },
+          "minimum": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "period": {
+            "type": "string"
+          },
+          "rowHeading": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PublicTableRowDto"
+            },
+            "type": "array"
+          },
+          "table": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          },
+          "total": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PublicTableRowDto"
+              }
+            ]
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "title",
+          "period",
+          "from",
+          "to",
+          "unit",
+          "rowHeading",
+          "columns",
+          "rows",
+          "total",
+          "marking",
+          "notes",
+          "counting",
+          "minimum"
+        ],
+        "type": "object"
+      },
+      "PublicTableRowDto": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/PublicTableCellDto"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "cells"
         ],
         "type": "object"
       },
@@ -36848,6 +37610,246 @@
         "summary": "Print or export a report: a standard report's figures, the daily activity report, or a custom report (PDF or CSV)",
         "tags": [
           "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/reports/issued": {
+      "get": {
+        "description": "Needs reports.public. Newest first, at most 200, with each one's output number, the SHA-256 of its stored file, who prepared and who issued it, and the earlier issue it replaces.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IssuedPublicOutputSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The media blotters and public statistics issued",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/issued/{id}/file": {
+      "get": {
+        "description": "Needs reports.public. Audited as an Export naming the records the blotter holds (none for statistics). 422 public-output.unconfirmed if its issue was never confirmed in the audit trail: issue it again to confirm it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The stored PDF of an issued output, exactly as it was issued",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/public-outputs/prepared": {
+      "get": {
+        "description": "Needs reports.public. Newest first, at most 100. mayIssue says whether you may issue it: not while a held row is undecided, and, under the agency's default separation, not if you prepared it or decided one of its held rows.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PreparedPublicOutputSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The media blotters and public statistics prepared and waiting for issue",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/public-outputs/prepared/blotter": {
+      "post": {
+        "description": "Needs reports.public, restricted.juvenile, restricted.sensitive, incident.read, and arrest.read and location.read where those modules are on, and a role the agency names in PublicOutputPreparerRoles (Command by default). date is an agency-local date, today or earlier. The blotter lists incidents whose reports were approved that day with a Group A offense that is not unfounded, and custodial arrests made that day. A sealed or internal record never enters it. A juvenile's or a sensitive record is left out and counted in leftOut, for you only. A row with a sensitive offense or charge, family violence, a bias motivation, or a child or pseudonym victim prints reduced: the kind of crime and the date. A row concerning a person whose age is unknown is held: list in confirmedAges the keys of its heldPeople you confirm were not under the age at the time, or its key in leftOutRows to leave it out, and prepare again. printed is exactly what each row prints. Audited as a List naming every record on it, held rows included.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareBlotterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparedBlotterDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Prepare the media blotter for one day",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/public-outputs/prepared/statistics": {
+      "post": {
+        "description": "Needs reports.public, restricted.juvenile, restricted.sensitive and the table's reads (GET /tables), and a role the agency names in PublicOutputPreparerRoles. table is a key of the catalogue, period Month, Quarter or Year as the table allows, start the period's first day. The figures count what the agency's NIBRS submission counts (sealed, nondisclosure-restricted and internal records included unless the agency's PublicStatisticsRestrictedRecords says LeaveOut), and name no record. A suppressed figure's value is null and shown says why (\"fewer than 5\", \"withheld\"). Audited as a Report.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareStatisticsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparedStatisticsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Prepare a table of public statistics for a calendar period that has ended",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/public-outputs/prepared/{id}": {
+      "get": {
+        "description": "Needs reports.public and the output's reads (a blotter's: restricted.juvenile, restricted.sensitive, incident.read, arrest.read, location.read). blotter or statistics holds it as prepared; leftOut is null here. Audited as a view of the output naming the blotter's records.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparedPublicOutputDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A prepared output as it will print, to read before it is issued",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/public-outputs/prepared/{id}/issue": {
+      "post": {
+        "description": "Needs reports.public and the preparer's reads, but no preparer role. expectedVersion is the version you read. The output is built again now: 409 public-output-changed if it differs from what was prepared, 422 public-output-held-rows while a held row is undecided, 422 reports.separation if you prepared it or decided a held row under the agency's default separation. The PDF is stored as issued, with its SHA-256, under an output number; a later issue of the same day, or the same table and period, replaces this one. Audited as an Export naming the records the blotter holds.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssuePublicOutputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedPublicOutputDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Issue a prepared output: it leaves the agency and cannot be recalled",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/public-outputs/tables": {
+      "get": {
+        "description": "Needs reports.public. Each table has a fixed shape and is issued only for a whole calendar period (periods: Month, Quarter, Year); a demographic table only for a year. reads are the read permissions its preparer and issuer need. A table that reads a switched-off module is not listed.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PublicTableDefinition"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The fixed catalogue of public statistics tables",
+        "tags": [
+          "Reports"
         ]
       }
     },
