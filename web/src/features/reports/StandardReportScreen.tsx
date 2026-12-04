@@ -26,7 +26,7 @@ import { ReportTables } from './ReportTable';
 import styles from './reports.module.css';
 
 /** The agency's units, for the unit filter (config.read; the cases screens read the same route). */
-const unitsQuery = {
+export const unitsQuery = {
   queryKey: ['units', 'active'] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) =>
     unwrap(() => api.GET('/api/v1/units', { signal, params: { query: {} } })),

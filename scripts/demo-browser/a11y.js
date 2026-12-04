@@ -162,6 +162,13 @@ const DEFAULT_PAGES = [
     { route: '/app/reports/standard/offenses-by-period-and-area', clicks: ['table a[href*="cellMeasure"]'], waitFor: '[role="grid"]', as: 'report drill-down' },
     { route: '/app/reports/daily-activity' },
     { route: '/app/analytics', waitFor: '[role="grid"]' },
+    // The custom report builder (1.28 PR 8): a new report, run as a line chart, a list of records, the save dialog,
+    // and the code groups with the new-group dialog.
+    { route: '/app/reports/builder' },
+    { route: '/app/reports/builder', clicks: ['button:has-text("Run")'], waitFor: 'table', as: 'builder run' },
+    { route: '/app/reports/builder', clicks: ['button:has-text("Save")'], waitFor: '[role="dialog"]', as: 'builder save dialog' },
+    { route: '/app/reports/code-groups' },
+    { route: '/app/reports/code-groups', clicks: ['button:has-text("New code group")'], waitFor: '[role="dialog"]', as: 'new code group' },
   ].map((p) => ({ ...p, bothThemes: true })),
 ];
 
