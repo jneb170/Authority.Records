@@ -205,25 +205,29 @@ public sealed class PublicOutputRulesTests
     /// agency's neutral label, by category, never by the description's wording; a charge of no known category fails closed.
     /// </summary>
     [Theory]
-    [InlineData("13B", null, true)]                 // ASSAULT CAUSES BODILY INJURY FAMILY MEMBER: a crime against a person
-    [InlineData("13A, 13B", null, true)]            // a DPS row mapped to several codes, as D39(b) reads it
-    [InlineData("09A", null, true)]
-    [InlineData("100", null, true)]                 // INTERFERENCE WITH CHILD CUSTODY maps to 100 and 90F
-    [InlineData("11A", null, true)]                 // the fixed sensitive codes are crimes against a person (and reduce anyway)
-    [InlineData("120", null, true)]                 // robbery, which family violence is decided for (D5)
-    [InlineData("90F, 90Z", null, true)]            // ABANDON/ENDANGER CHILD; VIOL BOND/PROTECTIVE ORDER
-    [InlineData("370", null, true)]                 // POSS OF CHILD PORNOGRAPHY
-    [InlineData("", null, true)]                    // no NIBRS code: its category is not known
-    [InlineData("999", null, true)]                 // the Texas table's "not reportable": not a NIBRS offense
-    [InlineData("90Z", "Person", true)]             // the catalog itself says a crime against a person
-    [InlineData("220", null, false)]                // burglary
-    [InlineData("23F", null, false)]
-    [InlineData("90D", null, false)]                // DRIVING WHILE INTOXICATED
-    [InlineData("35A", null, false)]
-    [InlineData("90Z", null, false)]                // all other offenses: its code says nothing about a family or a child
-    [InlineData("90Z", "Person, Property, Society", false)]
-    public void A_charge_whose_category_can_reveal_family_violence_or_a_child_prints_the_neutral_label(string codes, string? crimeAgainst, bool neutral) =>
-        Assert.Equal(neutral, BlotterChargeNames.UsesNeutralLabel(codes.Split(',', StringSplitOptions.TrimEntries), crimeAgainst));
+    [InlineData("13B", null, null, true)]                 // ASSAULT CAUSES BODILY INJURY FAMILY MEMBER: a crime against a person
+    [InlineData("13A, 13B", null, null, true)]            // a DPS row mapped to several codes, as D39(b) reads it
+    [InlineData("09A", null, null, true)]
+    [InlineData("100", null, null, true)]                 // INTERFERENCE WITH CHILD CUSTODY maps to 100 and 90F
+    [InlineData("11A", null, null, true)]                 // the fixed sensitive codes are crimes against a person (and reduce anyway)
+    [InlineData("120", null, null, true)]                 // robbery, which family violence is decided for (D5)
+    [InlineData("90F, 90Z", null, null, true)]            // ABANDON/ENDANGER CHILD; VIOL BOND/PROTECTIVE ORDER
+    [InlineData("370", null, null, true)]                 // POSS OF CHILD PORNOGRAPHY
+    [InlineData("", null, null, true)]                    // no NIBRS code: its category is not known
+    [InlineData("999", null, null, true)]                 // the Texas table's "not reportable": not a NIBRS offense
+    [InlineData("90Z", "Person", null, true)]             // the catalog itself says a crime against a person
+    [InlineData("220", null, null, false)]                // burglary
+    [InlineData("23F", null, null, false)]
+    [InlineData("90D", null, null, false)]                // DRIVING WHILE INTOXICATED
+    [InlineData("35A", null, null, false)]
+    [InlineData("90Z", null, null, false)]                // all other offenses: its code says nothing about a family or a child
+    [InlineData("90Z", "Person, Property, Society", null, false)]
+    [InlineData("90Z", null, "13B", true)]          // the arrest's NIBRS arrest offense (DE 45) adds a labelled category
+    [InlineData("", null, "90Z", true)]             // but never supplies one to a charge with no code: it stays unknown
+    [InlineData("90Z", null, "90D", false)]
+    public void A_charge_whose_category_can_reveal_family_violence_or_a_child_prints_the_neutral_label(
+        string codes, string? crimeAgainst, string? arrestOffense, bool neutral) =>
+        Assert.Equal(neutral, BlotterChargeNames.UsesNeutralLabel(codes.Split(',', StringSplitOptions.TrimEntries), crimeAgainst, arrestOffense));
 
     [Fact]
     public void The_blotter_says_how_it_names_those_charges_in_the_agencys_words()

@@ -48,10 +48,10 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await OpenAsync(burglary);
         var assault = await IncidentAsync("26-100002", maple, ("13A", Plain(weapon: "20")));
         await OpenAsync(assault);
-        var robbery = await ChargeAsync("13990001", "ROBBERY", "120", OffenseLevel.SecondDegreeFelony);
+        var buildingBurglary = await ChargeAsync("22990001", "BURGLARY OF BUILDING", "220", OffenseLevel.StateJailFelony);
         var aggravated = await ChargeAsync("13150005", "AGG ASSAULT W/DEADLY WEAPON", "13A", OffenseLevel.SecondDegreeFelony);
         var arrested = await CreateNameAsync("BOUVIER", "JACQUELINE", new DateTime(1975, 5, 5));
-        var arrestOnBurglary = await ArrestAsync(arrested, "AR-1", main, [robbery], burglary);
+        var arrestOnBurglary = await ArrestAsync(arrested, "AR-1", main, [buildingBurglary], burglary);
         var unlinkedAssault = await ArrestAsync(await CreateNameAsync("GUMBLE", "BARNEY", new DateTime(1970, 1, 1)), "AR-2", maple, [aggravated]);
 
         var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(burglary));
@@ -69,13 +69,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var assaultRow = Row(blotter, assault);
         Assert.Equal("ZIP code 78702", assaultRow.Printed.Where);
         Assert.Equal("Aggravated Assault", assaultRow.Printed.What);
-        // An arrest for a property charge prints its masked location and the incident it is linked to; an assault arrest
-        // prints no location, since an assault's is often the victim's home. A robbery is one of the categories family
-        // violence is decided for, so its charge prints the agency's neutral label with its level (the owner's ruling of
-        // 4 December).
+        // An arrest for a property charge prints its catalog description, its masked location and the incident it is linked
+        // to; an assault arrest prints no location, since an assault's is often the victim's home (and, since the owner's
+        // ruling of 4 December, the agency's neutral label for its charge).
         var arrestRow = Row(blotter, arrestOnBurglary);
         Assert.Equal(BlotterTreatment.Full, arrestRow.Treatment);
-        Assert.Equal("Charge not described, Felony, 2nd degree", arrestRow.Printed.What);
+        Assert.Equal($"BURGLARY OF BUILDING, {OffenseLevel.StateJailFelony.Label()}", arrestRow.Printed.What);
         Assert.Equal("1200 block of Main", arrestRow.Printed.Where);
         Assert.Equal("26-100001", arrestRow.Printed.LinkedIncident);
         Assert.Null(arrestRow.Printed.Number);
@@ -904,8 +903,10 @@ public sealed class PublicOutputTests : MasterIndexHarness
     {
         // Arrests of adults linked to no incident: nothing on the records but the charge's catalog name says that a family
         // member or a child was involved, so no other rule reduces their rows.
+        // Each made at a street address: a property or society charge prints it, a labelled one never does.
+        var elm = await LocationAsync("1204", "Elm", "78704");
         async Task<Guid> ArrestFor(string number, Guid charge) =>
-            await ArrestAsync(await CreateNameAsync("ARRESTEE" + number, "ADULT", new DateTime(1980, 1, 1)), number, null, [charge]);
+            await ArrestAsync(await CreateNameAsync("ARRESTEE" + number, "ADULT", new DateTime(1980, 1, 1)), number, elm, [charge]);
         var familyAssault = await ArrestFor("AR-L1",
             await ChargeAsync("13990031", "ASSAULT CAUSES BODILY INJURY FAMILY MEMBER", ["13A", "13B"], OffenseLevel.ClassAMisdemeanor));
         var childInjury = await ArrestFor("AR-L2",
@@ -923,6 +924,11 @@ public sealed class PublicOutputTests : MasterIndexHarness
             await ChargeAsync("13990039", "MODIFICATION OF ORDER ON CONV FOR FAMILY VIOL", "90Z", OffenseLevel.ClassBMisdemeanor));
         await Send(new AcquireArrestLockCommand(protectiveOrder));
         await Send(new UpdateArrestNibrsCommand(protectiveOrder, new NibrsArresteeDetails { ArrestOffenseCode = "13B" }));
+        // A charge with no NIBRS code stays unknown whatever DE 45 says: DE 45 only adds a labelled category.
+        var familyOffense = await ArrestFor("AR-L9", await ChargeAsync("38999999", "FAMILY OFFENSES CLASS C", [], OffenseLevel.ClassCMisdemeanor));
+        await Send(new AcquireArrestLockCommand(familyOffense));
+        await Send(new UpdateArrestNibrsCommand(familyOffense, new NibrsArresteeDetails { ArrestOffenseCode = "90Z" }));
+        var robbery = await ArrestFor("AR-L10", await ChargeAsync("29990001", "ROBBERY", "120", OffenseLevel.SecondDegreeFelony));
         var today = PublicOutputRulesToday();
 
         var blotter = await PrepareBlotterAsync(today);
@@ -938,6 +944,14 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal($"BURGLARY OF VEHICLE, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(blotter, vehicleBurglary).Printed.What);
         Assert.Equal($"DRIVING WHILE INTOXICATED, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, dwi).Printed.What);
         Assert.Equal($"Charge not described, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, protectiveOrder).Printed.What);
+        Assert.Equal($"Charge not described, {OffenseLevel.ClassCMisdemeanor.Label()}", Row(blotter, familyOffense).Printed.What);
+        Assert.Equal($"Charge not described, {OffenseLevel.SecondDegreeFelony.Label()}", Row(blotter, robbery).Printed.What);
+        // A labelled row prints no place, though pornography is a crime against society and a robbery one against property:
+        // otherwise their place would tell them from the labelled crimes against a person. Other charges print theirs.
+        foreach (var labelled in new[] { familyAssault, childInjury, endangerment, pornography, unmapped, protectiveOrder, familyOffense, robbery })
+            Assert.Null(Row(blotter, labelled).Printed.Where);
+        Assert.Equal("1200 block of Elm", Row(blotter, vehicleBurglary).Printed.Where);
+        Assert.Equal("1200 block of Elm", Row(blotter, dwi).Printed.Where);
         var printed = PrintedText(blotter);
         foreach (var never in new[] { "FAMILY", "CHILD", "PORNOGRAPHY", "MINOR" })
             Assert.DoesNotContain(never, printed);
