@@ -12,8 +12,8 @@ namespace Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolve
 /// <summary>
 /// Saves what a report says about a vehicle on it (roadmap 1.9, D12): the plate seen, the driver and owner as recorded,
 /// the commercial and hazardous-material flags, damage and remarks. A save replaces every fact: one left out is cleared, so
-/// a save without the driver removes the driver. Changing the plate seen replaces the report's copy of the plate, which a
-/// closed incident keeps as it was closed with. The role and date change through <c>UpdateInvolvementCommand</c>.
+/// a save without the driver removes the driver. Changing the plate seen replaces the report's copy of the plate, in every
+/// role the vehicle has on the report, which a closed incident keeps as it was closed with. The role and date change through <c>UpdateInvolvementCommand</c>.
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
@@ -62,7 +62,13 @@ public sealed class UpdateVehicleInvolvementHandler : IRequestHandler<UpdateVehi
         var vehicle = await VehicleReportRules.FindVehicleAsync(_dbContext, involvement.VehicleId, cancellationToken);
         var (facts, plate) = await VehicleReportRules.ResolveFactsAsync(
             _dbContext, vehicle, request.Facts, defaultPlate: false, cancellationToken, current: involvement);
-        involvement.UpdateVehicleDetails(facts, plate, _tenantProvider.GetUserId());
+        var plateChanges = facts.PlateId != involvement.PlateId;
+        var userId = _tenantProvider.GetUserId();
+        involvement.UpdateVehicleDetails(facts, plate, userId);
+        // The plate seen is part of the report's copy of the vehicle, the same in every role (D13).
+        if (plateChanges)
+            foreach (var other in await VehicleReportRules.OtherRolesAsync(_dbContext, involvement, cancellationToken))
+                other.ChangePlateSeen(plate, userId);
         await InvolvementRules.SaveAsync(_dbContext, cancellationToken);
     }
 }

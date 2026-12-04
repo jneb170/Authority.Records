@@ -111,12 +111,14 @@ internal static class VehicleReportRules
         ReportVehicleFactsInput input,
         bool defaultPlate,
         CancellationToken cancellationToken,
-        VehicleInvolvement? current = null)
+        VehicleInvolvement? current = null,
+        VehicleInvolvement? sameVehicleOnReport = null)
     {
+        var plateSource = current ?? sameVehicleOnReport;
         var plateId = input.PlateId;
-        // A new role of a vehicle already on the report keeps that entry's plate seen; otherwise the one current plate.
+        // A new role of a vehicle the report has listed keeps that entry's plate seen; otherwise the one current plate.
         if (plateId is null && defaultPlate && !input.NoPlateSeen)
-            plateId = current is not null ? current.PlateId
+            plateId = plateSource is not null ? plateSource.PlateId
                 : vehicle.GetCurrentPlates() is { Count: 1 } only ? only[0].Id : null;
 
         VehiclePlate? plate = null;
@@ -124,7 +126,7 @@ internal static class VehicleReportRules
         {
             plate = vehicle.Plates.FirstOrDefault(p => p.Id == id)
                 ?? throw new DomainException("report.vehicle.plate", "That plate is not one of this vehicle's plates.");
-            if (plate.IsRemoved && id != current?.PlateId)
+            if (plate.IsRemoved && id != plateSource?.PlateId)
                 throw new DomainException("report.vehicle.plate", "That plate was removed from the vehicle as entered in error.");
         }
 
@@ -146,6 +148,17 @@ internal static class VehicleReportRules
         VehicleInvolvement.Validate(facts);
         return (facts, plate);
     }
+
+    /// <summary>
+    /// The vehicle's other linked roles on the report (tracked), which a change of the plate seen or a refresh of the copy
+    /// reaches too, so one vehicle reads the same in every role on a report (D13).
+    /// </summary>
+    public static Task<List<VehicleInvolvement>> OtherRolesAsync(
+        IApplicationDbContext db, VehicleInvolvement involvement, CancellationToken cancellationToken) =>
+        db.VehicleInvolvements
+            .Where(x => x.OwnerType == involvement.OwnerType && x.OwnerId == involvement.OwnerId
+                        && x.VehicleId == involvement.VehicleId && x.Id != involvement.Id)
+            .ToListAsync(cancellationToken);
 
     /// <summary>
     /// A driver or owner must be a name in the jurisdiction (the name filters). A name merged into another is refused with

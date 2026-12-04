@@ -103,13 +103,15 @@ public sealed class LinkVehicleInvolvementHandler : IRequestHandler<LinkVehicleI
         if (existing is { } existingId)
             return existingId;
 
-        // The vehicle in another role on this report (D13): the new role takes its copy and plate seen.
+        // The vehicle as the report listed it last, in another role or unlinked (D13): the new role takes its copy and plate
+        // seen, so a closed report keeps its copy through an unlink and a link again (D14).
         var sameVehicle = await _dbContext.VehicleInvolvements.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId && x.VehicleId == vehicle.Id)
             .OrderByDescending(x => x.LinkedAtUtc)
             .FirstOrDefaultAsync(cancellationToken);
         var (facts, plate) = await VehicleReportRules.ResolveFactsAsync(
-            _dbContext, vehicle, request.Facts ?? new(), defaultPlate: true, cancellationToken, current: sameVehicle);
+            _dbContext, vehicle, request.Facts ?? new(), defaultPlate: true, cancellationToken, sameVehicleOnReport: sameVehicle);
         // Naming another plate seen replaces the report's copy of the plate, which a closed incident keeps (D14).
         if (sameVehicle is not null && facts.PlateId != sameVehicle.PlateId)
             await VehicleReportRules.EnsureReportMayChangeAsync(
@@ -125,6 +127,10 @@ public sealed class LinkVehicleInvolvementHandler : IRequestHandler<LinkVehicleI
             jurisdictionId, agencyId, request.OwnerType, request.OwnerId, vehicle, plate,
             request.RoleId, request.InvolvedOn, sequenceNumber, vehicleNumber, userId, sameVehicle);
         involvement.UpdateVehicleDetails(facts, plate, userId);
+        // Another plate seen than the report's copy holds reaches the vehicle's other roles too.
+        if (sameVehicle is not null && facts.PlateId != sameVehicle.PlateId)
+            foreach (var other in await VehicleReportRules.OtherRolesAsync(_dbContext, involvement, cancellationToken))
+                other.ChangePlateSeen(plate, userId);
 
         _dbContext.TouchConcurrencyToken(vehicle);
         try

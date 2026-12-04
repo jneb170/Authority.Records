@@ -204,6 +204,22 @@ public sealed class VehicleInvolvement : InvolvementLink
     }
 
     /// <summary>
+    /// Takes another plate as the plate seen, keeping every other fact: for the vehicle's other roles on the report when
+    /// one of them changes it, so the vehicle reads the same in every role (D13).
+    /// </summary>
+    public IReadOnlyList<string> ChangePlateSeen(VehiclePlate? plate, Guid userId) =>
+        UpdateVehicleDetails(new VehicleInvolvementFacts
+        {
+            PlateId = plate?.Id,
+            DriverNameId = DriverNameId,
+            OwnerNameId = OwnerNameId,
+            IsCommercial = IsCommercial,
+            CarriesHazardousMaterial = CarriesHazardousMaterial,
+            Damage = Damage,
+            Remarks = Remarks
+        }, plate, userId);
+
+    /// <summary>
     /// Replaces the report's copy of the vehicle, and of the plate seen, with them as they are now, for a vehicle corrected
     /// while the report was still being written. The caller decides whether the report may change. A plate seen that has
     /// since been removed as entered in error is copied as it stands; the user picks another through the facts.

@@ -302,7 +302,7 @@ public static class CourtOrderStoreCatalog
     /// </summary>
     public static readonly IReadOnlySet<string> PointerColumns = new HashSet<string>(StringComparer.Ordinal)
     {
-        "ArrestId", "CitationId", "IncidentId", "CaseId", "NameId", "DefendantNameId", "OwnerNameId", "PersonNameId",
+        "ArrestId", "CitationId", "IncidentId", "CaseId", "NameId", "DefendantNameId", "OwnerNameId", "PersonNameId", "DriverNameId",
         "OwnerId", "OwnerType", "SourceOwnerId", "SourceOwnerType", "RecordId", "SubjectId", "AggregateId",
         "SurvivorNameId", "RetiredNameId", "FirstNameId", "SecondNameId", "IndexEntryId", "PrimaryIncidentId",
     };

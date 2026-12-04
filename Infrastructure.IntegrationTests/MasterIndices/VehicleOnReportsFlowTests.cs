@@ -16,6 +16,7 @@ using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles.Commands;
@@ -201,12 +202,14 @@ public sealed class VehicleOnReportsFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task ACitation_TakesNoVehicleInvolvement()
+    public void ACitation_TakesNoVehicleInvolvement()
     {
-        ActAs(UserA, AgencyA);
-        var vehicle = await VehicleAsync();
-        await Assert.ThrowsAnyAsync<Exception>(async () => await Send(new LinkVehicleInvolvementCommand(
-            InvolvementOwnerTypes.Citation, Guid.NewGuid(), vehicle, await Role("SuspectVehicle"), null)));
+        var validator = new LinkVehicleInvolvementCommandValidator();
+        var onCitation = validator.Validate(new LinkVehicleInvolvementCommand(
+            InvolvementOwnerTypes.Citation, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null));
+        Assert.Contains(onCitation.Errors, e => e.PropertyName == nameof(LinkVehicleInvolvementCommand.OwnerType));
+        Assert.True(validator.Validate(new LinkVehicleInvolvementCommand(
+            InvolvementOwnerTypes.Arrest, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null)).IsValid);
     }
 
     [Fact]
@@ -600,5 +603,88 @@ public sealed class VehicleOnReportsFlowTests : MasterIndexHarness
         var rows = await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incident));
         Assert.DoesNotContain(rows, i => i.IndexType == MasterIndexTypes.Property);
         Assert.Contains(rows, i => i.IndexType == MasterIndexTypes.Vehicle);
+    }
+
+    [Fact]
+    public async Task AClosedIncident_KeepsItsCopyThroughAnUnlinkAndALinkAgain()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var vehicle = await VehicleAsync();
+        var entry = await LinkAsync(incident, vehicle);
+        await Send(new EndVehiclePlateCommand(vehicle, await CurrentPlateIdAsync(vehicle), LocalToday));
+        await Send(new RecordVehiclePlateCommand(vehicle, Plate("XYZ9876")));
+        await SetIncidentAsync(incident, RecordStatus.Closed);
+
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Vehicle, entry));
+        await LinkAsync(incident, vehicle);
+        Assert.Equal("ABC1234", (await OnlyVehicleAsync(incident)).PlateNumber);
+    }
+
+    [Fact]
+    public async Task ThePlateSeenAndARefresh_ReachEveryRoleOfTheVehicleOnTheReport()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var vehicle = await VehicleAsync();
+        var suspect = await LinkAsync(incident, vehicle);
+        await LinkAsync(incident, vehicle, "Towed", new ReportVehicleFactsInput { Damage = "Scrape" });
+        await Send(new RecordVehiclePlateCommand(vehicle, Plate("XYZ9876")));
+
+        await Send(new UpdateVehicleInvolvementCommand(suspect, new ReportVehicleFactsInput { PlateId = await PlateIdAsync(vehicle, "XYZ9876") }));
+        var both = (await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, incident)))!.Vehicles;
+        Assert.All(both, v => Assert.Equal("XYZ9876", v.PlateNumber));
+        // The other role's own facts stay.
+        Assert.Equal("Scrape", both.Single(v => v.InvolvementId != suspect).Damage);
+
+        await Send(new UpdateVehicleDetailsCommand(vehicle, Accord() with { PrimaryColorCode = "BLU" }));
+        await Send(new RefreshReportVehicleCommand(suspect));
+        Assert.All((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, incident)))!.Vehicles,
+            v => Assert.Equal("BLU", v.PrimaryColorCode));
+    }
+
+    [Fact]
+    public async Task ALink_MovesTheVehiclesConcurrencyToken_SoADeleteAtTheSameMomentConflicts()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var vehicle = await VehicleAsync();
+        byte[] before;
+        await using (var db = CreateDb())
+            before = await db.Vehicles.Where(v => v.Id == vehicle).Select(v => v.RowVersion).SingleAsync();
+
+        await LinkAsync(incident, vehicle);
+
+        await using (var db = CreateDb())
+            Assert.NotEqual(before, await db.Vehicles.Where(v => v.Id == vehicle).Select(v => v.RowVersion).SingleAsync());
+    }
+
+    [Fact]
+    public async Task TheMergePreview_CountsTheDriverAndOwner_OnlyWithVehicleRead()
+    {
+        ActAs(UserA, AgencyA);
+        var driver = await CreateNameAsync("Reyes", "Ana");
+        var other = await CreateNameAsync("Okafor", "Chidi");
+        await LinkAsync(await CreateIncidentAsync(), await VehicleAsync(),
+            facts: new ReportVehicleFactsInput { DriverNameId = driver, OwnerNameId = driver });
+        long driverNumber, otherNumber;
+        await using (var db = CreateDb())
+        {
+            driverNumber = await db.Names.Where(n => n.Id == driver).Select(n => n.RecordNumber).SingleAsync();
+            otherNumber = await db.Names.Where(n => n.Id == other).Select(n => n.RecordNumber).SingleAsync();
+        }
+
+        var preview = (await Send(new GetNameMergePreviewQuery(driverNumber, otherNumber)))!;
+        Assert.Equal(2, preview.First.Involvements + preview.Second.Involvements);
+
+        ActWith(Permissions.All.Where(p => p != Permissions.VehicleRead).ToHashSet());
+        preview = (await Send(new GetNameMergePreviewQuery(driverNumber, otherNumber)))!;
+        Assert.Equal(0, preview.First.Involvements + preview.Second.Involvements);
+    }
+
+    private async Task<Guid> PlateIdAsync(Guid vehicleId, string number)
+    {
+        await using var db = CreateDb();
+        return await db.VehiclePlates.Where(p => p.VehicleId == vehicleId && p.Number == number).Select(p => p.Id).SingleAsync();
     }
 }
