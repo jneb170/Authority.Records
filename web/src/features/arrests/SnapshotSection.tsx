@@ -2,13 +2,13 @@
 // (ArrestNameSnapshot; the classic "At Time Of Name" card). Editing it never changes the name record. The SSN is only
 // ever the mask the API returned, kept or replaced on the user's word (Documents/specs/web-arrests.md, "Arrestee
 // snapshot").
-import { useController, useWatch, type Control } from 'react-hook-form';
+import { useController, useWatch, type Control, type FieldPath } from 'react-hook-form';
 import { Link } from '@tanstack/react-router';
 import { Button } from '../../components/Button';
 import { FormTextField, fieldId } from '../../components/form';
 import { SelectField, TextField } from '../../components/fields';
 import { ArrestPicklists, type NameSnapshot } from './api';
-import { snapshotFields, type ArrestFormValues } from './arrestForm';
+import { snapshotFields, type ArrestFormValues, type SnapshotValues } from './arrestForm';
 import { PicklistField } from './PicklistField';
 import { ageOn } from './wallClock';
 import styles from './arrests.module.css';
@@ -290,11 +290,14 @@ const personOnlyFields = [
 ] as const;
 
 type Common = { formId: string; control: Control<ArrestFormValues>; isReadOnly: boolean };
+/** A form holding the snapshot's fields: the arrest's, or the citation's defendant (CitationEditing.tsx). */
+type SnapshotCommon<T extends SnapshotValues> = { formId: string; control: Control<T>; isReadOnly: boolean };
+const snapshotPath = <T extends SnapshotValues>(name: keyof SnapshotValues) => name as FieldPath<T>;
 
-function NameTypeField({ formId, control, isReadOnly }: Common) {
-  const { field } = useController({ name: 'sNameType', control });
+export function NameTypeField<T extends SnapshotValues>({ formId, control, isReadOnly }: SnapshotCommon<T>) {
+  const { field } = useController({ name: snapshotPath<T>('sNameType'), control });
   const id = fieldId(formId, 'sNameType');
-  if (isReadOnly) return <TextField id={id} label="Name type" value={field.value} isReadOnly />;
+  if (isReadOnly) return <TextField id={id} label="Name type" value={String(field.value)} isReadOnly />;
   return (
     <SelectField
       id={id}
@@ -339,9 +342,14 @@ function CitizenField({ formId, control, isReadOnly }: Common) {
  * The SSN: the mask the API returned, kept unless the user replaces it. Replacing opens an empty field, so the stored
  * number is never shown or sent back in any other form than its mask.
  */
-function SsnField({ formId, control, isReadOnly, storedMask }: Common & { storedMask: string }) {
-  const mode = useController({ name: 'sSsnMode', control });
-  const ssn = useController({ name: 'sSsn', control });
+export function SsnField<T extends SnapshotValues>({
+  formId,
+  control,
+  isReadOnly,
+  storedMask,
+}: SnapshotCommon<T> & { storedMask: string }) {
+  const mode = useController({ name: snapshotPath<T>('sSsnMode'), control });
+  const ssn = useController({ name: snapshotPath<T>('sSsn'), control });
   const id = fieldId(formId, 'sSsn');
   // Each button replaces itself with the other branch, so focus moves to the SSN field that takes its place rather
   // than falling to the page.
@@ -376,7 +384,7 @@ function SsnField({ formId, control, isReadOnly, storedMask }: Common & { stored
       <TextField
         id={id}
         label="SSN"
-        value={ssn.field.value}
+        value={String(ssn.field.value ?? '')}
         onChange={ssn.field.onChange}
         onBlur={ssn.field.onBlur}
         inputRef={ssn.field.ref}

@@ -1,7 +1,7 @@
 // One citation, every section the classic page shows, in the paper citation's order, with the issue checklist in the
 // server's words (Documents/specs/web-citations.md, "Record"). Its own details (number, issue date, description, court,
-// place) are edited here under the lock, an issued one only through "Correct issued citation…" (CitationEditing.tsx);
-// the rest is still edited on the classic page. A record type the user cannot read is not rendered at all, never as an
+// place) and the defendant with their snapshot are edited here under the lock, an issued one only through "Correct
+// issued citation…" (CitationEditing.tsx); the rest is still edited on the classic page. A record type the user cannot read is not rendered at all, never as an
 // empty section or "None": the snapshot, vehicle, violation and officer are the citation's own record.
 import { useEffect, useState, type ReactNode } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
@@ -135,7 +135,12 @@ function CitationRecord({
   }, [title]);
 
   const { data: check, error: checkError } = useQuery(issueCheckQuery(citation.id));
-  const namesQuery = displayNamesQuery([citation.lockedByUserId, citation.createdBy, citation.modifiedBy]);
+  const namesQuery = displayNamesQuery([
+    citation.lockedByUserId,
+    citation.createdBy,
+    citation.modifiedBy,
+    snapshot?.lastCopiedByUserId,
+  ]);
   const { data: names } = useQuery({ ...namesQuery, enabled: namesQuery.enabled && canReadRecords });
   const labelsQuery = picklistLabelsQuery([
     citation.courtId,
@@ -159,7 +164,13 @@ function CitationRecord({
   const label = (id: string | null | undefined) => (id ? (labels?.[id] ?? 'Not available') : undefined);
   const holderName = who(citation.lockedByUserId);
   const classic = `/citations/${citation.recordNumber}`;
-  const edit = useCitationEditing(citation, settings, holderName);
+  // Stamped by the server on a copy from the name record and on a save of typed details alike: "recorded", not "copied".
+  const lastRecorded = snapshot?.lastCopiedAtUtc
+    ? [when(snapshot.lastCopiedAtUtc), who(snapshot.lastCopiedByUserId) && `by ${who(snapshot.lastCopiedByUserId)}`]
+        .filter(Boolean)
+        .join(' ')
+    : undefined;
+  const edit = useCitationEditing(citation, settings, holderName, lastRecorded);
   // Just created (CitationCreateScreen): said once on this history entry.
   const created = useRouterState({ select: (s) => s.location.state.citationCreated });
   const [createdShown, setCreatedShown] = useState(true);
@@ -252,53 +263,58 @@ function CitationRecord({
               )}
             </Card>
 
-            <Card
-              id="citation-defendant"
-              title="Defendant at the time of the citation"
-              intro="As recorded on this citation. Changes here do not change the name record."
-            >
-              {snapshot ? (
-                <>
-                  <Facts
-                    rows={[
-                      ['Name type', snapshot.nameType],
-                      [snapshot.nameType === 'Business' ? 'Business name' : 'Last name', snapshot.lastOrBusinessName],
-                      ...(snapshot.nameType === 'Business'
-                        ? []
-                        : ([
-                            ['First name', snapshot.firstName || '—'],
-                            ['Middle name', snapshot.middleName || '—'],
-                            ['Date of birth', snapshot.dateOfBirth ? formatWallDate(snapshot.dateOfBirth) : '—'],
-                            ['Sex', label(snapshot.sexId) ?? '—'],
-                            ['Race', label(snapshot.raceId) ?? '—'],
-                            ['Height', snapshot.heightInches ? `${snapshot.heightInches} in` : '—'],
-                            ['Weight', snapshot.weightLbs ? `${snapshot.weightLbs} lb` : '—'],
-                            // Masked by the server (***-**-1234); shown exactly as it came.
-                            ['SSN', snapshot.socialSecurityNumber || '—'],
-                            [
-                              'Driver licence',
-                              snapshot.driversLicenseNumber
-                                ? [snapshot.driversLicenseNumber, label(snapshot.driversLicenseStateId)]
-                                    .filter(Boolean)
-                                    .join(', ')
-                                : '—',
-                            ],
-                          ] as [string, ReactNode][])),
-                      ['Primary address', snapshot.primaryAddress?.address || '—'],
-                    ]}
-                  />
-                  {canReadNames && citation.defendantNameId && (
-                    <p className={styles.linkRow}>
-                      <Link to="/names/$nameId" params={{ nameId: citation.defendantNameId }}>
-                        Name record{citation.defendantNameRecordNumber ? ` #${citation.defendantNameRecordNumber}` : ''}
-                      </Link>
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p className={styles.muted}>No defendant recorded.</p>
-              )}
-            </Card>
+            {edit.showFields ? (
+              edit.defendant
+            ) : (
+              <Card
+                id="citation-defendant"
+                title="Defendant at the time of the citation"
+                intro={`As recorded on this citation. Changes here do not change the name record.${lastRecorded ? ` Last recorded ${lastRecorded}.` : ''}`}
+              >
+                {snapshot ? (
+                  <>
+                    <Facts
+                      rows={[
+                        ['Name type', snapshot.nameType],
+                        [snapshot.nameType === 'Business' ? 'Business name' : 'Last name', snapshot.lastOrBusinessName],
+                        ...(snapshot.nameType === 'Business'
+                          ? []
+                          : ([
+                              ['First name', snapshot.firstName || '—'],
+                              ['Middle name', snapshot.middleName || '—'],
+                              ['Date of birth', snapshot.dateOfBirth ? formatWallDate(snapshot.dateOfBirth) : '—'],
+                              ['Sex', label(snapshot.sexId) ?? '—'],
+                              ['Race', label(snapshot.raceId) ?? '—'],
+                              ['Height', snapshot.heightInches ? `${snapshot.heightInches} in` : '—'],
+                              ['Weight', snapshot.weightLbs ? `${snapshot.weightLbs} lb` : '—'],
+                              // Masked by the server (***-**-1234); shown exactly as it came.
+                              ['SSN', snapshot.socialSecurityNumber || '—'],
+                              [
+                                'Driver licence',
+                                snapshot.driversLicenseNumber
+                                  ? [snapshot.driversLicenseNumber, label(snapshot.driversLicenseStateId)]
+                                      .filter(Boolean)
+                                      .join(', ')
+                                  : '—',
+                              ],
+                            ] as [string, ReactNode][])),
+                        ['Primary address', snapshot.primaryAddress?.address || '—'],
+                      ]}
+                    />
+                    {canReadNames && citation.defendantNameId && (
+                      <p className={styles.linkRow}>
+                        <Link to="/names/$nameId" params={{ nameId: citation.defendantNameId }}>
+                          Name record
+                          {citation.defendantNameRecordNumber ? ` #${citation.defendantNameRecordNumber}` : ''}
+                        </Link>
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className={styles.muted}>No defendant recorded.</p>
+                )}
+              </Card>
+            )}
 
             <Card id="citation-vehicle" title="Vehicle">
               <Facts
@@ -455,8 +471,8 @@ function CitationRecord({
           </dl>
           {may(Permissions.citationWrite) && (
             <p className={styles.asideNote}>
-              The defendant, vehicle, violation, court appearance, officer, charges and incidents are changed, and the
-              citation issued or printed, in <a href={classic}>the classic view</a> for now.
+              The vehicle, violation, court appearance, officer, charges and incidents are changed, the defendant
+              removed, and the citation issued or printed, in <a href={classic}>the classic view</a> for now.
             </p>
           )}
         </aside>

@@ -60,7 +60,13 @@ test('a record by its number: the sections, the issue checklist and the way back
   await page.goto('/app/citations/by-number/10000');
   await expect(page).toHaveURL(new RegExp(`/app/citations/${id}$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Citation/);
-  for (const section of ['Citation', 'Defendant at the time of the citation', 'Vehicle', 'Violation', 'Court appearance'])
+  for (const section of [
+    'Citation',
+    'Defendant at the time of the citation',
+    'Vehicle',
+    'Violation',
+    'Court appearance',
+  ])
     await expect(page.getByRole('region', { name: section, exact: true })).toBeVisible();
   // The checklist is the server's: a pending citation lists what it needs or says it is ready; an issued one says
   // nothing unless it lacks an element.
@@ -71,7 +77,10 @@ test('a record by its number: the sections, the issue checklist and the way back
   if (!citation.isIssued && check.problems.length === 0) await expect(page.getByText('Ready to issue.')).toBeVisible();
   for (const p of check.problems) await expect(page.getByText(p.message, { exact: true })).toBeVisible();
 
-  await expect(page.getByRole('link', { name: 'Open in the classic view' })).toHaveAttribute('href', '/citations/10000');
+  await expect(page.getByRole('link', { name: 'Open in the classic view' })).toHaveAttribute(
+    'href',
+    '/citations/10000',
+  );
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Citations' }).click();
   await expect(page).toHaveURL(/\/app\/citations$/);
   noErrors();
@@ -148,5 +157,64 @@ test('an issued citation is corrected only through its own step, after the warni
   // Nothing changed: Release lets go without asking, and the demo's citation stays as it was.
   await page.getByRole('button', { name: /^Release/ }).click();
   await expect(page.getByRole('button', { name: /Correct issued citation…/ })).toBeVisible();
+  noErrors();
+});
+
+test('the defendant snapshot: edited as the citation’s own record, its SSN masked, kept and replaced', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/citations/new');
+  await expect(page.getByRole('heading', { level: 1, name: 'New citation' })).toBeVisible();
+  const word = uniqueWord('citdef');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`E2E defendant ${word}`);
+  await page.getByRole('combobox', { name: 'Defendant' }).focus();
+  await page.keyboard.type('Reyes');
+  await page.getByRole('option', { name: /Reyes/ }).first().click();
+  await page.getByRole('button', { name: /^Create the citation/ }).click();
+  await expect(page.getByText(/Citation #\d+ created\./)).toBeVisible();
+  const defendant = page.getByRole('region', { name: 'Defendant at the time of the citation' });
+
+  // An SSN entered: typed in full, then only ever shown masked.
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+  await defendant.getByRole('textbox', { name: 'SSN' }).fill('521-43-6789');
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  await expect(defendant).toContainText('***-**-6789');
+  await expect(page.getByText('521-43-6789')).toHaveCount(0);
+
+  // Another field of the snapshot changed: the mask goes back with the same defendant and the stored number is kept.
+  const middle = `Q${word.slice(-4)}`;
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+  await expect(defendant.getByRole('textbox', { name: 'SSN' })).toHaveValue('***-**-6789');
+  await defendant.getByRole('textbox', { name: 'Middle name' }).fill(middle);
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  await expect(defendant).toContainText(middle);
+  await expect(defendant).toContainText('***-**-6789');
+
+  // Replaced on the user's word.
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+  await defendant.getByRole('button', { name: 'Replace SSN' }).click();
+  await defendant.getByRole('textbox', { name: 'SSN' }).fill('521-43-6790');
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  await expect(defendant).toContainText('***-**-6790');
+
+  // Copied again from the name record: the citation's own changes go, the name record never had them.
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+  await defendant.getByRole('button', { name: 'Copy from the name record' }).click();
+  await expect(defendant.getByText(/copied again from the name record when you save/)).toBeVisible();
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(defendant).not.toContainText(middle);
   noErrors();
 });

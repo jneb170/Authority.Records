@@ -5,8 +5,11 @@
 // server allows the edit under the lock but how an issued citation is corrected is the agency's procedure and the owner's
 // decision (spec, "Decisions taken"). A correction asks why: required while the agency's CitationCorrectionReason setting
 // says so (the owner's decision of 30 November 2026), the server's refusal shown on the field, and each saved one listed
-// in the citation's corrections (CorrectionsSection.tsx). The defendant, vehicle, violation, court appearance, officer,
-// charges and incidents are edited in later slices; the save sends them back exactly as read (citationForm.ts).
+// in the citation's corrections (CorrectionsSection.tsx). The defendant (PR 3b) is edited here too: another name chosen
+// or created, or a fresh copy from the name record, is staged and done by the server on save; the snapshot's own fields
+// are edited as the citation's record, never the name record's (DefendantSection.tsx). The vehicle, violation, court
+// appearance, officer, charges and incidents are edited in later slices; the save sends them back exactly as read
+// (citationForm.ts).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -31,6 +34,7 @@ import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import { picklistSettingQuery } from '../arrests/api';
 import { PicklistField } from '../arrests/PicklistField';
 import { CitationPicklists, citationKeys, citationLockRoutes, citationQuery, saveCitation, type Citation } from './api';
+import { blankSnapshot, snapshotFields, type SnapshotField } from '../arrests/arrestForm';
 import {
   citationFormSchema,
   citationLabels,
@@ -38,11 +42,15 @@ import {
   citationServerFields,
   citationValues,
   correctionReasonMaxLength,
+  defendantMoved,
   descriptionMaxLength,
   issueDateChoices,
+  loadedSnapshotOf,
   toUpdateCitationRequest,
   type CitationFormValues,
 } from './citationForm';
+import { useAnnouncement } from '../arrests/useAnnouncement';
+import { DefendantSection, defendantCopyId, defendantSearchId, keepRecordedId } from './DefendantSection';
 import styles from './citations.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
@@ -63,6 +71,8 @@ export interface CitationEditing {
   details: ReactNode;
   /** The Place section's picker while editing. */
   place: ReactNode;
+  /** The defendant and their snapshot, while the fields are shown. */
+  defendant: ReactNode;
   /** The confirmations. */
   dialogs: ReactNode;
   submit: (e?: React.BaseSyntheticEvent) => Promise<void>;
@@ -73,6 +83,8 @@ export function useCitationEditing(
   settings: AgencySettings,
   /** The lock holder's display name, as the record screen read it. */
   holderName?: string,
+  /** When the snapshot was last recorded, formatted, and by whom (a copy or a save of typed details). */
+  lastRecorded?: string,
 ): CitationEditing {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -100,6 +112,13 @@ export function useCitationEditing(
   // screen read only until the user shows the newest version.
   const [conflict, setConflict] = useState(false);
   const [failedSubmits, setFailedSubmits] = useState(0);
+  // Another defendant chosen, or a fresh copy from the name record asked for: done by the server on save.
+  const [stagedDefendant, setStagedDefendant] = useState<{ id: string; label: string }>();
+  const [copyStaged, setCopyStaged] = useState(false);
+  // The defendant the user started from: a snapshot edited for one person never lands on another. A save that would
+  // put it on another (someone else changed the defendant meanwhile) is not sent.
+  const [startedDefendantId, setStartedDefendantId] = useState<string | null | undefined>(citation.defendantNameId);
+  const [defendantChanged, setDefendantChanged] = useState(false);
 
   const defaults = useMemo(() => citationValues(citation, zone), [citation, zone]);
   const form = useForm<CitationFormValues>({
@@ -116,6 +135,7 @@ export function useCitationEditing(
           isIssued: citation.isIssued,
           reasonRequired,
           loaded: { issueDate: defaults.issueDate, issueDateChoice: defaults.issueDateChoice },
+          loadedSnapshot: loadedSnapshotOf(defaults),
         }),
       )(values, context, options),
     shouldFocusError: false,
@@ -127,7 +147,16 @@ export function useCitationEditing(
   // form's submitting state and offer Save again (formRefresh.ts).
   const [saving, setSaving] = useState(false);
   useRefreshFromRead(form, defaults, { paused: saving });
-  const editBase = useEditBaseVersion(citation.version ?? undefined, formState.isDirty);
+  const staged = Boolean(stagedDefendant) || copyStaged;
+  // Staging a defendant or a copy is a change too: the version the edit began from stays from then on.
+  const editBase = useEditBaseVersion(citation.version ?? undefined, formState.isDirty || staged);
+  // The defendant follows each read while nothing in the snapshot is typed and nothing is staged: the snapshot's
+  // untouched fields follow the same read (useRefreshFromRead), so what the user then edits is the new defendant's.
+  const snapshotTyped = snapshotFields.some((f) => formState.dirtyFields[f as SnapshotField]);
+  useEffect(() => {
+    if (snapshotTyped || staged) return;
+    setStartedDefendantId(citation.defendantNameId);
+  }, [snapshotTyped, staged, citation.defendantNameId]);
   const reset = useCallback(
     (values: CitationFormValues, version: string | null) => {
       resetForm(values);
@@ -176,12 +205,20 @@ export function useCitationEditing(
         setSaveError(e);
         return;
       }
+      const changed = (f: keyof CitationFormValues) => Boolean(formState.dirtyFields[f]);
+      const defendant = { stagedId: stagedDefendant?.id, refresh: copyStaged };
+      if (defendantMoved(latest, startedDefendantId, changed, defendant)) {
+        setDefendantChanged(true);
+        focusWhenPresent(() => document.getElementById('citation-defendant-changed'));
+        return;
+      }
       const body = toUpdateCitationRequest(
         values,
         latest,
-        (f) => Boolean(formState.dirtyFields[f]),
+        changed,
         { zone, modes },
         editBase.current ?? null,
+        defendant,
       );
       try {
         const updated = await saveCitation(citation.id, body);
@@ -197,8 +234,19 @@ export function useCitationEditing(
             savedVersion = null;
           }
         }
-        // The reason was this correction's: the next one gives its own.
-        reset({ ...(updated ? citationValues(updated, zone) : values), correctionReason: '' }, savedVersion);
+        // The reason was this correction's: the next one gives its own. A 204 (a role that may save but not read) has no
+        // masked copy to show: a typed SSN is not kept on screen, and after another defendant or a copy from the name
+        // record the details on screen are no longer the ones recorded.
+        const kept: CitationFormValues = updated
+          ? citationValues(updated, zone)
+          : body.defendantNameId !== (latest.defendantNameId ?? null) || body.refreshAtTimeOfName
+            ? { ...values, ...blankSnapshot }
+            : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn };
+        reset({ ...kept, correctionReason: '' }, savedVersion);
+        setStartedDefendantId(updated ? (updated.defendantNameId ?? null) : body.defendantNameId);
+        setStagedDefendant(undefined);
+        setCopyStaged(false);
+        setDefendantChanged(false);
         setSaved(true);
         // The edit is over once it is saved, as on the incident: nothing on the server needs the lock kept, and a
         // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again.
@@ -243,18 +291,69 @@ export function useCitationEditing(
     () => setFailedSubmits((n) => n + 1),
   );
 
-  const dirty = formState.isDirty;
+  const dirty = formState.isDirty || staged;
   const [confirmRelease, setConfirmRelease] = useState(false);
   const release = async () => {
     if (dirty) return setConfirmRelease(true);
     await lock.stopEditing();
   };
+  const clearStaged = () => {
+    setStagedDefendant(undefined);
+    setCopyStaged(false);
+    setDefendantChanged(false);
+  };
   const showNewest = () => {
     reset(defaults, citation.version ?? null);
+    clearStaged();
+    setStartedDefendantId(citation.defendantNameId);
     setConflict(false);
     focusWhenPresent(() => document.getElementById('citation-details-title'));
   };
   const [confirmNewest, setConfirmNewest] = useState(false);
+
+  // Another defendant, or a copy from the name record: the server copies the details on save, so edits to the snapshot
+  // on screen are discarded first, with the user's word when there are any.
+  const snapshotDirty = snapshotTyped;
+  const [pendingDefendant, setPendingDefendant] = useState<{ id: string; label: string }>();
+  const [pendingCopy, setPendingCopy] = useState(false);
+  // The defendant section's screen-reader status, here so the discard dialog's choice is said through it too.
+  const [announcement, say] = useAnnouncement();
+  const discardSnapshotEdits = () => {
+    for (const f of snapshotFields) form.resetField(f, { defaultValue: defaults[f] });
+  };
+  // A new choice answers the "defendant changed" message: it no longer describes what is on screen.
+  const stageDefendant = (name: { id: string; label: string }) => {
+    lock.noteActivity();
+    setStagedDefendant(name);
+    setCopyStaged(false);
+    setDefendantChanged(false);
+  };
+  const stageCopy = () => {
+    setCopyStaged(true);
+    setDefendantChanged(false);
+  };
+  const chooseDefendant = (name: { id: string; label: string }): 'staged' | 'same' | 'asking' => {
+    lock.noteActivity();
+    if (name.id === citation.defendantNameId) {
+      setStagedDefendant(undefined);
+      return 'same';
+    }
+    if (snapshotDirty) {
+      setPendingDefendant(name);
+      return 'asking';
+    }
+    stageDefendant(name);
+    return 'staged';
+  };
+  const copyFromName = (): 'staged' | 'asking' => {
+    lock.noteActivity();
+    if (snapshotDirty) {
+      setPendingCopy(true);
+      return 'asking';
+    }
+    stageCopy();
+    return 'staged';
+  };
 
   // "Correct issued citation…" asks first; Modify on a pending one takes the lock at once.
   const [confirmCorrect, setConfirmCorrect] = useState(false);
@@ -309,6 +408,17 @@ export function useCitationEditing(
           <StatusMessage kind="error" title="This citation changed since you began editing">
             It was saved again after you began editing, so your changes were not saved. They stay below, read only, so
             you can copy them.{' '}
+            <Button variant="quiet" onPress={() => (dirty ? setConfirmNewest(true) : showNewest())}>
+              Show the newest version
+            </Button>
+          </StatusMessage>
+        </div>
+      )}
+      {defendantChanged && (
+        <div id="citation-defendant-changed" tabIndex={-1}>
+          <StatusMessage kind="error" title="The defendant changed while you were editing">
+            Another user changed the name linked to this citation. Your changes to the defendant&rsquo;s details were
+            made for the person you started with, so nothing was saved.{' '}
             <Button variant="quiet" onPress={() => (dirty ? setConfirmNewest(true) : showNewest())}>
               Show the newest version
             </Button>
@@ -452,8 +562,70 @@ export function useCitationEditing(
     />
   );
 
+  const canReadNames = hasPermission(user, Permissions.nameRead);
+  const defendant = (
+    <DefendantSection
+      formId={citationFormId}
+      control={control}
+      editing={editing}
+      loaded={defaults}
+      snapshot={citation.atTimeOfName}
+      defendant={{ id: citation.defendantNameId, recordNumber: citation.defendantNameRecordNumber }}
+      lastRecorded={lastRecorded}
+      announcement={announcement}
+      say={say}
+      staged={stagedDefendant}
+      copyStaged={copyStaged}
+      onChoose={chooseDefendant}
+      onUndo={() => {
+        lock.noteActivity();
+        setStagedDefendant(undefined);
+      }}
+      onCopy={copyFromName}
+      onUndoCopy={() => {
+        lock.noteActivity();
+        setCopyStaged(false);
+      }}
+      onActivity={lock.noteActivity}
+      canReadNames={canReadNames}
+      canCreateNames={canReadNames && hasPermission(user, Permissions.nameWrite)}
+      canReadLocations={hasPermission(user, Permissions.locationRead)}
+    />
+  );
+
   const dialogs = (
     <>
+      <ConfirmDialog
+        isOpen={pendingDefendant !== undefined || pendingCopy}
+        title="Discard your changes to the defendant's details?"
+        confirmLabel="Discard them"
+        onCancel={() => {
+          // Back to the control that asked: the copy button, or the search.
+          const back = pendingCopy ? defendantCopyId : defendantSearchId;
+          setPendingDefendant(undefined);
+          setPendingCopy(false);
+          focusWhenPresent(() => document.getElementById(back));
+        }}
+        onConfirm={() => {
+          discardSnapshotEdits();
+          if (pendingDefendant) stageDefendant(pendingDefendant);
+          else stageCopy();
+          say(
+            pendingDefendant
+              ? `${pendingDefendant.label} will be the defendant on save.`
+              : 'The details will be copied from the name record on save.',
+          );
+          // The control that asked goes with the staged change: focus moves to what stays (the search) or undoes it.
+          const next = pendingDefendant ? defendantSearchId : keepRecordedId;
+          setPendingDefendant(undefined);
+          setPendingCopy(false);
+          focusWhenPresent(() => document.getElementById(next));
+        }}
+      >
+        {pendingDefendant
+          ? `The details of ${pendingDefendant.label} are copied from their name record when you save, so the changes typed for the current defendant are discarded.`
+          : 'The details are copied again from the name record when you save, so the changes typed here are discarded.'}
+      </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmCorrect}
         title="Correct this issued citation?"
@@ -487,6 +659,7 @@ export function useCitationEditing(
         onConfirm={() => {
           setConfirmRelease(false);
           reset(defaults, citation.version ?? null);
+          clearStaged();
           void lock.stopEditing();
         }}
       >
@@ -516,7 +689,7 @@ export function useCitationEditing(
     </>
   );
 
-  return { editing, showFields, locationId: location.value, top, details, place, dialogs, submit };
+  return { editing, showFields, locationId: location.value, top, details, place, defendant, dialogs, submit };
 }
 
 /** The zone's short labels (CST, CDT): a stored time labelled with neither was entered in another zone. */

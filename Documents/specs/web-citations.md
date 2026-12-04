@@ -33,7 +33,7 @@ listed under [Build on what exists](#build-on-what-exists).
       citation through "Correct issued citation…" with its warning (`LockBanner` gained `modifyLabel`). Built with PR 6
       as one PR, "entry and correction". The save sends every part it does not edit back exactly as read
       (`citationForm.ts`, `toUpdateCitationRequest`), because a part left out is deleted.
-- [ ] **PR 3b. The defendant and the snapshot, under the lock.** The defendant (name search; a new name through
+- [x] **PR 3b. The defendant and the snapshot, under the lock** (#492). The defendant (name search; a new name through
       `DuplicateReview`), the snapshot ("Defendant at the time of the citation") with the SSN keep-or-replace.
 - [ ] **PR 4. The rest of the form, under the lock:** officer, vehicle, offense and court appearance, the
       state's form fields, violation flags.
@@ -206,12 +206,16 @@ The sections, in the paper citation's order:
 - **Defendant at the time of the citation** (the snapshot), with a link to the name record. Its description:
   "As recorded on this citation. Changes here do not change the name record." Fields as the classic card: name type,
   last or business name, first, middle, date of birth, sex, race, driver licence number and state, height, weight,
-  SSN, primary address. Person-only fields are hidden for a business. Limits from `NameSnapshotInputValidator`,
+  SSN, primary address. Person-only fields are hidden for a business unless they hold values. Limits from `NameSnapshotInputValidator`,
   named in each Zod rule. The SSN comes masked and goes back unchanged with the same defendant (the stored number is
-  kept); a replacement is typed in full; a mask is never sent with a new defendant. "Copy current name" (the
-  classic page's refresh of the snapshot from the name record) waits for `refreshAtTimeOfName` on the save (see
-  [API gaps](#api-gaps)); a copy made in the browser cannot carry the SSN, which the names API masks, so until then
-  it is a classic link.
+  kept); a replacement is typed in full; a mask is never sent with a new defendant. "Copy from the name record" (the
+  classic page's "Copy current Name") is staged and sent as `refreshAtTimeOfName` with no snapshot, so the server copies
+  the name's details, SSN included, and the browser never handles the number; it needs `name.read` and a linked name,
+  and asks first when it would discard edits to the snapshot. The snapshot is sent only when one of its fields is
+  edited, and a save is not sent when another user changed the defendant after the snapshot was edited for the one the
+  user started with. The section shows when the snapshot was last recorded, and by whom (the server stamps a copy and a
+  save of typed details alike, so it does not say which). Removing the defendant without another is still the classic
+  page's ("Clear Name").
 - **Vehicle:** plate number (20), plate state, plate year, model year, make, style, colour (50 each), commercial
   vehicle, hazardous material.
 - **Violation:** violation source (ViolationSourceType), section (50), violation group (ViolationGroup), primary
@@ -272,8 +276,10 @@ The sections, in the paper citation's order:
   the contract allows. The form refreshes from each newer read with `useRefreshFromRead(form, latest, { paused:
   saving })` and the version the edit began from is `useEditBaseVersion`; the save sends it as `expectedVersion`. A
   409 `concurrency` ends the edit as a lost lock, with "Show the newest version", as on every record screen.
-- **Changing the defendant:** as arrests, the server copies the snapshot from the new name on save; the copy is
-  edited in a second save, and an SSN mask is never sent with a new name.
+- **Changing the defendant:** as arrests, chosen with the name search or created with "New name…" (search before
+  create, `DuplicateReview`), staged with Undo; the server copies the snapshot from the new name on save, none of the
+  previous person's details is shown under the new name, the copy is edited in a second save, and an SSN mask is never
+  sent with a new name. Choosing another defendant with edits to the snapshot asks to discard them first.
 - **Staged incident and charge changes** are reconciled with the newest read as on arrests: an add already linked
   or a remove no longer linked is dropped. A refusal for a linked incident (`incident.link.voided`,
   `incident.link.archived`, `incident.review.pending`) is shown on the Incidents section in the server's words,
@@ -417,7 +423,7 @@ switched off for this agency" when the agency has switched the module off.
 **Since #382 merged (2026-11-29):** 1 (`hasStateCitationForm`, `citationMinimumWaivedOnEarlierHearingDemand`), 2
 (`GET /citations/violation-flags`), 4 (the create takes the defendant, place, court and charges), 8 (the create applies
 `IncidentLinkRules`), 10 (`refreshAtTimeOfName`), 11 (`needsCorrection`, now shown on every list row and the record), 12,
-13 and 15 (`citationNumber` on the search) are on master. The screens use 4, 8 and 11 so far; the rest are for the
+13 and 15 (`citationNumber` on the search) are on master. The screens use 4, 8, 10 and 11 so far; the rest are for the
 slices that edit those parts. 9 still waits on the owner, 6 and 7 as below.
 
 Sent to the citations session (session_01NCKqUjFmwigY47FNFP6sEE) as they were found; none is worked around on the
