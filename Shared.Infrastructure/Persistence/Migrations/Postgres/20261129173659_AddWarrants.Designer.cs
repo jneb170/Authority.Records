@@ -2,7 +2,6 @@
 using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
@@ -1961,10 +1960,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 10000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 10000L, null, null, null, null, null);
@@ -3021,10 +3017,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 10000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 10000L, null, null, null, null, null);
@@ -3625,10 +3618,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 10000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 10000L, null, null, null, null, null);
@@ -3974,10 +3964,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 20000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 20000L, null, null, null, null, null);
@@ -4391,10 +4378,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 10000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 10000L, null, null, null, null, null);
@@ -5360,10 +5344,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 30000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 30000L, null, null, null, null, null);
@@ -6147,10 +6128,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 40000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 40000L, null, null, null, null, null);
@@ -6341,10 +6319,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 50000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 50000L, null, null, null, null, null);
@@ -6968,10 +6943,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 50000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 50000L, null, null, null, null, null);
@@ -7483,10 +7455,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasAnnotation("SqlServer:IdentityIncrement", 1)
-                        .HasAnnotation("SqlServer:IdentitySeed", 60000L)
-                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.IdentityColumn);
+                        .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 60000L, null, null, null, null, null);

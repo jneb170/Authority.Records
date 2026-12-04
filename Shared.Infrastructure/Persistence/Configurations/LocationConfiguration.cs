@@ -12,7 +12,8 @@ internal sealed class LocationConfiguration : IEntityTypeConfiguration<Location>
 
         builder.Property(x => x.RecordNumber)
                .ValueGeneratedOnAdd()
-               .UseIdentityColumn(seed: 20000, increment: 1);
+               .UseIdentityByDefaultColumn()
+               .HasIdentityOptions(startValue: 20000);
 
         builder.HasIndex(x => x.RecordNumber).IsUnique();
 

@@ -13,7 +13,8 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
 
         builder.Property(x => x.RecordNumber)
                .ValueGeneratedOnAdd()
-               .UseIdentityColumn(seed: 10000, increment: 1);
+               .UseIdentityByDefaultColumn()
+               .HasIdentityOptions(startValue: 10000);
 
         builder.HasIndex(x => x.RecordNumber)
                .IsUnique();
@@ -34,7 +35,7 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         // Enforce uniqueness of IncidentNum per agency (blank values are excluded — they have no number yet)
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.IncidentNum })
                .IsUnique()
-               .HasFilter("[IncidentNum] <> ''");
+               .HasFilter("\"IncidentNum\" <> ''");
 
         // Details is a computed [NotMapped] property — EF must not try to map it
         builder.Ignore(x => x.Details);
@@ -50,7 +51,6 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
                .IsRequired(false);
 
         builder.Property(x => x.OccurredOn)
-               .HasColumnType("datetime2")
                .IsRequired(false);
 
         // #134 step 2: the offset and zone of OccurredOn, dual-written beside it.

@@ -105,11 +105,11 @@ public sealed class PostgresBehaviorTests : IDisposable
     }
 
     [PostgresFact]
-    public void EachPartialIndex_CoversTheRowsItsSqlServerFilterDid()
+    public void EachPartialIndex_CoversTheRowsItIsMeantTo()
     {
-        // The filters are translated by a lookup table (AppDbContext.PostgresIndexFilters). These are
-        // the meanings, written out independently of that table and read back from PostgreSQL itself,
-        // so a wrong translation (the two charge filters swapped, say) fails here.
+        // The filters are written in the entity configurations. These are their meanings, written out
+        // independently of them and read back from PostgreSQL itself, so a wrong filter (the two charge
+        // filters swapped, say) fails here.
         var predicates = Database.Query(
                 "SELECT c.relname || ' => ' || pg_get_expr(i.indpred, i.indrelid) " +
                 "FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indpred IS NOT NULL")
@@ -143,8 +143,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.True(
             unknown.Count == 0,
             "These partial indexes have a predicate this test does not know: " + string.Join("; ", unknown) + ". " +
-            "Add each to EachPartialIndex_CoversTheRowsItsSqlServerFilterDid with the rows it is meant to cover, " +
-            "so its PostgreSQL filter in AppDbContext.PostgresIndexFilters is checked against its meaning.");
+            "Add each to EachPartialIndex_CoversTheRowsItIsMeantTo with the rows it is meant to cover, " +
+            "so its filter in the entity configuration is checked against its meaning.");
     }
 
     [PostgresFact]

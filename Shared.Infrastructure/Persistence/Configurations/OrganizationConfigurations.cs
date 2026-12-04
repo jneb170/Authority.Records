@@ -16,7 +16,7 @@ internal sealed class OrgUnitConfiguration : IEntityTypeConfiguration<OrgUnit>
         builder.Property(x => x.TypeLabel).HasMaxLength(OrgUnit.TypeLabelMaxLength);
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(x => x.Path).HasMaxLength(OrgUnit.PathMaxLength).IsRequired();
-        builder.Property(x => x.RowVersion).IsRowVersion();
+        builder.Property(x => x.RowVersion).IsConcurrencyToken();
 
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.ParentId });
         builder.HasIndex(x => x.Path);
@@ -31,7 +31,7 @@ internal sealed class ShiftConfiguration : IEntityTypeConfiguration<Shift>
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.Name).HasMaxLength(Shift.NameMaxLength).IsRequired();
-        builder.Property(x => x.RowVersion).IsRowVersion();
+        builder.Property(x => x.RowVersion).IsConcurrencyToken();
         builder.Ignore(x => x.CrossesMidnight);
 
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
@@ -45,7 +45,7 @@ internal sealed class PersonnelConfiguration : IEntityTypeConfiguration<Personne
         builder.ToTable("Personnel");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
-        builder.Property(x => x.RowVersion).IsRowVersion();
+        builder.Property(x => x.RowVersion).IsConcurrencyToken();
 
         // One per user per agency.
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.UserId }).IsUnique();

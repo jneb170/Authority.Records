@@ -65,8 +65,8 @@ public sealed class ReleaseRequestConfiguration : IEntityTypeConfiguration<Relea
 /// <summary>Victim pseudonyms (roadmap 1.19, CCP ch. 58): one row per pseudonym recorded, at most one in force per involvement.</summary>
 public sealed class VictimPseudonymConfiguration : IEntityTypeConfiguration<VictimPseudonym>
 {
-    /// <summary>The filter of the one-in-force index, in SQLite and SQL Server syntax (PostgreSQL's is in <c>AppDbContext.PostgresIndexFilters</c>).</summary>
-    public const string InForceFilter = "[WithdrawnAtUtc] IS NULL";
+    /// <summary>The filter of the one-in-force index, in PostgreSQL SQL, which SQLite (the tests) reads too.</summary>
+    public const string InForceFilter = "\"WithdrawnAtUtc\" IS NULL";
 
     public void Configure(EntityTypeBuilder<VictimPseudonym> builder)
     {

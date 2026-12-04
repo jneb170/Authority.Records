@@ -9,7 +9,7 @@
 #   ssh ubuntu@<ip> "sudo sh -s" < cloud-init.sh
 set -eux
 
-# 2 GB swap: headroom for .NET + SQLite on small instance bundles.
+# 2 GB swap: headroom for .NET and PostgreSQL on small instance bundles.
 if [ ! -f /swapfile ]; then
   fallocate -l 2G /swapfile
   chmod 600 /swapfile

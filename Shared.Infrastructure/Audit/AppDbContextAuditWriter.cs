@@ -83,7 +83,7 @@ internal sealed class AppDbContextAuditWriter(
     /// The row, then its listed subjects in multi-row inserts, then the outputs it confirms, in one transaction. A search
     /// or export may name up to <c>AuditBehavior.MaxSubjects</c> records, and a tracked entity each would not save inside
     /// the write timeout. Table and column names come from the model and are quoted by the provider, so the same code
-    /// runs on SQLite, SQL Server and PostgreSQL.
+    /// runs on SQLite and PostgreSQL.
     /// </summary>
     private static async Task WriteWithSubjectsAsync(
         DbContext context, AuditAccessEntry entry, string? displayName, CancellationToken cancellationToken)
@@ -183,7 +183,7 @@ internal sealed class AppDbContextAuditWriter(
 
     /// <summary>
     /// On SQLite, every wait of the attempt: its commands' (the insert) and its connection's (the <c>BEGIN</c> of the
-    /// transaction a row with several subjects is saved in). SQL Server honours the token, so it keeps its own timeouts.
+    /// transaction a row with several subjects is saved in). Npgsql honours the token, so PostgreSQL keeps its own timeouts.
     /// </summary>
     private static void BoundOnSqlite(IApplicationDbContext db)
     {
@@ -194,14 +194,12 @@ internal sealed class AppDbContextAuditWriter(
         connection.DefaultTimeout = (int)AttemptTimeout.TotalSeconds;
     }
 
-    /// <summary>SQLite's "database is locked" or "busy", or a SQL Server deadlock: worth one more try.</summary>
+    /// <summary>SQLite's "database is locked" or "busy": worth one more try.</summary>
     private static bool IsBusy(Exception exception)
     {
         for (var e = exception; e is not null; e = e.InnerException)
         {
             if (e is SqliteException { SqliteErrorCode: 5 or 6 })
-                return true;
-            if (e is Microsoft.Data.SqlClient.SqlException { Number: 1205 })
                 return true;
         }
         return false;

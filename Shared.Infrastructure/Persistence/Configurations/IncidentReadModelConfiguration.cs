@@ -38,7 +38,6 @@ public sealed class IncidentReadModelConfiguration : IEntityTypeConfiguration<In
         builder.HasIndex(x => x.UpdatedAtUtc);
 
         builder.Property(x => x.OccurredOn)
-               .HasColumnType("datetime2")
                .IsRequired(false);
 
         builder.Property(x => x.TimeZoneId).HasMaxLength(RecordTimeZone.MaxIdLength).IsRequired(false);

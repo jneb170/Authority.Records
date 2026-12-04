@@ -41,11 +41,11 @@ internal static class InvolvementLinkConfigurationExtensions
                .IsUnique();
 
         // An entry is linked to a report in a role at most once at a time. Unlinked rows stay as
-        // history, so the index covers linked rows only. SQL Server and SQLite both read this
-        // filter (SQLite accepts bracketed names and stores the flag as 0/1).
+        // history, so the index covers linked rows only. PostgreSQL SQL, which SQLite (the tests)
+        // reads too.
         builder.HasIndex(nameof(InvolvementLink.OwnerType), nameof(InvolvementLink.OwnerId),
                 indexEntryIdProperty, nameof(InvolvementLink.RoleId))
                .IsUnique()
-               .HasFilter("[IsDeleted] = 0");
+               .HasFilter("\"IsDeleted\" = false");
     }
 }

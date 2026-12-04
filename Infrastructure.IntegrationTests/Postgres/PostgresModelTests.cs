@@ -118,9 +118,9 @@ public sealed class PostgresModelTests
     [Fact]
     public void NoIdentityColumn_ThatIsNotAKey_StartsAtOne()
     {
-        // A number shown to users (RecordNumber today) is declared with UseIdentityColumn(seed, 1), and
-        // the start value is copied from that seed. An identity column outside a key with no start value
-        // means a new aggregate was configured some other way and would number its records from 1.
+        // A number shown to users (RecordNumber today) is declared with UseIdentityByDefaultColumn() and
+        // HasIdentityOptions(startValue: ...). An identity column outside a key with no start value means a
+        // new aggregate was configured some other way and would number its records from 1.
         using var app = PostgresApp();
 
         var startingAtOne = Design(app).GetEntityTypes()
@@ -139,21 +139,33 @@ public sealed class PostgresModelTests
     [Fact]
     public void IndexFilters_ArePostgresSql()
     {
+        // The entity configurations write each filter in PostgreSQL SQL, which the SQLite tests read too. The SQL
+        // Server spelling ([Column], a boolean compared with 0 or 1) is a syntax error or a type error on PostgreSQL.
+        // EachPartialIndex_CoversTheRowsItIsMeantTo (PostgresBehaviorTests) checks each filter's meaning on a server.
         using var app = PostgresApp();
 
-        var filters = Design(app).GetEntityTypes()
+        var indexes = Design(app).GetEntityTypes()
             .SelectMany(e => e.GetDeclaredIndexes())
-            .Select(i => i.GetFilter())
-            .Where(f => f is not null)
-            .Select(f => f!)
+            .Where(i => i.GetFilter() is not null)
             .ToList();
 
-        Assert.NotEmpty(filters);
-        Assert.All(filters, f =>
-        {
-            Assert.DoesNotContain("[", f);
-            Assert.Contains(f, AppDbContext.PostgresIndexFilters.Values);
-        });
+        Assert.NotEmpty(indexes);
+        var offenders = indexes
+            .Where(i => i.GetFilter()!.Contains('[') || i.GetFilter()!.Contains(']') || ComparesABooleanWithANumber(i))
+            .Select(i => $"{i.DeclaringEntityType.DisplayName()} ({string.Join(", ", i.Properties.Select(p => p.Name))}): {i.GetFilter()}")
+            .ToList();
+        Assert.True(
+            offenders.Count == 0,
+            "These index filters are written in SQL Server syntax: " + string.Join("; ", offenders) + ". " +
+            "Write them for PostgreSQL in the entity configuration: identifiers in double quotes, true and false for " +
+            "booleans. See .claude/skills/production-operations/references/postgresql.md.");
+
+        // "IsDeleted" = 0, say: a boolean column compared with a number. A number column may be (Status = 1).
+        static bool ComparesABooleanWithANumber(IIndex index) =>
+            System.Text.RegularExpressions.Regex.Matches(index.GetFilter()!, @"""(?<column>\w+)""\s*(?:=|<>|!=)\s*[01]\b")
+                .Any(m => index.DeclaringEntityType.GetProperties().Any(p =>
+                    p.GetColumnName() == m.Groups["column"].Value
+                    && (Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(bool)));
     }
 
     [Fact]
@@ -207,7 +219,7 @@ public sealed class PostgresModelTests
         Assert.True(
             offenders.Count == 0,
             "These columns declare a SQL Server type PostgreSQL does not have: " + string.Join(", ", offenders) + ". " +
-            "Remove the HasColumnType, or clear it for PostgreSQL in AppDbContext.ApplyPostgresOverrides as datetime2 is. " +
+            "Remove the HasColumnType, or give the PostgreSQL type: the entity configurations are written for PostgreSQL. " +
             "See .claude/skills/production-operations/references/postgresql.md.");
     }
 

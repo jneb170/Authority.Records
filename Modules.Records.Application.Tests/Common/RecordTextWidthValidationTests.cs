@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Tests.Common;
 
 /// <summary>
 /// 1.25 PR 6: every text an arrest or citation create or save takes is refused when it is wider than its column, as a
-/// validation error on the field, not a database error (a 500 on SQL Server and PostgreSQL; SQLite does not enforce
+/// validation error on the field, not a database error (a 500 on PostgreSQL; SQLite does not enforce
 /// widths, so the integration tests would not see it). A value exactly as wide as its column is saved.
 /// </summary>
 public sealed class RecordTextWidthValidationTests

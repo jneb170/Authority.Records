@@ -1,7 +1,6 @@
 using Modules.Records.UI.Services.Audit;
 using Modules.Records.Application.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using System.Data.Common;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -231,24 +230,19 @@ if (dbProvider == DatabaseProvider.Sqlite)
     // For the tests only, since the 1.6D cutover (Documents/specs/1.6D-postgresql.md, section 6): the demo and every
     // deployment run PostgreSQL, and SQLite has no migration set, so its schema comes from the model, as the
     // integration tests build theirs.
-    EnsureSqliteDataDirectoriesExist(app.Configuration);
-
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
     await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreatedAsync();
 }
-else if (dbProvider == DatabaseProvider.Postgres)
+else
 {
-    // Roadmap 1.6D (Documents/specs/1.6D-postgresql.md). Waits for the server (on the demo host the app does not
-    // depend on the database container), then creates the databases if they are missing and migrates both.
+    // PostgreSQL, the only other provider (roadmap 1.6D, Documents/specs/1.6D-postgresql.md). Waits for the server (on
+    // the demo host the app does not depend on the database container), then creates the databases if they are
+    // missing and migrates both.
     await PostgresDatabaseStartup.PrepareAsync(
         app.Services,
         app.Configuration,
         app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(PostgresDatabaseStartup)));
-}
-else if (app.Environment.IsDevelopment())
-{
-    await EnsureAppDbMigrationsAppliedAsync(app.Services);
 }
 
 // One-time, idempotent: point mugshots uploaded while images were public static files
@@ -298,54 +292,6 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
 }
 
 app.Run();
-
-static void EnsureSqliteDataDirectoriesExist(IConfiguration configuration)
-{
-    foreach (var key in new[]
-             {
-                 DatabaseProviderResolver.SqliteAppConnectionStringName,
-                 DatabaseProviderResolver.SqliteAuthConnectionStringName
-             })
-    {
-        var raw = configuration.GetConnectionString(key);
-        if (string.IsNullOrWhiteSpace(raw))
-            continue;
-
-        var expanded = Environment.ExpandEnvironmentVariables(raw);
-        var builder = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(expanded);
-        var dataSource = Path.GetFullPath(builder.DataSource);
-        var dir = Path.GetDirectoryName(dataSource);
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
-    }
-}
-
-static async Task EnsureAppDbMigrationsAppliedAsync(IServiceProvider services)
-{
-    using var scope = services.CreateScope();
-    var appDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-    IReadOnlyList<string> pendingList;
-    try
-    {
-        pendingList = (await appDb.Database.GetPendingMigrationsAsync()).ToList();
-    }
-    catch (DbException ex)
-    {
-        throw new InvalidOperationException(
-            "Could not check pending AppDbContext migrations. Ensure the database is reachable " +
-            "and run .\\scripts\\update-db.ps1 to apply any outstanding migrations.",
-            ex);
-    }
-
-    if (pendingList.Count == 0)
-        return;
-
-    var migrationSummary = string.Join(", ", pendingList);
-    throw new InvalidOperationException(
-        "Pending AppDbContext migrations were detected: " +
-        $"{migrationSummary}. Run .\\scripts\\update-db.ps1 before starting the app.");
-}
 
 static async Task SeedDevelopmentUsersAsync(IServiceProvider services)
 {

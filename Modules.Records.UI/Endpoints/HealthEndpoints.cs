@@ -152,9 +152,9 @@ public sealed class DatabaseHealthCheck(AppDbContext appDb, AuthDbContext authDb
 }
 
 /// <summary>
-/// Neither database has a migration this build knows of that has not been applied. SQLite
-/// databases are migrated on startup, so this mainly catches a SQL Server database whose
-/// migrations were not run before the new version started.
+/// Neither database has a migration this build knows of that has not been applied. The PostgreSQL
+/// databases are migrated on startup (<c>PostgresDatabaseStartup</c>), so this reports one whose
+/// migrations did not run before this version started.
 /// </summary>
 public sealed class PendingMigrationsHealthCheck(AppDbContext appDb, AuthDbContext authDb) : IHealthCheck
 {

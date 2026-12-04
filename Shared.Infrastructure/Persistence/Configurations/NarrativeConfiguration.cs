@@ -12,7 +12,8 @@ internal sealed class NarrativeConfiguration : IEntityTypeConfiguration<Narrativ
 
         builder.Property(x => x.RecordNumber)
                .ValueGeneratedOnAdd()
-               .UseIdentityColumn(seed: 30000, increment: 1);
+               .UseIdentityByDefaultColumn()
+               .HasIdentityOptions(startValue: 30000);
 
         builder.HasIndex(x => x.RecordNumber).IsUnique();
 

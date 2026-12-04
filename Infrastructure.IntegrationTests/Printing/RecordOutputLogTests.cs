@@ -8,7 +8,6 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
-using Shared.Infrastructure.Persistence.Migrations;
 
 namespace Infrastructure.IntegrationTests.Printing;
 
@@ -175,64 +174,6 @@ public sealed class RecordOutputLogTests : IDisposable
         Assert.Contains(audit, a => a.Message.Contains(
             "Report list of records exported (PDF, 4 rows, 2 juvenile rows withheld; custom report (not saved); 2026-03-01 to 2026-04-30; " +
             "source offenses; list of offense-code; dated by occurred).", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task The_migration_grants_records_print_only_to_edited_roles_that_read_records()
-    {
-        AgencyRole Edited(string role, params string[] permissions)
-        {
-            var r = AgencyRole.Create(Jurisdiction, AgencyA, role);
-            r.SetPermissions(permissions, RolePermissions.For(role).ToArray());
-            return r;
-        }
-
-        await using (var db = CreateContext())
-        {
-            db.AgencyRoles.AddRange(
-                Edited(RoleNames.Officer, Permissions.NameRead, Permissions.IncidentWrite),
-                Edited(RoleNames.Dispatcher, Permissions.LocationRead),
-                Edited(RoleNames.Records, Permissions.CaseRead, Permissions.RecordsPrint),
-                AgencyRole.Create(Jurisdiction, AgencyA, RoleNames.Analyst));
-            await db.SaveChangesAsync();
-        }
-
-        await using (var db = CreateContext())
-        {
-            // As the migration runs it, twice over: the second run changes and audits nothing.
-            for (var run = 0; run < 2; run++)
-            {
-                // ExecuteSqlRaw formats its text; migrationBuilder.Sql does not, so escape the JSON braces here only.
-                await db.Database.ExecuteSqlRawAsync(RecordsPrintGrant.SqliteAudit.Replace("{", "{{").Replace("}", "}}"));
-                await db.Database.ExecuteSqlRawAsync(RecordsPrintGrant.Sqlite);
-            }
-        }
-
-        await using var read = CreateContext();
-        var roles = await read.AgencyRoles.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(r => r.RoleName);
-        IReadOnlySet<string> Held(string role) => roles[role].EffectivePermissions(RolePermissions.For(role).ToArray());
-
-        Assert.Contains(Permissions.RecordsPrint, Held(RoleNames.Officer));
-        Assert.DoesNotContain(Permissions.RecordsExport, Held(RoleNames.Officer));
-        Assert.DoesNotContain(Permissions.RecordsPrint, Held(RoleNames.Dispatcher));
-        Assert.Single(Held(RoleNames.Records), Permissions.RecordsPrint);
-        Assert.False(roles[RoleNames.Analyst].IsCustomized); // follows the default, untouched
-
-        // One system-attributed audit row for the one role the grant changed, readable like a Roles page change.
-        // (The setup's own edits are audited too, under the user who made them; the migration's rows name no user.)
-        var audit = Assert.Single(await read.AuditLogReadModels.IgnoreQueryFilters()
-            .Where(a => a.ActionType == "PermissionsChanged" && a.UserId == null).ToListAsync());
-        Assert.Equal(roles[RoleNames.Officer].Id, audit.AggregateId);
-        Assert.Equal(AgencyA, audit.AgencyId);
-        Assert.Equal(Jurisdiction, audit.JurisdictionId);
-        Assert.Equal("Role", audit.RecordType);
-        Assert.Equal("AgencyRolePermissionsChanged", audit.EventType);
-        Assert.Equal("System", audit.UserDisplayName);
-        Assert.StartsWith("Role Officer changed: added records.print.", audit.Message);
-        Assert.Contains("\"Added\":[\"records.print\"]", audit.Payload);
-        Assert.True((DateTime.UtcNow - audit.OccurredOnUtc).Duration() < TimeSpan.FromMinutes(5));
-        Assert.NotEqual(Guid.Empty, audit.Id);
-        Assert.NotEqual(audit.Id, audit.EventId);
     }
 
     [Fact]

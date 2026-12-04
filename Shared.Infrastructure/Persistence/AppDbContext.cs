@@ -840,11 +840,11 @@ public class AppDbContext : DbContext, IApplicationDbContext
     }
 
     /// <summary>
-    /// SQLite has no IDENTITY columns, so RecordNumber (a SqlServer identity column)
-    /// is assigned here for newly added aggregates. Mirrors the SqlServer seeds
-    /// (10000 for most aggregates, 20000 for Location, 30000 for Narrative, 40000 for
-    /// PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant) and increments by one, keeping
-    /// the short, sequential, URL-friendly numbers users expect. No-op on SqlServer.
+    /// For the tests only (SQLite, roadmap 1.6D decision D2). SQLite has no identity column outside a key, so
+    /// RecordNumber (an identity column on PostgreSQL) is assigned here for newly added aggregates. Mirrors the
+    /// PostgreSQL start values in the entity configurations (10000 for most aggregates, 20000 for Location, 30000 for
+    /// Narrative, 40000 for PropertyItem, 50000 for Vehicle and for ProtectionOrder, 60000 for Warrant) and increments
+    /// by one, keeping the short, sequential, URL-friendly numbers users expect. No-op on PostgreSQL.
     /// </summary>
     private void AssignSqliteRecordNumbers()
     {
@@ -989,95 +989,27 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // it; applying it everywhere keeps the SQLite tests and production reading the same kinds.
         DateTimeKindConvention.Apply(modelBuilder, postgres: Database.IsNpgsql());
 
+        // Every provider: each RowVersion is a concurrency token the application fills, so the tests and
+        // production check the same thing.
+        UseApplicationRowVersions(modelBuilder);
+
+        // The entity configurations are written for PostgreSQL (roadmap 1.6D). SQLite, the tests' database, needs
+        // a few things said differently.
         if (Database.IsSqlite())
-        {
             ApplySqliteOverrides(modelBuilder);
-        }
-        else if (Database.IsNpgsql())
-        {
-            ApplyPostgresOverrides(modelBuilder);
-        }
     }
 
     /// <summary>
-    /// The SQL Server index filters in the entity configurations, written again for PostgreSQL. Looked
-    /// up, not rewritten: PostgreSQL quotes identifiers with double quotes and has a real boolean type,
-    /// and a filter this table does not know stops the model from building rather than being guessed at.
+    /// For the tests only: SQLite is their database (roadmap 1.6D, decision D2), and the demo and every deployment run
+    /// PostgreSQL. Restates what the PostgreSQL configurations say in a way SQLite cannot follow.
     /// </summary>
-    internal static readonly IReadOnlyDictionary<string, string> PostgresIndexFilters =
-        new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["[IncidentNum] <> ''"] = "\"IncidentNum\" <> ''",
-            ["[DpsListVersion] IS NULL"] = "\"DpsListVersion\" IS NULL",
-            ["[DpsListVersion] IS NOT NULL"] = "\"DpsListVersion\" IS NOT NULL",
-            ["[IsDeleted] = 0"] = "\"IsDeleted\" = false",
-            ["[WithdrawnAtUtc] IS NULL"] = "\"WithdrawnAtUtc\" IS NULL",
-        };
-
-    // The annotation UseIdentityColumn(seed, increment) leaves on a property. Read by name because the
-    // SQL Server provider's own reader falls back to a model-wide default of 1 when a property has none.
-    private const string SqlServerIdentitySeedAnnotation = "SqlServer:IdentitySeed";
-
-    /// <summary>
-    /// PostgreSQL (roadmap 1.6D). The entity configurations are written for SQL Server; this restates
-    /// what PostgreSQL needs said differently. It goes by what the configurations declare, never by a
-    /// list of entities, so a new aggregate that follows the existing ones needs no change here.
-    /// See <c>.claude/skills/production-operations/references/postgresql.md</c>.
-    /// </summary>
-    private static void ApplyPostgresOverrides(ModelBuilder modelBuilder)
-    {
-        var unknownFilters = new List<string>();
-
-        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
-        {
-            foreach (var property in entityType.GetDeclaredProperties())
-            {
-                // RecordNumber and anything else declared with UseIdentityColumn(seed, 1): Npgsql makes
-                // the column an identity but does not read SQL Server's seed, so numbering would start
-                // at 1 instead of 10000. The numbers are in URLs.
-                if (property.FindAnnotation(SqlServerIdentitySeedAnnotation)?.Value is { } seed)
-                    property.SetIdentityStartValue(Convert.ToInt64(seed));
-
-                // datetime2 does not exist in PostgreSQL. Without it the DateTime convention decides.
-                if (string.Equals(property.GetColumnType(), "datetime2", StringComparison.OrdinalIgnoreCase))
-                    property.SetColumnType(null);
-            }
-
-            foreach (var index in entityType.GetDeclaredIndexes())
-            {
-                var filter = index.GetFilter();
-                if (filter is null)
-                    continue;
-
-                if (PostgresIndexFilters.TryGetValue(filter, out var postgresFilter))
-                    index.SetFilter(postgresFilter);
-                else if (!PostgresIndexFilters.Values.Contains(filter))
-                    unknownFilters.Add($"{entityType.DisplayName()} ({string.Join(", ", index.Properties.Select(p => p.Name))}): {filter}");
-            }
-        }
-
-        if (unknownFilters.Count > 0)
-        {
-            throw new InvalidOperationException(
-                "These index filters have no PostgreSQL form: " + string.Join("; ", unknownFilters) + ". " +
-                "Add each to AppDbContext.PostgresIndexFilters with its PostgreSQL spelling " +
-                "(identifiers in double quotes, true and false for booleans). " +
-                "See .claude/skills/production-operations/references/postgresql.md.");
-        }
-
-        // No rowversion type either. As on SQLite, every RowVersion is a plain concurrency token (bytea)
-        // that UpdateRowVersions() fills, so the tests and production check the same thing.
-        UseApplicationRowVersions(modelBuilder, columnType: null);
-    }
-
     private static void ApplySqliteOverrides(ModelBuilder modelBuilder)
     {
-        // SQLite has no IDENTITY columns on non-PK columns. SqlServer uses
-        // UseIdentityColumn(seed, increment) to give RecordNumber short, sequential
-        // values (e.g. 10000, 10001, ...) that are surfaced directly in URLs.
-        // We reproduce that under SQLite by assigning RecordNumber sequentially in
-        // AssignSqliteRecordNumbers() during SaveChanges, so the column is
-        // application-generated (ValueGeneratedNever) rather than DB-defaulted.
+        // SQLite has no identity column outside a key. On PostgreSQL RecordNumber is an identity column with a start
+        // value (UseIdentityByDefaultColumn and HasIdentityOptions in each configuration), giving the short,
+        // sequential numbers (10000, 10001, ...) that appear in URLs. The tests get the same numbers from
+        // AssignSqliteRecordNumbers() during SaveChanges, so here the column is application-generated
+        // (ValueGeneratedNever) rather than left for the database to fill.
         modelBuilder.Entity<Incident>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Arrest>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Citation>().Property(x => x.RecordNumber).ValueGeneratedNever();
@@ -1089,51 +1021,30 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<ProtectionOrder>().Property(x => x.RecordNumber).ValueGeneratedNever();
         modelBuilder.Entity<Warrant>().Property(x => x.RecordNumber).ValueGeneratedNever();
 
-        // datetime2 is SQL Server-specific; SQLite stores DateTime as TEXT.
-        modelBuilder.Entity<Incident>().Property(x => x.OccurredOn).HasColumnType("TEXT");
-        modelBuilder.Entity<IncidentReadModel>().Property(x => x.OccurredOn).HasColumnType("TEXT");
-
-        // SQLite does not support filtered indexes. Drop the HasFilter on this unique index.
-        // Caveat: at most one Incident per (Jurisdiction, Agency) may have a blank IncidentNum.
-        // Demo-volume usage is well within tolerance; the sequence counter assigns real numbers quickly.
+        // The tests have always built this unique index without its filter, so at most one Incident per
+        // (Jurisdiction, Agency) may have a blank IncidentNum there. PostgreSQL keeps the filter
+        // (PostgresModelTests.TheIncidentNumberIndex_KeepsItsFilter); the sequence counter assigns real numbers quickly.
         modelBuilder.Entity<Incident>()
             .HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.IncidentNum })
             .IsUnique()
             .HasFilter(null);
-
-        // IsRowVersion() emits a SQL Server 'rowversion' column. SQLite has no equivalent.
-        // Demote to plain concurrency-token BLOB; UpdateRowVersions() seeds the value
-        // with Guid.NewGuid().ToByteArray() on Added/Modified.
-        UseApplicationRowVersions(modelBuilder, columnType: "BLOB");
     }
 
     /// <summary>
-    /// Makes every <c>RowVersion</c> a concurrency token the application fills
-    /// (<see cref="UpdateRowVersions"/>), for providers with no server-generated row version.
+    /// Makes every <c>RowVersion</c> a concurrency token the application fills (<see cref="UpdateRowVersions"/>), on
+    /// every provider: neither PostgreSQL nor SQLite generates a row version, and an entity whose configuration does
+    /// not mention the property (most aggregates) is covered too.
     /// </summary>
-    /// <param name="modelBuilder">The model being built.</param>
-    /// <param name="columnType">The column type to set, or null to leave the provider's default for a byte array.</param>
-    private static void UseApplicationRowVersions(ModelBuilder modelBuilder, string? columnType)
+    private static void UseApplicationRowVersions(ModelBuilder modelBuilder)
     {
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
             var rowVersionProp = entityType.FindProperty("RowVersion");
-            if (rowVersionProp is null)
+            if (rowVersionProp is null || rowVersionProp.ClrType != typeof(byte[]))
                 continue;
 
-            var declaredType = rowVersionProp.GetColumnType();
-            var isSqlServerRowVersion =
-                rowVersionProp.ValueGenerated == ValueGenerated.OnAddOrUpdate
-                && (string.Equals(declaredType, "rowversion", System.StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(declaredType, "timestamp", System.StringComparison.OrdinalIgnoreCase));
-
-            if (isSqlServerRowVersion || rowVersionProp.ClrType == typeof(byte[]))
-            {
-                rowVersionProp.ValueGenerated = ValueGenerated.Never;
-                rowVersionProp.IsConcurrencyToken = true;
-                if (columnType is not null)
-                    rowVersionProp.SetColumnType(columnType);
-            }
+            rowVersionProp.ValueGenerated = ValueGenerated.Never;
+            rowVersionProp.IsConcurrencyToken = true;
         }
     }
 

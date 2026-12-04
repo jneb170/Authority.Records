@@ -544,10 +544,11 @@ jobs:
   # ─────────────────────────────────────────────
   # Job 3 – Deploy to the Lightsail instance over SSH
   #
-  # Migrations apply on app startup, so there is no CI migrate step. The image decides
-  # where the records are kept (DefaultDatabaseProvider in the Dockerfile): SQLite files on
-  # the instance's Docker volume, or, from roadmap 1.6D, PostgreSQL in the compose file's db
-  # container. deploy.sh handles both (Documents/specs/1.6D-postgresql.md, section 8).
+  # Migrations apply on app startup, so there is no CI migrate step. The image keeps its
+  # records in PostgreSQL, in the compose file's db container (DefaultDatabaseProvider in the
+  # Dockerfile, since roadmap 1.6D's cutover). Until 1.6D PR 8, deploy.sh also still handles
+  # an image from before the cutover, which kept them in SQLite files on the instance's
+  # Docker volume (Documents/specs/1.6D-postgresql.md, section 8).
   #
   # The site is a public demo that anyone may open at any time, so a deploy that
   # breaks it must not stay live (roadmap item 0.1):

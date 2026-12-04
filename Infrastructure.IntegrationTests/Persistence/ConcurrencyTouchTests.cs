@@ -15,8 +15,8 @@ namespace Infrastructure.IntegrationTests.Persistence;
 /// <summary>
 /// <c>IApplicationDbContext.TouchConcurrencyToken</c> (roadmap 1.9 D24: a property item naming a vehicle holds that
 /// vehicle as it was read) must send one UPDATE of the row guarded by its original RowVersion. It does on SQLite and
-/// PostgreSQL, where <c>AppDbContext.UseApplicationRowVersions</c> makes RowVersion an application-filled token; the
-/// SQL Server provider, which is being retired (roadmap 1.6D), is not claimed. The touch also writes the event counter,
+/// PostgreSQL, where <c>AppDbContext.UseApplicationRowVersions</c> makes RowVersion an application-filled token. The
+/// touch also writes the event counter,
 /// an ordinary column, so the row is never dropped from the save. No server is needed: the commands a save would send
 /// are built and inspected.
 /// </summary>

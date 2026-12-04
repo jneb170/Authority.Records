@@ -86,14 +86,14 @@ internal sealed class ChargeConfiguration : IEntityTypeConfiguration<Charge>
         // Agency-defined rows are unique on state, NIBRS code and name: an agency that changed state can add its new
         // state's row beside the old state's. DPS list rows repeat literals
         // (and often have several NIBRS candidates), so they are keyed on DPS code and effective date instead.
-        // Both providers support partial indexes; the filters use bracket quoting, which SQLite accepts.
+        // The filters are PostgreSQL SQL, which SQLite (the tests) reads too.
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.State, x.UcrCode, x.OffenseName })
                .IsUnique()
-               .HasFilter("[DpsListVersion] IS NULL");
+               .HasFilter("\"DpsListVersion\" IS NULL");
 
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.DpsOffenseCode, x.EffectiveFrom })
                .IsUnique()
-               .HasFilter("[DpsListVersion] IS NOT NULL");
+               .HasFilter("\"DpsListVersion\" IS NOT NULL");
 
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.StatuteCode, x.StatuteCitation });
     }

@@ -5,7 +5,7 @@ public static class ConfigurationKeys
 {
     /// <summary>
     /// The longest value any setting can hold: <c>AgencyConfiguration.Value</c> is <c>HasMaxLength(500)</c>,
-    /// so SQL Server refuses a longer one on save. Every setting's validator stays within it.
+    /// so PostgreSQL refuses a longer one on save. Every setting's validator stays within it.
     /// </summary>
     public const int MaxValueLength = 500;
 
