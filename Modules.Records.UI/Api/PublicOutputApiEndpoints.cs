@@ -66,8 +66,9 @@ public static class PublicOutputApiEndpoints
                 + "(sealed, nondisclosure-restricted and internal records included unless the agency's PublicStatisticsRestrictedRecords "
                 + "says LeaveOut), and name no record. A suppressed figure's value is null and shown says why (\"fewer than 5\", "
                 + "\"withheld\"). 422 public-output-period-open while the period is still being blottered: while a report of it has "
-                + "not left draft or was approved today, or, for a table of arrests, an arrest made in it is still a draft. Audited as a "
-                + "Report.");
+                + "not left draft or was approved today, for a table of arrests while an arrest made in it is still a draft, and for the "
+                + "clearance table while a report of an earlier period it counts as cleared in it has not left draft or was approved "
+                + "today. Audited as a Report.");
 
         outputs.MapGet("/prepared/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetPreparedPublicOutputQuery(id), ct) is { } prepared

@@ -899,6 +899,32 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_clearance_table_also_waits_for_a_report_cleared_exceptionally_or_by_a_citation_in_its_period()
+    {
+        var (start, occurred) = LastMonth();
+
+        // A report of the month before, cleared exceptionally in the period and approved today: the clearance table counts it
+        // as cleared in the period while it is on today's blotter. The offenses table does not count it, and the refusal says
+        // to wait for tomorrow, not to finish a draft.
+        var exceptional = await IncidentAsync("26-963001", null, occurred.AddMonths(-1), ("220", Plain()));
+        await StampAsync(exceptional, u => u.SetProperty(i => i.ExceptionalClearanceDate, DateOnly.FromDateTime(occurred)));
+        await OpenAsync(exceptional);
+        var today = await PeriodOpenAsync(PublicTables.ClearancesByCategory, start);
+        Assert.Contains("approved today", today.Message);
+        Assert.Contains("tomorrow", today.Message);
+        Assert.DoesNotContain("draft is finished", today.Message);
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+        await TodaysApprovalsClosedAsync();
+        await PrepareStatisticsAsync(PublicTables.ClearancesByCategory, PublicOutputs.Month, start, closeTodaysBlotter: false);
+
+        // A draft of the month before, reported as its arrestee's by a citation issued in the period.
+        var draft = await IncidentAsync("26-963002", null, occurred.AddMonths(-1), ("23H", Plain()));
+        await IssuedCitationAsync(await CreateNameAsync("CITED", "LATER", new DateTime(1980, 1, 1)), "CT-963002", draft, occurred);
+        Assert.Contains("counts as cleared in it has not left draft", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+    }
+
+    [Fact]
     public async Task An_arrest_charge_whose_category_can_reveal_family_violence_or_a_child_prints_the_agencys_neutral_label()
     {
         // Arrests of adults linked to no incident: nothing on the records but the charge's catalog name says that a family
@@ -1200,6 +1226,27 @@ public sealed class PublicOutputTests : MasterIndexHarness
         {
             ActWith(null);
         }
+    }
+
+    /// <summary>A citation issued at <paramref name="issuedAt"/> (agency wall clock), linked to an incident as its arrestee's report.</summary>
+    private async Task IssuedCitationAsync(Guid person, string number, Guid incidentId, DateTime issuedAt)
+    {
+        await using var db = CreateDb();
+        var citation = new Citation(JurisdictionId, AgencyA, "Citation", issuedAt, number, Zone);
+        var context = new UserModificationContext(UserA);
+        citation.UpdateDetails("Citation", issuedAt, Guid.NewGuid(), number, person, context, Zone);
+        citation.AcquireLock(context, TimeSpan.FromMinutes(15));
+        citation.Issue(context, new CitationIssueFacts(
+            HasDefendantName: true, HasDefendantAddress: true, HasOffense: true, HasOffenseLocation: true,
+            HasOfficerName: true, HasCourtAddress: true,
+            CourtAppearanceDateTime: issuedAt.Date.AddDays(30).AddHours(9),
+            HasViolationStatute: true, HasOfficerIdentifier: true, HasOfficerUnit: true,
+            HasDefendantDateOfBirth: true, HasDriversLicense: true, HasVehiclePlate: true,
+            HasDefendantSignature: true), CitationIssuePolicy.Default);
+        citation.ReleaseLock(context);
+        db.Citations.Add(citation);
+        db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incidentId, citation.Id, UserA));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>Writes an incident's columns directly, as a later edit, an older record or a deletion would have left them.</summary>

@@ -381,8 +381,8 @@ public sealed class IssuePublicOutputHandler(
         else
         {
             var table = PublicTables.Find(prepared.Table)!;
-            // The owner's ruling of 4 December, checked again: a record of the period may have gone back to Draft, or a late
-            // report of it begun, since it was prepared.
+            // The owner's ruling of 4 December, checked again: since it was prepared, a late report of the period may have been
+            // begun, a deleted draft restored, or a draft of another period dated into this one.
             await PublicPeriods.RequireBlottersClosedAsync(db, settings, table, prepared.Period!, prepared.PeriodStart!.Value, prepared.PeriodEnd!.Value,
                 cancellationToken);
             var before = await PublicOutputRules.EarlierIssuesAsync(db, table.Key, prepared.Period!, prepared.PeriodStart!.Value, cancellationToken);
