@@ -70,7 +70,8 @@ public sealed class PublicOutputApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var issueRow = Assert.Single(await host.AuditRowsForAsync(issuerAccount.UserId),
             r => r.RequestName == "IssuePublicOutputCommand" && r.Outcome == AuditOutcomes.Succeeded);
         Assert.Equal((AuditOutcomes.Succeeded, AuditKind.Export.ToString()), (issueRow.Outcome, issueRow.Category));
-        Assert.Equal([("Incident", incident)], await NamedAsync(issueRow));
+        // It names the output that left as well as the records it holds.
+        Assert.Equal([("Incident", incident), ("PublicOutput", issuedId)], (await NamedAsync(issueRow)).Order());
         Assert.Contains(await host.AuditRowsForAsync(issuerAccount.UserId), r => r.Message.StartsWith("Media blotter prepared for release (PDF, 1 row): Media blotter for ", StringComparison.Ordinal));
         Assert.Equal(1, await host.RecordOutputCountAsync(agency, RecordOutputs.MediaBlotter));
 
@@ -83,9 +84,13 @@ public sealed class PublicOutputApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(issued.GetProperty("sha256").GetString(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
         Assert.Equal(bytes, await (await preparer.GetAsync($"/api/v1/reports/issued/{issuedId}/file")).Content.ReadAsByteArrayAsync());
         var download = Assert.Single(await host.AuditRowsForAsync(preparerAccount.UserId), r => r.RequestName == "GetIssuedPublicOutputFileQuery");
-        Assert.Equal([("Incident", incident)], await NamedAsync(download));
+        Assert.Equal([("Incident", incident), ("PublicOutput", issuedId)], (await NamedAsync(download)).Order());
         var list = await JsonAsync(await issuer.GetAsync("/api/v1/reports/issued"));
         Assert.Contains(list.EnumerateArray(), i => i.GetProperty("id").GetGuid() == issuedId);
+
+        // A second prepare moments later stores another output, so it is its own row, never coalesced with the first.
+        Assert.Equal(HttpStatusCode.OK, (await preparer.PostAsync("/api/v1/reports/public-outputs/prepared/blotter", new { date })).StatusCode);
+        Assert.Equal(2, (await host.AuditRowsForAsync(preparerAccount.UserId)).Count(r => r.RequestName == "PrepareMediaBlotterCommand"));
     }
 
     [Fact]

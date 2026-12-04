@@ -130,6 +130,68 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_arrest_of_a_dropped_or_left_out_incident_goes_the_same_way_as_a_restricted_arrest()
+    {
+        var sealedIncident = await IncidentAsync("26-310001", null, ("220", Plain()));
+        await OpenAsync(sealedIncident);
+        var internalIncident = await IncidentAsync("26-310002", null, ("220", Plain()));
+        await OpenAsync(internalIncident);
+        var juvenileIncident = await IncidentAsync("26-310003", null, ("220", Plain()));
+        await OpenAsync(juvenileIncident);
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        async Task<Guid> Arrested(string number, Guid? incident) =>
+            await ArrestAsync(await CreateNameAsync("ARRESTED", number, new DateTime(1980, 1, 1)), number, null, [theft], incident);
+        var onSealed = await Arrested("AR-R1", sealedIncident);
+        var onInternal = await Arrested("AR-R2", internalIncident);
+        var onJuvenile = await Arrested("AR-R3", juvenileIncident);
+        var sealedArrest = await Arrested("AR-R4", null);
+        var sensitiveArrest = await Arrested("AR-R5", null);
+        var plain = await Arrested("AR-R6", null);
+        // Restricted once the arrests exist: linking an arrest restamps its incident's Juvenile flag from the people on it.
+        await RestrictAsync(sealedIncident, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
+        await RestrictAsync(internalIncident, RestrictableRecordTypes.Incident, RecordRestrictions.Internal);
+        await RestrictAsync(juvenileIncident, RestrictableRecordTypes.Incident, RecordRestrictions.Juvenile);
+        await RestrictAsync(sealedArrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
+        await RestrictAsync(sensitiveArrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sensitive);
+
+        var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(sealedIncident));
+
+        // Only the plain arrest is on it. The sealed and internal records, and the arrests of those incidents, are dropped
+        // silently; the juvenile incident, the arrest of it and the sensitive arrest are left out and counted (D37, D39(a)).
+        Assert.Equal([plain], blotter.Rows.Select(r => r.RecordId));
+        Assert.Equal(3, blotter.LeftOut);
+        foreach (var never in new[] { onSealed, onInternal, onJuvenile, sealedArrest, sensitiveArrest })
+            Assert.DoesNotContain(blotter.Rows, r => r.RecordId == never);
+    }
+
+    [Fact]
+    public async Task An_arrest_linked_to_a_crime_against_a_person_prints_no_place_and_an_unfounded_one_counts()
+    {
+        var maple = await LocationAsync("4521", "Maple", "78702");
+        var main = await LocationAsync("1234", "Main", "78701");
+        var assault = await IncidentAsync("26-320001", maple, ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        // A burglary with an assault that was unfounded: still only its area (D38), as an unfounded sensitive offense still
+        // reduces a row (D39(b)).
+        var burglary = await IncidentAsync("26-320002", main, ("220", Plain()), ("13B", Plain(attempted: "U", weapon: "40")));
+        await OpenAsync(burglary);
+        var weapon = await ChargeAsync("52990001", "UNLAWFUL CARRYING WEAPON", "520", OffenseLevel.ClassAMisdemeanor);
+        var arrest = await ArrestAsync(await CreateNameAsync("CARRIER", "WILL", new DateTime(1980, 1, 1)), "AR-P1", maple, [weapon], assault);
+
+        var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(assault));
+
+        Assert.Equal("ZIP code 78702", Row(blotter, assault).Printed.Where);
+        // The weapons charge is against society, but the assault's place is given by area only, so the arrest at it gives none.
+        var arrestRow = Row(blotter, arrest);
+        Assert.Equal(BlotterTreatment.Full, arrestRow.Treatment);
+        Assert.Null(arrestRow.Printed.Where);
+        Assert.Equal("26-320001", arrestRow.Printed.LinkedIncident);
+        Assert.Equal("ZIP code 78701", Row(blotter, burglary).Printed.Where);
+        Assert.DoesNotContain("block of Maple", PrintedText(blotter));
+        Assert.DoesNotContain("block of Main", PrintedText(blotter));
+    }
+
+    [Fact]
     public async Task Sensitive_offenses_family_violence_bias_and_protected_people_reduce_the_whole_row()
     {
         var main = await LocationAsync("1234", "Main", "78701");
@@ -421,6 +483,24 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Only_a_reader_who_holds_what_issuing_needs_is_offered_the_issue()
+    {
+        var incident = await IncidentAsync("26-820001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var prepared = await PrepareBlotterAsync(await ApprovedDateAsync(incident));
+        var command = RolePermissions.For(RoleNames.Command);
+
+        ActAs(UserB, AgencyA);
+        foreach (var lacking in new[] { Permissions.RestrictedSensitive, Permissions.RestrictedJuvenile, Permissions.ArrestRead })
+        {
+            ActInRole(RoleNames.Command, command.Where(p => p != lacking).ToHashSet(StringComparer.Ordinal));
+            Assert.False(Assert.Single(await Send(new GetPreparedPublicOutputsQuery()), p => p.Id == prepared.Id).MayIssue);
+        }
+        ActInRole(RoleNames.Command);
+        Assert.True(Assert.Single(await Send(new GetPreparedPublicOutputsQuery()), p => p.Id == prepared.Id).MayIssue);
+    }
+
+    [Fact]
     public async Task An_output_that_changed_since_it_was_prepared_is_not_issued_and_the_agency_may_let_a_preparer_issue()
     {
         var main = await LocationAsync("1234", "Main", "78701");
@@ -551,6 +631,36 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal(PublicSuppression.Complementary, Cell(corrected.Table, "M").Suppression);
         Assert.Null(Cell(corrected.Table, "F").Value);
         Assert.Equal(12, corrected.Table.Total!.Cells.Single().Value);
+    }
+
+    [Fact]
+    public async Task A_correction_that_makes_a_figure_small_withholds_the_total_when_the_figures_the_earlier_issue_printed_would_give_it()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        for (var i = 0; i < 6; i++)
+            await VictimAsync($"26-93000{i}", occurred, "M");
+        for (var i = 0; i < 5; i++)
+            await VictimAsync($"26-93100{i}", occurred, "F");
+
+        var first = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, new DateOnly(year, 1, 1));
+        Assert.Equal((6, 5, 0, 11), (Cell(first.Table, "M").Value, Cell(first.Table, "F").Value, Cell(first.Table, "U").Value,
+            first.Table.Total!.Cells.Single().Value));
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        await Send(new IssuePublicOutputCommand(first.Id, Guid.Parse(first.Version)));
+
+        // A victim of unknown sex is added. Printed, the total less the 6 and 5 the first issue printed would give the 1 back,
+        // and nothing else changed to withhold in its place: the total is withheld.
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+        await VictimAsync("26-932001", occurred, "U");
+        var corrected = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, new DateOnly(year, 1, 1));
+        Assert.Equal(PublicSuppression.Small, Cell(corrected.Table, "U").Suppression);
+        Assert.Equal((6, 5), (Cell(corrected.Table, "M").Value, Cell(corrected.Table, "F").Value));
+        var total = corrected.Table.Total!.Cells.Single();
+        Assert.NotEqual(PublicSuppression.None, total.Suppression);
+        Assert.Null(total.Value);
     }
 
     [Fact]

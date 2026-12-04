@@ -124,8 +124,10 @@ public sealed class AuditBehavior<TRequest, TResponse>(
 
         // A Blazor page load runs its views and lists in prerender and again in the circuit: the second is coalesced
         // (D18), and a report's run the same way (1.21, D30). A search, an export, an administrative read, an audit read
-        // and a command (a public output prepared as a Report, D40) are acts of the user's, each recorded.
-        var coalesceKey = (rule.Kind is AuditKind.View or AuditKind.List || (rule.Kind == AuditKind.Report && rule.IsQuery)) && !confirmsOutputs
+        // and a command (a media blotter prepared as a List, a public statistics table as a Report, D40) are acts of the
+        // user's, each recorded: each stores what it prepared.
+        var coalesceKey = ((rule.Kind is AuditKind.View or AuditKind.List && !rule.IsCommand) || (rule.Kind == AuditKind.Report && rule.IsQuery))
+                          && !confirmsOutputs
             ? CoalesceKey(entry, ComparableCriteria(rule, request), ReportShown(report))
             : null;
         if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))

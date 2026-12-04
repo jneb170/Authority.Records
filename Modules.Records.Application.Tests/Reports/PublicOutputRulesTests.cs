@@ -81,8 +81,42 @@ public sealed class PublicOutputRulesTests
         // Female 3, Male 120, Unknown 0, not recorded 40: Female is suppressed, so the next-smallest figure above zero (40) is
         // withheld; withholding the zero would give Female back as the total less Male.
         Assert.Equal([Small, None, None, Complement], PublicSuppressionRules.Apply([3, 120, 0, 40], 5));
-        // Two suppressed figures need no complement.
+        // Two small figures need no complement while their sum leaves more than one possibility (2 and 4, 3 and 3, 4 and 2)...
         Assert.Equal([Small, Small, None], PublicSuppressionRules.Apply([2, 4, 80], 5));
+        // ...but [1, 1] with the total gives both back (only 1 and 1 make 2), so another figure is withheld.
+        Assert.Equal([Small, Small, Complement], PublicSuppressionRules.Apply([1, 1, 100], 5));
+    }
+
+    [Fact]
+    public void A_complement_that_leaves_one_possibility_is_not_enough() =>
+        // Withholding the 5 leaves 1 and 5 as the only way to make 6 (a withheld figure is 0 or at least 5): the 100 is
+        // withheld instead.
+        Assert.Equal([Small, None, Complement], PublicSuppressionRules.Apply([1, 5, 100], 5));
+
+    [Fact]
+    public void A_line_under_the_minimum_in_all_shows_nothing()
+    {
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([2, 1, 0], 5, null, null, totalKnownBefore: false);
+        Assert.Equal([Small, Small, Complement], cells);
+        Assert.True(withholdTotal);
+    }
+
+    [Fact]
+    public void A_figure_an_earlier_issue_printed_unchanged_protects_nothing_so_the_total_or_every_figure_is_withheld()
+    {
+        // The first issue printed M 6, F 5, U 0; now U is 1. Both 6 and 5 are known, so withholding either gives nothing:
+        // the total is withheld.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([6, 5, 1], 5, null, knownBefore: new HashSet<int> { 0, 1 }, totalKnownBefore: false);
+        Assert.Equal([None, None, Small], cells);
+        Assert.True(withholdTotal);
+        // Had M changed, it would be withheld instead.
+        (cells, withholdTotal) = PublicSuppressionRules.Line([7, 5, 1], 5, null, knownBefore: new HashSet<int> { 1 }, totalKnownBefore: false);
+        Assert.Equal([Complement, None, Small], cells);
+        Assert.False(withholdTotal);
+        // With the total known too (unchanged from the earlier issue), every figure is withheld.
+        (cells, withholdTotal) = PublicSuppressionRules.Line([5, 5, 1], 5, null, knownBefore: new HashSet<int> { 1 }, totalKnownBefore: true);
+        Assert.Equal([Complement, Complement, Small], cells);
+        Assert.True(withholdTotal);
     }
 
     [Fact]

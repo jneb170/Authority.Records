@@ -43,7 +43,7 @@ internal static class PublicStatistics
 
     public static async Task<PublicTableContent> BuildAsync(
         IApplicationDbContext db, ReportSettings settings, int adultAge, PublicTableDefinition table, string period, DateOnly from,
-        DateOnly to, DateTime asOfUtc, IReadOnlyDictionary<(string Row, string Column), bool> suppressedBefore, CancellationToken cancellationToken)
+        DateOnly to, DateTime asOfUtc, PublicEarlierIssues earlier, CancellationToken cancellationToken)
     {
         var read = new PublicRead(db, settings.PublicStatisticsCountRestricted);
         var minimum = settings.PublicMinimumCellCount;
@@ -56,9 +56,9 @@ internal static class PublicStatistics
             PublicTables.ArrestsByMonth => await ArrestsByMonthAsync(read, from, to, months, cancellationToken),
             PublicTables.ClearancesByCategory => await ClearancesAsync(read, from, to, cancellationToken),
             PublicTables.VictimsBySex or PublicTables.VictimsByRace or PublicTables.VictimsByEthnicity or PublicTables.VictimsByAge =>
-                await VictimsAsync(read, table.Key, from, to, minimum, suppressedBefore, cancellationToken),
+                await VictimsAsync(read, table.Key, from, to, minimum, earlier, cancellationToken),
             PublicTables.ArrestsBySex or PublicTables.ArrestsByRace or PublicTables.ArrestsByEthnicity or PublicTables.ArrestsByAge =>
-                await ArrestDemographicsAsync(read, table.Key, adultAge, from, to, minimum, suppressedBefore, cancellationToken),
+                await ArrestDemographicsAsync(read, table.Key, adultAge, from, to, minimum, earlier, cancellationToken),
             _ => throw new ArgumentException($"'{table.Key}' is not a public table.", nameof(table)),
         };
 
@@ -68,8 +68,8 @@ internal static class PublicStatistics
             $"Preliminary as of {AgencyTime(asOfUtc, settings.TimeZone)}: figures change as reports are investigated, reclassified, unfounded or removed.",
         };
         if (table.Demographic)
-            notes.Add($"A figure from 1 to {minimum - 1} prints as \"fewer than {minimum}\", and another figure is withheld where it, a total, " +
-                      "or an earlier issue of this table could give that figure back.");
+            notes.Add($"A figure from 1 to {minimum - 1} prints as \"fewer than {minimum}\", and other figures, or the total, are withheld where " +
+                      "they, the total or an earlier issue of this table could give that figure back.");
         notes.Add(settings.PublicStatisticsCountRestricted
             ? "These figures count every report the agency submits to NIBRS for the period, so they agree with the agency's NIBRS submission."
             : "These figures leave out sealed, nondisclosure-restricted and internal records, so they differ from the agency's NIBRS submission.");
@@ -331,7 +331,7 @@ internal static class PublicStatistics
 
     private static async Task<(IReadOnlyList<PublicHeading>, IReadOnlyList<PublicTableRow>, PublicTableRow?, int)> ArrestDemographicsAsync(
         PublicRead read, string table, int adultAge, DateOnly from, DateOnly to, int minimum,
-        IReadOnlyDictionary<(string Row, string Column), bool> suppressedBefore, CancellationToken cancellationToken)
+        PublicEarlierIssues earlier, CancellationToken cancellationToken)
     {
         var apprehensions = await ApprehensionsAsync(read, from, to, cancellationToken);
         IReadOnlyList<(string Key, string Label)> values;
@@ -367,8 +367,8 @@ internal static class PublicStatistics
             }, list);
         }
         var counts = values.Select(v => apprehensions.Count(a => valueOf(a) == v.Key)).ToList();
-        return (CountColumn("Arrests"), DemographicRows(values, counts, minimum, suppressedBefore), Row(TotalKey, "All arrests", CountColumn("Arrests"), _ => apprehensions.Count),
-            apprehensions.Sum(a => a.Records.Count));
+        var (demographic, total) = DemographicRows(values, counts, minimum, earlier, "All arrests", "Arrests");
+        return (CountColumn("Arrests"), demographic, total, apprehensions.Sum(a => a.Records.Count));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -377,7 +377,7 @@ internal static class PublicStatistics
 
     private static async Task<(IReadOnlyList<PublicHeading>, IReadOnlyList<PublicTableRow>, PublicTableRow?, int)> VictimsAsync(
         PublicRead read, string table, DateOnly from, DateOnly to, int minimum,
-        IReadOnlyDictionary<(string Row, string Column), bool> suppressedBefore, CancellationToken cancellationToken)
+        PublicEarlierIssues earlier, CancellationToken cancellationToken)
     {
         var (start, end) = (from.DayNumber, to.DayNumber);
         var agencyId = read.AgencyId;
@@ -397,8 +397,8 @@ internal static class PublicStatistics
         {
             values = ReportAgeBands.All.Select(b => (b, b == ReportAgeBands.Unknown ? "Age not known" : AgeLabel(b))).ToList();
             var counts = values.Select(v => rows.Count(r => (r.AgeBand is { Length: > 0 } band && ReportAgeBands.All.Contains(band) ? band : ReportAgeBands.Unknown) == v.Key)).ToList();
-            return (CountColumn("Victims"), DemographicRows(values, counts, minimum, suppressedBefore),
-                Row(TotalKey, "All victims", CountColumn("Victims"), _ => rows.Count), rows.Select(r => r.IncidentId).Distinct().Count());
+            var (byAge, ageTotal) = DemographicRows(values, counts, minimum, earlier, "All victims", "Victims");
+            return (CountColumn("Victims"), byAge, ageTotal, rows.Select(r => r.IncidentId).Distinct().Count());
         }
         var list = table switch
         {
@@ -413,8 +413,8 @@ internal static class PublicStatistics
             PublicTables.VictimsByRace => r.Race,
             _ => r.Ethnicity,
         }, list) == v.Key)).ToList();
-        return (CountColumn("Victims"), DemographicRows(values, tallies, minimum, suppressedBefore),
-            Row(TotalKey, "All victims", CountColumn("Victims"), _ => rows.Count), rows.Select(r => r.IncidentId).Distinct().Count());
+        var (demographic, total) = DemographicRows(values, tallies, minimum, earlier, "All victims", "Victims");
+        return (CountColumn("Victims"), demographic, total, rows.Select(r => r.IncidentId).Distinct().Count());
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -425,14 +425,24 @@ internal static class PublicStatistics
 
     private static IReadOnlyList<PublicHeading> CountColumn(string unit) => [new(CountKey, unit)];
 
-    /// <summary>One demographic, one column: every figure under the small-number rules, across issues too (D43).</summary>
-    private static IReadOnlyList<PublicTableRow> DemographicRows(
-        IReadOnlyList<(string Key, string Label)> values, IReadOnlyList<int> counts, int minimum,
-        IReadOnlyDictionary<(string Row, string Column), bool> suppressedBefore)
+    /// <summary>
+    /// One demographic, one column, and its total: every figure under the small-number rules, across issues too (D43). The
+    /// total is withheld when it, with the figures shown and those earlier issues printed, would give a withheld one back.
+    /// </summary>
+    private static (IReadOnlyList<PublicTableRow> Rows, PublicTableRow Total) DemographicRows(
+        IReadOnlyList<(string Key, string Label)> values, IReadOnlyList<int> counts, int minimum, PublicEarlierIssues earlier,
+        string totalLabel, string unit)
     {
-        var before = values.Select((v, i) => (v.Key, i)).Where(x => suppressedBefore.GetValueOrDefault((x.Key, CountKey))).Select(x => x.i).ToHashSet();
-        var shown = PublicSuppressionRules.Apply(counts, minimum, before);
-        return values.Select((v, i) => new PublicTableRow(v.Key, v.Label, [new PublicTableCell(CountKey, counts[i], shown[i])])).ToList();
+        var withheldBefore = values.Select((v, i) => (v.Key, i)).Where(x => earlier.WasWithheld(x.Key, CountKey)).Select(x => x.i).ToHashSet();
+        var knownBefore = values.Select((v, i) => (v.Key, i)).Where(x => earlier.PrintedAs(x.Key, CountKey, counts[x.i])).Select(x => x.i).ToHashSet();
+        var sum = counts.Sum();
+        var (shown, withholdTotal) = PublicSuppressionRules.Line(counts, minimum, withheldBefore, knownBefore,
+            totalKnownBefore: earlier.PrintedAs(TotalKey, CountKey, sum));
+        var rows = values.Select((v, i) => new PublicTableRow(v.Key, v.Label, [new PublicTableCell(CountKey, counts[i], shown[i])])).ToList();
+        var totalShown = withholdTotal || earlier.WasWithheld(TotalKey, CountKey)
+            ? (sum >= 1 && sum < minimum ? PublicSuppression.Small : PublicSuppression.Complementary)
+            : PublicSuppression.None;
+        return (rows, new PublicTableRow(TotalKey, totalLabel, [new PublicTableCell(CountKey, sum, totalShown)]));
     }
 
     /// <summary>A code list's values as rows, then "Not recorded" for none.</summary>

@@ -42,6 +42,19 @@ public sealed class ReportClassificationTests
     }
 
     [Theory]
+    // An apartment, suite or other unit typed after the street's name is dropped (D42: never printed).
+    [InlineData(null, "1234 Main St #400", null, "1200 block of Main St")]
+    [InlineData("1234", "Main St Apt 4B", null, "1200 block of Main St")]
+    [InlineData("1234", "Main Suite 200", "St", "1200 block of Main St")]
+    [InlineData("1234", "Main#12", "St", "1200 block of Main St")]
+    [InlineData("1234", "Oak Ste. 5", "Ave", "1200 block of Oak Ave")]
+    // A designator that ends the name, or begins it, is a word of the name.
+    [InlineData("1234", "Parking Lot", "Rd", "1200 block of Parking Lot Rd")]
+    [InlineData("1234", "Unit", "Rd", "1200 block of Unit Rd")]
+    public void A_unit_typed_into_the_street_name_is_dropped(string? number, string street, string? type, string expected) =>
+        Assert.Equal(expected, HundredBlock.Mask(number, null, street, type, null));
+
+    [Theory]
     // A street name that starts with a number the rule cannot read fails closed: no street, so only the area is shown.
     [InlineData(null, "1234½ Main")]
     [InlineData(null, "1234, Main")]

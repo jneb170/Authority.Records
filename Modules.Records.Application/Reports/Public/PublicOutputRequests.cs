@@ -159,7 +159,7 @@ public sealed class PrepareMediaBlotterHandler(
         await db.SaveChangesAsync(cancellationToken);
 
         var name = await users.GetDisplayNameAsync(userId, cancellationToken);
-        return PublicOutputRules.Blotter(prepared, build.Content, name, PublicOutputRules.MayIssue(prepared, currentUser, settings, userId), build.LeftOut);
+        return PublicOutputRules.Blotter(prepared, build.Content, name, PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, userId), build.LeftOut);
     }
 }
 
@@ -183,7 +183,7 @@ public sealed class PreparePublicStatisticsHandler(
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);
         var now = DateTime.UtcNow;
-        var before = await PublicOutputRules.SuppressedBeforeAsync(db, table.Key, request.Period, from, cancellationToken);
+        var before = await PublicOutputRules.EarlierIssuesAsync(db, table.Key, request.Period, from, cancellationToken);
         var content = await PublicStatistics.BuildAsync(db, settings, printer.AdultCriminalAge, table, request.Period, from, to, now, before, cancellationToken);
 
         var userId = tenant.GetUserId();
@@ -193,7 +193,7 @@ public sealed class PreparePublicStatisticsHandler(
         await db.SaveChangesAsync(cancellationToken);
 
         var name = await users.GetDisplayNameAsync(userId, cancellationToken);
-        return PublicOutputRules.Statistics(prepared, content, name, PublicOutputRules.MayIssue(prepared, currentUser, settings, userId));
+        return PublicOutputRules.Statistics(prepared, content, name, PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, userId));
     }
 }
 
@@ -233,7 +233,7 @@ public sealed class GetPreparedPublicOutputHandler(
             return null;
         var settings = await ReportSettings.ReadAsync(db, agencyId, cancellationToken);
         var name = await users.GetDisplayNameAsync(prepared.PreparedByUserId, cancellationToken);
-        var mayIssue = PublicOutputRules.MayIssue(prepared, currentUser, settings, tenant.GetUserId());
+        var mayIssue = PublicOutputRules.MayIssue(prepared, currentUser, modules, agencyId, settings, tenant.GetUserId());
         if (prepared.Kind == PublicOutputs.MediaBlotter)
         {
             PublicOutputRules.BlotterReads(currentUser, modules, agencyId);
@@ -257,7 +257,8 @@ public sealed record PreparedPublicOutputSummary(
     Guid Id, string Kind, string Version, DateOnly? Date, string? Table, string? Period, DateOnly? From, DateOnly? To, int Entries, int Held,
     DateTime PreparedAtUtc, string? PreparedBy, bool PreparedByYou, bool MayIssue);
 
-public sealed class GetPreparedPublicOutputsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IUserLookupService users)
+public sealed class GetPreparedPublicOutputsHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyModules modules, IUserLookupService users)
     : IRequestHandler<GetPreparedPublicOutputsQuery, IReadOnlyList<PreparedPublicOutputSummary>>
 {
     public const int Max = 100;
@@ -275,7 +276,7 @@ public sealed class GetPreparedPublicOutputsHandler(IApplicationDbContext db, IT
         var userId = tenant.GetUserId();
         return prepared.Select(p => new PreparedPublicOutputSummary(p.Id, p.Kind, p.ContentVersion.ToString(), p.BlotterDate, p.Table, p.Period,
                 p.PeriodStart, p.PeriodEnd, p.RowCount, p.HeldCount, p.PreparedAtUtc, names.GetValueOrDefault(p.PreparedByUserId),
-                p.PreparedByUserId == userId, PublicOutputRules.MayIssue(p, currentUser, settings, userId)))
+                p.PreparedByUserId == userId, PublicOutputRules.MayIssue(p, currentUser, modules, agencyId, settings, userId)))
             .ToList();
     }
 }
@@ -302,7 +303,8 @@ public sealed record IssuedPublicOutputDto(
     Guid Id, string Kind, string OutputNumber, string Sha256, int Entries, Guid? ReplacesId, DateTime IssuedAtUtc,
     [property: JsonIgnore] IReadOnlyList<AuditSubject> Records) : IAuditSubjects
 {
-    public IEnumerable<AuditSubject> GetAuditSubjects() => Records;
+    /// <summary>The issued output itself, then the records it holds (none for statistics), so its row says which output left.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Records.Prepend(AuditSubject.ById(AuditSubjects.PublicOutput, Id));
 }
 
 public sealed class IssuePublicOutputValidator : AbstractValidator<IssuePublicOutputCommand>
@@ -373,7 +375,7 @@ public sealed class IssuePublicOutputHandler(
         else
         {
             var table = PublicTables.Find(prepared.Table)!;
-            var before = await PublicOutputRules.SuppressedBeforeAsync(db, table.Key, prepared.Period!, prepared.PeriodStart!.Value, cancellationToken);
+            var before = await PublicOutputRules.EarlierIssuesAsync(db, table.Key, prepared.Period!, prepared.PeriodStart!.Value, cancellationToken);
             statistics = await PublicStatistics.BuildAsync(db, settings, printer.AdultCriminalAge, table, prepared.Period!, prepared.PeriodStart!.Value,
                 prepared.PeriodEnd!.Value, prepared.PreparedAtUtc, before, cancellationToken);
             prepared.EnsureIssuable(PublicOutputContent.Fingerprint(statistics), 0);
@@ -459,7 +461,8 @@ public sealed record GetIssuedPublicOutputFileQuery(Guid Id) : IRequest<IssuedPu
 public sealed record IssuedPublicOutputFileDto(
     Guid Id, string FileName, [property: AuditRedact(AuditMask.Omit)] byte[] Content, string Sha256, IReadOnlyList<AuditSubject> Records) : IAuditSubjects
 {
-    public IEnumerable<AuditSubject> GetAuditSubjects() => Records;
+    /// <summary>The issued output itself, then the records it holds (none for statistics), as a 1.19 copy names its copy.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Records.Prepend(AuditSubject.ById(AuditSubjects.PublicOutput, Id));
 }
 
 public sealed class GetIssuedPublicOutputFileValidator : AbstractValidator<GetIssuedPublicOutputFileQuery>
@@ -554,23 +557,50 @@ internal static class PublicOutputRules
         return PublicOutputAccess.RequireReads(user, modules, agencyId, table.Reads);
     }
 
-    /// <summary>Whether the reader may issue it: waiting, holding reports.public, and not barred by the agency's separation (D40).</summary>
-    public static bool MayIssue(PreparedPublicOutput prepared, ICurrentUserContext user, ReportSettings settings, Guid userId) =>
+    /// <summary>
+    /// Whether the reader may issue it: waiting, holding reports.public and what issuing needs (the restricted permissions and
+    /// each read, its module on, as <see cref="IssuePublicOutputHandler"/> requires), and not barred by the agency's
+    /// separation (D40). What a screen offers; the issue checks each again.
+    /// </summary>
+    public static bool MayIssue(
+        PreparedPublicOutput prepared, ICurrentUserContext user, IAgencyModules modules, Guid agencyId, ReportSettings settings, Guid userId) =>
         !prepared.IsIssued && prepared.HeldCount == 0 && user.HasPermission(Permissions.ReportsPublic)
+        && HoldsIssueReads(prepared, user, modules, agencyId)
         && (!settings.RequiresAnotherIssuer || !prepared.WasPreparedOrDecidedBy(userId));
 
-    /// <summary>The cells earlier issues of the same table and period suppressed (D43, across issues).</summary>
-    public static async Task<IReadOnlyDictionary<(string Row, string Column), bool>> SuppressedBeforeAsync(
+    /// <summary>What <see cref="BlotterReads"/> or <see cref="RequireTableReads"/> requires, answered without refusing.</summary>
+    private static bool HoldsIssueReads(PreparedPublicOutput prepared, ICurrentUserContext user, IAgencyModules modules, Guid agencyId)
+    {
+        if (!user.HasPermission(Permissions.RestrictedJuvenile) || !user.HasPermission(Permissions.RestrictedSensitive))
+            return false;
+        IReadOnlyList<string> reads;
+        if (prepared.Kind == PublicOutputs.MediaBlotter)
+        {
+            if (!modules.Allows(agencyId, Permissions.IncidentRead))
+                return false;
+            reads = MediaBlotter.Reads;
+        }
+        else if (PublicTables.Find(prepared.Table) is { } table && table.Reads.All(r => modules.Allows(agencyId, r)))
+            reads = table.Reads;
+        else
+            return false;
+        return reads.All(r => !modules.Allows(agencyId, r) || user.HasPermission(r));
+    }
+
+    /// <summary>What earlier issues of the same table and period withheld and printed (D43, across issues).</summary>
+    public static async Task<PublicEarlierIssues> EarlierIssuesAsync(
         IApplicationDbContext db, string table, string period, DateOnly start, CancellationToken cancellationToken)
     {
         var cells = await db.IssuedPublicOutputs.AsNoTracking()
             .Where(o => o.Kind == PublicOutputs.PublicStatistics && o.Table == table && o.Period == period && o.PeriodStart == start)
             .SelectMany(o => o.Cells)
-            .Where(c => c.Suppressed)
-            .Select(c => new { c.RowKey, c.ColumnKey })
+            .Select(c => new { c.RowKey, c.ColumnKey, c.Value, c.Suppressed })
             .Distinct()
             .ToListAsync(cancellationToken);
-        return cells.ToDictionary(c => (c.RowKey, c.ColumnKey), _ => true);
+        return new PublicEarlierIssues(
+            cells.Where(c => c.Suppressed).Select(c => (c.RowKey, c.ColumnKey)).ToHashSet(),
+            cells.Where(c => !c.Suppressed).GroupBy(c => (c.RowKey, c.ColumnKey))
+                .ToDictionary(g => g.Key, g => (IReadOnlySet<int>)g.Select(c => c.Value).ToHashSet()));
     }
 
     /// <summary>What the output log says it is (D40): the blotter's date, or the table and its period. Never an identifier.</summary>

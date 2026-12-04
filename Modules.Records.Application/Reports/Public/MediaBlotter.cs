@@ -191,7 +191,9 @@ internal static class MediaBlotter
 
             var counted = offenses[i.IncidentId].Where(o => !o.Unfounded && IsGroupA(o.OffenseCode)).OrderBy(o => o.OffenseCode, StringComparer.Ordinal).ToList();
             var reduced = facts is null || facts.Sensitive || facts.FamilyViolence || facts.Bias || p is null || p.HasChildOrPseudonym;
-            var personCrime = counted.Any(o => o.CrimeAgainst == "Person");
+            // D38: only the area for a crime against a person; an unfounded one counts too, failing closed, as D39(b) counts
+            // an unfounded sensitive offense.
+            var personCrime = offenses[i.IncidentId].Any(o => o.CrimeAgainst == "Person");
             var key = $"incident.{i.IncidentId}";
             var printed = reduced
                 ? new BlotterPrintedRow(IncidentType, null, DateText(i.OccurredDate, i.OccurredEstimated),
@@ -253,8 +255,10 @@ internal static class MediaBlotter
                 level = charge.Level is { } l ? l.Label() : a.MostSeriousLevel;
             }
             // D38: the arrest location only when every charge is against property or society (an assault's is often the
-            // victim's home), and never for an arrest with no charge whose kind is known.
-            var placeShown = arrestCharges.Count > 0 && arrestCharges.All(c => c.CrimeAgainst is "Property" or "Society");
+            // victim's home), and never for an arrest with no charge whose kind is known; nor for an arrest linked to an
+            // incident with an offense against a person, whose place the incident's row gives only by area.
+            var placeShown = arrestCharges.Count > 0 && arrestCharges.All(c => c.CrimeAgainst is "Property" or "Society")
+                             && linked.All(id => incidentFacts.GetValueOrDefault(id) is { PersonCrime: false });
             var printed = reduced
                 ? new BlotterPrintedRow(ArrestType, null, DateText(a.ArrestDate, false), Groups(arrestCharges.Select(c => c.CrimeAgainst)), null, null, null)
                 : new BlotterPrintedRow(ArrestType, null, WhenText(a.ArrestDate, a.ArrestHour, false, settings.BlotterTimePrecision),
@@ -329,7 +333,8 @@ internal static class MediaBlotter
                 .ToDictionaryAsync(r => r.RecordId, r => r.Restrictions, cancellationToken);
 
     /// <summary>What reduces an incident's rows (D39(b)), from the incident itself, read to decide whatever its state.</summary>
-    internal sealed record IncidentPublicFacts(string Number, bool Sensitive, bool FamilyViolence, bool Bias);
+    /// <param name="PersonCrime">Any offense against a person, unfounded ones included: its place is given only by area (D38).</param>
+    internal sealed record IncidentPublicFacts(string Number, bool Sensitive, bool FamilyViolence, bool Bias, bool PersonCrime);
 
     private static async Task<IReadOnlyDictionary<Guid, IncidentPublicFacts>> IncidentFactsAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> ids, IReadOnlySet<string> sensitive, StateProfile state,
@@ -349,7 +354,8 @@ internal static class MediaBlotter
                 i.IncidentNum,
                 codes.Any(sensitive.Contains), // unfounded ones included (D39(b))
                 familyViolence,
-                i.Offenses.Any(o => o.BiasMotivationCodes.Any(c => c is not "88" and not "99")));
+                i.Offenses.Any(o => o.BiasMotivationCodes.Any(c => c is not "88" and not "99")),
+                codes.Any(c => NibrsOffenseGroups.CrimeAgainstOf(c) == "Person"));
         });
     }
 

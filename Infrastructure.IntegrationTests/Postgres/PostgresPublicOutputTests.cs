@@ -99,7 +99,7 @@ public sealed class PostgresPublicOutputTests : IDisposable
         }
         Assert.True(prepared > PublicTables.All.Count);
         await using (var app = Database.CreateAppContext())
-            Assert.True((await new GetPreparedPublicOutputsHandler(app, Tenant(Preparer), Command, Users)
+            Assert.True((await new GetPreparedPublicOutputsHandler(app, Tenant(Preparer), Command, new AllModules(), Users)
                 .Handle(new GetPreparedPublicOutputsQuery(), default)).Count > PublicTables.All.Count);
 
         // A demographic table issued, then prepared and issued again: the second reads the first's stored cells (D43).

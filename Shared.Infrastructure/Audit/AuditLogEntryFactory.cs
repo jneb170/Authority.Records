@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
@@ -1078,7 +1079,7 @@ internal static partial class AuditLogEntryFactory
     /// <summary>"Media blotter for 12/03/2026", "Public statistics: offenses-by-month, March 2026".</summary>
     private static string DescribePublicOutput(string kind, DateOnly? date, string? table, string? period, DateOnly? start) =>
         kind == RecordOutputs.MediaBlotter
-            ? $"Media blotter for {date:MM/dd/yyyy}"
+            ? $"Media blotter for {date?.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)}"
             : $"Public statistics: {table}, {(period is not null && start is { } s ? PublicOutputs.PeriodLabel(period, s) : "")}";
 
     /// <summary>The audit record type of a report's state at the state program (roadmap 1.2): its own row, not the record's.</summary>
