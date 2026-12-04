@@ -52,8 +52,13 @@ export interface DefendantSectionProps {
   snapshot: NameSnapshot | null | undefined;
   /** The linked name record, as read. */
   defendant: { id: string | null | undefined; recordNumber: number | null | undefined };
-  /** When the snapshot was last copied from the name record, formatted, and by whom. */
-  lastCopied: string | undefined;
+  /**
+   * When the snapshot was last recorded, formatted, and by whom. The server stamps it on a copy from the name record and
+   * on a save of typed details alike, so it says neither.
+   */
+  lastRecorded: string | undefined;
+  /** Said by the screen-reader status when a change is staged from outside this section (the discard dialog). */
+  notice?: string | undefined;
   /** Another defendant chosen, waiting for the save. */
   staged: { id: string; label: string } | undefined;
   /** "Copy from the name record" asked for, waiting for the save. */
@@ -80,7 +85,8 @@ export function DefendantSection({
   loaded,
   snapshot,
   defendant,
-  lastCopied,
+  lastRecorded,
+  notice,
   staged,
   copyStaged,
   onChoose,
@@ -103,7 +109,10 @@ export function DefendantSection({
   // server checks them whatever the type (NameSnapshotInputValidator).
   const personValues = useWatch({ control, name: personFields });
   const strayPersonValues = !isPerson && personValues.some(Boolean);
-  const showPerson = isPerson || strayPersonValues;
+  // A business loaded with person values keeps their fields while it stays a business, so clearing the last of them
+  // does not take away the field being typed in (and focus with it).
+  const loadedStray = loaded.sNameType === 'Business' && personFields.some((f) => Boolean(loaded[f]));
+  const showPerson = isPerson || strayPersonValues || loadedStray;
   const all = useWatch({ control });
   // Required once the snapshot will be sent: the citation has one, or something is typed into it.
   const lastNameRequired = Boolean(snapshot) || snapshotFields.some((f) => (all[f] ?? '') !== loaded[f]);
@@ -134,7 +143,7 @@ export function DefendantSection({
       </h2>
       <p className={styles.cardIntro}>
         As recorded on this citation. Changes here do not change the name record.
-        {lastCopied && <> Copied from the name record {lastCopied}.</>}
+        {lastRecorded && <> Last recorded {lastRecorded}.</>}
       </p>
 
       <div className={styles.defendant}>
@@ -354,7 +363,7 @@ export function DefendantSection({
         </>
       )}
       <p role="status" className="sr-only">
-        {announcement}
+        {announcement || notice}
       </p>
     </section>
   );

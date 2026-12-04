@@ -213,7 +213,9 @@ The sections, in the paper citation's order:
   the name's details, SSN included, and the browser never handles the number; it needs `name.read` and a linked name,
   and asks first when it would discard edits to the snapshot. The snapshot is sent only when one of its fields is
   edited, and a save is not sent when another user changed the defendant after the snapshot was edited for the one the
-  user started with. The section shows when the snapshot was last copied from the name record, and by whom.
+  user started with. The section shows when the snapshot was last recorded, and by whom (the server stamps a copy and a
+  save of typed details alike, so it does not say which). Removing the defendant without another is still the classic
+  page's ("Clear Name").
 - **Vehicle:** plate number (20), plate state, plate year, model year, make, style, colour (50 each), commercial
   vehicle, hazardous material.
 - **Violation:** violation source (ViolationSourceType), section (50), violation group (ViolationGroup), primary

@@ -82,8 +82,8 @@ export function useCitationEditing(
   settings: AgencySettings,
   /** The lock holder's display name, as the record screen read it. */
   holderName?: string,
-  /** When the snapshot was last copied from the name record, formatted, and by whom. */
-  lastCopied?: string,
+  /** When the snapshot was last recorded, formatted, and by whom (a copy or a save of typed details). */
+  lastRecorded?: string,
 ): CitationEditing {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -246,6 +246,7 @@ export function useCitationEditing(
         setStagedDefendant(undefined);
         setCopyStaged(false);
         setDefendantChanged(false);
+        setNotice(undefined);
         setSaved(true);
         // The edit is over once it is saved, as on the incident: nothing on the server needs the lock kept, and a
         // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again.
@@ -297,6 +298,7 @@ export function useCitationEditing(
     await lock.stopEditing();
   };
   const clearStaged = () => {
+    setNotice(undefined);
     setStagedDefendant(undefined);
     setCopyStaged(false);
     setDefendantChanged(false);
@@ -315,6 +317,8 @@ export function useCitationEditing(
   const snapshotDirty = snapshotTyped;
   const [pendingDefendant, setPendingDefendant] = useState<{ id: string; label: string }>();
   const [pendingCopy, setPendingCopy] = useState(false);
+  // What the discard dialog staged, for the screen-reader status (the section announces its own choices).
+  const [notice, setNotice] = useState<string>();
   const discardSnapshotEdits = () => {
     for (const f of snapshotFields) form.resetField(f, { defaultValue: defaults[f] });
   };
@@ -568,17 +572,20 @@ export function useCitationEditing(
       loaded={defaults}
       snapshot={citation.atTimeOfName}
       defendant={{ id: citation.defendantNameId, recordNumber: citation.defendantNameRecordNumber }}
-      lastCopied={lastCopied}
+      lastRecorded={lastRecorded}
+      notice={notice}
       staged={stagedDefendant}
       copyStaged={copyStaged}
       onChoose={chooseDefendant}
       onUndo={() => {
         lock.noteActivity();
+        setNotice(undefined);
         setStagedDefendant(undefined);
       }}
       onCopy={copyFromName}
       onUndoCopy={() => {
         lock.noteActivity();
+        setNotice(undefined);
         setCopyStaged(false);
       }}
       onActivity={lock.noteActivity}
@@ -605,6 +612,11 @@ export function useCitationEditing(
           discardSnapshotEdits();
           if (pendingDefendant) stageDefendant(pendingDefendant);
           else stageCopy();
+          setNotice(
+            pendingDefendant
+              ? `${pendingDefendant.label} will be the defendant on save.`
+              : 'The details will be copied from the name record on save.',
+          );
           // The control that asked goes with the staged change: focus moves to what stays (the search) or undoes it.
           const next = pendingDefendant ? defendantSearchId : keepRecordedId;
           setPendingDefendant(undefined);

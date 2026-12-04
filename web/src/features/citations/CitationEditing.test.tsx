@@ -240,6 +240,58 @@ describe('the defendant and the snapshot', () => {
     expect(saved[0]).toMatchObject({ atTimeOfName: { socialSecurityNumber: '123-45-6789' } });
   });
 
+  it('goes back to the stored SSN on "Keep current SSN", sending its mask, never the number typed', async () => {
+    mount();
+    await modify();
+    await userEvent.click(screen.getByRole('button', { name: 'Replace SSN' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'SSN' }), '123-45-6789');
+    await userEvent.click(screen.getByRole('button', { name: 'Keep current SSN' }));
+    expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveValue('***-**-1234');
+    expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveFocus();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Middle name' }), 'L');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ atTimeOfName: { middleName: 'L', socialSecurityNumber: '***-**-1234' } });
+    expect(JSON.stringify(saved[0])).not.toContain('123-45-6789');
+  });
+
+  it('follows a newer read’s defendant until the snapshot is typed in, so the edit goes to the person shown', async () => {
+    mount();
+    await screen.findByRole('button', { name: /^Modify/ });
+    // Another user linked another name before this user began: Modify reads the citation again.
+    record = {
+      ...withDefendant,
+      version: 'v8',
+      defendantNameId: 'name9',
+      atTimeOfName: { ...withDefendant.atTimeOfName, firstName: 'Bea', lastOrBusinessName: 'Ortiz' },
+    } as Citation;
+    await modify();
+    const first = await screen.findByDisplayValue('Bea');
+    await userEvent.type(first, 'trice');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name9', atTimeOfName: { firstName: 'Beatrice' } });
+    expect(screen.queryByText('The defendant changed while you were editing')).toBeNull();
+  });
+
+  it('drops a staged defendant when the changes are discarded on Release', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
+    await screen.findByRole('option', { name: /Diaz, Marco/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await screen.findByText(/copied from Diaz, Marco’s name record/);
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Release without saving?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
+    await modify();
+    expect(screen.queryByText(/copied from Diaz/)).toBeNull();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name1' });
+  });
+
   it('sends no snapshot when nothing in it is changed', async () => {
     mount();
     await modify();
@@ -292,6 +344,8 @@ describe('the defendant and the snapshot', () => {
     const dialog = await screen.findByRole('alertdialog', { name: /Discard your changes to the defendant/ });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Discard them' }));
     expect(await screen.findByText(/copied from Diaz, Marco’s name record/)).toBeInTheDocument();
+    // Staged from the dialog: said to a screen reader as a choice in the search is.
+    expect(screen.getByText('Diaz, Marco will be the defendant on save.')).toBeInTheDocument();
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ defendantNameId: 'name2', atTimeOfName: null, refreshAtTimeOfName: false });
@@ -319,6 +373,9 @@ describe('the defendant and the snapshot', () => {
     const keep = await screen.findByRole('button', { name: 'Keep the details recorded' });
     await waitFor(() => expect(keep).toHaveFocus());
     await userEvent.click(keep);
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Defendant at the time of the citation' })).toHaveFocus(),
+    );
     expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Ana');
     await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
     await save();
@@ -337,6 +394,10 @@ describe('the defendant and the snapshot', () => {
     // "Ana" is a person's value on a business: kept visible so it can be cleared, never hidden while it is sent.
     expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Ana');
     expect(screen.getByText(/apply to a person/)).toBeInTheDocument();
+    // Clearing the last of them keeps the field being typed in, and focus with it.
+    const first = screen.getByRole('textbox', { name: 'First name' });
+    await userEvent.clear(first);
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveFocus();
   });
 
   it('copies the details afresh from the name record on save, with no snapshot sent', async () => {

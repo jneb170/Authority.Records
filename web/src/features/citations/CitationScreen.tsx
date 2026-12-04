@@ -164,12 +164,13 @@ function CitationRecord({
   const label = (id: string | null | undefined) => (id ? (labels?.[id] ?? 'Not available') : undefined);
   const holderName = who(citation.lockedByUserId);
   const classic = `/citations/${citation.recordNumber}`;
-  const lastCopied = snapshot?.lastCopiedAtUtc
+  // Stamped by the server on a copy from the name record and on a save of typed details alike: "recorded", not "copied".
+  const lastRecorded = snapshot?.lastCopiedAtUtc
     ? [when(snapshot.lastCopiedAtUtc), who(snapshot.lastCopiedByUserId) && `by ${who(snapshot.lastCopiedByUserId)}`]
         .filter(Boolean)
         .join(' ')
     : undefined;
-  const edit = useCitationEditing(citation, settings, holderName, lastCopied);
+  const edit = useCitationEditing(citation, settings, holderName, lastRecorded);
   // Just created (CitationCreateScreen): said once on this history entry.
   const created = useRouterState({ select: (s) => s.location.state.citationCreated });
   const [createdShown, setCreatedShown] = useState(true);
@@ -268,7 +269,7 @@ function CitationRecord({
               <Card
                 id="citation-defendant"
                 title="Defendant at the time of the citation"
-                intro={`As recorded on this citation. Changes here do not change the name record.${lastCopied ? ` Copied from the name record ${lastCopied}.` : ''}`}
+                intro={`As recorded on this citation. Changes here do not change the name record.${lastRecorded ? ` Last recorded ${lastRecorded}.` : ''}`}
               >
                 {snapshot ? (
                   <>
@@ -470,8 +471,8 @@ function CitationRecord({
           </dl>
           {may(Permissions.citationWrite) && (
             <p className={styles.asideNote}>
-              The vehicle, violation, court appearance, officer, charges and incidents are changed, and the citation
-              issued or printed, in <a href={classic}>the classic view</a> for now.
+              The vehicle, violation, court appearance, officer, charges and incidents are changed, the defendant
+              removed, and the citation issued or printed, in <a href={classic}>the classic view</a> for now.
             </p>
           )}
         </aside>
