@@ -63,13 +63,17 @@ public sealed class PageRefusalAuditRecorder(
     /// <param name="changes">True for a request that would have changed something (a POST to a page): the row is then
     /// a <see cref="AuditCategories.Command"/> row rather than a view.</param>
     /// <param name="inCircuit">True for a refusal the Blazor circuit rendered, which is coalesced with its HTTP twin.</param>
+    /// <param name="circuitFollows">True for an HTTP refusal whose circuit will route the same address again: a page
+    /// refused as not found (404, the browser stays on it) or a prerender. Only such a row covers the circuit's render; one
+    /// answered by a redirect elsewhere (the role or module message) or by a 403 never meets one.</param>
     public async Task RecordAsync(
         string target,
         IEnumerable<string?> needs,
         PageRefusalKind? refusal,
         IEnumerable<KeyValuePair<string, object?>>? routeValues,
         bool changes = false,
-        bool inCircuit = false)
+        bool inCircuit = false,
+        bool circuitFollows = false)
     {
         var values = routeValues?.ToList();
         AuditAccessEntry entry;
@@ -100,9 +104,10 @@ public sealed class PageRefusalAuditRecorder(
             return;
         }
 
-        // Only a refusal recorded over HTTP is one the circuit's render repeats; one the circuit recorded never covers a
-        // later navigation. Remembered once written, so a lost row never hides its twin.
-        if (!inCircuit && key is not null)
+        // Only a refusal recorded over HTTP whose circuit routes the address again is one the circuit's render repeats;
+        // one the circuit recorded, or one answered elsewhere, never covers a later navigation. Remembered once written,
+        // so a lost row never hides its twin.
+        if (!inCircuit && circuitFollows && key is not null)
             coalescer.Remember(key);
     }
 

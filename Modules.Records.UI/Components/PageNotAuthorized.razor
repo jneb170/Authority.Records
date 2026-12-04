@@ -85,7 +85,9 @@ else
             // Recorded even when the explanation fails: the page was refused either way, its reason then unknown.
             if (record)
                 await RefusalAudit.RecordAsync(PageRefusalAuditRecorder.TargetOf(page), PageRefusal.PoliciesOf(page), refusal?.Kind,
-                    navigation?.RouteValues, inCircuit: RendererInfo.IsInteractive);
+                    navigation?.RouteValues, inCircuit: RendererInfo.IsInteractive,
+                    // An interactive page's prerender: its circuit renders this refusal again.
+                    circuitFollows: !RendererInfo.IsInteractive && AssignedRenderMode is not null);
         }
     }
 

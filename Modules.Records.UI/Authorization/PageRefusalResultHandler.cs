@@ -52,7 +52,10 @@ public sealed class PageRefusalResultHandler : IAuthorizationMiddlewareResultHan
                         policy.Requirements.OfType<PermissionRequirement>().Select(r => PermissionPolicyProvider.AnyOf([.. r.AnyOf])),
                         refusal?.Kind,
                         PageRefusalAuditRecorder.RouteValuesOf(context),
-                        changes: !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)));
+                        changes: !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)),
+                        // A page refused as not found answers 404 and stays on its address, which the circuit routes again;
+                        // every other refusal is answered elsewhere.
+                        circuitFollows: refusal?.Kind == PageRefusalKind.NotFound);
                 }
             }
 

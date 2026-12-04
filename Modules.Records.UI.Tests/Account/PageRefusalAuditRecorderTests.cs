@@ -32,7 +32,7 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task The_circuits_render_of_a_refusal_just_recorded_over_http_is_the_same_attempt()
     {
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record);
+        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
         await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
 
         Assert.Single(_rows.Entries);
@@ -43,7 +43,7 @@ public sealed class PageRefusalAuditRecorderTests
     {
         // CitationDetails has two templates; reached at /citations/{n}, the router adds IncidentRecordNumber = null, which
         // the HTTP request's values do not have.
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record);
+        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
         await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound,
             [new("RecordNumber", 10023L), new("IncidentRecordNumber", null)], inCircuit: true);
 
@@ -54,7 +54,7 @@ public sealed class PageRefusalAuditRecorderTests
     public async Task An_http_refusal_covers_its_circuits_first_render_only()
     {
         // The load and its circuit render are one attempt; coming back to the page in the app seconds later is another.
-        await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record);
+        await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
         await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
         _clock.Advance(TimeSpan.FromSeconds(4));
         await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
@@ -83,6 +83,17 @@ public sealed class PageRefusalAuditRecorderTests
     }
 
     [Fact]
+    public async Task A_refusal_answered_elsewhere_covers_no_later_navigation()
+    {
+        // The role's refusal of a full load redirects to the access-denied page, so no circuit routes that address: a click
+        // on the same page in the app moments later, from another tab of the session, is an attempt of its own.
+        await _recorder.RecordAsync("Admin.Logs", ["audit.read"], PageRefusalKind.Role, []);
+        await _recorder.RecordAsync("Admin.Logs", ["audit.read"], PageRefusalKind.Role, [], inCircuit: true);
+
+        Assert.Equal(2, _rows.Entries.Count);
+    }
+
+    [Fact]
     public async Task Each_refusal_the_circuit_renders_on_its_own_is_an_attempt()
     {
         // The same page clicked again in the app, a few seconds apart: two attempts.
@@ -95,8 +106,8 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task Every_refusal_over_http_is_written_and_only_an_identical_one_is_coalesced()
     {
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record);
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record);
+        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
         // Another record, then the window gone by: neither is the HTTP refusal's twin.
         await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound,
             [new("RecordNumber", 10024L)], inCircuit: true);
