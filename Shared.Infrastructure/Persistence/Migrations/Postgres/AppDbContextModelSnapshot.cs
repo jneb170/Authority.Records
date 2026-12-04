@@ -8509,6 +8509,44 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("ReportCodeGroups", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ReportVehicleNumber", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OwnerType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("VehicleNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VehicleId");
+
+                    b.HasIndex("OwnerType", "OwnerId", "VehicleId")
+                        .IsUnique();
+
+                    b.HasIndex("OwnerType", "OwnerId", "VehicleNumber")
+                        .IsUnique();
+
+                    b.ToTable("ReportVehicleNumbers", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.RestrictedRecord", b =>
                 {
                     b.Property<Guid>("RecordId")
@@ -8790,6 +8828,123 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("JurisdictionId", "Vin");
 
                     b.ToTable("Vehicles");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.VehicleInvolvement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("CarriesHazardousMaterial")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Damage")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("DriverNameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("InvolvedOn")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("IsCommercial")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("LinkedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("LinkedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OwnerNameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OwnerType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("PlateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<int>("SequenceNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UnlinkedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UnlinkedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("VehicleNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DriverNameId");
+
+                    b.HasIndex("OwnerNameId");
+
+                    b.HasIndex("PlateId");
+
+                    b.HasIndex("VehicleId");
+
+                    b.HasIndex("OwnerType", "OwnerId", "VehicleId");
+
+                    b.HasIndex("JurisdictionId", "OwnerType", "OwnerId", "RoleId");
+
+                    b.HasIndex("OwnerType", "OwnerId", "RoleId", "SequenceNumber")
+                        .IsUnique();
+
+                    b.HasIndex("OwnerType", "OwnerId", "VehicleId", "RoleId")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = false");
+
+                    b.ToTable("VehicleInvolvements", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.VehiclePersonLink", b =>
@@ -11813,6 +11968,140 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Entries");
 
                     b.Navigation("RecordLinks");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ReportVehicleNumber", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.VehicleInvolvement", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("DriverNameId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerNameId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Modules.Records.Domain.Entities.VehiclePlate", null)
+                        .WithMany()
+                        .HasForeignKey("PlateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Modules.Records.Domain.Entities.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsOne("Modules.Records.Domain.Entities.ReportVehicleSnapshot", "Snapshot", b1 =>
+                        {
+                            b1.Property<Guid>("VehicleInvolvementId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateTime>("CopiedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid>("CopiedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Features")
+                                .HasMaxLength(2000)
+                                .HasColumnType("character varying(2000)");
+
+                            b1.Property<string>("MakeCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("Model")
+                                .HasMaxLength(50)
+                                .HasColumnType("character varying(50)");
+
+                            b1.Property<string>("ModelCode")
+                                .HasMaxLength(3)
+                                .HasColumnType("character varying(3)");
+
+                            b1.Property<int?>("ModelYear")
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("OwnerAppliedNumber")
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<string>("OwnerAppliedNumberAsMarked")
+                                .HasMaxLength(40)
+                                .HasColumnType("character varying(40)");
+
+                            b1.Property<int?>("PlateExpiryYear")
+                                .HasColumnType("integer");
+
+                            b1.Property<Guid?>("PlateId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<bool>("PlateIsNonExpiring")
+                                .HasColumnType("boolean");
+
+                            b1.Property<string>("PlateNumber")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("PlateStateCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("PlateTypeCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("PrimaryColorCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("SecondaryColorCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<long>("SourceRecordNumber")
+                                .HasColumnType("bigint");
+
+                            b1.Property<string>("StyleCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("VehicleTypeCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("Vin")
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<string>("VinState")
+                                .IsRequired()
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("VinWarnings")
+                                .HasMaxLength(60)
+                                .HasColumnType("character varying(60)");
+
+                            b1.HasKey("VehicleInvolvementId");
+
+                            b1.ToTable("VehicleInvolvements");
+
+                            b1.WithOwner()
+                                .HasForeignKey("VehicleInvolvementId");
+                        });
+
+                    b.Navigation("Snapshot");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.VehiclePersonLink", b =>

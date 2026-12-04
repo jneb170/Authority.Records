@@ -147,6 +147,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<LocationInvolvement> LocationInvolvements => Set<LocationInvolvement>();
     public DbSet<PropertyInvolvement> PropertyInvolvements => Set<PropertyInvolvement>();
     public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers => Set<PropertyReportItemNumber>();
+    public DbSet<VehicleInvolvement> VehicleInvolvements => Set<VehicleInvolvement>();
+    public DbSet<ReportVehicleNumber> ReportVehicleNumbers => Set<ReportVehicleNumber>();
 
     public DbSet<JurisdictionConfiguration> JurisdictionConfigurations => Set<JurisdictionConfiguration>();
     public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
@@ -1224,6 +1226,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
         // So do its person links (D5).
         modelBuilder.Entity<VehiclePersonLink>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, l => l.JurisdictionId == CurrentTenantId);
+        // The register of vehicle numbers on reports (D13) is not an aggregate either: it gets the jurisdiction and agency
+        // filters by hand, named as theirs are, since a report's numbers are its agency's.
+        modelBuilder.Entity<ReportVehicleNumber>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, n => n.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ReportVehicleNumber>()
+            .HasQueryFilter(QueryFilterNames.Agency, n => !IsAgencyScoped || n.AgencyId == CurrentAgencyId);
     }
 
 

@@ -31,6 +31,8 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public DbSet<Warrant> Warrants { get; set; } = null!;
     public DbSet<PropertyInvolvement> PropertyInvolvements { get; set; } = null!;
     public DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; set; } = null!;
+    public DbSet<VehicleInvolvement> VehicleInvolvements { get; set; } = null!;
+    public DbSet<ReportVehicleNumber> ReportVehicleNumbers { get; set; } = null!;
 
     // ---- unused members (stubs) ----
     public DbSet<Incident>                      Incidents                      => throw new NotImplementedException();
@@ -114,6 +116,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
         // The report's copy of a person is an owned value of the involvement, as in AppDbContext.
         modelBuilder.Entity<NameInvolvement>().OwnsOne(x => x.Snapshot);
         modelBuilder.Entity<PropertyInvolvement>().OwnsOne(x => x.Snapshot);
+        modelBuilder.Entity<VehicleInvolvement>().OwnsOne(x => x.Snapshot);
 
         // Unused here, and its JSON-converted values need the production mapping.
 

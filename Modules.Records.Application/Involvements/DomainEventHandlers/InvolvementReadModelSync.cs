@@ -24,6 +24,7 @@ internal static class InvolvementReadModelSync
             MasterIndexTypes.Name => SyncAsync(db, db.NameInvolvements, involvementId, cancellationToken),
             MasterIndexTypes.Location => SyncAsync(db, db.LocationInvolvements, involvementId, cancellationToken),
             MasterIndexTypes.Property => SyncAsync(db, db.PropertyInvolvements, involvementId, cancellationToken),
+            MasterIndexTypes.Vehicle => SyncAsync(db, db.VehicleInvolvements, involvementId, cancellationToken),
             // No such index: nothing to read, so nothing is written.
             _ => Task.CompletedTask,
         };

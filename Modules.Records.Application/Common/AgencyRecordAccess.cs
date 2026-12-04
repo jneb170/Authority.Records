@@ -56,6 +56,8 @@ internal static class AgencyRecordAccess
             "Property" when !seeDeleted => NotDeletedAsync(db.PropertyItems
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .AnyAsync(x => x.Id == ownerId && x.IsDeleted, cancellationToken)),
+            // A vehicle through its filters (roadmap 1.9): not a deleted one, nor another agency's unidentified one (D1).
+            "Vehicle" => db.Vehicles.AnyAsync(x => x.Id == ownerId, cancellationToken),
             _ => Task.FromResult(true)
         };
     }

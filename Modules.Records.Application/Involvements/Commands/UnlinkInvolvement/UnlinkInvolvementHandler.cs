@@ -1,6 +1,7 @@
 using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Involvements.ReportPersons;
 using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -32,6 +33,13 @@ public sealed class UnlinkInvolvementHandler : IRequestHandler<UnlinkInvolvement
             await PropertyReportRules.EnsureReportMayChangeAsync(
                 _dbContext, property.OwnerType, property.OwnerId, roleValue, refreshingCopy: false, cancellationToken,
                 removingEntry: true);
+        }
+        else if (involvement is VehicleInvolvement vehicle)
+        {
+            // Roadmap 1.9, D14: an archived incident keeps the vehicles it records.
+            VehicleReportRules.EnsureCanReadVehicles(_currentUser);
+            await VehicleReportRules.EnsureReportMayChangeAsync(
+                _dbContext, vehicle.OwnerType, vehicle.OwnerId, replacingCopy: false, cancellationToken);
         }
         else if (involvement is NameInvolvement)
         {

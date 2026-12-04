@@ -62,12 +62,13 @@ public static partial class PicklistDefaults
                 ("Insurer",  "Insurer"),
                 ("Other",    "Other"),
             ],
+            // Vehicles on a report (roadmap 1.9, D24): the roles that are not property losses. A stolen or recovered
+            // vehicle is a property involvement of an item naming the vehicle, so neither is a role here
+            // (VehicleInvolvementRoles refuses them).
             PicklistTypes.VehicleInvolvementRole =>
             [
                 ("SuspectVehicle", "Suspect Vehicle"),
                 ("VictimVehicle",  "Victim Vehicle"),
-                ("Stolen",         "Stolen"),
-                ("Recovered",      "Recovered"),
                 ("Towed",          "Towed"),
                 ("CrashInvolved",  "Involved in Crash"),
             ],

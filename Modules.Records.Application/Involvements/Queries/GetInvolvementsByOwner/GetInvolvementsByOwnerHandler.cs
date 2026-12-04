@@ -64,6 +64,7 @@ public sealed class GetInvolvementsByOwnerHandler
         var nameIds = EntryIds(rows, MasterIndexTypes.Name);
         var locationIds = EntryIds(rows, MasterIndexTypes.Location);
         var propertyIds = EntryIds(rows, MasterIndexTypes.Property);
+        var vehicleIds = EntryIds(rows, MasterIndexTypes.Vehicle);
 
         HashSet<Guid> liveNames = nameIds.Count == 0
             ? []
@@ -87,9 +88,18 @@ public sealed class GetInvolvementsByOwnerHandler
                 .Select(p => p.Id)
                 .ToListAsync(cancellationToken)).ToHashSet();
 
+        // Vehicles through their filters too: deleted ones, and another agency's unidentified ones (roadmap 1.9, D1).
+        HashSet<Guid> liveVehicles = vehicleIds.Count == 0
+            ? []
+            : (await _dbContext.Vehicles.AsNoTracking()
+                .Where(v => vehicleIds.Contains(v.Id))
+                .Select(v => v.Id)
+                .ToListAsync(cancellationToken)).ToHashSet();
+
         return rows.Where(r => r.IndexType switch
         {
             MasterIndexTypes.Property => liveProperty.Contains(r.IndexEntryId),
+            MasterIndexTypes.Vehicle => liveVehicles.Contains(r.IndexEntryId),
             MasterIndexTypes.Name => liveNames.Contains(r.IndexEntryId),
             MasterIndexTypes.Location => liveLocations.Contains(r.IndexEntryId),
             _ => true

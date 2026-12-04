@@ -186,6 +186,8 @@ public sealed class InvolvementLinkTests
     {
         Assert.Equal(PicklistTypes.NameInvolvementRole, MasterIndexTypes.RolePicklistType(MasterIndexTypes.Name));
         Assert.Equal(PicklistTypes.LocationInvolvementRole, MasterIndexTypes.RolePicklistType(MasterIndexTypes.Location));
-        Assert.Throws<ArgumentOutOfRangeException>(() => MasterIndexTypes.RolePicklistType("Vehicle"));
+        Assert.Equal(PicklistTypes.PropertyInvolvementRole, MasterIndexTypes.RolePicklistType(MasterIndexTypes.Property));
+        Assert.Equal(PicklistTypes.VehicleInvolvementRole, MasterIndexTypes.RolePicklistType(MasterIndexTypes.Vehicle));
+        Assert.Throws<ArgumentOutOfRangeException>(() => MasterIndexTypes.RolePicklistType("Organization"));
     }
 }
