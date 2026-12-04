@@ -2,10 +2,10 @@
 
 Nothing in this file is built yet. The design that implements it is
 `Documents/specs/3.2-legacy-import.md` (roadmap 3.2): read its Progress checklist for what
-exists, and where the two differ the specification wins. The only data-movement tool in the
-repository is `tools/Authority.Records.DataMigration`, which copied this application's own
-data from SQL Server to SQLite. This file is the approach for the different and harder job
-of loading another vendor's data.
+exists, and where the two differ the specification wins. The repository has no data-movement
+tool today (`tools/Authority.Records.DataMigration`, which copied this application's own data
+from SQL Server to SQLite, was deleted by 1.6D PR 7). This file is the approach for the
+different and harder job of loading another vendor's data.
 
 ## Contents
 

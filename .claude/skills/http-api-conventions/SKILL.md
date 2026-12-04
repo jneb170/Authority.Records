@@ -159,7 +159,7 @@ One per line, so two PRs adding different areas merge cleanly:
   keeps the UI host off the database contexts.
 - Before exposing a command, check every text it takes, nested inputs included, against
   its column width: a page's input `maxlength` bounded it, a client is not behind one,
-  and a longer value is a 500 on SQL Server and PostgreSQL (SQLite does not enforce
+  and a longer value is a 500 on PostgreSQL (SQLite does not enforce
   widths, so the tests would not see it). Add the validator's `MaximumLength` at or
   below the width (1.25 PR 6 did arrests and citations; `RecordTextWidthValidationTests`).
   Share the rules of an input two commands take (`NameSnapshotInputValidator`, the

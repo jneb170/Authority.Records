@@ -61,7 +61,8 @@ exactly the access the old role lists gave (migration step 2); `Command` (the re
 `Analyst` (the reads) were added with step 4. `records.print` is in every role's reads; `records.export`
 goes to Admin, Command, Supervisor, Records and Analyst. The 1.7 migration `AddRecordOutputLog` added
 `records.print` to every role an agency had already edited that held `incident.read`, `arrest.read`,
-`case.read` or `name.read` (`RecordsPrintGrant`): a migration may grant a new permission to stored roles only
+`case.read` or `name.read` (its data step was folded away when the 1.6D cutover replaced the SQLite and SQL Server
+migration sets with one PostgreSQL set built from the model): a migration may grant a new permission to stored roles only
 where it keeps what they could already do. `records.export` was not added to edited roles. The 1.21 PR 4 migration
 `GrantNewPermissionsToEditedRoles` (`EditedRoleGrant`, approved by the owner on 1 December 2026) gave every edited Admin
 role the permissions its default gained since roles became editable (`reports.run`, `records.export` and 26 others), but

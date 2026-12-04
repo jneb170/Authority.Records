@@ -75,8 +75,8 @@ data (see "Reset the demo data"), which runs the visitor check again;
 Things to know before merging:
 
 - **Integration tests run in CI on in-memory SQLite, and the PostgreSQL tests on a real
-  server** (`Build & Test`). A green build says nothing about the SQL Server provider (see
-  `agency-readiness.md`; retired by 1.6D PR 7).
+  server** (`Build & Test`). There is no other provider: SQL Server was retired by 1.6D,
+  which deleted its code in PR 7.
 - **Migrations apply at startup** on PostgreSQL. A migration that fails stops the app from
   starting, the deploy's health wait fails, and `deploy.sh` rolls back to the snapshot it
   took.
@@ -212,7 +212,7 @@ adds one migration to the set of the context it changes:
 | `AuthDbContext` | `Shared.Infrastructure/Persistence/Migrations/Auth/Postgres` | `Shared.Infrastructure.Persistence.Migrations.Auth.Postgres` |
 
 The SQLite and SQL Server sets are gone. SQLite is the test database only, and its schema comes from the model
-(`EnsureCreated`); SQL Server is retired by 1.6D PR 7. Each set starts at `InitialPostgres` / `InitialPostgresAuth`,
+(`EnsureCreated`); SQL Server was retired by 1.6D (its code deleted in PR 7). Each set starts at `InitialPostgres` / `InitialPostgresAuth`,
 generated from the model at the cutover; the old history is not replayed.
 
 To add one (no database is needed; the connection strings are never opened), from the solution root, with
