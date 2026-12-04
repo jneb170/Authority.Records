@@ -110,7 +110,7 @@ internal static class PublicPeriods
                         && db.ArrestFacts.Any(f => f.ArrestId == l.ArrestId && f.AgencyId == agencyId && f.ArrestDay >= start && f.ArrestDay <= end), cancellationToken)
                     || await db.IncidentCitationLinks.AsNoTracking().AnyAsync(l => l.ReportAsArrestee && ids.Contains(l.IncidentId)
                         && db.CitationFacts.Any(f => f.CitationId == l.CitationId && f.AgencyId == agencyId && f.IssueDay >= start && f.IssueDay <= end), cancellationToken))
-                    open.Add(("a report it counts as cleared in it has not left draft", FinishReports));
+                    open.Add(("a report of an earlier period that the table counts as cleared in this one has not left draft", FinishReports));
             }
         }
 

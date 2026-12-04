@@ -372,7 +372,7 @@ internal static class MediaBlotter
             : "Locations are given to the hundred block, and only by area for a crime against a person.");
         notes.Add("Some entries give only the kind of crime and the date, to protect the people involved. No entry names a person.");
         // Which categories is the spec's, not the blotter's: naming them would narrow each labelled row to a rarer few.
-        notes.Add($"Some arrests give their charge as \"{settings.BlotterNeutralChargeLabel}\", with its level, since a charge's name can " +
+        notes.Add($"An arrest may give its charge as \"{settings.BlotterNeutralChargeLabel}\", with its level, since a charge's name can " +
                   "say who was involved.");
         return notes;
     }

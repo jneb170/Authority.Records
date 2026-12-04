@@ -33,8 +33,8 @@ public static class PublicOutputApiEndpoints
             .Produces<IReadOnlyList<PublicTableDefinition>>()
             .WithSummary("The fixed catalogue of public statistics tables")
             .WithDescription("Needs reports.public. Each table has a fixed shape and is issued only for a whole calendar period (periods: "
-                + "Month, Quarter, Year); a demographic table only for a year. reads are the read permissions its preparer and issuer need. "
-                + "A table that reads a switched-off module is not listed.");
+                + "Month, Quarter, Year) whose media blotters have all closed; a demographic table only for a year. reads are the read "
+                + "permissions its preparer and issuer need. A table that reads a switched-off module is not listed.");
 
         outputs.MapGet("/prepared", (ISender sender, CancellationToken ct) => sender.Send(new GetPreparedPublicOutputsQuery(), ct))
             .Produces<IReadOnlyList<PreparedPublicOutputSummary>>()
@@ -52,7 +52,9 @@ public static class PublicOutputApiEndpoints
                 + "a Group A offense that is not unfounded, and custodial arrests made that day. A sealed or internal record never "
                 + "enters it. A juvenile's or a sensitive record is left out and counted in leftOut, for you only. A row with a sensitive "
                 + "offense or charge, family violence, a bias motivation, or a child or pseudonym victim prints reduced: the kind of crime "
-                + "and the date. A row concerning a person whose age is unknown is held: list in confirmedAges the keys of its heldPeople "
+                + "and the date. An arrest's charge whose offense category can reveal family violence or a child (a crime against a "
+                + "person, a robbery, a nonviolent family offense, pornography, or a charge with no NIBRS code) prints as the agency's "
+                + "BlotterNeutralChargeLabel with its level, and its row prints no place. A row concerning a person whose age is unknown is held: list in confirmedAges the keys of its heldPeople "
                 + "you confirm were not under the age at the time, or its key in leftOutRows to leave it out, and prepare again. "
                 + "printed is exactly what each row prints. Audited as a List naming every record on it, held rows included.");
 

@@ -869,7 +869,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // table does not.
         var cleared = await IncidentAsync("26-962004", null, occurred.AddMonths(-1), ("220", Plain()));
         await StampAsync(cleared, u => u.SetProperty(i => i.ExceptionalClearanceDate, DateOnly.FromDateTime(occurred)));
-        Assert.Contains("counts as cleared in it has not left draft", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
+        Assert.Contains("counts as cleared in this one has not left draft", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
         await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
     }
 
@@ -894,7 +894,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // Draft the clearance table counts it as cleared in the period, so the period waits for it; the offenses table does not.
         var draft = await IncidentAsync("26-961002", null, occurred.AddMonths(-1), ("13B", Plain(weapon: "40")));
         await ArrestAsync(await CreateNameAsync("CLEARED", "DRAFT", new DateTime(1980, 1, 1)), "AR-961002", null, [], draft, occurred);
-        Assert.Contains("counts as cleared in it has not left draft", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
+        Assert.Contains("counts as cleared in this one has not left draft", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
         await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
     }
 
@@ -920,7 +920,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // A draft of the month before, reported as its arrestee's by a citation issued in the period.
         var draft = await IncidentAsync("26-963002", null, occurred.AddMonths(-1), ("23H", Plain()));
         await IssuedCitationAsync(await CreateNameAsync("CITED", "LATER", new DateTime(1980, 1, 1)), "CT-963002", draft, occurred);
-        Assert.Contains("counts as cleared in it has not left draft", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
+        Assert.Contains("counts as cleared in this one has not left draft", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
         await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
     }
 
