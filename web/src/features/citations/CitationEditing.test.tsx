@@ -280,6 +280,65 @@ describe('the defendant and the snapshot', () => {
     expect(screen.queryByText(/copied from Diaz/)).toBeNull();
   });
 
+  it("discards the snapshot edits on the user's word, and sends no snapshot or mask with the new defendant", async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'First name' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Replace SSN' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'SSN' }), '123-45-6789');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
+    await screen.findByRole('option', { name: /Diaz, Marco/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    const dialog = await screen.findByRole('alertdialog', { name: /Discard your changes to the defendant/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard them' }));
+    expect(await screen.findByText(/copied from Diaz, Marco’s name record/)).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name2', atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('undoes a staged defendant, and the save keeps the one recorded', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
+    await screen.findByRole('option', { name: /Diaz, Marco/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo the change of defendant' }));
+    expect(screen.getByRole('combobox', { name: 'Change the defendant' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Ana');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name1', atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('keeps focus on the section when a copy is staged and undone', async () => {
+    mount();
+    await modify();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from the name record' }));
+    const keep = await screen.findByRole('button', { name: 'Keep the details recorded' });
+    await waitFor(() => expect(keep).toHaveFocus());
+    await userEvent.click(keep);
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Ana');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ refreshAtTimeOfName: false, atTimeOfName: null });
+  });
+
+  it('keeps person-only values of a business on screen, with a note, and names the business', async () => {
+    record = {
+      ...withDefendant,
+      atTimeOfName: { ...withDefendant.atTimeOfName, nameType: 'Business', lastOrBusinessName: 'Acme Haulage' },
+    } as Citation;
+    mount();
+    await modify();
+    expect(screen.getByRole('textbox', { name: /Business name/ })).toHaveValue('Acme Haulage');
+    // "Ana" is a person's value on a business: kept visible so it can be cleared, never hidden while it is sent.
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Ana');
+    expect(screen.getByText(/apply to a person/)).toBeInTheDocument();
+  });
+
   it('copies the details afresh from the name record on save, with no snapshot sent', async () => {
     mount();
     await modify();

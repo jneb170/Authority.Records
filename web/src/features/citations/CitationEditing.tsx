@@ -49,7 +49,7 @@ import {
   toUpdateCitationRequest,
   type CitationFormValues,
 } from './citationForm';
-import { DefendantSection, defendantCopyId, defendantSearchId } from './DefendantSection';
+import { DefendantSection, defendantCopyId, defendantSearchId, keepRecordedId } from './DefendantSection';
 import styles from './citations.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
@@ -149,11 +149,13 @@ export function useCitationEditing(
   const staged = Boolean(stagedDefendant) || copyStaged;
   // Staging a defendant or a copy is a change too: the version the edit began from stays from then on.
   const editBase = useEditBaseVersion(citation.version ?? undefined, formState.isDirty || staged);
-  // The defendant follows each read only while nothing is changed.
+  // The defendant follows each read while nothing in the snapshot is typed and nothing is staged: the snapshot's
+  // untouched fields follow the same read (useRefreshFromRead), so what the user then edits is the new defendant's.
+  const snapshotTyped = snapshotFields.some((f) => formState.dirtyFields[f as SnapshotField]);
   useEffect(() => {
-    if (formState.isDirty || staged) return;
+    if (snapshotTyped || staged) return;
     setStartedDefendantId(citation.defendantNameId);
-  }, [formState.isDirty, staged, citation.defendantNameId]);
+  }, [snapshotTyped, staged, citation.defendantNameId]);
   const reset = useCallback(
     (values: CitationFormValues, version: string | null) => {
       resetForm(values);
@@ -310,16 +312,22 @@ export function useCitationEditing(
 
   // Another defendant, or a copy from the name record: the server copies the details on save, so edits to the snapshot
   // on screen are discarded first, with the user's word when there are any.
-  const snapshotDirty = snapshotFields.some((f) => formState.dirtyFields[f as SnapshotField]);
+  const snapshotDirty = snapshotTyped;
   const [pendingDefendant, setPendingDefendant] = useState<{ id: string; label: string }>();
   const [pendingCopy, setPendingCopy] = useState(false);
   const discardSnapshotEdits = () => {
     for (const f of snapshotFields) form.resetField(f, { defaultValue: defaults[f] });
   };
+  // A new choice answers the "defendant changed" message: it no longer describes what is on screen.
   const stageDefendant = (name: { id: string; label: string }) => {
     lock.noteActivity();
     setStagedDefendant(name);
     setCopyStaged(false);
+    setDefendantChanged(false);
+  };
+  const stageCopy = () => {
+    setCopyStaged(true);
+    setDefendantChanged(false);
   };
   const chooseDefendant = (name: { id: string; label: string }): 'staged' | 'same' | 'asking' => {
     lock.noteActivity();
@@ -340,7 +348,7 @@ export function useCitationEditing(
       setPendingCopy(true);
       return 'asking';
     }
-    setCopyStaged(true);
+    stageCopy();
     return 'staged';
   };
 
@@ -596,9 +604,12 @@ export function useCitationEditing(
         onConfirm={() => {
           discardSnapshotEdits();
           if (pendingDefendant) stageDefendant(pendingDefendant);
-          else setCopyStaged(true);
+          else stageCopy();
+          // The control that asked goes with the staged change: focus moves to what stays (the search) or undoes it.
+          const next = pendingDefendant ? defendantSearchId : keepRecordedId;
           setPendingDefendant(undefined);
           setPendingCopy(false);
+          focusWhenPresent(() => document.getElementById(next));
         }}
       >
         {pendingDefendant

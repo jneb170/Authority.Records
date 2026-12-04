@@ -206,7 +206,7 @@ The sections, in the paper citation's order:
 - **Defendant at the time of the citation** (the snapshot), with a link to the name record. Its description:
   "As recorded on this citation. Changes here do not change the name record." Fields as the classic card: name type,
   last or business name, first, middle, date of birth, sex, race, driver licence number and state, height, weight,
-  SSN, primary address. Person-only fields are hidden for a business. Limits from `NameSnapshotInputValidator`,
+  SSN, primary address. Person-only fields are hidden for a business unless they hold values. Limits from `NameSnapshotInputValidator`,
   named in each Zod rule. The SSN comes masked and goes back unchanged with the same defendant (the stored number is
   kept); a replacement is typed in full; a mask is never sent with a new defendant. "Copy from the name record" (the
   classic page's "Copy current Name") is staged and sent as `refreshAtTimeOfName` with no snapshot, so the server copies

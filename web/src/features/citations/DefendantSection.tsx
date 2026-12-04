@@ -37,6 +37,8 @@ const personFields = [
 ] as const;
 
 export const defendantSearchId = 'citation-defendant-search';
+/** "Keep the details recorded", which undoes a staged copy: focus goes to it once the copy is staged. */
+export const keepRecordedId = 'citation-defendant-keep';
 export const defendantCopyId = 'citation-defendant-copy';
 
 export interface DefendantSectionProps {
@@ -191,7 +193,11 @@ export function DefendantSection({
                   id={defendantCopyId}
                   variant="quiet"
                   onPress={() => {
-                    if (onCopy() === 'staged') say('The details will be copied from the name record on save.');
+                    if (onCopy() === 'staged') {
+                      say('The details will be copied from the name record on save.');
+                      // The button goes with the staged copy: focus moves to the button that undoes it.
+                      focusWhenPresent(() => document.getElementById(keepRecordedId));
+                    }
                   }}
                 >
                   <Copy aria-hidden="true" />
@@ -230,6 +236,7 @@ export function DefendantSection({
           </p>
           {editing && (
             <Button
+              id={keepRecordedId}
               variant="quiet"
               onPress={() => {
                 onUndoCopy();
@@ -247,7 +254,7 @@ export function DefendantSection({
           {!snapshot && (
             <p className={styles.muted}>
               {defendant.id
-                ? 'No details were recorded for the defendant. Saving the citation copies them from the name record.'
+                ? 'No details were recorded for the defendant. Saving the citation with none typed here copies them from the name record.'
                 : 'No details were recorded for the defendant.'}
             </p>
           )}
