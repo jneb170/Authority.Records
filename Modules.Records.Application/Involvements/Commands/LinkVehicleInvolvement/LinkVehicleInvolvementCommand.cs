@@ -103,13 +103,16 @@ public sealed class LinkVehicleInvolvementHandler : IRequestHandler<LinkVehicleI
         if (existing is { } existingId)
             return existingId;
 
-        // The vehicle as the report listed it last, in another role or unlinked (D13): the new role takes its copy and plate
-        // seen, so a closed report keeps its copy through an unlink and a link again (D14).
-        var sameVehicle = await _dbContext.VehicleInvolvements.AsNoTracking()
+        // The vehicle in another role on this report (D13): the new role takes its copy and plate seen, which every linked
+        // role shares. With none linked, a closed incident takes the copy of its latest unlinked entry, so it keeps its copy
+        // through an unlink and a link again (D14); an open report takes the vehicle as it is now.
+        var onReport = _dbContext.VehicleInvolvements.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-            .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId && x.VehicleId == vehicle.Id)
-            .OrderByDescending(x => x.LinkedAtUtc)
-            .FirstOrDefaultAsync(cancellationToken);
+            .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId && x.VehicleId == vehicle.Id);
+        var sameVehicle = await onReport.Where(x => !x.IsDeleted).OrderByDescending(x => x.LinkedAtUtc).FirstOrDefaultAsync(cancellationToken);
+        if (sameVehicle is null && request.OwnerType == InvolvementOwnerTypes.Incident
+            && await _dbContext.Incidents.AsNoTracking().AnyAsync(i => i.Id == request.OwnerId && i.Status == RecordStatus.Closed, cancellationToken))
+            sameVehicle = await onReport.OrderByDescending(x => x.LinkedAtUtc).FirstOrDefaultAsync(cancellationToken);
         var (facts, plate) = await VehicleReportRules.ResolveFactsAsync(
             _dbContext, vehicle, request.Facts ?? new(), defaultPlate: true, cancellationToken, sameVehicleOnReport: sameVehicle);
         // Naming another plate seen replaces the report's copy of the plate, which a closed incident keeps (D14).

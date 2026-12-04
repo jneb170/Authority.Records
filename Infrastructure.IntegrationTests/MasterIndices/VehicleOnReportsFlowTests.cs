@@ -653,10 +653,15 @@ public sealed class VehicleOnReportsFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
             before = await db.Vehicles.Where(v => v.Id == vehicle).Select(v => v.RowVersion).SingleAsync();
 
+        // A delete working from the vehicle as read before the link is refused as a conflict.
+        await using var stale = CreateDb();
+        var deleting = await stale.Vehicles.SingleAsync(v => v.Id == vehicle);
         await LinkAsync(incident, vehicle);
 
         await using (var db = CreateDb())
             Assert.NotEqual(before, await db.Vehicles.Where(v => v.Id == vehicle).Select(v => v.RowVersion).SingleAsync());
+        deleting.SoftDelete(UserA);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => stale.SaveChangesAsync());
     }
 
     [Fact]
@@ -686,5 +691,22 @@ public sealed class VehicleOnReportsFlowTests : MasterIndexHarness
     {
         await using var db = CreateDb();
         return await db.VehiclePlates.Where(p => p.VehicleId == vehicleId && p.Number == number).Select(p => p.Id).SingleAsync();
+    }
+
+    [Fact]
+    public async Task AFurtherRole_TakesTheLinkedRolesCopy_NotAnOlderUnlinkedOne()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var vehicle = await VehicleAsync();
+        var suspect = await LinkAsync(incident, vehicle);
+        var towed = await LinkAsync(incident, vehicle, "Towed");
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Vehicle, towed));
+        await Send(new RecordVehiclePlateCommand(vehicle, Plate("XYZ9876")));
+        await Send(new UpdateVehicleInvolvementCommand(suspect, new ReportVehicleFactsInput { PlateId = await PlateIdAsync(vehicle, "XYZ9876") }));
+
+        await LinkAsync(incident, vehicle, "Towed");
+        Assert.All((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, incident)))!.Vehicles,
+            v => Assert.Equal("XYZ9876", v.PlateNumber));
     }
 }
