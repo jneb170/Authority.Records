@@ -95,6 +95,10 @@ public sealed class PrepareMediaBlotterValidator : AbstractValidator<PrepareMedi
         RuleFor(x => x.Date).Must(d => d.Year is >= 2000 and <= 2100).WithMessage("Choose a date from 2000 on.");
         RuleFor(x => x.ConfirmedAges).Must(Fits).WithMessage($"At most {PublicOutputs.MaxDecisions} keys, each at most {PublicOutputs.KeyMaxLength} characters.");
         RuleFor(x => x.LeftOutRows).Must(Fits).WithMessage($"At most {PublicOutputs.MaxDecisions} keys, each at most {PublicOutputs.KeyMaxLength} characters.");
+        // The prepared output records both lists as its decisions, at most MaxDecisions in all: refused here, before the blotter is built.
+        RuleFor(x => x.LeftOutRows)
+            .Must((x, _) => (x.ConfirmedAges?.Count ?? 0) + (x.LeftOutRows?.Count ?? 0) <= PublicOutputs.MaxDecisions)
+            .WithMessage($"At most {PublicOutputs.MaxDecisions} decisions, confirmed ages and left-out rows together, can be recorded at once.");
     }
 
     private static bool Fits(IReadOnlyList<string>? keys) =>
@@ -330,6 +334,13 @@ public sealed class IssuePublicOutputHandler(
             throw new DomainException(PublicOutputCodes.Separation,
                 "You prepared this output or decided one of its held rows. Another user must issue it (the agency's issue separation setting).");
 
+        // The same reads its preparer needed (D27, D37); no preparer role. Checked before an earlier issue is confirmed, as
+        // 1.19's copies check theirs, so nobody without them hands an output over.
+        IReadOnlySet<string> reads = prepared.Kind == PublicOutputs.MediaBlotter
+            ? PublicOutputRules.BlotterReads(currentUser, modules, agencyId)
+            : PublicOutputRules.RequireTableReads(currentUser, modules, agencyId,
+                PublicTables.Find(prepared.Table) ?? throw new DomainException(PublicOutputCodes.Changed, "This table is no longer published. Prepare another."));
+
         // Issued and saved, but the request's audit row was never written, so its output was not confirmed (as 1.19's #330):
         // issuing again confirms it with this request's row. Nothing is built or stored again.
         if (prepared.IsIssued && prepared.IssuedOutputId is { } issuedId)
@@ -344,11 +355,6 @@ public sealed class IssuePublicOutputHandler(
             throw new DomainException("public-output.issued", "This output was already issued. Prepare it again to issue a correction.");
         }
 
-        // The same reads its preparer needed (D27, D37); no preparer role.
-        IReadOnlySet<string> reads = prepared.Kind == PublicOutputs.MediaBlotter
-            ? PublicOutputRules.BlotterReads(currentUser, modules, agencyId)
-            : PublicOutputRules.RequireTableReads(currentUser, modules, agencyId,
-                PublicTables.Find(prepared.Table) ?? throw new DomainException(PublicOutputCodes.Changed, "This table is no longer published. Prepare another."));
         await PublicOutputAccess.RequireReadyAsync(db, agencyId, cancellationToken);
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
@@ -442,8 +448,9 @@ public sealed class GetIssuedPublicOutputsHandler(IApplicationDbContext db, ITen
 
 /// <summary>
 /// The stored file of an issued output, exactly as it left the agency (D40, as 1.19 D21), whatever the records or settings
-/// say since. Audited as an Export naming the records the blotter holds (none for statistics). Handed over only once its
-/// issue was confirmed by the issuing request's audit row. Null when there is none.
+/// say since, to a reader of what it holds (the read permission of each type it reads, as 1.19's copies). Audited as an
+/// Export naming the records the blotter holds (none for statistics). Handed over only once its issue was confirmed by the
+/// issuing request's audit row. Null when there is none.
 /// </summary>
 [RequiresPermission(Permissions.ReportsPublic)]
 [Audited(AuditKind.Export)]
@@ -460,15 +467,21 @@ public sealed class GetIssuedPublicOutputFileValidator : AbstractValidator<GetIs
     public GetIssuedPublicOutputFileValidator() => RuleFor(x => x.Id).NotEmpty();
 }
 
-public sealed class GetIssuedPublicOutputFileHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetIssuedPublicOutputFileHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyModules modules)
     : IRequestHandler<GetIssuedPublicOutputFileQuery, IssuedPublicOutputFileDto?>
 {
     public async Task<IssuedPublicOutputFileDto?> Handle(GetIssuedPublicOutputFileQuery request, CancellationToken cancellationToken)
     {
-        PublicOutputRules.RequireAgency(tenant);
+        var agencyId = PublicOutputRules.RequireAgency(tenant);
         var issued = await db.IssuedPublicOutputs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken);
         if (issued is null)
             return null;
+        // Handed out, and audited as an export of the records it holds, only to a reader of what it holds, as 1.19's copies
+        // are: the read permission of each type it reads, its module on. Not the restricted permissions: it holds no juvenile
+        // or sensitive record (D39(a)).
+        var reads = issued.Kind == PublicOutputs.MediaBlotter ? MediaBlotter.Reads : PublicTables.Find(issued.Table)?.Reads ?? [];
+        if (reads.FirstOrDefault(r => modules.Allows(agencyId, r) && !currentUser.HasPermission(r)) is { } missing)
+            throw new ReportNeedsPermissionException(missing);
         var outcome = await db.RecordOutputs.AsNoTracking().Where(o => o.Id == issued.OutputId).Select(o => o.Outcome).FirstOrDefaultAsync(cancellationToken);
         if (outcome != RecordOutputs.Completed)
             throw new DomainException("public-output.unconfirmed",

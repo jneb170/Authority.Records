@@ -151,6 +151,8 @@ public sealed class PublicOutputApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         Assert.Equal(HttpStatusCode.NotFound, (await command.GetAsync($"/api/v1/reports/public-outputs/prepared/{Guid.NewGuid()}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await command.GetAsync($"/api/v1/reports/issued/{Guid.NewGuid()}/file")).StatusCode);
+        await Problem.ReadAsync(await command.PostAsync($"/api/v1/reports/public-outputs/prepared/{Guid.NewGuid()}/issue",
+            new { expectedVersion = Guid.NewGuid() }), HttpStatusCode.NotFound);
     }
 
     // ---------------------------------------------------------------------------------------------

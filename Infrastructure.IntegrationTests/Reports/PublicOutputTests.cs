@@ -349,6 +349,18 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal(issued.Sha256, IssuedPublicOutputFile.HashOf(file.Content));
         Assert.Equal(issued.Records.OrderBy(r => r.RecordType).ThenBy(r => r.RecordId), file.Records.OrderBy(r => r.RecordType).ThenBy(r => r.RecordId));
 
+        // Handed out only to a reader of what it holds, as a 1.19 copy: each read it needs, but not the restricted ones (it
+        // holds no juvenile or sensitive record).
+        var command = RolePermissions.For(RoleNames.Command);
+        foreach (var lacking in new[] { Permissions.IncidentRead, Permissions.ArrestRead, Permissions.LocationRead })
+        {
+            ActInRole(RoleNames.Command, command.Where(p => p != lacking).ToHashSet(StringComparer.Ordinal));
+            Assert.Equal(lacking, (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetIssuedPublicOutputFileQuery(issued.Id)))).Permission);
+        }
+        ActInRole(RoleNames.Command, command.Where(p => p is not (Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive)).ToHashSet(StringComparer.Ordinal));
+        Assert.Equal(file.Content, (await Send(new GetIssuedPublicOutputFileQuery(issued.Id)))!.Content);
+        ActInRole(RoleNames.Command);
+
         // Issued once: a correction is a new prepare and issue, which replaces it and says so.
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version))));
         Guid current;
@@ -365,6 +377,47 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // The first file never changes.
         Assert.Equal(file.Content, (await Send(new GetIssuedPublicOutputFileQuery(issued.Id)))!.Content);
         Assert.Equal(2, (await Send(new GetIssuedPublicOutputsQuery())).Count);
+    }
+
+    [Fact]
+    public async Task An_issue_whose_audit_row_was_not_written_is_confirmed_only_by_an_issuer_who_holds_what_issuing_needs()
+    {
+        var incident = await IncidentAsync("26-810001", null, ("220", Plain()));
+        await OpenAsync(incident);
+        var date = await ApprovedDateAsync(incident);
+        var prepared = await PrepareBlotterAsync(date);
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        var issued = await Send(new IssuePublicOutputCommand(prepared.Id, Guid.Parse(prepared.Version)));
+
+        // As if the request's access row had failed after the save: the output was never confirmed (#330), so it is not handed out.
+        Guid version;
+        await using (var db = CreateDb())
+        {
+            var output = await db.RecordOutputs.SingleAsync(o => o.Id == db.IssuedPublicOutputs.Where(i => i.Id == issued.Id).Select(i => i.OutputId).Single());
+            db.Entry(output).Property(nameof(RecordOutput.Outcome)).CurrentValue = RecordOutputs.Prepared;
+            await db.SaveChangesAsync();
+            version = await db.PreparedPublicOutputs.Where(p => p.Id == prepared.Id).Select(p => p.ContentVersion).SingleAsync();
+        }
+        Assert.Equal("public-output.unconfirmed", (await Assert.ThrowsAsync<DomainException>(() => Send(new GetIssuedPublicOutputFileQuery(issued.Id)))).Code);
+
+        // Confirming it hands it over, so it takes what issuing takes: someone without the restricted permissions is refused.
+        var command = RolePermissions.For(RoleNames.Command);
+        ActInRole(RoleNames.Command, command.Where(p => p != Permissions.RestrictedJuvenile).ToHashSet(StringComparer.Ordinal));
+        Assert.Equal(Permissions.RestrictedJuvenile,
+            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new IssuePublicOutputCommand(prepared.Id, version)))).Permission);
+        await using (var db = CreateDb())
+            Assert.Equal(RecordOutputs.Prepared, (await db.RecordOutputs.SingleAsync(o => o.Kind == RecordOutputs.Release)).Outcome);
+
+        ActInRole(RoleNames.Command);
+        var again = await Send(new IssuePublicOutputCommand(prepared.Id, version));
+        Assert.Equal((issued.Id, issued.OutputNumber, issued.Sha256), (again.Id, again.OutputNumber, again.Sha256));
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(RecordOutputs.Completed, (await db.RecordOutputs.SingleAsync(o => o.Kind == RecordOutputs.Release)).Outcome);
+            Assert.Equal(1, await db.IssuedPublicOutputFiles.CountAsync());
+        }
+        Assert.NotNull(await Send(new GetIssuedPublicOutputFileQuery(issued.Id)));
     }
 
     [Fact]

@@ -373,8 +373,13 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
             return;
         using var system = SystemAccess.Begin();
         var itemId = notification.PicklistItemId;
+        // Only a location some record stands at, as LocationIsUsedAsync asks of one location: an unused one has no facts.
+        var incidents = db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]);
+        var arrests = db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]);
+        var citations = db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency]);
         var locations = await db.Locations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(l => l.PreDirectionId == itemId || l.StreetTypeId == itemId || l.PostDirectionId == itemId)
+            .Where(l => incidents.Any(i => i.LocationId == l.Id) || arrests.Any(a => a.LocationId == l.Id) || citations.Any(c => c.LocationId == l.Id))
             .Select(l => new { l.Id, l.JurisdictionId })
             .ToListAsync(cancellationToken);
         if (locations.Count == 0)

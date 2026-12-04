@@ -101,7 +101,9 @@ public static class PublicOutputApiEndpoints
                     : ApiProblems.NotFound("issued output"))
             .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
             .WithSummary("The stored PDF of an issued output, exactly as it was issued")
-            .WithDescription("Needs reports.public. Audited as an Export naming the records the blotter holds (none for statistics). 422 "
+            .WithDescription("Needs reports.public and the read permission of each type the output holds (a blotter: incidents, arrests "
+                + "and locations; a table: what it counts), as a release copy does. Audited as an Export naming the records the blotter "
+                + "holds (none for statistics). 422 "
                 + "public-output.unconfirmed if its issue was never confirmed in the audit trail: issue it again to confirm it.");
 
         return outputs;
