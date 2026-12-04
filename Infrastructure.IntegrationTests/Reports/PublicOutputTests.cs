@@ -1,6 +1,7 @@
 using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
@@ -1188,8 +1189,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     /// <summary>Writes an incident's columns directly, as a later edit, an older record or a deletion would have left them.</summary>
-    private async Task StampAsync(Guid incidentId,
-        System.Linq.Expressions.Expression<Func<Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<Incident>, Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<Incident>>> set)
+    private async Task StampAsync(Guid incidentId, Action<UpdateSettersBuilder<Incident>> set)
     {
         await using var db = CreateDb();
         await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).ExecuteUpdateAsync(set);
