@@ -26,7 +26,7 @@ const max = (n: number) => z.string().max(n, `Must be ${n} characters or fewer.`
  * and the server keeps it), so their rules (snapshotRules) run only then: a stored value the server would never check
  * on this save must not stop it.
  */
-const snapshotShape = {
+export const snapshotShape = {
   sNameType: z.enum(['Person', 'Business']),
   sLastOrBusinessName: z.string(),
   sFirstName: z.string(),
@@ -82,6 +82,8 @@ const snapshotWidths: Partial<Record<keyof typeof snapshotShape, number>> = {
 };
 
 export type SnapshotField = keyof typeof snapshotShape;
+/** The snapshot's values in a form (the arrest's, and the citation's defendant: citationForm.ts). */
+export type SnapshotValues = z.infer<z.ZodObject<typeof snapshotShape>>;
 
 /** The snapshot fields' values for an arrest with no snapshot (as arrestValues gives them for atTimeOfName null). */
 export const blankSnapshot = {
@@ -195,7 +197,8 @@ export const arrestFormSchema = (ctx: FormContext) =>
 
 export type ArrestFormValues = z.infer<ReturnType<typeof arrestFormSchema>>;
 
-function snapshotRules(v: ArrestFormValues, ctx: z.RefinementCtx) {
+/** NameSnapshotInputValidator's rules that a typed value can be checked against (the arrest's and the citation's save). */
+export function snapshotRules(v: SnapshotValues, ctx: z.RefinementCtx) {
   const issue = (field: SnapshotField, message: string) => ctx.addIssue({ code: 'custom', path: [field], message });
   // "At Time Of last or business name is required".
   if (!v.sLastOrBusinessName.trim()) issue('sLastOrBusinessName', 'Enter the last or business name.');
@@ -222,12 +225,7 @@ function snapshotRules(v: ArrestFormValues, ctx: z.RefinementCtx) {
     issue('sSsn', 'Enter the SSN as 123-45-6789, or leave it blank.');
 }
 
-export const arrestLabels: Record<keyof ArrestFormValues, string> = {
-  arrestNum: 'Arrest number',
-  arrestTypeId: 'Arrest type',
-  locationId: 'Location',
-  arrestedAt: 'Arrested at',
-  arrestedAtChoice: 'Which time',
+export const snapshotLabels: Record<SnapshotField, string> = {
   sNameType: 'Name type',
   sLastOrBusinessName: 'Last or business name',
   sFirstName: 'First name',
@@ -259,15 +257,20 @@ export const arrestLabels: Record<keyof ArrestFormValues, string> = {
   sSecondaryAddress: 'Secondary address',
 };
 
+export const arrestLabels: Record<keyof ArrestFormValues, string> = {
+  arrestNum: 'Arrest number',
+  arrestTypeId: 'Arrest type',
+  locationId: 'Location',
+  arrestedAt: 'Arrested at',
+  arrestedAtChoice: 'Which time',
+  ...snapshotLabels,
+};
+
 /**
  * The validators' property names, lower-cased last segment (`AtTimeOfName.FirstName` → `firstname`) → the form's
  * fields. The two snapshot addresses share `address`, so their errors go to the summary, which quotes the message.
  */
-export const arrestServerFields: Record<string, keyof ArrestFormValues> = {
-  arrestnum: 'arrestNum',
-  arresttypeid: 'arrestTypeId',
-  arrestedat: 'arrestedAt',
-  arrestedatchoice: 'arrestedAtChoice',
+export const snapshotServerFields: Record<string, SnapshotField> = {
   nametype: 'sNameType',
   lastorbusinessname: 'sLastOrBusinessName',
   firstname: 'sFirstName',
@@ -296,11 +299,18 @@ export const arrestServerFields: Record<string, keyof ArrestFormValues> = {
   otherphoneextension: 'sOtherPhoneExtension',
 };
 
+export const arrestServerFields: Record<string, keyof ArrestFormValues> = {
+  arrestnum: 'arrestNum',
+  arresttypeid: 'arrestTypeId',
+  arrestedat: 'arrestedAt',
+  arrestedatchoice: 'arrestedAtChoice',
+  ...snapshotServerFields,
+};
+
 const calendar = (value: string | null | undefined) => wallClockParts(value)?.date ?? '';
 
 /** The form's values for a stored arrest. Picklist ids are strings; '' is "not set". */
 export function arrestValues(arrest: Arrest, zone: string): ArrestFormValues {
-  const s: Partial<NameSnapshot> = arrest.atTimeOfName ?? {};
   return {
     arrestNum: arrest.arrestNum ?? '',
     arrestTypeId: arrest.arrestTypeId ?? '',
@@ -308,6 +318,14 @@ export function arrestValues(arrest: Arrest, zone: string): ArrestFormValues {
     // A date-only arrest starts empty, so a date is never saved with a midnight nobody entered.
     arrestedAt: arrest.arrestedAtTimeUnknown ? '' : toWallInput(arrest.arrestedAt),
     arrestedAtChoice: storedChoice(arrest, zone),
+    ...snapshotValues(arrest.atTimeOfName),
+  };
+}
+
+/** The snapshot fields' values for a stored snapshot (blank, a person, for none). The SSN is only ever the API's mask. */
+export function snapshotValues(stored: NameSnapshot | null | undefined): SnapshotValues {
+  const s: Partial<NameSnapshot> = stored ?? {};
+  return {
     sNameType: s.nameType === 'Business' ? 'Business' : 'Person',
     sLastOrBusinessName: s.lastOrBusinessName ?? '',
     sFirstName: s.firstName ?? '',
@@ -448,10 +466,15 @@ export function toUpdateRequest(
   };
 }
 
-function toSnapshotRequest(
-  values: ArrestFormValues,
+/**
+ * The snapshot as the save takes it: every field, the untouched ones as `stored` (the newest read) has them. The SSN goes
+ * back as the read's mask (kept, or untouched), which the API turns back into the stored number only for the same
+ * person, or as typed.
+ */
+export function toSnapshotRequest(
+  values: SnapshotValues,
   stored: NameSnapshot | undefined,
-  changed: (field: keyof ArrestFormValues) => boolean,
+  changed: (field: SnapshotField) => boolean,
 ): NameSnapshotRequest {
   const text = (key: SnapshotField, was: string | null | undefined) =>
     changed(key) ? (String(values[key]).trim() ? String(values[key]) : null) : (was ?? null);

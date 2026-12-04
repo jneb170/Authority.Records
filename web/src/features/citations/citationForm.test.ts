@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 import type { Citation } from './api';
 import {
   citationFormSchema,
+  citationServerFields,
   citationValues,
+  defendantMoved,
+  loadedSnapshotOf,
   newCitationDefaults,
   newCitationSchema,
   toCreateCitationRequest,
@@ -256,6 +259,106 @@ describe('the citation save body', () => {
   });
 });
 
+describe('the defendant and the snapshot in the save body', () => {
+  const values = citationValues(stored, zone);
+
+  it('leaves an untouched snapshot out, so the server keeps it, and the defendant as read', () => {
+    const body = toUpdateCitationRequest(values, stored, none, { zone, modes }, 'v7');
+    expect(body).toMatchObject({ defendantNameId: 'name1', atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('sends an edited snapshot whole, the untouched fields as the newest read has them and the SSN as its mask', () => {
+    const latest = {
+      ...stored,
+      atTimeOfName: { ...stored.atTimeOfName, firstName: 'Ana', middleName: 'Lucia', heightInches: 64 },
+    } as Citation;
+    const body = toUpdateCitationRequest(
+      { ...values, sLastOrBusinessName: 'Reyes-Ortiz', sFirstName: 'Anna' },
+      latest,
+      only('sLastOrBusinessName', 'sFirstName'),
+      { zone, modes },
+      'v7',
+    );
+    expect(body.defendantNameId).toBe('name1');
+    expect(body.atTimeOfName).toMatchObject({
+      nameType: 'Person',
+      lastOrBusinessName: 'Reyes-Ortiz',
+      firstName: 'Anna',
+      // Another user's since this form loaded: kept, not reverted.
+      middleName: 'Lucia',
+      heightInches: 64,
+      // The mask goes back with the same defendant: the API keeps the stored number.
+      socialSecurityNumber: '***-**-1234',
+      isCitizen: true,
+    });
+  });
+
+  it('sends a replaced SSN as typed, and a blanked one as null', () => {
+    const replaced = toUpdateCitationRequest(
+      { ...values, sSsnMode: 'replace', sSsn: ' 123-45-6789 ' },
+      stored,
+      only('sSsnMode', 'sSsn'),
+      { zone, modes },
+      'v7',
+    );
+    expect(replaced.atTimeOfName?.socialSecurityNumber).toBe('123-45-6789');
+    const blanked = toUpdateCitationRequest(
+      { ...values, sSsnMode: 'replace', sSsn: '' },
+      stored,
+      only('sSsnMode', 'sSsn'),
+      { zone, modes },
+      'v7',
+    );
+    expect(blanked.atTimeOfName).not.toBeNull();
+    expect(blanked.atTimeOfName?.socialSecurityNumber).toBeNull();
+  });
+
+  it('never sends a snapshot, nor so an SSN mask, with another defendant: the server copies theirs', () => {
+    const body = toUpdateCitationRequest(
+      { ...values, sFirstName: 'Typed for Ana' },
+      stored,
+      only('sFirstName'),
+      { zone, modes },
+      'v7',
+      { stagedId: 'name2' },
+    );
+    expect(body).toMatchObject({ defendantNameId: 'name2', atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('asks the server to copy the details afresh, with no snapshot, and only for a defendant there is', () => {
+    const body = toUpdateCitationRequest(values, stored, only('sFirstName'), { zone, modes }, 'v7', { refresh: true });
+    expect(body).toMatchObject({ defendantNameId: 'name1', atTimeOfName: null, refreshAtTimeOfName: true });
+    const none2 = { ...stored, defendantNameId: null } as Citation;
+    expect(toUpdateCitationRequest(values, none2, none, { zone, modes }, 'v7', { refresh: true })).toMatchObject({
+      defendantNameId: null,
+      refreshAtTimeOfName: false,
+    });
+  });
+
+  it('a staged defendant who is already the defendant changes nothing and keeps an edited snapshot', () => {
+    const body = toUpdateCitationRequest(
+      { ...values, sFirstName: 'Anna' },
+      stored,
+      only('sFirstName'),
+      { zone, modes },
+      'v7',
+      { stagedId: 'name1' },
+    );
+    expect(body.defendantNameId).toBe('name1');
+    expect(body.atTimeOfName).toMatchObject({ firstName: 'Anna', socialSecurityNumber: '***-**-1234' });
+  });
+
+  it('stops a snapshot edited for one defendant from landing on another', () => {
+    const moved = { ...stored, defendantNameId: 'name9' } as Citation;
+    expect(defendantMoved(moved, 'name1', only('sFirstName'), undefined)).toBe(true);
+    expect(defendantMoved(moved, 'name1', none, { refresh: true })).toBe(true);
+    // Nothing typed in the snapshot, or another defendant chosen here: nothing lands on the wrong person.
+    expect(defendantMoved(moved, 'name1', only('description'), undefined)).toBe(false);
+    expect(defendantMoved(moved, 'name1', only('sFirstName'), { stagedId: 'name2' })).toBe(false);
+    expect(defendantMoved(stored, 'name1', only('sFirstName'), undefined)).toBe(false);
+  });
+});
+
 describe('the citation form rules', () => {
   const ctx = (over: Partial<Parameters<typeof citationFormSchema>[0]> = {}) => ({
     zone,
@@ -319,6 +422,37 @@ describe('the citation form rules', () => {
     expect(errors(citationFormSchema(ctx()), { ...base, issueDate: '2026-03-08T02:30' }).issueDate).toMatch(
       /does not exist in America\/Chicago/,
     );
+  });
+
+  it('checks the snapshot only once it is edited, and accepts the masked SSN kept', () => {
+    const loadedSnapshot = loadedSnapshotOf(base);
+    // A stored value the save would not send never stops it.
+    const odd = { ...base, sHeightInches: '0' };
+    expect(errors(citationFormSchema(ctx({ loadedSnapshot: loadedSnapshotOf(odd) })), odd)).toEqual({});
+    expect(base.sSsn).toBe('***-**-1234');
+    expect(errors(citationFormSchema(ctx({ loadedSnapshot })), { ...base, sFirstName: 'Ana' })).toEqual({});
+    expect(
+      errors(citationFormSchema(ctx({ loadedSnapshot })), {
+        ...base,
+        sLastOrBusinessName: ' ',
+        sWeightLbs: '2000',
+        sSsnMode: 'replace',
+        sSsn: '12-345',
+      }),
+    ).toEqual({
+      sLastOrBusinessName: 'Enter the last or business name.',
+      sWeightLbs: 'Weight must be a whole number from 1 to 1000.',
+      sSsn: 'Enter the SSN as 123-45-6789, or leave it blank.',
+    });
+  });
+
+  it('shows a date of birth after the stored date of death on the date of birth, the field on this screen', () => {
+    const dead = { ...base, sDateOfBirth: '1980-01-01', sDeceasedDate: '2020-01-01' };
+    const loadedSnapshot = loadedSnapshotOf(dead);
+    expect(errors(citationFormSchema(ctx({ loadedSnapshot })), { ...dead, sDateOfBirth: '2021-01-01' })).toEqual({
+      sDateOfBirth: 'Date of death must not be before the date of birth.',
+    });
+    expect(citationServerFields.deceaseddate).toBe('sDateOfBirth');
   });
 
   it('leaves an empty time alone on a citation whose time is unknown', () => {
