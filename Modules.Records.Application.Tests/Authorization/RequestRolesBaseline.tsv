@@ -162,6 +162,7 @@ Modules.Records.Application.Incidents.Nibrs.Commands.SaveIncidentVictimCommand	A
 Modules.Records.Application.Incidents.Nibrs.Commands.SetExceptionalClearanceCommand	Admin,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Nibrs.Commands.SetIncidentCargoTheftCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Nibrs.Queries.GetIncidentNibrsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Incidents.Nibrs.Queries.GetNibrsCodeListsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents.FindPossibleDuplicateIncidentsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetDeletedIncidents.GetDeletedIncidentsQuery	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetIncidentActions.GetIncidentActionsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents

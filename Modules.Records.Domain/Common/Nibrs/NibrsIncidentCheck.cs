@@ -47,7 +47,7 @@ public static partial class NibrsIncidentCheck
     ];
 
     /// <summary>The DE 9 locations at which a burglary takes DE 10 Number of Premises Entered (edits 252, 257): 14 = Hotel/Motel/Etc. and 19 = Rental Storage Facility.</summary>
-    internal static readonly HashSet<string> PremisesEnteredLocations = ["14", "19"];
+    internal static readonly IReadOnlySet<string> PremisesEnteredLocations = new HashSet<string> { "14", "19" };
 
     internal static readonly HashSet<string> WeaponOffenses =
     [
@@ -475,7 +475,7 @@ public static partial class NibrsIncidentCheck
             }
         }
 
-        var justifiableCircumstance = circumstances.Any(NibrsCodes.JustifiableHomicideCircumstances.Contains);
+        var justifiableCircumstance = NibrsOffenseFields.UsesJustifiableHomicideCircumstance(circumstances);
         if (justifiableCircumstance && victim.JustifiableHomicideCircumstance is null)
             report("455", "Enter the additional justifiable homicide circumstance (DE 32).");
         else if (!justifiableCircumstance && victim.JustifiableHomicideCircumstance is not null)
