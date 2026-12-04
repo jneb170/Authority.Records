@@ -1,0 +1,181 @@
+// The custom report builder over /api/v1 (roadmap 1.28; Documents/specs/1.21-reports.md, D22 to D26, "API Changes";
+// Modules.Records.UI/Api/ReportApiEndpoints.cs and, for the files, OutputApiEndpoints.cs): the saved reports and code
+// groups, a definition's run, a saved report's run, a list of records, a figure's drill-down, and their files. The
+// server decides everything: the field catalog is the reader's (GET /reports/catalog's sources), a field whose permission
+// the reader lacks is refused naming it, a column is left out and named, and every run is audited (D30, D31).
+//
+// A run, a page of a list and a drill-down each write an audit row, so none is sent again on its own: nothing runs as
+// the definition changes, nothing refetches on focus, on mount or on a timer. The user runs a report with Run.
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { api, unwrap } from '../../../api/client';
+import type { components } from '../../../api/schema.gen';
+import type { ReportCellReference, ReportParameters } from '../api';
+
+export type ReportDefinition = components['schemas']['ReportDefinition'];
+export type ReportFilter = components['schemas']['ReportFilter'];
+export type ReportOutput = components['schemas']['ReportOutput'];
+export type ReportSharing = components['schemas']['ReportSharing'];
+export type ReportSource = components['schemas']['ReportSourceDto'];
+export type ReportField = components['schemas']['ReportFieldDto'];
+export type ReportFieldValue = components['schemas']['ReportFieldValue'];
+export type ReportReference = components['schemas']['ReportReference'];
+export type ReportRecordsPage = components['schemas']['ReportRecordsPage'];
+export type ReportRecordRow = components['schemas']['ReportRecordRow'];
+export type SavedReport = components['schemas']['SavedReportDto'];
+export type SavedReportSummary = components['schemas']['SavedReportSummaryDto'];
+export type SavedReports = components['schemas']['SavedReportsDto'];
+export type SaveReportRequest = components['schemas']['SaveReportRequest'];
+export type ShareRequest = components['schemas']['ShareRequest'];
+export type CodeGroup = components['schemas']['ReportCodeGroupDto'];
+export type CodeGroups = components['schemas']['ReportCodeGroupsDto'];
+export type CodeGroupKind = components['schemas']['ReportCodeGroupKind'];
+export type SaveCodeGroupRequest = components['schemas']['SaveCodeGroupRequest'];
+
+/** What a run names: a saved report as it is saved, or a definition sent with the request (the builder's own). */
+export type BuilderReference = { savedReportId: string } | { definition: ReportDefinition };
+
+/** A run sent once per request the user makes (see the header): not again on focus, mount or reconnect. */
+const runOnce = {
+  staleTime: Infinity,
+  refetchOnWindowFocus: false,
+  refetchOnMount: false,
+  retry: false,
+} as const;
+
+export const builderKeys = {
+  saved: ['reports', 'saved'] as const,
+  savedReport: (id: string) => ['reports', 'saved', id] as const,
+  codeGroups: ['reports', 'code-groups'] as const,
+  run: (reference: BuilderReference, parameters: ReportParameters) =>
+    ['reports', 'builder-run', reference, parameters] as const,
+  rows: (reference: BuilderReference, parameters: ReportParameters, page: number, size: number) =>
+    ['reports', 'builder-rows', reference, parameters, page, size] as const,
+  cellRows: (
+    reference: BuilderReference,
+    parameters: ReportParameters,
+    cell: ReportCellReference,
+    page: number,
+    size: number,
+  ) => ['reports', 'builder-cell-rows', reference, parameters, cell, page, size] as const,
+};
+
+/** The saved reports the reader may run: theirs, those shared with them, and for admin.config the agency's others. */
+export const savedReportsQuery = queryOptions({
+  queryKey: builderKeys.saved,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/reports/saved', { signal })),
+});
+
+/** A saved report's definition (a Reference read: a definition holds no record, D31). */
+export const savedReportQuery = (id: string) =>
+  queryOptions({
+    queryKey: builderKeys.savedReport(id),
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/reports/saved/{id}', { signal, params: { path: { id } } })),
+    // The definition being edited is the screen's; a read on focus would only replace its base version.
+    refetchOnWindowFocus: false,
+  });
+
+/** The agency code groups the reader may use (D26). */
+export const codeGroupsQuery = queryOptions({
+  queryKey: builderKeys.codeGroups,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/reports/code-groups', { signal })),
+});
+
+/**
+ * A run of a table or chart: a saved report as saved (POST /reports/saved/{id}/run, reports.run), or a definition
+ * (POST /reports/run, which also needs reports.build: running a definition one is composing is building). Audited as a
+ * Report naming no record.
+ */
+export const builderRunQuery = (reference: BuilderReference, parameters: ReportParameters) =>
+  queryOptions({
+    queryKey: builderKeys.run(reference, parameters),
+    queryFn: ({ signal }) =>
+      'savedReportId' in reference
+        ? unwrap(() =>
+            api.POST('/api/v1/reports/saved/{id}/run', {
+              signal,
+              params: { path: { id: reference.savedReportId } },
+              body: parameters,
+            }),
+          )
+        : unwrap(() =>
+            api.POST('/api/v1/reports/run', { signal, body: { definition: reference.definition, parameters } }),
+          ),
+    ...runOnce,
+  });
+
+/** A page of a list of records (row-level output; POST /reports/rows, audited as a List naming the records shown). */
+export const builderRowsQuery = (
+  reference: BuilderReference,
+  parameters: ReportParameters,
+  page: number,
+  size: number,
+) =>
+  queryOptions({
+    queryKey: builderKeys.rows(reference, parameters, page, size),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.POST('/api/v1/reports/rows', {
+          signal,
+          body: { report: reference, parameters, page, pageSize: size },
+        }),
+      ),
+    ...runOnce,
+    // The page shown stays while the next page of the same run loads.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && JSON.stringify(previousQuery.queryKey.slice(2, 4)) === JSON.stringify([reference, parameters])
+        ? keepPreviousData(previous)
+        : undefined,
+  });
+
+/** A page of the rows a figure counted (POST /reports/cell-rows, audited as a List naming the records shown). */
+export const builderCellRowsQuery = (
+  reference: BuilderReference,
+  parameters: ReportParameters,
+  cell: ReportCellReference,
+  page: number,
+  size: number,
+) =>
+  queryOptions({
+    queryKey: builderKeys.cellRows(reference, parameters, cell, page, size),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.POST('/api/v1/reports/cell-rows', {
+          signal,
+          body: { report: reference, parameters, cell, page, pageSize: size },
+        }),
+      ),
+    ...runOnce,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery &&
+      JSON.stringify(previousQuery.queryKey.slice(2, 5)) === JSON.stringify([reference, parameters, cell])
+        ? keepPreviousData(previous)
+        : undefined,
+  });
+
+/** A custom report's file (POST /reports/export): its figures, or its list of records, as a PDF or CSV. */
+export const exportBuilderReport =
+  (reference: BuilderReference, format: 'Pdf' | 'Csv', parameters: ReportParameters) => () =>
+    api.POST('/api/v1/reports/export', { body: { report: reference, format, parameters }, parseAs: 'blob' });
+
+export const createSavedReport = (body: SaveReportRequest) => unwrap(() => api.POST('/api/v1/reports/saved', { body }));
+
+export const updateSavedReport = (id: string, body: SaveReportRequest) =>
+  unwrap(() => api.PUT('/api/v1/reports/saved/{id}', { params: { path: { id } }, body }));
+
+export const shareSavedReport = (id: string, body: ShareRequest) =>
+  unwrap(() => api.PUT('/api/v1/reports/saved/{id}/sharing', { params: { path: { id } }, body }));
+
+export const deleteSavedReport = (id: string, expectedVersion: string) =>
+  unwrap(() => api.DELETE('/api/v1/reports/saved/{id}', { params: { path: { id } }, body: { expectedVersion } }));
+
+export const createCodeGroup = (body: SaveCodeGroupRequest) =>
+  unwrap(() => api.POST('/api/v1/reports/code-groups', { body }));
+
+export const updateCodeGroup = (id: string, body: SaveCodeGroupRequest) =>
+  unwrap(() => api.PUT('/api/v1/reports/code-groups/{id}', { params: { path: { id } }, body }));
+
+export const shareCodeGroup = (id: string, body: ShareRequest) =>
+  unwrap(() => api.PUT('/api/v1/reports/code-groups/{id}/sharing', { params: { path: { id } }, body }));
+
+export const deleteCodeGroup = (id: string, expectedVersion: string) =>
+  unwrap(() => api.DELETE('/api/v1/reports/code-groups/{id}', { params: { path: { id } }, body: { expectedVersion } }));

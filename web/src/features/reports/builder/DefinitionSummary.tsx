@@ -1,0 +1,126 @@
+// A custom report's definition in words, for a reader who runs it but does not build (a sharee with reports.run only,
+// whose catalog holds no builder sources) or who may not change it (a filter's values withheld from them, Review "PR 7",
+// item 14). Labels come from the reader's catalog where it has the field; otherwise the catalog key is shown as words.
+// A filter's values are named by their labels where the screen knows them, and counted where it does not, never
+// shown as ids.
+import type { ReportMeasure } from '../api';
+import { groupingLabels } from '../reportSearch';
+import type { CodeGroup, ReportSource } from './api';
+import { outputLabels } from './DefinitionForm';
+import { fieldOf, periodColumns, type Definition } from './definition';
+import type { Option } from './FilterList';
+import styles from './builder.module.css';
+
+/** "arrest-charges" → "Arrest charges". */
+export const keyWords = (key: string) => {
+  const words = key.replace(/-/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+export function DefinitionSummary({
+  definition: d,
+  source,
+  measures,
+  units,
+  codeGroups,
+}: {
+  definition: Definition;
+  source: ReportSource | undefined;
+  measures: readonly ReportMeasure[];
+  units: Option[] | undefined;
+  codeGroups: CodeGroup[];
+}) {
+  const label = (key: string) => fieldOf(source, key)?.label ?? keyWords(key);
+  const measure = (key: string) => measures.find((m) => m.key === key)?.title ?? keyWords(key);
+  const values = (field: string, keys: string[]) => {
+    const known = keys.map((k) => {
+      const f = fieldOf(source, field);
+      return (
+        f?.values?.find((v) => v.key === k)?.label ??
+        units?.find((u) => u.id === k)?.label ??
+        codeGroups.find((g) => g.id === k)?.name ??
+        (f?.values || /^[0-9a-f-]{36}$/i.test(k) || /^(name|badge):/.test(k) ? undefined : k)
+      );
+    });
+    const named = known.filter((k): k is string => !!k);
+    const unnamed = keys.length - named.length;
+    return [...named, ...(unnamed > 0 ? [`${unnamed} more ${unnamed === 1 ? 'value' : 'values'}`] : [])].join(', ');
+  };
+  const date = source?.dateFields.find((f) => f.key === (d.dateField ?? source.dateFields[0]?.key));
+  const list = d.output === 'Rows';
+
+  return (
+    <section className={styles.section} aria-labelledby="builder-summary">
+      <h2 id="builder-summary" className={styles.legend}>
+        How this report counts
+      </h2>
+      <dl className={styles.summary}>
+        <div>
+          <dt>Records</dt>
+          <dd>{source?.label ?? keyWords(d.source)}</dd>
+        </div>
+        <div>
+          <dt>Shown as</dt>
+          <dd>{outputLabels[d.output]}</dd>
+        </div>
+        <div>
+          <dt>Dated by</dt>
+          <dd>{date?.label ?? (d.dateField ? keyWords(d.dateField) : 'Its first date')}</dd>
+        </div>
+        {!list && (
+          <>
+            <div>
+              <dt>Rows</dt>
+              <dd>{d.rows.length > 0 ? d.rows.map(label).join(', then ') : 'One row of totals'}</dd>
+            </div>
+            <div>
+              <dt>Columns</dt>
+              <dd>
+                {d.columns === periodColumns
+                  ? `The period, by ${groupingLabels[d.grouping ?? 'Month'].toLowerCase()}`
+                  : d.columns
+                    ? label(d.columns)
+                    : 'None'}
+              </dd>
+            </div>
+            <div>
+              <dt>Measures</dt>
+              <dd>{d.measures.map(measure).join(', ')}</dd>
+            </div>
+          </>
+        )}
+        {list && (
+          <div>
+            <dt>Columns of the list</dt>
+            <dd>{d.rowFields.map(label).join(', ')}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Filters</dt>
+          <dd>
+            {d.filters.length === 0 ? (
+              'None'
+            ) : (
+              <ul className={styles.summaryList}>
+                {d.filters.map((f) => (
+                  <li key={f.field}>
+                    {label(f.field)}: {f.values.length > 0 ? values(f.field, f.values) : 'values not shown to you'}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </dd>
+        </div>
+        {d.sortBy && (
+          <div>
+            <dt>Sorted by</dt>
+            <dd>
+              {d.sortBy === 'date' ? 'Date' : fieldOf(source, d.sortBy) ? label(d.sortBy) : measure(d.sortBy)}
+              {d.sortDescending ? ', descending' : ''}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </section>
+  );
+}

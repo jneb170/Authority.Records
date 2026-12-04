@@ -45,6 +45,8 @@ export interface ChargePickerProps {
   effectiveOn: string | undefined;
   /** Only citation-eligible charges (a citation's picker). */
   citationEligibleOnly?: boolean;
+  /** What the field asks for, in place of the record pages' words about the occurred-on time. */
+  description?: string;
   /** Whether a charge is already on the record: marked, and the caller decides what choosing it does. */
   isChosen?: (chargeId: string) => boolean;
   onChoose: (charge: Charge) => void;
@@ -55,6 +57,7 @@ export function ChargePicker({
   label = 'Add an offense',
   effectiveOn,
   citationEligibleOnly,
+  description,
   isChosen = () => false,
   onChoose,
 }: ChargePickerProps) {
@@ -74,9 +77,11 @@ export function ChargePicker({
       description={
         search.isError
           ? 'Could not search the charges. Try again.'
-          : effectiveOn
-            ? `Words, a statute or a code. Charges in effect on ${effectiveOn}.`
-            : 'Words, a statute or a code. Enter the occurred-on time to see the charges in effect then.'
+          : description
+            ? description
+            : effectiveOn
+              ? `Words, a statute or a code. Charges in effect on ${effectiveOn}.`
+              : 'Words, a statute or a code. Enter the occurred-on time to see the charges in effect then.'
       }
       inputValue={text}
       onInputChange={setText}
