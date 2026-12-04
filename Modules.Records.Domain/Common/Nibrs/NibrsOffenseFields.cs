@@ -37,6 +37,16 @@ public static class NibrsOffenseFields
 
     private static readonly IReadOnlySet<string> NoCodes = new HashSet<string>();
 
+    /// <summary>The DE 13 values the offense can't take (edits 267, 269): 99 = None for a homicide, a firearm for 13B Simple Assault.</summary>
+    public static IReadOnlySet<string> WeaponsNotAllowed(string code) =>
+        NibrsIncidentCheck.Homicides.Contains(code) ? NibrsIncidentCheck.HomicideWeaponsNotAllowed
+        : code == NibrsIncidentCheck.SimpleAssault ? NibrsCodes.FirearmWeapons
+        : NoCodes;
+
+    /// <summary>The only DE 8A values the offense takes (edit 270: 88 = None for a justifiable homicide); empty when any value may be entered.</summary>
+    public static IReadOnlySet<string> OnlyBiasMotivations(string code) =>
+        code == NibrsIncidentCheck.JustifiableHomicide ? NibrsIncidentCheck.JustifiableHomicideBias : NoCodes;
+
     /// <summary>DE 13 Type Weapon/Force Involved applies and is required (edits 221, 222).</summary>
     public static bool UsesWeapons(string code) => NibrsIncidentCheck.WeaponOffenses.Contains(code);
 

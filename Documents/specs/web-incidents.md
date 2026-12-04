@@ -78,7 +78,8 @@ PRs 3 to 6 follow whichever endpoints merge first; the order above is the prefer
 | Report persons | `/incidents/{id}/persons` (1.25 slice F, 13a) | on `master` (#387) |
 | Relationships, the map key | 1.25 slice F | planned |
 | The case on an incident | 1.25 slice D | planned |
-| NIBRS view, administrative segment, clearance | 1.2 PR 6 (NIBRS track) | planned |
+| NIBRS view, segments, administrative segment, clearance | `/incidents/{id}/nibrs` and its writes (1.2 PR 6a and 6b) | on `master` (#386, #390) |
+| NIBRS code lists and field rules | `GET /nibrs/code-lists` (1.2 PR 6c) | #494 |
 | Submit, approve, return, withdraw, the review queues | 1.1 PR 4 (Incidents track) | on `master` (#279); the screens are 1.1's (PR 5b) |
 | Whether the agency requires report approval now, and what this user may do in review | `GET /incidents/{id}/review` (`approvalRequired`, `actions`) | on `master` (#279) |
 

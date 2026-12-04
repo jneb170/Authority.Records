@@ -110,9 +110,12 @@ public sealed record NibrsCodeListDto(
 public sealed record NibrsCodeExclusionDto(string Code, IReadOnlyList<string> NotWith);
 
 /// <summary>
-/// One Group A offense (DE 6) and the fields it uses (<see cref="NibrsOffenseFields"/>). A victim connected to several
-/// offenses takes injuries and the officer type when any of them does, the circumstances any of them allows, and needs
-/// relationships when any of them does.
+/// One Group A offense (DE 6), the fields it uses and the values the FBI allows it in those fields
+/// (<see cref="NibrsOffenseFields"/>, the tables the check reads), so a form shows and offers what the check expects. A
+/// victim connected to several offenses takes injuries and the officer type when any of them does, the circumstances any
+/// of them allows, and needs relationships when any of them does. The check's rules that compare values across fields or
+/// segments (a victim's type against the crime it suffered, offenses that exclude each other), and a state program's own
+/// edits (Texas DPS T-rules), are not here: they are findings, which the incident's NIBRS view carries and the screen shows.
 /// </summary>
 /// <param name="Code">DE 6, such as "13A".</param>
 /// <param name="Name">The FBI's name of the offense.</param>
@@ -122,6 +125,8 @@ public sealed record NibrsCodeExclusionDto(string Code, IReadOnlyList<string> No
 /// <param name="UsesMethodOfEntry">DE 11 applies and is required (edits 253, 254).</param>
 /// <param name="PremisesEnteredLocationTypes">The DE 9 values with which DE 10 Number of Premises Entered applies and is required (edits 252, 257); empty when it never does.</param>
 /// <param name="UsesWeapons">DE 13 applies and is required (edits 221, 222).</param>
+/// <param name="WeaponsNotAllowed">The DE 13 values the offense can't take (edits 267, 269): 99 = None for a homicide, a firearm for 13B.</param>
+/// <param name="OnlyBiasMotivations">The only DE 8A values the offense takes (edit 270: 88 for 09C); empty when any may be entered.</param>
 /// <param name="CriminalActivities">The DE 12 values the offense allows (edit 219); empty when DE 12 does not apply.</param>
 /// <param name="RequiresCriminalActivity">DE 12 is required (edit 220).</param>
 /// <param name="UsesInjury">DE 33 applies to a person victim connected to it (edit 419).</param>
@@ -137,6 +142,8 @@ public sealed record NibrsOffenseFieldsDto(
     bool UsesMethodOfEntry,
     IReadOnlyList<string> PremisesEnteredLocationTypes,
     bool UsesWeapons,
+    IReadOnlyList<string> WeaponsNotAllowed,
+    IReadOnlyList<string> OnlyBiasMotivations,
     IReadOnlyList<string> CriminalActivities,
     bool RequiresCriminalActivity,
     bool UsesInjury,
@@ -157,6 +164,8 @@ public sealed record NibrsOffenseFieldsDto(
             NibrsOffenseFields.UsesMethodOfEntry(code),
             NibrsCodes.LocationType.Codes.Select(c => c.Code).Where(NibrsOffenseFields.PremisesEnteredLocationTypes(code).Contains).ToList(),
             NibrsOffenseFields.UsesWeapons(code),
+            NibrsCodes.WeaponForce.Codes.Select(c => c.Code).Where(NibrsOffenseFields.WeaponsNotAllowed(code).Contains).ToList(),
+            NibrsCodes.BiasMotivation.Codes.Select(c => c.Code).Where(NibrsOffenseFields.OnlyBiasMotivations(code).Contains).ToList(),
             NibrsOffenseFields.CriminalActivities(code).Select(c => c.Code).ToList(),
             NibrsOffenseFields.RequiresCriminalActivity(code),
             NibrsOffenseFields.UsesInjury(codes),
@@ -182,8 +191,9 @@ public sealed record NibrsOffenseFieldsDto(
 /// <param name="MaxOffensesPerVictim">How many offenses one victim is connected to (DE 24).</param>
 /// <param name="MaxRelationships">How many offenders one victim is related to (DE 34).</param>
 /// <param name="AgeCodes">
-/// DE 26 and DE 37's coded values. Beside them an age is a number of years from 01 to 98, or a range of two such ages,
-/// the younger first ("2530"); the save reads the text (<c>NibrsAge</c>) and refuses anything else with the reason.
+/// DE 26 and DE 37's coded values. Beside them an age is a number of years from 01 to 98, or a range of two ages, the
+/// younger first, from 01 up to 99 ("2530"); the save reads the text (<c>NibrsAge</c>) and refuses anything else with the
+/// reason.
 /// </param>
 /// <param name="VictimOnlyAgeCodes">The age codes a victim may take and an offender may not (NN, NB, BB).</param>
 /// <param name="MaxPremisesEntered">DE 10 is a number from 1 to this (error 202).</param>

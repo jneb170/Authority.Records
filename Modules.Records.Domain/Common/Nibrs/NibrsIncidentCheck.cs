@@ -37,7 +37,19 @@ public static partial class NibrsIncidentCheck
     public const int IncidentNumberMaxLength = 12;
 
     // Offense groups named by the edits that use them.
-    private static readonly HashSet<string> Homicides = ["09A", "09B", "09C"];
+    internal static readonly HashSet<string> Homicides = ["09A", "09B", "09C"];
+
+    /// <summary>The DE 13 value a homicide can't take (edit 267): 99 = None.</summary>
+    internal static readonly IReadOnlySet<string> HomicideWeaponsNotAllowed = new HashSet<string> { "99" };
+
+    /// <summary>13B Simple Assault, which can't involve a firearm (edit 269): it would be 13A.</summary>
+    internal const string SimpleAssault = "13B";
+
+    /// <summary>09C Justifiable Homicide, whose only bias motivation is <see cref="JustifiableHomicideBias"/> (edit 270).</summary>
+    internal const string JustifiableHomicide = "09C";
+
+    /// <summary>The only DE 8A value a justifiable homicide takes (edit 270): 88 = None.</summary>
+    internal static readonly IReadOnlySet<string> JustifiableHomicideBias = new HashSet<string> { "88" };
     internal static readonly HashSet<string> MustBeCompleted = ["09A", "09B", "09C", "13A", "13B", "13C"];
 
     internal static readonly HashSet<string> CyberspaceAllowed =
@@ -293,7 +305,7 @@ public static partial class NibrsIncidentCheck
         var bias = offense.BiasMotivationCodes;
         if (bias.Count == 0)
             Report("201", "DE 8A Bias Motivation is blank. Enter 88 = None if there was no bias.");
-        else if (code == "09C" && !(bias.Count == 1 && bias[0] == "88"))
+        else if (code == JustifiableHomicide && !(bias.Count == 1 && JustifiableHomicideBias.Contains(bias[0])))
             Report("270", "A justifiable homicide has bias motivation 88 = None.");
 
         if (offense.LocationType is null)
@@ -326,10 +338,10 @@ public static partial class NibrsIncidentCheck
             Report("222", $"DE 13 Type Weapon/Force Involved can't be entered for {label}. Clear it.");
         }
 
-        if (Homicides.Contains(code) && weapons.Any(w => w.Code == "99"))
+        if (Homicides.Contains(code) && weapons.Any(w => HomicideWeaponsNotAllowed.Contains(w.Code)))
             Report("267", "A homicide always involves a weapon or force. Replace 99 = None; use 95 = Unknown if it isn't known.");
 
-        if (code == "13B" && weapons.Any(w => NibrsCodes.FirearmWeapons.Contains(w.Code)))
+        if (code == SimpleAssault && weapons.Any(w => NibrsCodes.FirearmWeapons.Contains(w.Code)))
             Report("269", "A firearm was involved, so this is 13A Aggravated Assault, not 13B Simple Assault. Reclassify the offense.");
     }
 

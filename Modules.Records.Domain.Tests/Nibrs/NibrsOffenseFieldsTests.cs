@@ -126,14 +126,61 @@ public sealed class NibrsOffenseFieldsTests
             Assert.Equal(!NibrsOffenseFields.UsesMethodOfEntry(code), entered.Contains("254"));
             Assert.Equal(NibrsOffenseFields.UsesMethodOfEntry(code), blank.Contains("253"));
             Assert.Equal(!NibrsOffenseFields.UsesPremisesEntered(code, "14"), entered.Contains("252"));
-            Assert.Equal(NibrsOffenseFields.UsesPremisesEntered(code, "14"), Findings(code, NibrsTestIncident.Offense(location: "14")).Contains("257"));
+            foreach (var location in new[] { "14", "19" })
+                Assert.Equal(NibrsOffenseFields.UsesPremisesEntered(code, location), Findings(code, NibrsTestIncident.Offense(location: location)).Contains("257"));
             Assert.Equal(!NibrsOffenseFields.UsesWeapons(code), entered.Contains("222"));
             Assert.Equal(NibrsOffenseFields.UsesWeapons(code), blank.Contains("221"));
             Assert.Equal(NibrsOffenseFields.MustBeCompleted(code), entered.Contains("256"));
             Assert.Equal(!NibrsOffenseFields.AllowsCyberspace(code), blank.Contains("205"));
             Assert.Equal(NibrsOffenseFields.RequiresCriminalActivity(code), blank.Contains("220"));
             Assert.Equal(NibrsOffenseFields.RequiresRelationships([code]), MissesRelationship(code));
+
+            foreach (var weapon in NibrsCodes.WeaponForce.Codes.Select(c => c.Code))
+            {
+                var refused = Findings(code, NibrsTestIncident.Offense(weapons: [weapon])).Overlaps(["267", "269"]);
+                Assert.True(NibrsOffenseFields.WeaponsNotAllowed(code).Contains(weapon) == refused, $"{code} with weapon {weapon}");
+            }
+
+            var onlyBias = NibrsOffenseFields.OnlyBiasMotivations(code);
+            foreach (var bias in NibrsCodes.BiasMotivation.Codes.Select(c => c.Code))
+            {
+                var refused = Findings(code, NibrsTestIncident.Offense(bias: [bias])).Contains("270");
+                Assert.True((onlyBias.Count > 0 && !onlyBias.Contains(bias)) == refused, $"{code} with bias {bias}");
+            }
         }
+    }
+
+    /// <summary>
+    /// The victim rules a screen reads for each offense are the ones the check applies to a person victim connected to it:
+    /// injuries (419), the officer type (482) and each circumstance (419, 462, 463, 477).
+    /// </summary>
+    [Fact]
+    public void TheCheck_AppliesEachOffensesVictimRules()
+    {
+        string[] circumstanceRules = ["419", "462", "463", "477"];
+        foreach (var code in NibrsOffenseFields.IncidentOffenses.Select(o => o.Code))
+        {
+            Assert.Equal(!NibrsOffenseFields.UsesInjury([code]),
+                VictimFindings(code, NibrsTestIncident.Person([code], injuries: ["M"])).Any(f => f.ErrorNumber == "419" && f.Message.StartsWith("Injury", StringComparison.Ordinal)));
+            Assert.Equal(!NibrsOffenseFields.AllowsOfficerVictim([code]),
+                VictimFindings(code, NibrsTestIncident.Person([code], type: NibrsCodes.VictimLawEnforcement)).Any(f => f.ErrorNumber == "482"));
+
+            var allowed = NibrsOffenseFields.Circumstances([code]).Select(c => c.Code).ToHashSet();
+            foreach (var circumstance in NibrsCodes.Circumstances.Codes.Select(c => c.Code))
+            {
+                var refused = VictimFindings(code, NibrsTestIncident.Person([code], circumstances: [circumstance]))
+                    .Any(f => circumstanceRules.Contains(f.ErrorNumber) && (f.ErrorNumber != "419" || f.Message.StartsWith("Circumstances", StringComparison.Ordinal)));
+                Assert.True(allowed.Contains(circumstance) != refused, $"{code} with circumstance {circumstance}");
+            }
+        }
+    }
+
+    private static IReadOnlyList<NibrsFinding> VictimFindings(string code, IncidentVictimDetails victim)
+    {
+        var incident = NibrsTestIncident.Create();
+        incident.AddOffense(code, NibrsTestIncident.Offense(), NibrsTestIncident.Context);
+        var added = incident.AddVictim(victim, NibrsTestIncident.Context);
+        return NibrsTestIncident.Check(incident).Where(f => f.ItemId == added.Id).ToList();
     }
 
     /// <summary>The numbers of the findings about the one offense of an incident that reports it with these details.</summary>

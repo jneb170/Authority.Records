@@ -19,7 +19,8 @@ public sealed record NibrsAge
     private static readonly IReadOnlySet<string> InfantCodes = new HashSet<string> { UnderOneDay, OneToSixDays, SevenTo364Days };
 
     /// <summary>
-    /// DE 26 and DE 37's coded values, beside an age in years (01 to 98) or a range of two, the younger first (2530).
+    /// DE 26 and DE 37's coded values, beside an age in years (01 to 98) or a range of two ages, the younger first, from
+    /// 01 up to 99 (2530).
     /// The infant codes (<see cref="VictimOnlyCodes"/>) are for a victim only.
     /// </summary>
     public static readonly NibrsCodeList Codes = new("DE 26/37", "Age",

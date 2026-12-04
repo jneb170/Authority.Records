@@ -192,6 +192,8 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             Assert.Equal(NibrsOffenseFields.UsesMethodOfEntry(offense.Code), json.GetProperty("usesMethodOfEntry").GetBoolean());
             Assert.Equal(NibrsOffenseFields.PremisesEnteredLocationTypes(offense.Code).Order(), Strings(json, "premisesEnteredLocationTypes"));
             Assert.Equal(NibrsOffenseFields.UsesWeapons(offense.Code), json.GetProperty("usesWeapons").GetBoolean());
+            Assert.Equal(NibrsOffenseFields.WeaponsNotAllowed(offense.Code).Order(), Strings(json, "weaponsNotAllowed").Order());
+            Assert.Equal(NibrsOffenseFields.OnlyBiasMotivations(offense.Code).Order(), Strings(json, "onlyBiasMotivations").Order());
             Assert.Equal(NibrsOffenseFields.CriminalActivities(offense.Code).Select(c => c.Code), Strings(json, "criminalActivities"));
             Assert.Equal(NibrsOffenseFields.RequiresCriminalActivity(offense.Code), json.GetProperty("requiresCriminalActivity").GetBoolean());
             Assert.Equal(NibrsOffenseFields.UsesInjury(code), json.GetProperty("usesInjury").GetBoolean());
@@ -201,6 +203,10 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         }
         Assert.Equal(["14", "19"], Strings(offenses["220"], "premisesEnteredLocationTypes"));
         Assert.Equal(["20", "21"], Strings(offenses["09C"], "circumstances"));
+        Assert.Equal(["99"], Strings(offenses["09A"], "weaponsNotAllowed"));
+        Assert.Equal(["11", "12", "13", "14", "15"], Strings(offenses["13B"], "weaponsNotAllowed"));
+        Assert.Equal(["88"], Strings(offenses["09C"], "onlyBiasMotivations"));
+        Assert.Empty(Strings(offenses["13A"], "onlyBiasMotivations"));
 
         // Each list is the domain's, in its order, with how many values the save takes and which stand alone.
         foreach (var (property, list, max) in new (string, NibrsCodeList, int)[]

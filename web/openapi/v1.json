@@ -13101,6 +13101,12 @@
           "name": {
             "type": "string"
           },
+          "onlyBiasMotivations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "premisesEnteredLocationTypes": {
             "items": {
               "type": "string"
@@ -13121,6 +13127,12 @@
           },
           "usesWeapons": {
             "type": "boolean"
+          },
+          "weaponsNotAllowed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -13132,6 +13144,8 @@
           "usesMethodOfEntry",
           "premisesEnteredLocationTypes",
           "usesWeapons",
+          "weaponsNotAllowed",
+          "onlyBiasMotivations",
           "criminalActivities",
           "requiresCriminalActivity",
           "usesInjury",
