@@ -57,12 +57,20 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
 
         var html = await client.Http.GetStringAsync("/account/login");
 
-        Assert.Contains("PostgreSQL", html);
-        Assert.Contains("React", html);
-        Assert.Contains("CQRS + MediatR", html);
-        Assert.Contains("complete access audit", html);
-        Assert.Contains("Warrants and protection orders", html);
-        Assert.DoesNotContain("Blazor Server", html);
+        var stack = Regex.Match(html, "class=\"ar-auth-about-stack\"[^>]*>(?<body>.*?)</div>", RegexOptions.Singleline).Groups["body"].Value;
+        var chips = Regex.Matches(stack, "<span>(.*?)</span>").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).ToArray();
+        Assert.Equal(
+            [".NET 10", "ASP.NET Core", "Blazor Server", "React", "TypeScript", "HTTP API + OpenAPI", "PostgreSQL", "EF Core",
+             "CQRS + MediatR", "Domain-driven design", "Docker & Caddy on AWS Lightsail", "xUnit", "Vitest", "Playwright", "axe"],
+            chips);
+
+        var list = Regex.Match(html, "class=\"ar-auth-about-list\"[^>]*>(?<body>.*?)</ul>", RegexOptions.Singleline).Groups["body"].Value;
+        Assert.InRange(Regex.Matches(list, "<li>").Count, 6, 8);
+        Assert.Contains("Warrants and protection orders", list);
+        Assert.Contains("audit of every view, search, print and change", list);
+        // Not built yet, so not promised.
+        Assert.DoesNotContain("vehicle", list, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("report builder", list, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Explore the live demo", html);
     }
 
