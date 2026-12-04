@@ -22,6 +22,19 @@ public sealed class AuditReadCoalescer(TimeProvider? clock = null)
     public bool IsRecent(string key) =>
         _recent.TryGetValue(key, out var at) && _clock.GetUtcNow() - at < Window;
 
+    /// <summary>
+    /// True when an identical row was written within the window, and takes it: the row then covers this one repeat only.
+    /// For a refusal recorded over HTTP whose circuit routes the page again (roadmap 1.4 PR 4c): the circuit's first
+    /// render is that refusal, and any later navigation is an attempt of its own.
+    /// </summary>
+    public bool TryConsume(string key)
+    {
+        if (!_recent.TryGetValue(key, out var at))
+            return false;
+        var removed = _recent.TryRemove(new KeyValuePair<string, DateTimeOffset>(key, at));
+        return removed && _clock.GetUtcNow() - at < Window;
+    }
+
     /// <summary>Records that a read's row was written. Called only after the write succeeded.</summary>
     public void Remember(string key)
     {

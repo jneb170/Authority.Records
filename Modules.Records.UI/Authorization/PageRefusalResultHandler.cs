@@ -32,22 +32,28 @@ public sealed class PageRefusalResultHandler : IAuthorizationMiddlewareResultHan
                 .Select(r => PermissionPolicyProvider.AnyOf([.. r.AnyOf]))
                 .ToList() ?? [];
             PageRefusal? refusal = null;
-            if (!ApiRoutes.IsApiRequest(context)
-                && authorizeResult.AuthorizationFailure is not null
-                && context.RequestServices.GetService<PageRefusalExplainer>() is { } explainer)
+            try
             {
-                refusal = refused.Count == 0 ? PageRefusal.Role : await explainer.ExplainAsync(refused);
+                if (!ApiRoutes.IsApiRequest(context)
+                    && authorizeResult.AuthorizationFailure is not null
+                    && context.RequestServices.GetService<PageRefusalExplainer>() is { } explainer)
+                {
+                    refusal = refused.Count == 0 ? PageRefusal.Role : await explainer.ExplainAsync(refused);
+                }
             }
-
-            if (context.RequestServices.GetService<PageRefusalAuditRecorder>() is { } recorder)
+            finally
             {
-                // What the page needs, as the router's refusal names it (every policy on the page).
-                await recorder.RecordAsync(
-                    PageRefusalAuditRecorder.TargetOf(context),
-                    policy.Requirements.OfType<PermissionRequirement>().Select(r => PermissionPolicyProvider.AnyOf([.. r.AnyOf])),
-                    refusal?.Kind,
-                    PageRefusalAuditRecorder.RouteValuesOf(context),
-                    changes: !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)));
+                // Recorded even when the explanation fails: the attempt was refused either way, its reason then unknown.
+                if (context.RequestServices.GetService<PageRefusalAuditRecorder>() is { } recorder)
+                {
+                    // What the page needs, as the router's refusal names it (every policy on the page).
+                    await recorder.RecordAsync(
+                        PageRefusalAuditRecorder.TargetOf(context),
+                        policy.Requirements.OfType<PermissionRequirement>().Select(r => PermissionPolicyProvider.AnyOf([.. r.AnyOf])),
+                        refusal?.Kind,
+                        PageRefusalAuditRecorder.RouteValuesOf(context),
+                        changes: !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)));
+                }
             }
 
             switch (refusal?.Kind)

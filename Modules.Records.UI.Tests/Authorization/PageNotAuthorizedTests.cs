@@ -67,6 +67,19 @@ public sealed class PageNotAuthorizedTests
     }
 
     [Fact]
+    public async Task A_refusal_whose_explanation_fails_is_still_recorded()
+    {
+        // The page was refused whatever the reason turns out to be; a failure to say why must not lose the attempt.
+        var rows = new Rows();
+
+        await Assert.ThrowsAnyAsync<Exception>(() => Fixture.StartAsync(AgencyB, new FailingModules(), rows));
+
+        var row = Assert.Single(rows.Entries);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Contains("\"Refusal\":null", row.Payload);
+    }
+
+    [Fact]
     public async Task Trying_the_same_refused_page_again_is_another_denied_row()
     {
         // Each navigation is an attempt (CJIS AU-2), the same page clicked again included: the router answers each with
@@ -109,7 +122,7 @@ public sealed class PageNotAuthorizedTests
             _agency = agency;
         }
 
-        public static async Task<Fixture> StartAsync(Guid agencyId)
+        public static async Task<Fixture> StartAsync(Guid agencyId, IAgencyModules? modules = null, Rows? rows = null)
         {
             var agency = new FakeActiveAgency(agencyId);
             var services = new ServiceCollection();
@@ -117,13 +130,13 @@ public sealed class PageNotAuthorizedTests
             services.AddSingleton(agency);
             services.AddSingleton<IActiveAgencyContext>(agency);
             services.AddSingleton<ITenantProvider>(new AgencyTenant(agency));
-            services.AddSingleton<IAgencyModules>(new CitationsOffInAgencyA());
+            services.AddSingleton<IAgencyModules>(modules ?? new CitationsOffInAgencyA());
             services.AddSingleton<ICurrentUserContext>(new ReaderOfCitations(agency));
             services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
             services.AddScoped(sp => new PageRefusalExplainer(
                 sp.GetRequiredService<ICurrentUserContext>(), sp.GetRequiredService<IAgencyModules>(),
                 sp.GetRequiredService<ITenantProvider>(), sp.GetRequiredService<IActiveAgencyContext>()));
-            var rows = new Rows();
+            rows ??= new Rows();
             services.AddSingleton(rows);
             services.AddSingleton<IAuditWriter>(rows);
             services.AddSingleton<IAuditOrigin>(new CircuitOrigin());
@@ -206,6 +219,16 @@ public sealed class PageNotAuthorizedTests
             builder.AddAttribute(2, nameof(PageNotAuthorized.RouteData), _navigation);
             builder.CloseComponent();
         }
+    }
+
+    private sealed class FailingModules : IAgencyModules
+    {
+        public bool IsSwitchedOn(Guid agencyId, string moduleKey) => throw new TimeoutException("The agency's modules could not be read.");
+        public bool IsEnabled(Guid agencyId, string moduleKey) => throw new TimeoutException("The agency's modules could not be read.");
+        public bool Allows(Guid agencyId, string permission) => true;
+        public bool Allows(Guid agencyId, Guid userId, string permission) => true;
+        public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey) => null;
+        public void Invalidate(Guid agencyId) { }
     }
 
     private sealed class Rows : IAuditWriter

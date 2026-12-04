@@ -39,6 +39,50 @@ public sealed class PageRefusalAuditRecorderTests
     }
 
     [Fact]
+    public async Task The_routers_null_for_another_templates_parameter_does_not_part_the_twins()
+    {
+        // CitationDetails has two templates; reached at /citations/{n}, the router adds IncidentRecordNumber = null, which
+        // the HTTP request's values do not have.
+        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record);
+        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound,
+            [new("RecordNumber", 10023L), new("IncidentRecordNumber", null)], inCircuit: true);
+
+        Assert.Single(_rows.Entries);
+    }
+
+    [Fact]
+    public async Task An_http_refusal_covers_its_circuits_first_render_only()
+    {
+        // The load and its circuit render are one attempt; coming back to the page in the app seconds later is another.
+        await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record);
+        await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+        _clock.Advance(TimeSpan.FromSeconds(4));
+        await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+
+        Assert.Equal(2, _rows.Entries.Count);
+    }
+
+    [Fact]
+    public async Task The_refused_record_is_the_rows_subject()
+    {
+        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound,
+            [new("IncidentRecordNumber", 500L), new("RecordNumber", 10023L)]);
+        await _recorder.RecordAsync("Cases.CaseDetails", ["case.read"], PageRefusalKind.Role, [new("RecordNumber", 500L)]);
+        await _recorder.RecordAsync("/Cases/FilingPacketPdf", ["case.work"], PageRefusalKind.Role, [new("RecordNumber", 7L)]);
+
+        Assert.Collection(_rows.Entries,
+            citation =>
+            {
+                Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Citation, 10023), AuditSubject.ByNumber(AuditSubjects.Incident, 500)], citation.Subjects);
+                Assert.Equal("Refused (no permission): page Citations.CitationDetails (citation 10023).", citation.Message);
+            },
+            // A case page is found by its incident's number.
+            casePage => Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Incident, 500)], casePage.Subjects),
+            // A Razor Page's route value names no record type.
+            razor => Assert.Empty(razor.Subjects));
+    }
+
+    [Fact]
     public async Task Each_refusal_the_circuit_renders_on_its_own_is_an_attempt()
     {
         // The same page clicked again in the app, a few seconds apart: two attempts.

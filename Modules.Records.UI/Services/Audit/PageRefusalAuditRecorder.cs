@@ -30,8 +30,14 @@ namespace Modules.Records.UI.Services.Audit;
 /// circuit then routes the same address again: a page refused as not found answers 404 and leaves the browser on that
 /// address, and a prerendered refusal renders again in the circuit. So a refusal the circuit renders is coalesced with an
 /// identical one the same session recorded over HTTP within <see cref="AuditReadCoalescer.Window"/> (D18): same session
-/// (or user), source and address, agency, kind, page and route values. A refusal recorded over HTTP is always written,
-/// so is each in-app navigation the circuit refuses, the same page clicked again included.
+/// (or user), source and address, agency, kind, page and route values. The HTTP row covers that one render only
+/// (<see cref="AuditReadCoalescer.TryConsume"/>). A refusal recorded over HTTP is always written, and so is every other
+/// in-app navigation the circuit refuses, the same page clicked again included.
+/// </para>
+/// <para>
+/// The record a refused page is about is named as the row's subject, as a refused view names its record: a page's
+/// <c>RecordNumber</c> by its folder (an arrest's page, an incident's, a citation's, a name's or location's; a case page
+/// is found by its incident's number), and an <c>IncidentRecordNumber</c> as the incident.
 /// </para>
 /// </remarks>
 public sealed class PageRefusalAuditRecorder(
@@ -78,7 +84,7 @@ public sealed class PageRefusalAuditRecorder(
         }
 
         var key = CoalesceKey(entry, values);
-        if (inCircuit && key is not null && coalescer.IsRecent(key))
+        if (inCircuit && key is not null && coalescer.TryConsume(key))
             return;
 
         try
@@ -109,7 +115,10 @@ public sealed class PageRefusalAuditRecorder(
     {
         try
         {
+            // The router adds a null for each parameter of the page's other templates (CitationDetails' IncidentRecordNumber
+            // when reached at /citations/{n}); HTTP has none. A null names nothing, so it is left out of both.
             var values = string.Join('\n', (routeValues ?? [])
+                .Where(v => v.Value is not null)
                 .OrderBy(v => v.Key, StringComparer.Ordinal)
                 .Select(v => $"{v.Key}={Convert.ToString(v.Value, System.Globalization.CultureInfo.InvariantCulture)}"));
             var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(values)));
@@ -183,6 +192,10 @@ public sealed class PageRefusalAuditRecorder(
         bool unreadable = false)
     {
         var kind = changes ? AuditKind.Change : AuditKind.View;
+        var subjects = unreadable ? [] : SubjectsOf(target, routeValues);
+        var about = subjects.Count > 0 && subjects[0].RecordNumber is { } number
+            ? $" ({subjects[0].RecordType.ToLowerInvariant()} {number})"
+            : "";
         // An endpoint is named "{method} {route}" (TargetOf(HttpContext)); a page by its component or path, with no space.
         var noun = target.Contains(' ', StringComparison.Ordinal) ? "endpoint" : "page";
         var (jurisdictionId, agencyId, userId) = AuditActor.Of(tenant);
@@ -214,11 +227,43 @@ public sealed class PageRefusalAuditRecorder(
             ClientAddress = origin.ClientAddress,
             SessionId = origin.SessionId,
             CorrelationId = Guid.NewGuid(),
+            Subjects = subjects,
             Message = refusal == PageRefusalKind.ModuleSwitchedOff
-                ? $"Refused (module switched off): {noun} {target}."
-                : $"Refused (no permission): {noun} {target}.",
+                ? $"Refused (module switched off): {noun} {target}{about}."
+                : $"Refused (no permission): {noun} {target}{about}.",
             Payload = System.Text.Json.JsonSerializer.Serialize(payload),
         };
+    }
+
+    /// <summary>The record type a page folder's <c>RecordNumber</c> names: a case page is found by its incident's number.</summary>
+    private static readonly Dictionary<string, string> RecordOfFolder = new(StringComparer.Ordinal)
+    {
+        ["Arrests"] = AuditSubjects.Arrest,
+        ["Citations"] = AuditSubjects.Citation,
+        ["Incidents"] = AuditSubjects.Incident,
+        ["Cases"] = AuditSubjects.Incident,
+        ["Names"] = AuditSubjects.Name,
+        ["Locations"] = AuditSubjects.Location,
+    };
+
+    /// <summary>The records a refused Blazor page is about, from its typed route values; none for a Razor Page or endpoint.</summary>
+    private static List<AuditSubject> SubjectsOf(string target, IReadOnlyList<KeyValuePair<string, object?>>? routeValues)
+    {
+        var subjects = new List<AuditSubject>();
+        var dot = target.IndexOf('.', StringComparison.Ordinal);
+        if (routeValues is null || dot <= 0 || target.Contains(' ', StringComparison.Ordinal) || target.Contains('/', StringComparison.Ordinal))
+            return subjects;
+
+        foreach (var (name, value) in routeValues)
+        {
+            if (value is not long number)
+                continue;
+            if (name == "RecordNumber" && RecordOfFolder.TryGetValue(target[..dot], out var recordType))
+                subjects.Insert(0, AuditSubject.ByNumber(recordType, number));
+            else if (name == "IncidentRecordNumber")
+                subjects.Add(AuditSubject.ByNumber(AuditSubjects.Incident, number));
+        }
+        return subjects;
     }
 
     private static string Bound(string text) => text.Length <= MaxTargetLength ? text : text[..MaxTargetLength];

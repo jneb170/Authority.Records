@@ -69,17 +69,24 @@ else
         var navigation = RouteData;
         var record = IsNewAttempt(page, navigation);
 
-        await ExplainAsync();
-        var refusal = _explainedFor?.Page == page ? _refusal : null;
-        if (refusal is not null)
+        PageRefusal? refusal = null;
+        try
         {
-            // Show the refusal now: the user is not kept on the spinner while its row is written (up to the write's bound).
-            StateHasChanged();
+            await ExplainAsync();
+            refusal = _explainedFor?.Page == page ? _refusal : null;
+            if (refusal is not null)
+            {
+                // Show the refusal now: the user is not kept on the spinner while its row is written (up to the write's bound).
+                StateHasChanged();
+            }
         }
-
-        if (record)
-            await RefusalAudit.RecordAsync(PageRefusalAuditRecorder.TargetOf(page), PageRefusal.PoliciesOf(page), refusal?.Kind,
-                navigation?.RouteValues, inCircuit: RendererInfo.IsInteractive);
+        finally
+        {
+            // Recorded even when the explanation fails: the page was refused either way, its reason then unknown.
+            if (record)
+                await RefusalAudit.RecordAsync(PageRefusalAuditRecorder.TargetOf(page), PageRefusal.PoliciesOf(page), refusal?.Kind,
+                    navigation?.RouteValues, inCircuit: RendererInfo.IsInteractive);
+        }
     }
 
     private async Task ExplainAsync()
