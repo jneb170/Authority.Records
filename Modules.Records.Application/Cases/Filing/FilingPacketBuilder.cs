@@ -164,7 +164,8 @@ public static class FilingPacketBuilder
                 {
                     string.IsNullOrWhiteSpace(n.FbiNumber) ? null : $"FBI {n.FbiNumber}",
                     string.IsNullOrWhiteSpace(n.LocalNumber) ? null : $"Local {n.LocalNumber}",
-                    $"MNI {n.RecordNumber}",
+                    // Last, always: the export's audit row reads it back (FilingPacketPerson.NameRecordNumber).
+                    $"{FilingPacketPerson.NameRecordPrefix}{n.RecordNumber}",
                 }.Where(x => x is not null));
             return new FilingPacketPerson(
                 role,

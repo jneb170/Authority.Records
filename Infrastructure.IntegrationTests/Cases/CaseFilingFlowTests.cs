@@ -881,6 +881,48 @@ public sealed partial class CaseManagementFlowTests
         await Send(new DiscardCaseFilingCommand(filingId));
         Assert.Equal(CaseFilings.Discarded, Assert.Single((await FilingsAsync(s.CaseId)).Filings).Status);
         await Assert.ThrowsAsync<DomainException>(() => Send(new ExportFilingPacketCommand(filingId, null)));
+
+        // Roadmap 1.4 PR 4c: a refused export is an attempt too, its Export row naming the filing.
+        await using var db = CreateDb();
+        var refused = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.RequestName == nameof(ExportFilingPacketCommand)).ToListAsync());
+        Assert.Equal((nameof(AuditKind.Export), AuditOutcomes.Rejected, filingId), (refused.Category, refused.Outcome, refused.AggregateId));
+    }
+
+    [Fact]
+    public async Task A_packets_export_names_every_person_it_prints()
+    {
+        // Roadmap 1.4 PR 4c (D12): the packet prints the victims' and witnesses' details too, so its Export row names
+        // each of them by the name record number the packet prints, stored packets included.
+        var s = await FilingSetupAsync();
+        long witnessNumber;
+        await using (var db = CreateDb())
+        {
+            var witnessRole = await db.PicklistItems.SingleAsync(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == "Witness");
+            var witness = new Name(JurisdictionId, AgencyA, NameTypes.Person, "QUINN", "ROSA", null, null, null,
+                new DateTime(1985, 1, 9), null, null, null, null, null, null, null, null, null, null, null, true, null);
+            db.Names.Add(witness);
+            db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, s.Incident.Id,
+                witness.Id, witnessRole.Id, s.Incident.OccurredOn, 2, ReportingOfficer));
+            await db.SaveChangesAsync();
+            witnessNumber = await db.Names.Where(n => n.Id == witness.Id).Select(n => n.RecordNumber).SingleAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true));
+        var stored = await Send(new ExportFilingPacketCommand(filingId, 1));
+        Assert.Contains(stored.Persons, p => p.Name.StartsWith("QUINN", StringComparison.Ordinal));
+
+        await using var check = CreateDb();
+        var row = Assert.Single(await check.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.RequestName == nameof(ExportFilingPacketCommand)).ToListAsync());
+        var named = await check.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => x.AuditEntryId == row.Id).ToListAsync();
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Name && x.RecordNumber == witnessNumber);
+        // The defendant once, by id and number, not again as a person on the report.
+        var defendant = Assert.Single(named, x => x.RecordType == AuditSubjects.Name && x.RecordId == s.DefendantId);
+        Assert.Equal(stored.Defendant.NameRecordNumber(), defendant.RecordNumber);
+        Assert.Single(named, x => x.RecordType == AuditSubjects.Name && x.RecordNumber == defendant.RecordNumber);
     }
 
     [Fact]

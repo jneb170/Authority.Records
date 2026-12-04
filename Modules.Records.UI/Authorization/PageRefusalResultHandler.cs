@@ -14,9 +14,11 @@ namespace Modules.Records.UI.Authorization;
 /// API and signed-out visitors keep the default. The interactive router decides the same way (Components/PageNotAuthorized).
 /// </summary>
 /// <remarks>
-/// Every refusal of a signed-in user, a page's or an endpoint's, the API's included, is also written to the audit trail
-/// as a <c>Denied</c> row before it is answered (<see cref="PageRefusalAuditRecorder"/>; roadmap 1.4 PR 4c, CJIS AU-2):
-/// it is decided before any MediatR request runs, so the pipeline never sees it.
+/// Every refusal of a signed-in user by a permission policy, a page's, a Razor Page's or an endpoint's, is also written to
+/// the audit trail as a <c>Denied</c> row before it is answered (<see cref="PageRefusalAuditRecorder"/>; roadmap 1.4 PR
+/// 4c, CJIS AU-2): it is decided before any MediatR request runs, so the pipeline never sees it. The API's routes ask
+/// only for a signed-in user and leave permissions to their requests, whose rows the pipeline writes. A session refused
+/// for want of a second factor is the sign-in's to record (<c>SecondFactorRequired</c>), not this handler's.
 /// </remarks>
 public sealed class PageRefusalResultHandler : IAuthorizationMiddlewareResultHandler
 {
@@ -44,7 +46,7 @@ public sealed class PageRefusalResultHandler : IAuthorizationMiddlewareResultHan
                     PageRefusalAuditRecorder.TargetOf(context),
                     policy.Requirements.OfType<PermissionRequirement>().Select(r => PermissionPolicyProvider.AnyOf([.. r.AnyOf])),
                     refusal?.Kind,
-                    context.Request.RouteValues,
+                    PageRefusalAuditRecorder.RouteValuesOf(context),
                     changes: !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)));
             }
 

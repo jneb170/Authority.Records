@@ -24,8 +24,8 @@ public sealed class PageRefusalAuditTests(ApiTestHost host) : IClassFixture<ApiT
 
         var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
         Assert.Equal((nameof(AuditKind.View), AuditOutcomes.Denied, "Warning"), (row.Category, row.Outcome, row.Severity));
-        Assert.Equal("Logs", row.RequestName);
-        Assert.Equal("Refused (no permission): page Logs.", row.Message);
+        Assert.Equal("Admin.Logs", row.RequestName);
+        Assert.Equal("Refused (no permission): page Admin.Logs.", row.Message);
         Assert.Equal(AuditSources.Web, row.Source);
         Assert.Equal(ApiTestHost.AgencyA, row.AgencyId);
         Assert.NotNull(row.SessionId);
@@ -40,12 +40,36 @@ public sealed class PageRefusalAuditTests(ApiTestHost host) : IClassFixture<ApiT
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
 
-        await client.GetAsync("/admin/picklists/EyeColor?ssn=123-45-6789");
+        await client.GetAsync("/admin/picklists/Eye%20Color%20123-45-6789?find=query-marker");
 
         var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
-        Assert.Equal("PicklistItems", row.RequestName);
-        Assert.Equal("EyeColor", JsonDocument.Parse(row.Payload).RootElement.GetProperty("RouteValues").GetProperty("PicklistType").GetString());
+        Assert.Equal("Admin.PicklistItems", row.RequestName);
+        // The route value is kept as typed text, its SSN-shaped run scrubbed; the query is never kept.
+        Assert.Equal("Eye Color [SSN]", JsonDocument.Parse(row.Payload).RootElement.GetProperty("RouteValues").GetProperty("PicklistType").GetString());
         Assert.DoesNotContain("6789", row.Payload + row.Message + row.RequestName);
+        Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
+    }
+
+    [Fact]
+    public async Task A_page_refused_as_not_found_is_recorded_with_its_route_values_typed_as_the_router_types_them()
+    {
+        // A record type the role cannot read at all answers 404 and leaves the browser on the address; the circuit then
+        // routes it again, and its render is coalesced with this row (PageRefusalAuditRecorderTests), which it can only
+        // be if both carry the same values.
+        var noCitations = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noCitations, RoleNames.Dispatcher,
+            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.CitationRead).ToArray());
+        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, noCitations);
+        using var client = await host.SignedInAsync(dispatcher);
+
+        var refused = await client.GetAsync("/citations/123456789");
+
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        var row = Assert.Single(await host.AuditRowsForAsync(dispatcher.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
+        Assert.Equal("Citations.CitationDetails", row.RequestName);
+        Assert.Equal("NotFound", JsonDocument.Parse(row.Payload).RootElement.GetProperty("Refusal").GetString());
+        // Typed by the route's constraint, as the router types it: a nine-digit record number is kept, not read as an SSN.
+        Assert.Equal(123456789, JsonDocument.Parse(row.Payload).RootElement.GetProperty("RouteValues").GetProperty("RecordNumber").GetInt64());
     }
 
     [Fact]
@@ -53,12 +77,12 @@ public sealed class PageRefusalAuditTests(ApiTestHost host) : IClassFixture<ApiT
     {
         // Nothing about the page was tried yet: the visitor is asked who they are.
         using var anonymous = host.NewClient();
-        var before = await host.AuditRowsContainingAsync("page Logs.");
+        var before = await host.AuditRowsContainingAsync("page Admin.Logs.");
 
         var answer = await anonymous.GetAsync("/admin/logs");
 
         Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);
-        Assert.Equal(before, await host.AuditRowsContainingAsync("page Logs."));
+        Assert.Equal(before, await host.AuditRowsContainingAsync("page Admin.Logs."));
     }
 
     [Fact]

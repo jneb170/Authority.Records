@@ -130,7 +130,9 @@ public static partial class AuditCriteria
     {
         var result = new SortedDictionary<string, string?>(StringComparer.Ordinal);
         foreach (var (name, value) in arguments)
-            result[name ?? string.Empty] = value is null ? null : value is IEnumerable and not string ? ForeignDigest(value) : ComparisonDigest(value);
+            // A scalar by its value; anything else (a list, an object) by its JSON, never by its type's name alone,
+            // which would make two different values one.
+            result[name ?? string.Empty] = value is null ? null : IsScalar(value.GetType()) ? ComparisonDigest(value) : ForeignDigest(value);
         return JsonSerializer.Serialize(result, Json);
     }
 

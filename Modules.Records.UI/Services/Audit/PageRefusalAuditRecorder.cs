@@ -25,12 +25,21 @@ namespace Modules.Records.UI.Services.Audit;
 /// Only a signed-in user's refusal is recorded. A signed-out visitor is sent to sign in, and nothing about the page was
 /// tried yet. A row that cannot be written is logged and the refusal stands: there is nothing to withhold.
 /// </para>
+/// <para>
+/// One attempt, one row. A page load is answered over HTTP first (the authorization middleware, or a prerender), and its
+/// circuit then routes the same address again: a page refused as not found answers 404 and leaves the browser on that
+/// address, and a prerendered refusal renders again in the circuit. So a refusal the circuit renders is coalesced with an
+/// identical one the same session recorded over HTTP within <see cref="AuditReadCoalescer.Window"/> (D18): same session
+/// (or user), source and address, agency, kind, page and route values. A refusal recorded over HTTP is always written,
+/// so is each in-app navigation the circuit refuses, the same page clicked again included.
+/// </para>
 /// </remarks>
 public sealed class PageRefusalAuditRecorder(
     IAuditWriter writer,
     IAuditOrigin origin,
     ITenantProvider tenant,
     IAuditIdentifierTokenizer tokenizer,
+    AuditReadCoalescer coalescer,
     ILogger<PageRefusalAuditRecorder> logger)
 {
     /// <summary>The row's <c>EventType</c>: the step that refused, an authorization policy.</summary>
@@ -47,23 +56,30 @@ public sealed class PageRefusalAuditRecorder(
     /// <param name="routeValues">The page's route values.</param>
     /// <param name="changes">True for a request that would have changed something (a POST to a page): the row is then
     /// a <see cref="AuditCategories.Command"/> row rather than a view.</param>
+    /// <param name="inCircuit">True for a refusal the Blazor circuit rendered, which is coalesced with its HTTP twin.</param>
     public async Task RecordAsync(
         string target,
         IEnumerable<string?> needs,
         PageRefusalKind? refusal,
         IEnumerable<KeyValuePair<string, object?>>? routeValues,
-        bool changes = false)
+        bool changes = false,
+        bool inCircuit = false)
     {
+        var values = routeValues?.ToList();
         AuditAccessEntry entry;
         try
         {
-            entry = Build(target, needs, refusal, routeValues, changes);
+            entry = Build(target, needs, refusal, values, changes);
         }
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Could not build the audit row for a refused page.");
             entry = Build(target, [], refusal, routeValues: null, changes, unreadable: true);
         }
+
+        var key = CoalesceKey(entry, values);
+        if (inCircuit && key is not null && coalescer.IsRecent(key))
+            return;
 
         try
         {
@@ -75,11 +91,72 @@ public sealed class PageRefusalAuditRecorder(
         {
             logger.LogCritical(exception,
                 "Audit logging failed for a refused page ({Target}). CJIS AU-5 requires audit staff to be alerted.", entry.RequestName);
+            return;
+        }
+
+        // Only a refusal recorded over HTTP is one the circuit's render repeats; one the circuit recorded never covers a
+        // later navigation. Remembered once written, so a lost row never hides its twin.
+        if (!inCircuit && key is not null)
+            coalescer.Remember(key);
+    }
+
+    /// <summary>
+    /// What makes two refusals the same attempt; null when the route values cannot be compared, which is never coalesced.
+    /// The route values in full, as an in-memory digest, each in invariant text: a record number typed from the route's
+    /// constraint over HTTP (<see cref="RouteValuesOf"/>) compares with the router's.
+    /// </summary>
+    private static string? CoalesceKey(AuditAccessEntry entry, IReadOnlyList<KeyValuePair<string, object?>>? routeValues)
+    {
+        try
+        {
+            var values = string.Join('\n', (routeValues ?? [])
+                .OrderBy(v => v.Key, StringComparer.Ordinal)
+                .Select(v => $"{v.Key}={Convert.ToString(v.Value, System.Globalization.CultureInfo.InvariantCulture)}"));
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(values)));
+            var who = $"{entry.SessionId ?? entry.UserId?.ToString() ?? "system"}@{entry.Source}:{entry.ClientAddress}";
+            return $"page-refusal\n{who}\n{entry.AgencyId}\n{entry.Category}\n{entry.RequestName}\n{digest}";
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 
-    /// <summary>A Blazor page's name, as both the router and a full page load name it.</summary>
-    public static string TargetOf(Type pageType) => Bound(pageType.Name);
+    /// <summary>
+    /// A request's route values, each typed by its route constraint as the Blazor router types it (<c>long</c>,
+    /// <c>int</c>, <c>guid</c>, <c>bool</c>): over HTTP they are text, so a nine-digit record number would otherwise read as
+    /// an SSN and be scrubbed, where the router's row keeps it. A value with no such constraint stays text, scrubbed as
+    /// typed text.
+    /// </summary>
+    public static IReadOnlyList<KeyValuePair<string, object?>> RouteValuesOf(HttpContext context)
+    {
+        var pattern = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern;
+        var values = new List<KeyValuePair<string, object?>>();
+        foreach (var (name, value) in context.Request.RouteValues)
+        {
+            var constraints = pattern?.GetParameter(name)?.ParameterPolicies.Select(p => p.Content).ToList() ?? [];
+            var text = value as string;
+            object? typed = text is null ? value
+                : constraints.Contains("long") && long.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var l) ? l
+                : constraints.Contains("int") && int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var i) ? i
+                : constraints.Contains("guid") && Guid.TryParse(text, out var g) ? g
+                : constraints.Contains("bool") && bool.TryParse(text, out var b) ? b
+                : text;
+            values.Add(new(name, typed));
+        }
+        return values;
+    }
+
+    /// <summary>
+    /// A Blazor page's name, as both the router and a full page load name it: its type under <c>Pages</c>
+    /// (<c>Admin.Logs</c>, <c>Super.Logs</c>), so two pages of one name are told apart.
+    /// </summary>
+    public static string TargetOf(Type pageType)
+    {
+        const string pages = "Modules.Records.UI.Pages.";
+        var name = pageType.FullName ?? pageType.Name;
+        return Bound(name.StartsWith(pages, StringComparison.Ordinal) ? name[pages.Length..] : pageType.Name);
+    }
 
     /// <summary>
     /// What an HTTP request was refused: a Blazor page by its component, a Razor Page by its path, an endpoint by its
@@ -101,7 +178,7 @@ public sealed class PageRefusalAuditRecorder(
         string target,
         IEnumerable<string?> needs,
         PageRefusalKind? refusal,
-        IEnumerable<KeyValuePair<string, object?>>? routeValues,
+        IReadOnlyList<KeyValuePair<string, object?>>? routeValues,
         bool changes,
         bool unreadable = false)
     {

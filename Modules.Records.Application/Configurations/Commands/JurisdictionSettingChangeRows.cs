@@ -11,6 +11,11 @@ namespace Modules.Records.Application.Configurations.Commands;
 /// setting change was in the trail only through its request's access row, which is written apart from the change and
 /// can be lost with it (D10). A row is written only when something changed.
 /// </summary>
+/// <remarks>
+/// The settings are the jurisdiction's, shared by each of its agencies, so the row has no agency: every agency's audit
+/// readers in the jurisdiction see who changed what they use, as D19 tells each of a jurisdiction's agencies about a
+/// change to it. The actor is still the user who made the change.
+/// </remarks>
 internal static class JurisdictionSettingChangeRows
 {
     /// <summary>The <c>RecordType</c> of a configuration change row, as the name auto-linking setting's is.</summary>
@@ -20,7 +25,6 @@ internal static class JurisdictionSettingChangeRows
         JurisdictionConfiguration config, ITenantProvider tenant, string eventType, string severity, string message, object payload)
     {
         var userId = tenant.GetUserId();
-        var agencyId = tenant.GetAgencyId();
         return AuditLogReadModel.Create(
             id: Guid.NewGuid(),
             eventId: Guid.NewGuid(),
@@ -35,6 +39,6 @@ internal static class JurisdictionSettingChangeRows
             userId: userId == Guid.Empty ? null : userId,
             message: message,
             payload: JsonSerializer.Serialize(payload),
-            agencyId: agencyId == Guid.Empty ? null : agencyId);
+            agencyId: null);
     }
 }

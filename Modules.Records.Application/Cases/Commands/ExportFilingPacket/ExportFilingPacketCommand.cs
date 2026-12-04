@@ -76,21 +76,29 @@ public sealed class ExportFilingPacketHandler(
     }
 
     /// <summary>
-    /// The records the packet sends out: the case, its incident, the defendant and the arrest the filing names, and each
-    /// narrative (the report and its supplements) in the packet, as it holds them. A stored packet names no person but the
-    /// defendant by id, so the other people on the report are not listed; the incident they are on is.
+    /// The records the packet sends out, as it holds them: the case, its incident, the defendant and the arrest the filing
+    /// names, every other person on the report (victims, witnesses, juveniles), each by the name record number the packet
+    /// prints for them, and each narrative (the report and its supplements). A stored packet holds no other id for its
+    /// people. The places in it (the incident's, the arrest's, the people's addresses) are named through those records.
     /// </summary>
     private static IReadOnlyList<AuditSubject> ExportedRecords(
         Modules.Records.Domain.Entities.Case caseRecord, Modules.Records.Domain.Entities.CaseFiling filing, FilingPacket packet)
     {
+        var defendantNumber = packet.Defendant.NameRecordNumber();
         var records = new List<AuditSubject>
         {
             AuditSubject.ById(AuditSubjects.Case, caseRecord.Id),
             new(AuditSubjects.Incident, caseRecord.IncidentId, packet.IncidentRecordNumber),
-            AuditSubject.ById(AuditSubjects.Name, filing.DefendantNameId),
+            new(AuditSubjects.Name, filing.DefendantNameId, defendantNumber),
         };
         if (filing.ArrestId is { } arrestId)
             records.Add(AuditSubject.ById(AuditSubjects.Arrest, arrestId));
+        records.AddRange(packet.Persons
+            .Select(p => p.NameRecordNumber())
+            .OfType<long>()
+            .Where(n => n != defendantNumber)
+            .Distinct()
+            .Select(n => AuditSubject.ByNumber(AuditSubjects.Name, n)));
         records.AddRange(packet.Narratives
             .Select(n => AuditSubject.ByNumber(AuditSubjects.Narrative, n.RecordNumber))
             .Distinct());

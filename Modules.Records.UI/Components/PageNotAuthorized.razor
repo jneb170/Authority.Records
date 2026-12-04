@@ -2,9 +2,10 @@
    RedirectToLogin). It says why, as Authorization/PageRefusal decides (roadmap 1.3): a module the agency switched off
    says so; a record type the user cannot read at all reads as the app's not-found page; anything else gets the role
    message. A full page load is answered the same way before it gets here (PageRefusalResultHandler).
-   Each refusal here is a Denied row in the audit trail (roadmap 1.4 PR 4c, CJIS AU-2), once per page refused, written
-   when the circuit renders it: a full page load the middleware refused never renders this, so the circuit's render is
-   the attempt, and its prerender twin is not counted again. *@
+   Each refusal here is a Denied row in the audit trail (roadmap 1.4 PR 4c, CJIS AU-2), one per navigation to a refused
+   page, the same page tried again included. A page load is answered over HTTP first (the middleware, or this page's
+   prerender) and the circuit then routes the same address again; PageRefusalAuditRecorder coalesces the circuit's
+   render with that HTTP row, so one load is one row. *@
 @using Modules.Records.UI.Authorization
 @using Modules.Records.UI.Services.Audit
 @implements IDisposable
@@ -77,7 +78,8 @@ else
         }
 
         if (record)
-            await RefusalAudit.RecordAsync(PageRefusalAuditRecorder.TargetOf(page), PageRefusal.PoliciesOf(page), refusal?.Kind, navigation?.RouteValues);
+            await RefusalAudit.RecordAsync(PageRefusalAuditRecorder.TargetOf(page), PageRefusal.PoliciesOf(page), refusal?.Kind,
+                navigation?.RouteValues, inCircuit: RendererInfo.IsInteractive);
     }
 
     private async Task ExplainAsync()
@@ -99,11 +101,6 @@ else
     /// <summary>Whether this render is a new attempt at a refused page, to record (and marks it recorded).</summary>
     private bool IsNewAttempt(Type page, RouteData? navigation)
     {
-        // An interactive page's prerender is followed by the circuit's own render of the same refusal, which is the one
-        // recorded. A page rendered only statically is recorded as it renders.
-        if (!RendererInfo.IsInteractive && AssignedRenderMode is not null)
-            return false;
-
         if (_recordedFor is { } recorded && recorded.Page == page && ReferenceEquals(recorded.Navigation, navigation))
             return false;
         _recordedFor = (page, navigation);

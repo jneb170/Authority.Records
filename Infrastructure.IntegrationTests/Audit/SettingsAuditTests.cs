@@ -64,7 +64,8 @@ public sealed class SettingsAuditTests : IDisposable
         Assert.Equal(AuditCategories.Change, row.Category);
         Assert.Equal(("Configuration", "Updated"), (row.RecordType, row.ActionType));
         Assert.Equal("Keyboard shortcuts changed: New, Save.", row.Message);
-        Assert.Equal((_jurisdictionId, _agencyId, _userId), (row.JurisdictionId!.Value, row.AgencyId!.Value, row.UserId!.Value));
+        // The jurisdiction's own setting, shared by its agencies: shown to each of them, so the row has no agency.
+        Assert.Equal((_jurisdictionId, (Guid?)null, _userId), (row.JurisdictionId!.Value, row.AgencyId, row.UserId!.Value));
         var changed = JsonDocument.Parse(row.Payload).RootElement.GetProperty("Changed");
         Assert.Equal("Alt+N", changed.GetProperty("New").GetProperty("To").GetString());
         Assert.Equal(JsonValueKind.Null, changed.GetProperty("New").GetProperty("From").ValueKind);

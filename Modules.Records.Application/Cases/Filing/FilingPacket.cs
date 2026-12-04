@@ -93,7 +93,27 @@ public sealed record FilingPacketPerson(
     string? Address,
     string? Phone,
     bool IsProtected,
-    bool IsJuvenile);
+    bool IsJuvenile)
+{
+    /// <summary>What <see cref="Identifiers"/> ends with: the person's name record number, "MNI 1234".</summary>
+    public const string NameRecordPrefix = "MNI ";
+
+    /// <summary>
+    /// The person's name record number, read from the end of <see cref="Identifiers"/>, where the builder always puts
+    /// it; null for a person the packet could not find. A stored packet holds no other id for the people on the report,
+    /// so this is how its export names them (roadmap 1.4 PR 4c).
+    /// </summary>
+    public long? NameRecordNumber()
+    {
+        if (Identifiers is not { Length: > 0 } identifiers)
+            return null;
+        var last = identifiers[(identifiers.LastIndexOf("; ", StringComparison.Ordinal) + 1)..].Trim();
+        return last.StartsWith(NameRecordPrefix, StringComparison.Ordinal)
+               && long.TryParse(last[NameRecordPrefix.Length..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number)
+            ? number
+            : null;
+    }
+}
 
 public sealed record FilingPacketArrest(string ArrestNumber, string ArrestedAt, string? Location, string? ArrestingOfficer);
 

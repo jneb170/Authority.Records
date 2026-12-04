@@ -52,8 +52,8 @@ public sealed record AdminCallAudit(
 /// </para>
 /// <para>
 /// A page load reads twice, in prerender and again in the circuit (roadmap 1.4 PR 4c, QA's round 10 on #330: opening
-/// <c>/admin/users</c> wrote four rows, twice). So a successful read is coalesced with an identical one the same
-/// session made from the same place within <see cref="AuditReadCoalescer.Window"/> (D18), and a lookup that names no
+/// <c>/admin/users</c> wrote four rows, twice). So a read that answered (found or not) is coalesced with an identical
+/// one the same session made from the same place within <see cref="AuditReadCoalescer.Window"/> (D18), and a lookup that names no
 /// record (<see cref="AdminCallAudit.IsReference"/>) is a <see cref="AuditKind.Reference"/> read, recorded only when it
 /// is refused or fails. A change, a refusal and a failure are each always one row of their own.
 /// </para>
@@ -121,9 +121,10 @@ public sealed class AdminCallAuditRecorder(
             logger.LogWarning(exception, "Could not build the audit row for {RequestName}.", call.RequestName);
         }
 
-        // Only an administrative read that succeeded is coalesced (D18): never a change, a refusal or a failure, nor a
-        // read of the audit log, which D18 never coalesces.
-        var coalesceKey = kind == AuditKind.Admin && call.IsRead && succeeded && call.AccountAction is null
+        // Only an administrative read that answered is coalesced (D18), found or not, as a view is: never a change, a
+        // refusal or a failure, nor a read of the audit log, which D18 never coalesces. The outcome is in the key.
+        var answered = call.Exception is null && call.Outcome is AuditOutcomes.Succeeded or AuditOutcomes.NotFound;
+        var coalesceKey = kind == AuditKind.Admin && call.IsRead && answered && call.AccountAction is null
             ? CoalesceKey(call, entry)
             : null;
         if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))

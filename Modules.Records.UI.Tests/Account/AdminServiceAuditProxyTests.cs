@@ -280,6 +280,17 @@ public sealed class AdminServiceAuditProxyTests : IDisposable
     }
 
     [Fact]
+    public async Task A_read_that_found_nothing_is_coalesced_with_its_twin_as_a_view_is()
+    {
+        var missing = Guid.NewGuid().ToString();
+
+        Assert.Null(await Users(Super()).GetByIdAsync(missing));
+        Assert.Null(await Users(Super()).GetByIdAsync(missing));
+
+        Assert.Equal(AuditOutcomes.NotFound, Assert.Single(_rows.Entries).Outcome);
+    }
+
+    [Fact]
     public async Task A_change_or_a_refusal_is_never_coalesced()
     {
         var user = await _host.CreateUserAsync("officer@example.test");

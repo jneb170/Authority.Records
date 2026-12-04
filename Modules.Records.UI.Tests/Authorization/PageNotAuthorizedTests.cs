@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.UI.Authorization;
 using Modules.Records.UI.Components;
@@ -58,7 +59,7 @@ public sealed class PageNotAuthorizedTests
 
         var row = Assert.Single(fixture.Rows);
         Assert.Equal((nameof(AuditKind.View), AuditOutcomes.Denied), (row.Category, row.Outcome));
-        Assert.Equal((PageRefusalAuditRecorder.EventType, nameof(Pages.Citations.CitationCreate)), (row.EventType, row.RequestName));
+        Assert.Equal((PageRefusalAuditRecorder.EventType, "Citations.CitationCreate"), (row.EventType, row.RequestName));
         Assert.Equal(AgencyB, row.AgencyId);
         Assert.Equal(("203.0.113.9", "session-9"), (row.ClientAddress, row.SessionId));
         Assert.Contains("\"Refusal\":\"Role\"", row.Payload);
@@ -127,6 +128,7 @@ public sealed class PageNotAuthorizedTests
             services.AddSingleton<IAuditWriter>(rows);
             services.AddSingleton<IAuditOrigin>(new CircuitOrigin());
             services.AddSingleton<IAuditIdentifierTokenizer, NoAuditIdentifierTokenizer>();
+            services.AddSingleton(new AuditReadCoalescer());
             services.AddScoped<PageRefusalAuditRecorder>();
             var provider = services.BuildServiceProvider();
             var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
