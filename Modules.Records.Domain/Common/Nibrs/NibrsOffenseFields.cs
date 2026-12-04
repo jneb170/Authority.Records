@@ -26,10 +26,10 @@ public static class NibrsOffenseFields
 
     /// <summary>The DE 9 locations at which the offense takes DE 10 (edits 252, 257): a burglary of a hotel or rental storage; none for any other offense.</summary>
     public static IReadOnlySet<string> PremisesEnteredLocationTypes(string code) =>
-        UsesMethodOfEntry(code) ? NibrsIncidentCheck.PremisesEnteredLocations : NoCodes;
+        NibrsIncidentCheck.PremisesEnteredOffenses.Contains(code) ? NibrsIncidentCheck.PremisesEnteredLocations : NoCodes;
 
     /// <summary>DE 11 Method of Entry applies (edits 253, 254).</summary>
-    public static bool UsesMethodOfEntry(string code) => code == "220";
+    public static bool UsesMethodOfEntry(string code) => NibrsIncidentCheck.MethodOfEntryOffenses.Contains(code);
 
     /// <summary>DE 32 applies to a victim with these DE 31 circumstances: one of a justifiable homicide's (edits 455, 457).</summary>
     public static bool UsesJustifiableHomicideCircumstance(IEnumerable<string> circumstances) =>
@@ -66,5 +66,5 @@ public static class NibrsOffenseFields
 
     /// <summary>DE 34 and DE 35 relationships are required for a person victim connected to the codes.</summary>
     public static bool RequiresRelationships(IEnumerable<string> codes) =>
-        codes.Select(NibrsOffenses.Find).OfType<NibrsOffense>().Any(o => o.CrimeAgainst is "Person" or "Not a Crime" || o.Code == "120");
+        codes.Select(NibrsOffenses.Find).OfType<NibrsOffense>().Any(NibrsIncidentCheck.RequiresRelationships);
 }

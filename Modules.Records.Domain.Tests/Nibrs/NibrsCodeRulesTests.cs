@@ -78,6 +78,17 @@ public sealed class NibrsCodeRulesTests
     }
 
     [Fact]
+    public void TheAgeCodes_AreAcceptedForAVictim_AndTheVictimOnlyOnesRefusedForAnOffender()
+    {
+        Assert.Equal(["NN", "NB", "BB"], NibrsAge.Codes.Codes.Select(c => c.Code).Where(NibrsAge.VictimOnlyCodes.Contains));
+        foreach (var code in NibrsAge.Codes.Codes.Select(c => c.Code))
+        {
+            Assert.True(NibrsAge.TryParse(code, allowInfantCodes: true, out _, out _), code);
+            Assert.Equal(!NibrsAge.VictimOnlyCodes.Contains(code), NibrsAge.TryParse(code, allowInfantCodes: false, out _, out _));
+        }
+    }
+
+    [Fact]
     public void TheValuesThatStandAlone_AreTheListsMutuallyExclusiveOnes_AndDE31sJustifiableAndNegligentCircumstances()
     {
         Assert.Equal(["88", "99"], NibrsCodes.BiasMotivation.Codes.Select(c => c.Code).Where(c => NibrsCodeRules.StandsAlone(NibrsCodes.BiasMotivation, c)));

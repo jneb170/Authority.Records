@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Globalization;
-using System.Text.RegularExpressions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 
@@ -59,7 +59,7 @@ public sealed record IncidentVictimDetails
 /// later changes.
 /// </para>
 /// </summary>
-public sealed partial class IncidentVictim
+public sealed class IncidentVictim
 {
     public const int MaxPerIncident = 999;
     public const int MaxOffenses = 10;
@@ -173,7 +173,7 @@ public sealed partial class IncidentVictim
         var officerAssignment = NibrsCodeRules.Single(NibrsCodes.OfficerAssignment, details.OfficerAssignment);
 
         var otherOri = string.IsNullOrWhiteSpace(details.OfficerOtherOri) ? null : details.OfficerOtherOri.Trim().ToUpperInvariant();
-        if (otherOri is not null && !OriPattern().IsMatch(otherOri))
+        if (otherOri is not null && !NibrsSettings.IsValidOri(otherOri))
             throw new DomainException("nibrs.victim.ori-invalid", "DE 25C must be a nine-character ORI of capital letters and digits (error 952).");
 
         var circumstances = NibrsCodeRules.Circumstances(details.Circumstances);
@@ -229,7 +229,4 @@ public sealed partial class IncidentVictim
 
         return list;
     }
-
-    [GeneratedRegex("^[A-Z0-9]{9}$")]
-    private static partial Regex OriPattern();
 }

@@ -251,6 +251,13 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             (rules.GetProperty("maxOffenses").GetInt32(), rules.GetProperty("maxVictims").GetInt32(), rules.GetProperty("maxOffenders").GetInt32(),
                 rules.GetProperty("maxOffensesPerVictim").GetInt32(), rules.GetProperty("maxRelationships").GetInt32()));
 
+        Assert.Equal(NibrsAge.Codes.Codes.Select(c => c.Code), rules.GetProperty("ageCodes").GetProperty("codes").EnumerateArray().Select(c => c.GetProperty("code").GetString()));
+        Assert.Equal(["NN", "NB", "BB"], Strings(rules, "victimOnlyAgeCodes"));
+        Assert.Equal((IncidentOffense.MaxPremisesEntered, NibrsSettings.OriLength, Incident.ClearanceReasonMaxLength),
+            (rules.GetProperty("maxPremisesEntered").GetInt32(), rules.GetProperty("oriLength").GetInt32(), rules.GetProperty("clearanceReasonMaxLength").GetInt32()));
+        Assert.Equal(NibrsCodes.ExceptionalClearanceConditions, Strings(rules, "exceptionalClearanceConditions"));
+        Assert.Equal(4, NibrsCodes.ExceptionalClearanceConditions.Count);
+
         // The default agency is in Texas: the Segment 9 codes come with the lists.
         var texas = lists.GetProperty("texas");
         Assert.Equal(TexasNibrsCodes.SexOffense.Codes.Select(c => c.Code),

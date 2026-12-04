@@ -46,8 +46,17 @@ public static partial class NibrsIncidentCheck
         "39A", "39B", "39C", "13C", "35A", "35B", "520", "64A", "64B", "40A", "40B", "40C",
     ];
 
+    /// <summary>The offenses that take DE 11 Method of Entry (edits 253, 254): 220 Burglary.</summary>
+    internal static readonly IReadOnlySet<string> MethodOfEntryOffenses = new HashSet<string> { "220" };
+
+    /// <summary>The offenses that take DE 10 Number of Premises Entered at <see cref="PremisesEnteredLocations"/> (edits 252, 257): 220 Burglary.</summary>
+    internal static readonly IReadOnlySet<string> PremisesEnteredOffenses = new HashSet<string> { "220" };
+
     /// <summary>The DE 9 locations at which a burglary takes DE 10 Number of Premises Entered (edits 252, 257): 14 = Hotel/Motel/Etc. and 19 = Rental Storage Facility.</summary>
     internal static readonly IReadOnlySet<string> PremisesEnteredLocations = new HashSet<string> { "14", "19" };
+
+    /// <summary>A person victim connected to the offense is related to each known offender (DE 34, 35): a crime against a person, robbery (120), or one that is not a crime (justifiable homicide).</summary>
+    internal static bool RequiresRelationships(NibrsOffense offense) => offense.CrimeAgainst is "Person" or "Not a Crime" || offense.Code == "120";
 
     internal static readonly HashSet<string> WeaponOffenses =
     [
@@ -292,15 +301,16 @@ public static partial class NibrsIncidentCheck
         else if (offense.LocationType == NibrsCodes.CyberspaceLocationType && !CyberspaceAllowed.Contains(code))
             Report("205", $"58 = Cyberspace is not a valid location for {label}.");
 
-        var hotelOrStorage = offense.LocationType is { } location && PremisesEnteredLocations.Contains(location);
-        if (code == "220" && hotelOrStorage && offense.PremisesEntered is null)
+        var usesPremises = NibrsOffenseFields.UsesPremisesEntered(code, offense.LocationType);
+        if (usesPremises && offense.PremisesEntered is null)
             Report("257", "Enter the number of rooms or units entered (DE 10) for a burglary of a hotel or rental storage facility.");
-        else if (offense.PremisesEntered is not null && !(code == "220" && hotelOrStorage))
+        else if (offense.PremisesEntered is not null && !usesPremises)
             Report("252", "DE 10 Number of Premises Entered applies only to a burglary of a hotel (14) or rental storage facility (19). Clear it.");
 
-        if (code == "220" && offense.MethodOfEntry is null)
+        var usesMethodOfEntry = NibrsOffenseFields.UsesMethodOfEntry(code);
+        if (usesMethodOfEntry && offense.MethodOfEntry is null)
             Report("253", "Enter the method of entry (DE 11): F = Force or N = No Force.");
-        else if (code != "220" && offense.MethodOfEntry is not null)
+        else if (!usesMethodOfEntry && offense.MethodOfEntry is not null)
             Report("254", "DE 11 Method of Entry applies only to a burglary. Clear it.");
 
         CheckCriminalActivity(offense, Report);
@@ -511,7 +521,7 @@ public static partial class NibrsIncidentCheck
         Action<string, string> report)
     {
         var relationships = victim.RelationshipList;
-        var needsRelationships = isPerson && connected.Any(o => o.CrimeAgainst is "Person" or "Not a Crime" || o.Code == "120");
+        var needsRelationships = isPerson && connected.Any(RequiresRelationships);
         var known = offenders.Where(o => !o.IsUnknown).OrderBy(o => o.SequenceNumber).Take(IncidentVictim.MaxRelationships).ToList();
 
         if (needsRelationships)

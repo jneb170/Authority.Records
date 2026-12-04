@@ -13324,14 +13324,27 @@
       },
       "NibrsSegmentRulesDto": {
         "properties": {
+          "ageCodes": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
           "automaticWeapons": {
             "items": {
               "type": "string"
             },
             "type": "array"
           },
+          "clearanceReasonMaxLength": {
+            "format": "int32",
+            "type": "integer"
+          },
           "cyberspaceLocationType": {
             "type": "string"
+          },
+          "exceptionalClearanceConditions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "justifiableHomicideCircumstances": {
             "items": {
@@ -13351,6 +13364,10 @@
             "format": "int32",
             "type": "integer"
           },
+          "maxPremisesEntered": {
+            "format": "int32",
+            "type": "integer"
+          },
           "maxRelationships": {
             "format": "int32",
             "type": "integer"
@@ -13362,6 +13379,10 @@
           "officerVictimType": {
             "type": "string"
           },
+          "oriLength": {
+            "format": "int32",
+            "type": "integer"
+          },
           "personVictimTypes": {
             "items": {
               "type": "string"
@@ -13370,6 +13391,12 @@
           },
           "societyVictimType": {
             "type": "string"
+          },
+          "victimOnlyAgeCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -13383,7 +13410,13 @@
           "maxVictims",
           "maxOffenders",
           "maxOffensesPerVictim",
-          "maxRelationships"
+          "maxRelationships",
+          "ageCodes",
+          "victimOnlyAgeCodes",
+          "maxPremisesEntered",
+          "oriLength",
+          "clearanceReasonMaxLength",
+          "exceptionalClearanceConditions"
         ],
         "type": "object"
       },

@@ -31,6 +31,18 @@ public static partial class NibrsCodes
         C("E", "Juvenile/No Custody (a juvenile handled by notice to the parents or guardian, without custody)"),
     ]);
 
+    /// <summary>
+    /// The four conditions the FBI requires before an incident is cleared by exceptional means, which the user confirms
+    /// (<c>SetExceptionalClearanceCommand</c>'s <c>ConditionsConfirmed</c>; NIBRS User Manual, "Exceptional clearance").
+    /// </summary>
+    public static readonly IReadOnlyList<string> ExceptionalClearanceConditions =
+    [
+        "The offender is identified.",
+        "There is enough to arrest, charge and turn the offender over to the court for prosecution.",
+        "The offender's exact location is known, so the offender could be taken into custody now.",
+        "A reason outside the agency's control prevents arresting, charging and prosecuting the offender.",
+    ];
+
     /// <summary>DE 4's value for an incident not cleared exceptionally.</summary>
     public const string NotClearedExceptionally = "N";
 

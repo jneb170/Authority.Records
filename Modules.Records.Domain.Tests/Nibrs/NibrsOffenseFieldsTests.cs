@@ -1,4 +1,5 @@
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Domain.Tests.Nibrs;
 
@@ -107,6 +108,50 @@ public sealed class NibrsOffenseFieldsTests
                     NibrsOffenseFields.Circumstances(both).Select(c => c.Code).ToHashSet());
             }
         }
+    }
+
+    /// <summary>
+    /// The fields a screen shows for an offense (GET /nibrs/code-lists) are the ones the check asks for: for every
+    /// incident offense, each field the table says it uses is reported missing when blank, and each it says it does not
+    /// use is reported when entered.
+    /// </summary>
+    [Fact]
+    public void TheCheck_AsksForExactlyTheFieldsEachOffenseUses()
+    {
+        foreach (var code in NibrsOffenseFields.IncidentOffenses.Select(o => o.Code))
+        {
+            var entered = Findings(code, NibrsTestIncident.Offense(attemptedCompleted: "A", location: "14", weapons: ["95"], methodOfEntry: "F", premises: 2));
+            var blank = Findings(code, NibrsTestIncident.Offense(location: NibrsCodes.CyberspaceLocationType));
+
+            Assert.Equal(!NibrsOffenseFields.UsesMethodOfEntry(code), entered.Contains("254"));
+            Assert.Equal(NibrsOffenseFields.UsesMethodOfEntry(code), blank.Contains("253"));
+            Assert.Equal(!NibrsOffenseFields.UsesPremisesEntered(code, "14"), entered.Contains("252"));
+            Assert.Equal(NibrsOffenseFields.UsesPremisesEntered(code, "14"), Findings(code, NibrsTestIncident.Offense(location: "14")).Contains("257"));
+            Assert.Equal(!NibrsOffenseFields.UsesWeapons(code), entered.Contains("222"));
+            Assert.Equal(NibrsOffenseFields.UsesWeapons(code), blank.Contains("221"));
+            Assert.Equal(NibrsOffenseFields.MustBeCompleted(code), entered.Contains("256"));
+            Assert.Equal(!NibrsOffenseFields.AllowsCyberspace(code), blank.Contains("205"));
+            Assert.Equal(NibrsOffenseFields.RequiresCriminalActivity(code), blank.Contains("220"));
+            Assert.Equal(NibrsOffenseFields.RequiresRelationships([code]), MissesRelationship(code));
+        }
+    }
+
+    /// <summary>The numbers of the findings about the one offense of an incident that reports it with these details.</summary>
+    private static HashSet<string> Findings(string code, IncidentOffenseDetails details)
+    {
+        var incident = NibrsTestIncident.Create();
+        var offense = incident.AddOffense(code, details, NibrsTestIncident.Context);
+        return NibrsTestIncident.Check(incident).Where(f => f.ItemId == offense.Id).Select(f => f.ErrorNumber).ToHashSet();
+    }
+
+    /// <summary>Whether the check asks for a person victim's relationship to a known offender of the offense.</summary>
+    private static bool MissesRelationship(string code)
+    {
+        var incident = NibrsTestIncident.Create();
+        incident.AddOffense(code, NibrsTestIncident.Offense(), NibrsTestIncident.Context);
+        incident.AddOffender(NibrsTestIncident.Offender(), NibrsTestIncident.Context);
+        var victim = incident.AddVictim(NibrsTestIncident.Person([code]), NibrsTestIncident.Context);
+        return NibrsTestIncident.Check(incident).Any(f => f.ItemId == victim.Id && f.Message.Contains("relationship (DE 35)", StringComparison.Ordinal));
     }
 
     [Fact]

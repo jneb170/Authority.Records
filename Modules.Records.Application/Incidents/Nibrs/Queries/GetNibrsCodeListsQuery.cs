@@ -32,7 +32,7 @@ public sealed record GetNibrsCodeListsQuery : IRequest<NibrsCodeListsDto>;
 /// DE 6: the Group A offenses an agency reports on an incident (none federal-only), in the FBI's order, each with the
 /// fields it uses.
 /// </param>
-/// <param name="ClearedExceptionally">DE 4, without N = Not Applicable (no exceptional clearance).</param>
+/// <param name="ClearedExceptionally">DE 4, without N = Not Applicable (no exceptional clearance); the four conditions are in <see cref="NibrsSegmentRulesDto.ExceptionalClearanceConditions"/>.</param>
 /// <param name="AttemptedCompleted">DE 7.</param>
 /// <param name="OffenderSuspectedOfUsing">DE 8.</param>
 /// <param name="BiasMotivation">DE 8A.</param>
@@ -181,6 +181,15 @@ public sealed record NibrsOffenseFieldsDto(
 /// <param name="MaxOffenders">How many numbered offenders an incident reports.</param>
 /// <param name="MaxOffensesPerVictim">How many offenses one victim is connected to (DE 24).</param>
 /// <param name="MaxRelationships">How many offenders one victim is related to (DE 34).</param>
+/// <param name="AgeCodes">
+/// DE 26 and DE 37's coded values. Beside them an age is a number of years from 01 to 98, or a range of two such ages,
+/// the younger first ("2530"); the save reads the text (<c>NibrsAge</c>) and refuses anything else with the reason.
+/// </param>
+/// <param name="VictimOnlyAgeCodes">The age codes a victim may take and an offender may not (NN, NB, BB).</param>
+/// <param name="MaxPremisesEntered">DE 10 is a number from 1 to this (error 202).</param>
+/// <param name="OriLength">An ORI, such as DE 25C's other agency, is this many capital letters and digits.</param>
+/// <param name="ClearanceReasonMaxLength">The longest reason an exceptional clearance, its change or its removal takes.</param>
+/// <param name="ExceptionalClearanceConditions">The four conditions the user confirms to clear an incident by exceptional means (<c>conditionsConfirmed</c>).</param>
 public sealed record NibrsSegmentRulesDto(
     string CyberspaceLocationType,
     IReadOnlyList<string> AutomaticWeapons,
@@ -192,7 +201,13 @@ public sealed record NibrsSegmentRulesDto(
     int MaxVictims,
     int MaxOffenders,
     int MaxOffensesPerVictim,
-    int MaxRelationships);
+    int MaxRelationships,
+    NibrsCodeListDto AgeCodes,
+    IReadOnlyList<string> VictimOnlyAgeCodes,
+    int MaxPremisesEntered,
+    int OriLength,
+    int ClearanceReasonMaxLength,
+    IReadOnlyList<string> ExceptionalClearanceConditions);
 
 /// <summary>The Texas DPS addendum's codes (Segment 9), for an agency whose state has it.</summary>
 /// <param name="SexOffense">The Texas sex offense codes, with the Penal Code section DPS gives for each.</param>
@@ -261,6 +276,12 @@ public sealed class GetNibrsCodeListsHandler(IApplicationDbContext db, ITenantPr
             IncidentVictim.MaxPerIncident,
             IncidentOffender.MaxPerIncident,
             IncidentVictim.MaxOffenses,
-            IncidentVictim.MaxRelationships),
+            IncidentVictim.MaxRelationships,
+            NibrsCodeListDto.From(NibrsAge.Codes),
+            NibrsAge.Codes.Codes.Select(c => c.Code).Where(NibrsAge.VictimOnlyCodes.Contains).ToList(),
+            IncidentOffense.MaxPremisesEntered,
+            NibrsSettings.OriLength,
+            Incident.ClearanceReasonMaxLength,
+            NibrsCodes.ExceptionalClearanceConditions),
         Texas: null);
 }

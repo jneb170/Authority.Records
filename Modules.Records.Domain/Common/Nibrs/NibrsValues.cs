@@ -154,8 +154,9 @@ public static class NibrsCodeRules
     }
 
     /// <summary>
-    /// A DE 31 value that takes no second one (edit 456): justifiable homicide (20, 21) and negligent manslaughter (30 to
-    /// 34). 10 = Unknown Circumstances stands alone too, as the list's mutually exclusive value.
+    /// A DE 31 value of a category that takes no second value (edit 456): justifiable homicide (20, 21) and negligent
+    /// manslaughter (30 to 34). 10 = Unknown Circumstances is not one: it stands alone as the list's mutually exclusive
+    /// value instead, which <see cref="Many"/> and <see cref="StandsAlone"/> apply.
     /// </summary>
     public static bool CircumstanceStandsAlone(string code) => NibrsCircumstanceCategory(code) != "assault";
 
