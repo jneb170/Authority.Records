@@ -15,11 +15,23 @@ public static class RecordOutputs
     /// <summary>A list, or a report's result (roadmap 1.21), exported as a file: a CSV, or a PDF of many records or figures.</summary>
     public const string Export = "Export";
 
-    /// <summary>A public release copy of a record, issued under a records request (roadmap 1.19).</summary>
+    /// <summary>
+    /// A public release: a copy of a record issued under a records request (roadmap 1.19), or an output issued for the public
+    /// with no request and no one record, the media blotter and public statistics (roadmap 1.21, D40).
+    /// </summary>
     public const string Release = "Release";
 
     /// <summary>The release copy of an incident report (1.19).</summary>
     public const string IncidentRelease = "IncidentRelease";
+
+    /// <summary>The media blotter (roadmap 1.21, D38): one day's reportable incidents and arrests, as the public may read them.</summary>
+    public const string MediaBlotter = "MediaBlotter";
+
+    /// <summary>A table of public statistics (roadmap 1.21, D41): figures for a complete calendar period, under the small-number rules.</summary>
+    public const string PublicStatistics = "PublicStatistics";
+
+    /// <summary>The releases with no subject record and no request (D40): what <see cref="Entities.RecordOutput.PublicRelease"/> logs.</summary>
+    public static readonly IReadOnlyList<string> PublicReleaseTypes = [MediaBlotter, PublicStatistics];
 
     public static readonly IReadOnlyList<string> Kinds = [Print, Export, Release];
 
@@ -106,6 +118,8 @@ public static class RecordOutputs
     {
         IncidentReport => "Incident report",
         IncidentRelease => "Incident release copy",
+        MediaBlotter => "Media blotter",
+        PublicStatistics => "Public statistics",
         ArrestReport => "Arrest report",
         CaseReport => "Case report",
         NamePrint => "Name record print",

@@ -1,0 +1,65 @@
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Reports.Facts;
+
+namespace Modules.Records.Application.Reports.Public;
+
+/// <summary>
+/// Who may prepare and issue an output that leaves the agency (roadmap 1.21, D27, D37, D40, the owner's ruling on question 2).
+/// <c>reports.public</c> is on every request (its attribute); the handlers then require, here:
+/// <list type="bullet">
+/// <item><c>restricted.juvenile</c> and <c>restricted.sensitive</c>, since preparing reads juvenile and sensitive records to
+/// leave them out, and issuing builds the output again;</item>
+/// <item>at agency scope, the read permission of each record type the particular output reads, with its module on: a
+/// switched-off module's rows are absent from the blotter, and a table that reads one is refused, as D11 says;</item>
+/// <item>to prepare, one of the agency's preparer roles (<c>PublicOutputPreparerRoles</c>, Command by default); issuing needs
+/// none, so someone who did not prepare can read and issue it.</item>
+/// </list>
+/// These checks sit in the handlers until 1.3 D34's <c>Requires</c> is built.
+/// </summary>
+internal static class PublicOutputAccess
+{
+    /// <summary>
+    /// Refuses unless the user holds both restricted permissions and each read of <paramref name="reads"/> whose module is on;
+    /// returns the reads whose module is on. A read whose module is off is not required: what it reads is absent.
+    /// </summary>
+    public static IReadOnlySet<string> RequireReads(
+        ICurrentUserContext user, IAgencyModules modules, Guid agencyId, IEnumerable<string> reads)
+    {
+        foreach (var restricted in new[] { Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive })
+        {
+            if (!user.HasPermission(restricted))
+                throw new ReportNeedsPermissionException(restricted);
+        }
+        var on = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var read in reads.Distinct(StringComparer.Ordinal))
+        {
+            if (!modules.Allows(agencyId, read))
+                continue;
+            if (!user.HasPermission(read))
+                throw new ReportNeedsPermissionException(read);
+            on.Add(read);
+        }
+        return on;
+    }
+
+    /// <summary>Refuses a preparer who is in none of the agency's preparer roles (question 2).</summary>
+    public static void RequirePreparerRole(ICurrentUserContext user, ReportSettings settings)
+    {
+        if (settings.PreparerRoles.Any(user.IsInRole))
+            return;
+        throw new UnauthorizedAccessException(settings.PreparerRoles.Count == 0
+            ? "Your agency does not prepare media blotters or public statistics (its setting names no role that may)."
+            : $"Only {string.Join(", ", settings.PreparerRoles)} may prepare a media blotter or public statistics in your agency. " +
+              "Someone in that role prepares it; you may read and issue it.");
+    }
+
+    /// <summary>
+    /// Refuses while the agency's figures are not all built (D34): a public output is never prepared or issued while records
+    /// are queued, so what leaves the agency is never built from rows a refresh is about to replace.
+    /// </summary>
+    public static async Task RequireReadyAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (await ReportFactsReadiness.ReadAsync(db, agencyId, cancellationToken) != ReportFactsStatus.Ready)
+            throw new ReportFactsBuildingException();
+    }
+}

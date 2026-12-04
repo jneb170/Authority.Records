@@ -66,11 +66,14 @@ public static class AuditSubjects
     /// <summary>A court order about the agency's records (roadmap 1.20 and 3.3), by its id.</summary>
     public const string CourtOrder = "CourtOrder";
 
+    /// <summary>A media blotter or a public statistics table prepared or issued for the public (roadmap 1.21, D40), by its id.</summary>
+    public const string PublicOutput = "PublicOutput";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, NameMerge, NameDuplicate, PropertyItem, Vehicle, ProtectionOrder, Warrant, Agency, Jurisdiction, ReleaseRequest, ReleaseCopy,
-        VictimPseudonym, CourtOrder,
+        VictimPseudonym, CourtOrder, PublicOutput,
     };
 
     /// <summary>

@@ -1,0 +1,217 @@
+using System.Reflection;
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Public;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+
+namespace Modules.Records.Application.Tests.Reports;
+
+/// <summary>
+/// Every record restriction is classified for outputs that leave the agency (roadmap 1.21, D37), so a value added later fails
+/// closed until it is: dropped from the blotter, and refusing public statistics. This is the spec's
+/// <c>PublicOutputRestrictionCoverageTests</c>; 3.3's nondisclosure and held marks need a row here when they are added.
+/// </summary>
+public sealed class PublicOutputRestrictionCoverageTests
+{
+    public static TheoryData<RecordRestrictions> Values()
+    {
+        var data = new TheoryData<RecordRestrictions>();
+        foreach (var value in Enum.GetValues<RecordRestrictions>().Where(v => v != RecordRestrictions.None))
+            data.Add(value);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Values))]
+    public void Every_restriction_is_classified_for_public_outputs(RecordRestrictions value) =>
+        Assert.True(PublicOutputRestrictions.Classified.ContainsKey(value),
+            $"RecordRestrictions.{value} is not classified for public outputs. Add its row to PublicOutputRestrictions.Classified, " +
+            "saying whether the media blotter leaves it out or drops it, and whether public statistics count it (D37).");
+
+    [Fact]
+    public void Sealed_and_internal_records_never_reach_the_blotter_and_juvenile_and_sensitive_ones_are_left_out_and_counted()
+    {
+        Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Sealed));
+        Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Internal));
+        Assert.Equal(BlotterRestrictionRule.LeaveOut, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Juvenile));
+        Assert.Equal(BlotterRestrictionRule.LeaveOut, PublicOutputRestrictions.ForBlotter((int)RecordRestrictions.Sensitive));
+        // A record carrying both is dropped: dropping says nothing, leaving out is counted.
+        Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter((int)(RecordRestrictions.Juvenile | RecordRestrictions.Sealed)));
+        Assert.Null(PublicOutputRestrictions.ForBlotter(0));
+    }
+
+    [Fact]
+    public void A_restriction_no_row_classifies_fails_closed()
+    {
+        const int later = 16; // a flag 3.3 might add
+        Assert.Equal(BlotterRestrictionRule.Drop, PublicOutputRestrictions.ForBlotter(later));
+        Assert.NotEqual(0, later & PublicOutputRestrictions.Unknown);
+        Assert.Equal(0, (int)(RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal)
+                        & PublicOutputRestrictions.Unknown);
+    }
+
+    [Fact]
+    public void Public_statistics_count_every_classified_restriction_unless_the_agency_leaves_sealed_and_internal_out()
+    {
+        Assert.Equal(0, PublicOutputRestrictions.NotCountedInStatistics(countRestricted: true));
+        var leftOut = PublicOutputRestrictions.NotCountedInStatistics(countRestricted: false);
+        Assert.Equal((int)(RecordRestrictions.Sealed | RecordRestrictions.Internal), leftOut);
+    }
+}
+
+/// <summary>The small-number rules (D43), the blotter's allow-list (D38), and the fingerprint of what prints (D40).</summary>
+public sealed class PublicOutputRulesTests
+{
+    private const PublicSuppression None = PublicSuppression.None;
+    private const PublicSuppression Small = PublicSuppression.Small;
+    private const PublicSuppression Complement = PublicSuppression.Complementary;
+
+    [Fact]
+    public void A_count_from_one_to_under_the_minimum_is_suppressed_and_zeros_are_shown()
+    {
+        Assert.Equal([None, Small, Complement, None], PublicSuppressionRules.Apply([0, 3, 7, 120], 5));
+        Assert.Equal([None, None, None], PublicSuppressionRules.Apply([5, 0, 12], 5));
+        // A higher minimum is the agency's choice.
+        Assert.Equal([Small, Small, None], PublicSuppressionRules.Apply([9, 6, 30], 10));
+    }
+
+    [Fact]
+    public void A_line_with_one_suppressed_figure_withholds_the_next_smallest_above_zero()
+    {
+        // Female 3, Male 120, Unknown 0, not recorded 40: Female is suppressed, so the next-smallest figure above zero (40) is
+        // withheld; withholding the zero would give Female back as the total less Male.
+        Assert.Equal([Small, None, None, Complement], PublicSuppressionRules.Apply([3, 120, 0, 40], 5));
+        // Two small figures need no complement while their sum leaves more than one possibility (2 and 4, 3 and 3, 4 and 2)...
+        Assert.Equal([Small, Small, None], PublicSuppressionRules.Apply([2, 4, 80], 5));
+        // ...but [1, 1] with the total gives both back (only 1 and 1 make 2), so another figure is withheld.
+        Assert.Equal([Small, Small, Complement], PublicSuppressionRules.Apply([1, 1, 100], 5));
+    }
+
+    [Fact]
+    public void A_complement_that_leaves_one_possibility_is_not_enough() =>
+        // Withholding the 5 leaves 1 and 5 as the only way to make 6 (a withheld figure is 0 or at least 5): the 100 is
+        // withheld instead.
+        Assert.Equal([Small, None, Complement], PublicSuppressionRules.Apply([1, 5, 100], 5));
+
+    [Fact]
+    public void A_line_under_the_minimum_in_all_shows_nothing()
+    {
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([2, 1, 0], 5, null, null, totalKnownBefore: false);
+        Assert.Equal([Small, Small, Complement], cells);
+        Assert.True(withholdTotal);
+    }
+
+    [Fact]
+    public void A_figure_an_earlier_issue_printed_unchanged_protects_nothing_so_the_total_or_every_figure_is_withheld()
+    {
+        // The first issue printed M 6, F 5, U 0; now U is 1. Both 6 and 5 are known, so withholding either gives nothing:
+        // the total is withheld.
+        var (cells, withholdTotal) = PublicSuppressionRules.Line([6, 5, 1], 5, null, knownBefore: new HashSet<int> { 0, 1 }, totalKnownBefore: false);
+        Assert.Equal([None, None, Small], cells);
+        Assert.True(withholdTotal);
+        // Had M changed, it would be withheld instead.
+        (cells, withholdTotal) = PublicSuppressionRules.Line([7, 5, 1], 5, null, knownBefore: new HashSet<int> { 1 }, totalKnownBefore: false);
+        Assert.Equal([Complement, None, Small], cells);
+        Assert.False(withholdTotal);
+        // With the total known too (unchanged from the earlier issue), every figure is withheld.
+        (cells, withholdTotal) = PublicSuppressionRules.Line([5, 5, 1], 5, null, knownBefore: new HashSet<int> { 1 }, totalKnownBefore: true);
+        Assert.Equal([Complement, Complement, Small], cells);
+        Assert.True(withholdTotal);
+    }
+
+    [Fact]
+    public void A_lone_figure_above_zero_withholds_the_zeros_so_it_is_never_the_lines_total()
+    {
+        Assert.Equal([Small, Complement, Complement], PublicSuppressionRules.Apply([3, 0, 0], 5));
+    }
+
+    [Fact]
+    public void A_figure_an_earlier_issue_suppressed_stays_withheld_and_still_has_its_complement()
+    {
+        // The earlier issue suppressed the first figure (it was 3); the correction makes it 6. Shown, 6 less the earlier
+        // issue's total change would give the earlier 3 back, so it stays withheld, and its line still withholds another.
+        Assert.Equal([Complement, None, Complement], PublicSuppressionRules.Apply([6, 120, 40], 5, new HashSet<int> { 0 }));
+        Assert.Equal([Complement, Small, None], PublicSuppressionRules.Apply([6, 2, 40], 5, new HashSet<int> { 0 }));
+    }
+
+    [Fact]
+    public void A_blotter_row_prints_only_the_elements_of_the_allow_list()
+    {
+        var printed = typeof(BlotterPrintedRow).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.Name != "EqualityContract")
+            .Select(p => p.Name)
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(BlotterElements.All.Order(StringComparer.Ordinal), printed);
+    }
+
+    [Fact]
+    public void The_fingerprint_is_of_what_prints_never_of_a_suppressed_value()
+    {
+        PublicTableContent Table(int hidden) => new("victims-by-sex", "Victims by sex, 2025", PublicOutputs.Year, new DateOnly(2025, 1, 1),
+            new DateOnly(2025, 12, 31), "Victims", "Sex", [new PublicHeading("count", "Victims")],
+            [
+                new PublicTableRow("F", "Female", [new PublicTableCell("count", hidden, Small)]),
+                new PublicTableRow("M", "Male", [new PublicTableCell("count", 120, Complement)]),
+            ],
+            new PublicTableRow("total", "All victims", [new PublicTableCell("count", 120 + hidden, None)]), "Marking", ["Preliminary"], "Counted", 5, 10);
+
+        // The total differs, so these differ; but two tables differing only in a suppressed value fingerprint the same.
+        Assert.NotEqual(PublicOutputContent.Fingerprint(Table(2)), PublicOutputContent.Fingerprint(Table(3)));
+        var a = Table(2);
+        var b = a with { Rows = [a.Rows[0] with { Cells = [new PublicTableCell("count", 4, Small)] }, a.Rows[1]] };
+        Assert.Equal(PublicOutputContent.Fingerprint(a), PublicOutputContent.Fingerprint(b));
+        Assert.Equal("fewer than 5", b.Rows[0].Cells[0].Printed(5));
+        Assert.Equal("withheld", b.Rows[1].Cells[0].Printed(5));
+    }
+
+    [Fact]
+    public void A_held_row_that_does_not_print_is_outside_the_blotters_fingerprint()
+    {
+        var printed = new BlotterPrintedRow("Incident", "26-001", "12/02/2026", "Burglary", "1200 block of Main St", "Open", null);
+        var full = new BlotterRowContent("incident.1", "Incident", Guid.NewGuid(), "26-001", BlotterTreatment.Full, [], false, printed);
+        var held = new BlotterRowContent("incident.2", "Incident", Guid.NewGuid(), "26-002", BlotterTreatment.Held,
+            [new BlotterHeldPerson("name.x.child", "A victim", false)], false, printed with { Number = "26-002" });
+        var without = new BlotterContent(new DateOnly(2026, 12, 2), [full], "Marking", ["Note"]);
+        var with = without with { Rows = [full, held] };
+
+        Assert.Equal(PublicOutputContent.Fingerprint(without), PublicOutputContent.Fingerprint(with));
+        Assert.NotEqual(PublicOutputContent.Fingerprint(without), PublicOutputContent.Fingerprint(with with { Rows = [full, held with { Treatment = BlotterTreatment.Full }] }));
+        Assert.NotEqual(PublicOutputContent.Fingerprint(without), PublicOutputContent.Fingerprint(without with { Marking = "Other" }));
+    }
+
+    [Theory]
+    [InlineData(ReportSettingValues.ToTheHour, 14, "12/02/2026, between 14:00 and 15:00")]
+    [InlineData(ReportSettingValues.ToTheHour, 23, "12/02/2026, between 23:00 and 00:00")]
+    [InlineData(ReportSettingValues.ToFourHours, 14, "12/02/2026, between 12:00 and 16:00")]
+    [InlineData(ReportSettingValues.DateWithoutTime, 14, "12/02/2026")]
+    [InlineData(ReportSettingValues.ToTheHour, null, "12/02/2026")]
+    public void The_blotter_gives_the_time_at_the_agencys_precision(string precision, int? hour, string expected) =>
+        Assert.Equal(expected, MediaBlotter.WhenText(new DateOnly(2026, 12, 2), hour, estimated: false, precision));
+
+    [Theory]
+    [InlineData(ReportSettingValues.HundredBlock, "1200 block of N Main St", "78701", "1200 block of N Main St")]
+    [InlineData(ReportSettingValues.HundredBlock, null, "78701", "ZIP code 78701")]
+    [InlineData(ReportSettingValues.Area, "1200 block of N Main St", "78701", "ZIP code 78701")]
+    [InlineData(ReportSettingValues.HundredBlock, null, null, null)]
+    public void A_location_is_masked_or_given_by_its_area(string precision, string? block, string? zip, string? expected) =>
+        Assert.Equal(expected, MediaBlotter.Masked(block, zip, precision));
+
+    [Theory]
+    [InlineData(true, true, null, true)]     // derived yes
+    [InlineData(true, null, true, true)]     // the officer said yes
+    [InlineData(true, null, null, true)]     // waiting for the officer's choice: reduced, failing closed
+    [InlineData(true, null, false, false)]   // the officer said no
+    [InlineData(true, false, null, false)]   // derived no
+    [InlineData(false, null, null, false)]   // no crime against a person or robbery
+    public void An_undecided_texas_family_violence_flag_reduces_the_row(bool applies, bool? derived, bool? set, bool reduces) =>
+        Assert.Equal(reduces, MediaBlotter.ReducesAsFamilyViolence(new TexasFamilyViolenceIndicator(applies, derived, set, "")));
+
+    [Fact]
+    public void The_catalogue_is_fixed_tables_with_demographics_for_a_year_only()
+    {
+        Assert.Equal(PublicTables.All.Count, PublicTables.All.Select(t => t.Key).Distinct().Count());
+        Assert.All(PublicTables.All.Where(t => t.Demographic), t => Assert.Equal([PublicOutputs.Year], t.Periods));
+        Assert.All(PublicTables.All, t => Assert.NotEmpty(t.Reads));
+        Assert.Null(PublicTables.Find("offenses-by-officer"));
+    }
+}

@@ -384,6 +384,29 @@ internal sealed class ReleaseProtections
     public bool HasProtectedPerson => _protectedPeople.Count > 0;
 
     /// <summary>
+    /// For the media blotter (roadmap 1.21, D39(b)): someone on the report or on its linked records is a child at the time
+    /// in a role other than an offender's, or a victim with a pseudonym in force. A person whose age is unknown is not
+    /// counted here: they are in <see cref="UnknownAges"/>.
+    /// </summary>
+    public bool HasChildOrPseudonym { get; private set; }
+
+    private readonly List<ReleaseAgeConfirmation> _unknownAgeOthers = [];
+
+    /// <summary>
+    /// For the media blotter (roadmap 1.21, D39(c)): every person whose age is unknown, each by a key tied to the person, so a
+    /// confirmation answers for that person only: the offender-role, arrested and cited people of
+    /// <see cref="RequiredConfirmations"/>, and anyone in another role (businesses excepted), by their name record.
+    /// </summary>
+    public IReadOnlyList<ReleaseAgeConfirmation> UnknownAges => [.. RequiredConfirmations, .. _unknownAgeOthers];
+
+    private void NoteGuards(IReadOnlyDictionary<Guid, Guard> guardOf)
+    {
+        HasChildOrPseudonym = guardOf.Values.Any(g => g is Guard.Child or Guard.Pseudonym);
+        foreach (var person in guardOf.Where(g => g.Value == Guard.AgeUnknown).Select(g => g.Key).Order())
+            _unknownAgeOthers.Add(new ReleaseAgeConfirmation($"name.{person:N}.child", "A victim, witness or other person who is not an offender"));
+    }
+
+    /// <summary>
     /// The location's confirmation key (D14), tied to who is protected: a person protected later, or another location,
     /// asks the clerk again.
     /// </summary>
@@ -634,6 +657,8 @@ internal sealed class ReleaseProtections
             }
         }
 
+        result.NoteGuards(guardOf);
+
         // ---- The protection applied to every involvement of a protected person, whatever its role ----
         var addressIds = new List<Guid>();
         foreach (var x in involvements)
@@ -749,6 +774,104 @@ internal sealed class ReleaseProtections
                     break;
             }
         }
+        return result;
+    }
+
+    /// <summary>
+    /// What the law protects on an arrest linked to no incident, for the media blotter (roadmap 1.21, D39): the arrestee and
+    /// everyone on the arrest, read to decide, by the rules <see cref="LoadAsync"/> applies to a linked arrest. A juvenile
+    /// arrestee or a juvenile in an offender role sets <see cref="Refusal"/>; a child in any other role sets
+    /// <see cref="HasChildOrPseudonym"/>; an unknown age is in <see cref="UnknownAges"/>. Fails closed: an arrest that cannot
+    /// be read throws.
+    /// </summary>
+    public static async Task<ReleaseProtections> LoadForArrestAsync(IApplicationDbContext db, Guid arrestId, ReportPrinter p, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        var result = new ReleaseProtections();
+        var adultAge = p.AdultCriminalAge;
+        var childAge = Math.Max(p.State.ChildVictimAge, adultAge);
+
+        var arrest = await db.Arrests.AsNoTracking().ReadToDecide(access)
+            .Where(a => a.Id == arrestId)
+            .Select(a => new { a.Id, a.NameId, a.ArrestedAt, a.IsDeleted })
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException("The protections on this arrest cannot be read.");
+        var snapshot = (await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, [arrestId], cancellationToken)).GetValueOrDefault(arrestId);
+        var onArrest = await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+            .Where(x => x.OwnerType == InvolvementOwnerTypes.Arrest && x.OwnerId == arrestId && x.UnlinkedAtUtc == null && !x.IsDeleted)
+            .Select(x => new { x.Id, x.NameId, x.RoleId, x.InvolvedOn, x.EstimatedAgeLow, x.EstimatedAgeHigh, x.Snapshot })
+            .ToListAsync(cancellationToken);
+        var roleIds = onArrest.Select(x => x.RoleId).Distinct().ToList();
+        var roles = await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(x => roleIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, x => x.Value, cancellationToken);
+        var nameIds = onArrest.Select(x => (Guid?)x.NameId).Append(arrest.NameId).OfType<Guid>().Distinct().ToList();
+        var (names, survivorOf) = await ReleaseDecideReads.NamesAsync(db, access, nameIds, cancellationToken);
+        Guid Person(Guid nameId) => survivorOf.GetValueOrDefault(nameId, nameId);
+        ReleaseDecideReads.NameFacts? NameOf(Guid? nameId) => nameId is { } id ? names.GetValueOrDefault(Person(id)) ?? names.GetValueOrDefault(id) : null;
+
+        // Every date of birth the arrest copied for a person counts wherever that person is judged.
+        var copied = new Dictionary<Guid, List<DateTime?>>();
+        void Copied(Guid? nameId, DateTime? birth)
+        {
+            if (nameId is not { } id || birth is null)
+                return;
+            if (!copied.TryGetValue(Person(id), out var list))
+                copied[Person(id)] = list = [];
+            list.Add(birth);
+        }
+        foreach (var x in onArrest)
+            Copied(x.NameId, x.Snapshot?.DateOfBirth);
+        Copied(arrest.NameId, snapshot?.DateOfBirth);
+        List<DateTime?> BirthsOf(Guid? nameId, DateTime? birth) =>
+            Births(birth, NameOf(nameId)).Concat(nameId is { } id ? copied.GetValueOrDefault(Person(id)) ?? [] : []).ToList();
+
+        var guardOf = new Dictionary<Guid, Guard>();
+        foreach (var x in onArrest)
+        {
+            if (IsBusiness(x.Snapshot?.NameType, NameOf(x.NameId)))
+                continue;
+            var role = roles.GetValueOrDefault(x.RoleId);
+            DateTime?[] dates = [x.InvolvedOn?.Date, arrest.ArrestedAt.Date];
+            var births = BirthsOf(x.NameId, x.Snapshot?.DateOfBirth);
+            if (role is null || !VictimPseudonyms.NonOffenderRoles.Contains(role))
+            {
+                switch (AgeStatus(births, dates, x.EstimatedAgeLow, x.EstimatedAgeHigh, adultAge))
+                {
+                    case Age.Under:
+                        result.Refusal = "release.juvenile";
+                        break;
+                    case Age.Unknown when !arrest.IsDeleted:
+                        result.RequiredConfirmations.Add(new($"arrest.{arrest.Id}.involvement.{x.Id}", "A person in an offender role on the arrest"));
+                        break;
+                }
+                continue;
+            }
+            var person = Person(x.NameId);
+            var guard = AgeStatus(births, dates, x.EstimatedAgeLow, x.EstimatedAgeHigh, childAge) switch
+            {
+                Age.Under => Guard.Child,
+                Age.Unknown => Guard.AgeUnknown,
+                _ => Guard.None,
+            };
+            if (guard > guardOf.GetValueOrDefault(person))
+                guardOf[person] = guard;
+        }
+
+        if (!IsBusiness(snapshot?.NameType, NameOf(arrest.NameId)))
+        {
+            switch (AgeStatus(BirthsOf(arrest.NameId, snapshot?.DateOfBirth), [arrest.ArrestedAt.Date], null, null, adultAge))
+            {
+                case Age.Under:
+                    result.Refusal = "release.juvenile";
+                    break;
+                case Age.Unknown when !arrest.IsDeleted:
+                    result.RequiredConfirmations.Add(new(RecordKey("arrest", arrest.Id, arrest.NameId), "An arrested person"));
+                    break;
+            }
+        }
+        result.ArrestIds.Add(arrest.Id);
+        result.NoteGuards(guardOf);
         return result;
     }
 

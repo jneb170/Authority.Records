@@ -237,6 +237,7 @@ public static class RecordsApi
         api.MapNibrsApi();
         api.MapMyWorkApi();
         api.MapReportApi();
+        api.MapPublicOutputApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)

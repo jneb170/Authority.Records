@@ -692,6 +692,23 @@ public static class ConfigurationKeys
     public const string DefaultBlotterMarking = "Preliminary information from reports received. It may change as cases are investigated.";
 
     public const int MaxBlotterMarkingLength = 200;
+
+    /// <summary>
+    /// The roles whose members may prepare the media blotter and public statistics (D40; the owner's ruling on the spec's
+    /// question 2): role names separated by commas, or <c>None</c>. Default <c>Command</c>. A named role must hold
+    /// <c>reports.public</c>, <c>restricted.juvenile</c> and <c>restricted.sensitive</c> in the agency, or the setting refuses
+    /// it. Issuing needs <c>reports.public</c> but no named role, so a second person who does not prepare can issue.
+    /// </summary>
+    public const string PublicOutputPreparerRoles = "PublicOutputPreparerRoles";
+
+    public const string DefaultPublicOutputPreparerRoles = "Command";
+
+    /// <summary>
+    /// Whether public statistics count sealed, nondisclosure-restricted and Internal records, as the agency's NIBRS submission
+    /// counts them (D37; the owner's ruling on the spec's question 6): <c>Count</c> (the default) or <c>LeaveOut</c>. Leaving
+    /// them out is stricter, and the figures then differ from the submission's, which every table says.
+    /// </summary>
+    public const string PublicStatisticsRestrictedRecords = "PublicStatisticsRestrictedRecords";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

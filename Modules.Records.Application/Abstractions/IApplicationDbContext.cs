@@ -65,6 +65,12 @@ public interface IApplicationDbContext
     DbSet<SavedReport> SavedReports => throw new NotSupportedException("This context has no saved reports.");
     /// <summary>Agency code groups for the custom report builder (1.28, D26).</summary>
     DbSet<ReportCodeGroup> ReportCodeGroups => throw new NotSupportedException("This context has no report code groups.");
+    /// <summary>Media blotters and public statistics prepared for issue (1.21, D40). The default is for the application tests' contexts.</summary>
+    DbSet<PreparedPublicOutput> PreparedPublicOutputs => throw new NotSupportedException("This context has no public outputs.");
+    /// <summary>Media blotters and public statistics as issued (1.21, D40), with their records and figures.</summary>
+    DbSet<IssuedPublicOutput> IssuedPublicOutputs => throw new NotSupportedException("This context has no public outputs.");
+    /// <summary>Issued public outputs' files, stored as issued (1.21, D40).</summary>
+    DbSet<IssuedPublicOutputFile> IssuedPublicOutputFiles => throw new NotSupportedException("This context has no public outputs.");
     /// <summary>Victim pseudonyms on incidents (1.19, CCP ch. 58).</summary>
     DbSet<VictimPseudonym> VictimPseudonyms { get; }
     /// <summary>Court orders about the agency's records: expunction, nondisclosure, sealing (1.20, 3.3).</summary>

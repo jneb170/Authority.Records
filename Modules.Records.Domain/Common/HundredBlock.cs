@@ -8,6 +8,13 @@ namespace Modules.Records.Domain.Common;
 /// and type as the picklists label them. A location with no number gives the street alone, and one with no street gives
 /// nothing (only its area is ever shown). The apartment or suite, the common place name and the coordinates are never
 /// part of it. Computed on the server when the facts are built, so it is the same every time.
+/// <para>
+/// A street number typed into the street name ("1234 Main", "#1234 Main", with no street number) is read as the number, so
+/// such a location still prints as its block and never as its address (spec Review, PR 3, item 12); typed in both, the
+/// name's copy is dropped. An ordinal street name ("5th", "21st") is a name, not a number. A street name that starts with
+/// a number it cannot read ("1234½ Main", "1234, Main", "1234-B Main") fails closed: no street is given, so only the area
+/// is shown. An apartment, suite or other unit typed after the street's name ("Main St #400", "Main St Apt 4B") is dropped.
+/// </para>
 /// </summary>
 public static class HundredBlock
 {
@@ -22,6 +29,18 @@ public static class HundredBlock
     /// <returns>The masked location, or null when there is no street.</returns>
     public static string? Mask(string? streetNumber, string? preDirection, string? streetName, string? streetType, string? postDirection)
     {
+        switch (LeadingNumber(streetName))
+        {
+            case { Readable: false }:
+                return null;
+            case { Number: { } number, Remainder: var rest }:
+                if (BlockOf(streetNumber) is null)
+                    streetNumber = number;
+                streetName = rest;
+                break;
+        }
+        streetName = WithoutUnit(streetName);
+
         var street = string.Join(' ', new[] { preDirection, streetName, streetType, postDirection }
             .Where(p => !string.IsNullOrWhiteSpace(p))
             .Select(p => p!.Trim()));
@@ -32,6 +51,83 @@ public static class HundredBlock
             ? $"{block.ToString(CultureInfo.InvariantCulture)} block of {street}"
             : street;
         return masked.Length <= MaxLength ? masked : masked[..MaxLength];
+    }
+
+    /// <summary>
+    /// What a street name starts with. A house number ("1234 Main", "1234-1240 Main", "12A Main", "#1234 Main") gives the number
+    /// and the rest. A first word that starts with a digit or "#" and is neither a house number nor an ordinal ("5th St",
+    /// "21st") is not readable. Anything else, an ordinal or a name alone included, is no number (a null number, readable).
+    /// </summary>
+    private static (bool Readable, string? Number, string Remainder) LeadingNumber(string? streetName)
+    {
+        var text = streetName?.Trim() ?? string.Empty;
+        if (text.Length == 0 || !(char.IsAsciiDigit(text[0]) || text[0] == '#'))
+            return (true, null, text);
+        var space = text.IndexOfAny([' ', '\t']);
+        var first = space < 0 ? text : text[..space];
+        var rest = space < 0 ? string.Empty : text[space..].Trim();
+        if (IsOrdinal(first))
+            return (true, null, text);
+        var number = first.StartsWith('#') ? first[1..] : first;
+        return IsHouseNumber(number) && rest.Length > 0 ? (true, number, rest) : (false, null, text);
+    }
+
+    /// <summary>The unit designators an address puts after the street (USPS Publication 28, the ones no street name uses).</summary>
+    private static readonly HashSet<string> UnitDesignators = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "APT", "APARTMENT", "UNIT", "STE", "SUITE", "BLDG", "BUILDING", "RM", "ROOM", "FL", "FLOOR", "SPC", "SPACE", "TRLR", "LOT",
+        "DEPT", "OFC", "PH",
+    };
+
+    /// <summary>
+    /// The street name without a unit typed after it: everything from a word with "#" ("#400", "St#400"), or from a unit
+    /// designator followed by more ("Apt 4B"), is dropped. The first word is never a unit: it names the street.
+    /// </summary>
+    private static string? WithoutUnit(string? streetName)
+    {
+        if (string.IsNullOrWhiteSpace(streetName))
+            return streetName;
+        var words = streetName.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 1; i < words.Length; i++)
+        {
+            var hash = words[i].IndexOf('#');
+            if (hash >= 0)
+                return string.Join(' ', words[..i].Append(words[i][..hash]).Where(w => w.Length > 0));
+            if (i < words.Length - 1 && UnitDesignators.Contains(words[i].TrimEnd('.', ',')))
+                return string.Join(' ', words[..i]);
+        }
+        var first = words[0].IndexOf('#');
+        return first > 0 ? words[0][..first] : string.Join(' ', words);
+    }
+
+    /// <summary>Digits, an optional range ("-1240") and at most one letter ("12A"): a house number.</summary>
+    private static bool IsHouseNumber(string word)
+    {
+        var i = 0;
+        while (i < word.Length && char.IsAsciiDigit(word[i])) i++;
+        if (i == 0)
+            return false;
+        if (i < word.Length && word[i] == '-')
+        {
+            var j = i + 1;
+            while (j < word.Length && char.IsAsciiDigit(word[j])) j++;
+            if (j == i + 1)
+                return false;
+            i = j;
+        }
+        if (i < word.Length && char.IsAsciiLetter(word[i]))
+            i++;
+        return i == word.Length;
+    }
+
+    /// <summary>"5th", "21st", "2nd", "3rd", "100th": a street's name.</summary>
+    private static bool IsOrdinal(string word)
+    {
+        var i = 0;
+        while (i < word.Length && char.IsAsciiDigit(word[i])) i++;
+        return i > 0 && word.Length - i == 2
+               && (word[i..].Equals("st", StringComparison.OrdinalIgnoreCase) || word[i..].Equals("nd", StringComparison.OrdinalIgnoreCase)
+                   || word[i..].Equals("rd", StringComparison.OrdinalIgnoreCase) || word[i..].Equals("th", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The street number's leading whole number rounded down to a hundred, or null when it starts with none.</summary>

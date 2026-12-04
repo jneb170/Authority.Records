@@ -67,8 +67,8 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton(_actor);
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
-        services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>().Permissions is { } held
-            ? new PermissionSetUser(held)
+        services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>() is { Permissions: { } held } actor
+            ? new PermissionSetUser(held, actor.Roles)
             : new TestCurrentUser());
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
@@ -86,6 +86,7 @@ public abstract class MasterIndexHarness : IDisposable
         // The rebuild recomputes record restrictions (roadmap 1.3), as AddInfrastructure registers it.
         services.AddTransient<IRecordRestrictionMaintenance, RecordRestrictionMaintenance>();
         services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer>(new Release.TextReleaseCopyRenderer());
+        services.AddSingleton<Modules.Records.Application.Reports.Public.IPublicOutputRenderer>(new Reports.TextPublicOutputRenderer());
         // The outbox processor's pass, as the host runs it (DeliverOutboxAsync).
         services.AddSingleton(new DomainEventTypeRegistry(typeof(IDomainEvent).Assembly));
         services.AddSingleton<IApplicationActivityTracker, ApplicationActivityTracker>();
@@ -301,10 +302,25 @@ public abstract class MasterIndexHarness : IDisposable
 
         /// <summary>When set, the actor holds exactly these permissions instead of an Admin's.</summary>
         public IReadOnlySet<string>? Permissions { get; set; }
+
+        /// <summary>The roles the actor is in, for a check that names roles (a setting that lists them); none unless set.</summary>
+        public IReadOnlySet<string>? Roles { get; set; }
     }
 
     /// <summary>Acts with exactly <paramref name="permissions"/>: <c>null</c> restores the default Admin.</summary>
-    protected void ActWith(IReadOnlySet<string>? permissions) => _actor.Permissions = permissions;
+    protected void ActWith(IReadOnlySet<string>? permissions)
+    {
+        _actor.Permissions = permissions;
+        if (permissions is null)
+            _actor.Roles = null;
+    }
+
+    /// <summary>Acts in <paramref name="role"/>, holding its default permissions unless <paramref name="permissions"/> says otherwise.</summary>
+    protected void ActInRole(string role, IReadOnlySet<string>? permissions = null)
+    {
+        _actor.Roles = new HashSet<string>(StringComparer.Ordinal) { role };
+        _actor.Permissions = permissions ?? RolePermissions.For(role);
+    }
 
     private sealed class NoCaseAssignees : ICaseAssigneeDirectory
     {
@@ -336,9 +352,9 @@ public abstract class MasterIndexHarness : IDisposable
         }
     }
 
-    private sealed class PermissionSetUser(IReadOnlySet<string> held) : ICurrentUserContext
+    private sealed class PermissionSetUser(IReadOnlySet<string> held, IReadOnlySet<string>? roles = null) : ICurrentUserContext
     {
-        public bool IsInRole(string roleName) => false;
+        public bool IsInRole(string roleName) => roles?.Contains(roleName) == true;
         public bool HasPermission(string permission) => held.Contains(permission);
         public bool IsDemoUser => false;
     }
