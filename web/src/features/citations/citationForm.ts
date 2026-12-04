@@ -7,6 +7,16 @@ import type { AgencySettings } from '../../api/agency';
 import type { components } from '../../api/schema.gen';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import { toWallInput, wallClockParts } from '../../time/wallClock';
+import {
+  snapshotFields,
+  snapshotLabels,
+  snapshotRules,
+  snapshotServerFields,
+  snapshotShape,
+  snapshotValues,
+  toSnapshotRequest,
+  type SnapshotField,
+} from '../arrests/arrestForm';
 import type { Citation } from './api';
 
 export type UpdateCitationRequest = components['schemas']['UpdateCitationRequest'];
@@ -102,6 +112,11 @@ export interface EditContext extends TimeCheck {
    * citation's own time and zone, so they are not checked again (as the server does not: EntryTimeValidation).
    */
   loaded?: { issueDate: string; issueDateChoice: 'earlier' | 'later' | undefined };
+  /**
+   * The defendant snapshot's values as loaded (citationValues). While they are unchanged the snapshot is not sent, so
+   * its rules (NameSnapshotInputValidator's) do not run: a stored value this save would not send must not stop it.
+   */
+  loadedSnapshot?: Record<SnapshotField, string>;
 }
 
 export const citationFormSchema = (ctx: EditContext) =>
@@ -116,6 +131,8 @@ export const citationFormSchema = (ctx: EditContext) =>
       locationId: z.string(),
       // Why an issued citation is corrected; never read back (each correction is its own entry in the history).
       correctionReason: z.string(),
+      // The defendant as recorded on the citation (the snapshot, prefixed `s`, as the arrest's): never the name record.
+      ...snapshotShape,
     })
     .superRefine((v, issues) => {
       const add = (
@@ -130,6 +147,19 @@ export const citationFormSchema = (ctx: EditContext) =>
           add('correctionReason', `The reason can't be longer than ${correctionReasonMaxLength} characters.`);
       }
       if (ctx.courtRequired && !v.courtId) add('courtId', 'Court is required.');
+      // The snapshot's rules, when it is going to be sent (an edited field): the save's NameSnapshotInputValidator.
+      // The date of death is not on this screen (DefendantSection.tsx), so a date of birth typed after the stored one
+      // is refused on the date of birth, the field the user can change here.
+      if (ctx.loadedSnapshot === undefined || snapshotFields.some((f) => v[f] !== ctx.loadedSnapshot?.[f]))
+        snapshotRules(v, {
+          ...issues,
+          addIssue: (issue) =>
+            issues.addIssue(
+              typeof issue === 'object' && issue.path?.[0] === 'sDeceasedDate'
+                ? { ...issue, path: ['sDateOfBirth'] }
+                : issue,
+            ),
+        });
       const untouched =
         ctx.loaded !== undefined &&
         v.issueDate === ctx.loaded.issueDate &&
@@ -151,6 +181,7 @@ export const citationLabels: Record<keyof CitationFormValues, string> = {
   courtId: 'Court',
   locationId: 'Location',
   correctionReason: 'Reason for the correction',
+  ...snapshotLabels,
 };
 
 /** The validators' property names, lower-cased last segment → the form's fields. */
@@ -162,6 +193,11 @@ export const citationServerFields: Record<string, keyof CitationFormValues> = {
   courtid: 'courtId',
   locationid: 'locationId',
   correctionreason: 'correctionReason',
+  // The snapshot's (AtTimeOfName.FirstName → firstname). Its two addresses share `address`, so their errors go to the
+  // summary, which quotes the message.
+  ...snapshotServerFields,
+  // The date of death is not on this screen: its rule (after the date of birth) is shown on the date of birth.
+  deceaseddate: 'sDateOfBirth',
 };
 
 /** The form's values for a stored citation. */
@@ -176,7 +212,39 @@ export function citationValues(c: Citation, zone: string): CitationFormValues {
     locationId: c.locationId ?? '',
     // Each correction gives its own reason: a read never fills it.
     correctionReason: '',
+    // The SSN is only ever the mask the API returned.
+    ...snapshotValues(c.atTimeOfName),
   };
+}
+
+/** The snapshot's values as loaded, which decide whether it is sent (EditContext.loadedSnapshot). */
+export const loadedSnapshotOf = (v: CitationFormValues) =>
+  Object.fromEntries(snapshotFields.map((f) => [f, v[f]])) as Record<SnapshotField, string>;
+
+/** Whether any of the snapshot's fields is changed. */
+export const snapshotChanged = (changed: (field: SnapshotField) => boolean) => snapshotFields.some((f) => changed(f));
+
+/** The defendant's change staged on the record (CitationEditing.tsx), sent with the save. */
+export interface DefendantChange {
+  /** Another name chosen as the defendant: the server links it and copies its details into the snapshot. */
+  stagedId?: string | undefined;
+  /** "Copy from the name record": the server copies the linked name's details into the snapshot afresh. */
+  refresh?: boolean | undefined;
+}
+
+/**
+ * Whether the save must not be sent because the snapshot would land on another person: its fields were edited (or a
+ * copy from the name record asked for) for the defendant the user started from, and the newest read names another.
+ */
+export function defendantMoved(
+  latest: Citation,
+  startedDefendantId: string | null | undefined,
+  changed: (field: SnapshotField) => boolean,
+  defendant: DefendantChange | undefined,
+): boolean {
+  if (defendant?.stagedId) return false;
+  const touched = snapshotChanged(changed) || Boolean(defendant?.refresh);
+  return touched && (latest.defendantNameId ?? null) !== (startedDefendantId ?? null);
 }
 
 /**
@@ -208,8 +276,12 @@ const calendar = (value: string | null | undefined) => wallClockParts(value)?.da
  * one of them goes back exactly as `latest` (the newest read) has it, and so does every own field the user did not
  * change, so a change another user made while this user's lock had lapsed is kept, not reverted.
  *
- * - The snapshot goes as null with the same defendant, which keeps it (SaveCitationPageHandler); the violation flags as
- *   null, which keeps them. Neither is edited on this screen yet (spec, PRs 3b and 4).
+ * - The defendant: as read, unless another is staged, when the server links it and copies its details (no snapshot is
+ *   sent, so an SSN mask never goes with a new defendant). "Copy from the name record" sends `refreshAtTimeOfName` and
+ *   no snapshot. Otherwise the snapshot is sent only when one of its fields is edited, every field then, the untouched
+ *   ones as `latest` has them and the SSN as the read's mask (kept: the API turns it back into the stored number for
+ *   the same defendant) or as typed; left out (null), the server keeps it (SaveCitationPageHandler).
+ * - The violation flags as null, which keeps them: not edited on this screen yet (spec, PR 4).
  * - The time: untouched, exactly as read, with no choice and the time-unknown flag left as it is, so the citation keeps
  *   its time and zone. Changed, the wall time in the agency's zone with `entryTimeZoneId` and, in a repeated hour, the
  *   choice, and the time known.
@@ -224,7 +296,14 @@ export function toUpdateCitationRequest(
   ctx: Pick<EditContext, 'zone' | 'modes'>,
   /** The version the edit began from (useEditBaseVersion): the server refuses a save over a newer one. */
   expectedVersion: string | null,
+  /** The defendant's staged change; left out, the defendant goes back as read. */
+  defendant?: DefendantChange,
 ): UpdateCitationRequest {
+  const defendantNameId = defendant?.stagedId ?? latest.defendantNameId ?? null;
+  const newDefendant = defendantNameId !== (latest.defendantNameId ?? null);
+  // Asked only of a defendant there is (the server refuses a copy without one).
+  const refresh = !newDefendant && Boolean(defendant?.refresh) && defendantNameId !== null;
+  const snapshotEdited = !newDefendant && !refresh && snapshotChanged(changed);
   // A changed choice alone re-sends the time on screen only while it is still the newest read's: answered for a time
   // another user has since replaced, it would put the old time back.
   const timeChanged =
@@ -258,10 +337,9 @@ export function toUpdateCitationRequest(
     description: text('description', latest.description),
     courtId: id('courtId', latest.courtId),
     locationId: id('locationId', latest.locationId),
-    // The defendant as read, so the server neither copies a new snapshot nor refuses a name change.
-    defendantNameId: latest.defendantNameId ?? null,
-    atTimeOfName: null,
-    refreshAtTimeOfName: false,
+    defendantNameId,
+    atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,
+    refreshAtTimeOfName: refresh,
     violationFlags: null,
     officerProfile: officer
       ? ({

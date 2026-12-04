@@ -58,6 +58,21 @@ vi.mock('../arrests/api', async (original) => ({
       ),
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
+  nameSearchQuery: (term: string) => ({
+    queryKey: ['names', 'search', term],
+    queryFn: () =>
+      Promise.resolve({
+        items: [
+          {
+            id: 'name2',
+            recordNumber: 20002,
+            lastOrBusinessName: 'Diaz',
+            firstName: 'Marco',
+            socialSecurityNumber: '***-**-9999',
+          },
+        ],
+      }),
+  }),
   picklistSettingQuery: (type: string) => ({
     queryKey: ['setting', type],
     queryFn: () => Promise.resolve({ picklistType: type, isRequired: false }),
@@ -144,6 +159,166 @@ const base = {
   violationFlags: [],
   needsCorrection: false,
 } as unknown as Citation;
+
+const withDefendant = {
+  ...base,
+  defendantNameId: 'name1',
+  defendantName: 'Reyes, Ana',
+  defendantNameRecordNumber: 20001,
+  atTimeOfName: {
+    sourceNameId: 'name1',
+    sourceNameRecordNumber: 20001,
+    nameType: 'Person',
+    lastOrBusinessName: 'Reyes',
+    firstName: 'Ana',
+    socialSecurityNumber: '***-**-1234',
+    isCitizen: false,
+    primaryAddress: { locationId: null, locationRecordNumber: null, address: '1 Main St' },
+    lastCopiedAtUtc: '2026-11-20T20:05:00',
+    lastCopiedByUserId: 'me',
+  },
+} as unknown as Citation;
+
+const save = () => userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+
+describe('the defendant and the snapshot', () => {
+  beforeEach(() => {
+    user = {
+      userId: 'me',
+      permissions: ['citation.read', 'citation.write', 'picklist.read', 'name.read', 'name.write', 'location.read'],
+    };
+    record = withDefendant;
+    saved.length = 0;
+    saveAnswer = undefined;
+    acquired = 0;
+  });
+
+  async function modify() {
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+  }
+
+  it('edits the snapshot as the citation’s own record and keeps the stored SSN by sending its mask back', async () => {
+    const { container } = mount();
+    // Read: the snapshot, apart from the name record, which is a link to the person as they are now.
+    const card = await screen.findByRole('region', { name: 'Defendant at the time of the citation' });
+    expect(within(card).getByText(/Changes here do not change the name record/)).toBeInTheDocument();
+    await modify();
+    const section = screen.getByRole('region', { name: 'Defendant at the time of the citation' });
+    expect(within(section).getByText(/the person as they are now/)).toBeInTheDocument();
+    // The SSN is only ever the mask, read only until the user replaces it.
+    const ssn = within(section).getByRole('textbox', { name: 'SSN' });
+    expect(ssn).toHaveValue('***-**-1234');
+    expect(ssn).toHaveAttribute('readonly');
+    const first = within(section).getByRole('textbox', { name: 'First name' });
+    await userEvent.clear(first);
+    await userEvent.type(first, 'Anna');
+    expect((await axe(container)).violations).toEqual([]);
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      defendantNameId: 'name1',
+      refreshAtTimeOfName: false,
+      atTimeOfName: {
+        lastOrBusinessName: 'Reyes',
+        firstName: 'Anna',
+        socialSecurityNumber: '***-**-1234',
+        primaryAddress: { address: '1 Main St' },
+      },
+    });
+  });
+
+  it('replaces the SSN only when the user says so, and can go back to the stored one', async () => {
+    mount();
+    await modify();
+    await userEvent.click(screen.getByRole('button', { name: 'Replace SSN' }));
+    const ssn = screen.getByRole('textbox', { name: 'SSN' });
+    expect(ssn).toHaveValue('');
+    await userEvent.type(ssn, '123-45-6789');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ atTimeOfName: { socialSecurityNumber: '123-45-6789' } });
+  });
+
+  it('sends no snapshot when nothing in it is changed', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name1', atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('changes the defendant: the server copies their details, and none of the previous person’s are shown', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
+    const option = await screen.findByRole('option', { name: /Diaz, Marco/ });
+    // A name's identifiers are never shown in the results.
+    expect(option).not.toHaveTextContent('9999');
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(await screen.findByText(/copied from Diaz, Marco’s name record when you save/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'SSN' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'First name' })).toBeNull();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    // No snapshot, so no SSN mask, goes with the new defendant.
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name2', atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('asks before discarding snapshot edits for another defendant, and keeps them on Cancel', async () => {
+    mount();
+    await modify();
+    const first = screen.getByRole('textbox', { name: 'First name' });
+    await userEvent.type(first, 'x');
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Diaz');
+    await screen.findByRole('option', { name: /Diaz, Marco/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    const dialog = await screen.findByRole('alertdialog', { name: /Discard your changes to the defendant/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Anax');
+    expect(screen.queryByText(/copied from Diaz/)).toBeNull();
+  });
+
+  it('copies the details afresh from the name record on save, with no snapshot sent', async () => {
+    mount();
+    await modify();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from the name record' }));
+    expect(await screen.findByText(/copied again from the name record when you save/)).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name1', atTimeOfName: null, refreshAtTimeOfName: true });
+  });
+
+  it('sends nothing when another user changed the defendant after the snapshot was edited', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'First name' }), 'x');
+    record = { ...record, defendantNameId: 'name9', version: 'v8' } as Citation;
+    await save();
+    expect(await screen.findByText('The defendant changed while you were editing')).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+  });
+
+  it('offers no name search, new name or copy to a role that cannot read names, but still the snapshot', async () => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
+    mount();
+    await modify();
+    expect(screen.queryByRole('combobox', { name: /defendant/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /New name/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy from the name record' })).toBeNull();
+    expect(screen.queryByText(/the person as they are now/)).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'First name' })).not.toHaveAttribute('readonly');
+  });
+
+  it('offers "New name…" only with name.write', async () => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read', 'name.read'] };
+    mount();
+    await modify();
+    expect(screen.getByRole('combobox', { name: 'Change the defendant' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /New name/ })).toBeNull();
+  });
+});
 
 describe('editing a citation', () => {
   beforeEach(() => {
