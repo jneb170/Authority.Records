@@ -50,6 +50,22 @@ public sealed partial class DemoLandingTests(DemoLandingTests.DemoHost host) : I
         Assert.Equal("/app/", response.Headers.Location?.OriginalString);
     }
 
+    [Fact]
+    public async Task The_project_panel_describes_what_is_built_and_the_stack_in_use()
+    {
+        using var client = host.NewClient();
+
+        var html = await client.Http.GetStringAsync("/account/login");
+
+        Assert.Contains("PostgreSQL", html);
+        Assert.Contains("React", html);
+        Assert.Contains("CQRS + MediatR", html);
+        Assert.Contains("complete access audit", html);
+        Assert.Contains("Warrants and protection orders", html);
+        Assert.DoesNotContain("Blazor Server", html);
+        Assert.Contains("Explore the live demo", html);
+    }
+
     [Theory]
     [InlineData("/incidents/3f1c2a0e-5d4b-4c8a-9e7f-1a2b3c4d5e6f")] // a classic page
     [InlineData("/app/incidents?sort=incident&desc=false")] // a React route, with its search parameters

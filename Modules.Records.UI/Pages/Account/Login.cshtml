@@ -9,7 +9,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Authority Records — Law-enforcement RMS demo</title>
-    <meta name="description" content="Authority Records: a records management system for law-enforcement agencies, built with .NET 10 and Blazor Server. Try the live demo." />
+    <meta name="description" content="Authority Records: a records management system for law-enforcement agencies, built with .NET 10, ASP.NET Core, React and PostgreSQL. Try the live demo." />
     <link rel="stylesheet" href="/lib/bootstrap/css/bootstrap.min.css" />
     <link rel="stylesheet" href="/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="/css/app.css" />
@@ -23,20 +23,24 @@
                 <span class="ar-auth-about-eyebrow">Portfolio project &middot; Live demo</span>
                 <h1 id="about-title" class="ar-auth-about-title">Authority Records</h1>
                 <p class="ar-auth-about-lead">
-                    A records management system for law-enforcement agencies: incidents, arrests and citations,
-                    and the people and places connected to them.
+                    A records management system for law-enforcement agencies, built around the paperwork an officer
+                    files and a supervisor reviews.
                 </p>
 
                 <ul class="ar-auth-about-list">
-                    <li><i class="bi bi-diagram-3"></i>Incident, arrest and citation workflows with lifecycle rules (Draft &rarr; Open &rarr; Closed) and pessimistic record locking</li>
-                    <li><i class="bi bi-people"></i>Master Name and Location indexes that link every record a person or place appears in</li>
-                    <li><i class="bi bi-building-lock"></i>Multi-agency tenancy, role-based access and a full audit trail</li>
-                    <li><i class="bi bi-file-earmark-pdf"></i>Texas citation form rendered as a server-generated PDF</li>
+                    <li><i class="bi bi-diagram-3"></i>Incidents with supervisor review, arrests, citations and investigative cases</li>
+                    <li><i class="bi bi-people"></i>Master name, location, property and vehicle indices that link every record a person, place or item appears in</li>
+                    <li><i class="bi bi-shield-exclamation"></i>Warrants and protection orders, shown where an officer meets the person</li>
+                    <li><i class="bi bi-clipboard-data"></i>NIBRS reporting segments with a work queue, standard reports, analytics and a report builder</li>
+                    <li><i class="bi bi-printer"></i>Printed reports and CSV exports, each one logged</li>
+                    <li><i class="bi bi-building-lock"></i>Per-agency settings, role-based access, record restrictions including juvenile records, and a complete access audit</li>
+                    <li><i class="bi bi-geo-alt"></i>Texas first, built to work in any state</li>
                 </ul>
 
                 <div class="ar-auth-about-stack" aria-label="Technology">
-                    <span>.NET 10</span><span>Blazor Server</span><span>EF Core</span><span>CQRS + MediatR</span>
-                    <span>Domain-driven design</span><span>Outbox &amp; read models</span><span>xUnit</span><span>Docker on AWS</span>
+                    <span>.NET 10</span><span>ASP.NET Core</span><span>React</span><span>TypeScript</span>
+                    <span>HTTP API + OpenAPI</span><span>PostgreSQL</span><span>EF Core</span><span>CQRS + MediatR</span>
+                    <span>Docker &amp; Caddy on AWS Lightsail</span><span>xUnit</span><span>Vitest</span><span>Playwright</span><span>axe</span>
                 </div>
 
                 @* Lands in the React app, or on the page a signed-out visitor followed a link to (LoginModel.DemoLandingUrl). *@
