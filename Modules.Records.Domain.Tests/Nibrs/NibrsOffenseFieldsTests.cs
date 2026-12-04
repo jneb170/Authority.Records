@@ -67,4 +67,55 @@ public sealed class NibrsOffenseFieldsTests
         Assert.True(NibrsOffenseFields.AllowsOfficerVictim(["13B"]));
         Assert.False(NibrsOffenseFields.AllowsOfficerVictim(["120"]));
     }
+
+    [Fact]
+    public void PremisesEnteredLocationTypes_AreTheLocationsUsesPremisesEnteredTakes()
+    {
+        Assert.Equal(["14", "19"], NibrsOffenseFields.PremisesEnteredLocationTypes("220").Order());
+        foreach (var offense in NibrsOffenseFields.IncidentOffenses)
+        {
+            foreach (var location in NibrsCodes.LocationType.Codes.Select(c => c.Code))
+            {
+                Assert.Equal(NibrsOffenseFields.UsesPremisesEntered(offense.Code, location),
+                    NibrsOffenseFields.PremisesEnteredLocationTypes(offense.Code).Contains(location));
+            }
+            Assert.False(NibrsOffenseFields.UsesPremisesEntered(offense.Code, null));
+        }
+    }
+
+    /// <summary>
+    /// A screen learns each offense's victim rules one offense at a time (GET /nibrs/code-lists) and combines them for a
+    /// victim connected to several: injuries, the officer type and relationships when any offense takes them, the
+    /// circumstances any offense allows. That must be what the rules say of the set.
+    /// </summary>
+    [Fact]
+    public void TheVictimRulesOfSeveralOffenses_AreAnyOrTheUnionOfEachOffensesRules()
+    {
+        var codes = NibrsOffenseFields.IncidentOffenses.Select(o => o.Code).ToList();
+        foreach (var a in codes)
+        {
+            foreach (var b in codes)
+            {
+                string[] both = [a, b];
+                Assert.Equal(NibrsOffenseFields.UsesInjury([a]) || NibrsOffenseFields.UsesInjury([b]), NibrsOffenseFields.UsesInjury(both));
+                Assert.Equal(NibrsOffenseFields.AllowsOfficerVictim([a]) || NibrsOffenseFields.AllowsOfficerVictim([b]),
+                    NibrsOffenseFields.AllowsOfficerVictim(both));
+                Assert.Equal(NibrsOffenseFields.RequiresRelationships([a]) || NibrsOffenseFields.RequiresRelationships([b]),
+                    NibrsOffenseFields.RequiresRelationships(both));
+                Assert.Equal(
+                    NibrsOffenseFields.Circumstances([a]).Concat(NibrsOffenseFields.Circumstances([b])).Select(c => c.Code).ToHashSet(),
+                    NibrsOffenseFields.Circumstances(both).Select(c => c.Code).ToHashSet());
+            }
+        }
+    }
+
+    [Fact]
+    public void JustifiableHomicideCircumstance_AppliesWithCircumstance20Or21Only()
+    {
+        Assert.True(NibrsOffenseFields.UsesJustifiableHomicideCircumstance(["20"]));
+        Assert.True(NibrsOffenseFields.UsesJustifiableHomicideCircumstance(["21"]));
+        Assert.False(NibrsOffenseFields.UsesJustifiableHomicideCircumstance(["01", "02"]));
+        Assert.False(NibrsOffenseFields.UsesJustifiableHomicideCircumstance([]));
+        Assert.Equal(NibrsOffenseFields.Circumstances(["09C"]).Select(c => c.Code), NibrsCodes.JustifiableHomicideCircumstances.Order());
+    }
 }

@@ -107,8 +107,8 @@ public sealed class IncidentOffense
     internal void Apply(IncidentOffenseDetails details)
     {
         var attemptedCompleted = NibrsCodeRules.Single(NibrsCodes.AttemptedCompleted, details.AttemptedCompleted);
-        var suspectedOfUsing = NibrsCodeRules.Many(NibrsCodes.OffenderSuspectedOfUsing, details.OffenderSuspectedOfUsing, 3);
-        var bias = NibrsCodeRules.Many(NibrsCodes.BiasMotivation, details.BiasMotivations, 5);
+        var suspectedOfUsing = NibrsCodeRules.Many(NibrsCodes.OffenderSuspectedOfUsing, details.OffenderSuspectedOfUsing, NibrsCodeRules.MaxSuspectedOfUsing);
+        var bias = NibrsCodeRules.Many(NibrsCodes.BiasMotivation, details.BiasMotivations, NibrsCodeRules.MaxBiasMotivations);
         var locationType = NibrsCodeRules.Single(NibrsCodes.LocationType, details.LocationType);
         var methodOfEntry = NibrsCodeRules.Single(NibrsCodes.MethodOfEntry, details.MethodOfEntry);
         var activities = NibrsCodeRules.CriminalActivities(details.CriminalActivities);

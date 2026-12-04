@@ -21,10 +21,21 @@ public static class NibrsOffenseFields
     public static bool AllowsCyberspace(string code) => NibrsIncidentCheck.CyberspaceAllowed.Contains(code);
 
     /// <summary>DE 10 Number of Premises Entered applies (edits 252, 257).</summary>
-    public static bool UsesPremisesEntered(string code, string? locationType) => code == "220" && locationType is "14" or "19";
+    public static bool UsesPremisesEntered(string code, string? locationType) =>
+        locationType is not null && PremisesEnteredLocationTypes(code).Contains(locationType);
+
+    /// <summary>The DE 9 locations at which the offense takes DE 10 (edits 252, 257): a burglary of a hotel or rental storage; none for any other offense.</summary>
+    public static IReadOnlySet<string> PremisesEnteredLocationTypes(string code) =>
+        UsesMethodOfEntry(code) ? NibrsIncidentCheck.PremisesEnteredLocations : NoCodes;
 
     /// <summary>DE 11 Method of Entry applies (edits 253, 254).</summary>
     public static bool UsesMethodOfEntry(string code) => code == "220";
+
+    /// <summary>DE 32 applies to a victim with these DE 31 circumstances: one of a justifiable homicide's (edits 455, 457).</summary>
+    public static bool UsesJustifiableHomicideCircumstance(IEnumerable<string> circumstances) =>
+        circumstances.Any(NibrsCodes.JustifiableHomicideCircumstances.Contains);
+
+    private static readonly IReadOnlySet<string> NoCodes = new HashSet<string>();
 
     /// <summary>DE 13 Type Weapon/Force Involved applies and is required (edits 221, 222).</summary>
     public static bool UsesWeapons(string code) => NibrsIncidentCheck.WeaponOffenses.Contains(code);

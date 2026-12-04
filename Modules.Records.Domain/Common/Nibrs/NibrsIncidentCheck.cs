@@ -15,7 +15,14 @@ public sealed record NibrsFinding(
     string Segment,
     Guid? ItemId,
     string ItemLabel,
-    string Message);
+    string Message)
+{
+    /// <summary>
+    /// Who defines the rule and its number, as a screen names it (<see cref="NibrsRules.Describe"/>): "FBI error 557",
+    /// "DPS warning T-1863", "RMS check RMS-001", or "RMS check" for a finding no rule numbers.
+    /// </summary>
+    public string SourceLabel => NibrsRules.Describe(ErrorNumber);
+}
 
 /// <summary>
 /// Checks an incident's offense, victim and offender segments against the FBI edits in
@@ -38,6 +45,9 @@ public static partial class NibrsIncidentCheck
         "210", "250", "270", "280", "290", "370", "510", "26A", "26B", "26C", "26D", "26E", "26F", "26G",
         "39A", "39B", "39C", "13C", "35A", "35B", "520", "64A", "64B", "40A", "40B", "40C",
     ];
+
+    /// <summary>The DE 9 locations at which a burglary takes DE 10 Number of Premises Entered (edits 252, 257): 14 = Hotel/Motel/Etc. and 19 = Rental Storage Facility.</summary>
+    internal static readonly HashSet<string> PremisesEnteredLocations = ["14", "19"];
 
     internal static readonly HashSet<string> WeaponOffenses =
     [
@@ -279,10 +289,10 @@ public static partial class NibrsIncidentCheck
 
         if (offense.LocationType is null)
             Report("201", "DE 9 Location Type is blank.");
-        else if (offense.LocationType == "58" && !CyberspaceAllowed.Contains(code))
+        else if (offense.LocationType == NibrsCodes.CyberspaceLocationType && !CyberspaceAllowed.Contains(code))
             Report("205", $"58 = Cyberspace is not a valid location for {label}.");
 
-        var hotelOrStorage = offense.LocationType is "14" or "19";
+        var hotelOrStorage = offense.LocationType is { } location && PremisesEnteredLocations.Contains(location);
         if (code == "220" && hotelOrStorage && offense.PremisesEntered is null)
             Report("257", "Enter the number of rooms or units entered (DE 10) for a burglary of a hotel or rental storage facility.");
         else if (offense.PremisesEntered is not null && !(code == "220" && hotelOrStorage))
@@ -465,7 +475,7 @@ public static partial class NibrsIncidentCheck
             }
         }
 
-        var justifiableCircumstance = circumstances.Any(c => c is "20" or "21");
+        var justifiableCircumstance = circumstances.Any(NibrsCodes.JustifiableHomicideCircumstances.Contains);
         if (justifiableCircumstance && victim.JustifiableHomicideCircumstance is null)
             report("455", "Enter the additional justifiable homicide circumstance (DE 32).");
         else if (!justifiableCircumstance && victim.JustifiableHomicideCircumstance is not null)

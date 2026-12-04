@@ -20,7 +20,8 @@ namespace Modules.Records.UI.Api;
 /// incident's NIBRS view, its offense, victim and offender segments (#181), its own administrative answers (cargo
 /// theft, exceptional clearance), the Texas DPS addendum (the family violence override and the Segment 9 sexual
 /// assault lines), an arrest's and a citation's arrestee report (its details and whether each incident link reports
-/// it), recording by hand that the state accepted or deleted a report, and the agency's work queue. Each endpoint
+/// it), recording by hand that the state accepted or deleted a report, the agency's work queue, and the code lists and
+/// field rules the segment editors follow (<c>GET /nibrs/code-lists</c>). Each endpoint
 /// sends the MediatR request the pages send (<c>IncidentNibrsService</c> for the incident), so permissions,
 /// validation, the lock and lifecycle rules, the Texas gate and what each reader is shown are the server's. Another
 /// agency's record is a 404.
@@ -110,6 +111,14 @@ public static class NibrsApiEndpoints
 
         MapArrestee(api.MapGroup("/arrests/{id:guid}/nibrs").WithTags("NIBRS"), NibrsReportSourceKind.Arrest);
         MapArrestee(api.MapGroup("/citations/{id:guid}/nibrs").WithTags("NIBRS"), NibrsReportSourceKind.Citation);
+
+        api.MapGet("/nibrs/code-lists", CodeListsAsync).WithTags("NIBRS")
+            .WithSummary("The NIBRS code lists and the rules an incident's offense, victim and offender editors follow")
+            .WithDescription("Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), "
+                + "how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment "
+                + "limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the "
+                + "Segment 9 sex offense codes) is null for an agency whose state has no Texas DPS addendum. The incident's findings "
+                + "stay in GET /incidents/{id}/nibrs.");
 
         api.MapGet("/nibrs/queue", QueueAsync).WithTags("NIBRS")
             .WithSummary("One page of the NIBRS work queue: accepted reports now changed (resubmit) or needing deletion, newest change first")
@@ -377,6 +386,9 @@ public static class NibrsApiEndpoints
         await sender.Send(new RecordNibrsDeletionCommand(kind, id, request.DeletedOn ?? default), ct);
         return TypedResults.NoContent();
     }
+
+    private static Task<NibrsCodeListsDto> CodeListsAsync(ISender sender, CancellationToken ct) =>
+        sender.Send(new GetNibrsCodeListsQuery(), ct);
 
     private static Task<PagedResult<NibrsWorkQueueItemDto>> QueueAsync([AsParameters] NibrsQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetNibrsWorkQueueQuery(parameters.Status, parameters.Page ?? 1, parameters.PageSize ?? ListPaging.DefaultPageSize), ct);

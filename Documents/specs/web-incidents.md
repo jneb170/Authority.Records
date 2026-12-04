@@ -44,9 +44,10 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
         `/incidents/{id}/persons` (1.25 slice F, #387) replaces the link to the classic page. See
         [People, arrests and citations](#people-arrests-and-citations-pr-5).
 - [ ] **PR 6. NIBRS segments** (Opus 5.5 `xhigh`). Offenses (with "Add from charges"), victims, offenders, the
-      check findings, and the administrative segment and clearance. Needs the NIBRS track's `/incidents/{id}/nibrs`
-      routes and the offense, victim and offender writes, whose owner is not yet decided (see
-      [What the API cannot do yet](#what-the-api-cannot-do-yet)).
+      check findings, and the administrative segment and clearance. Over the NIBRS track's `/incidents/{id}/nibrs`
+      routes and segment writes (1.2 PRs 6a and 6b, #386 and #390) and its code lists and field rules
+      (`GET /nibrs/code-lists`, 1.2 PR 6c, asked on 4 December when this PR found the screen would otherwise have to
+      copy the FBI's lists and `NibrsOffenseFields`).
 - [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed, report.
 
 PRs 3 to 6 follow whichever endpoints merge first; the order above is the preferred one.
@@ -347,8 +348,8 @@ Asked of the conductor:
    readiness (see [Lifecycle](#lifecycle-pr-3)). PR 3 ships without it if it is not planned.
 3. **Charge effective dates on save**: the `PUT` does not check that a charge was in effect on the occurred-on
    date. A rule for the Incidents or NIBRS track (refuse, or flag at Open); the screen warns meanwhile.
-4. **Who owns the NIBRS offense, victim and offender write endpoints**: 1.2 leaves them out
-   (`1.2-nibrs-completion.md`, "API changes") and 1.25 gives NIBRS to 1.2. PR 6 needs them.
+4. **Who owns the NIBRS offense, victim and offender write endpoints**: settled, 1.2 built them (PR 6b, #390), and
+   the code lists and field rules the editors follow (PR 6c).
 5. **Who owns users' display names**: the conductor says a small 1.25 PR after #241.
 6. **React or Blazor for 1.1's approval screens** (see [Room for report approval](#room-for-report-approval)).
 7. The incident number the agency would generate (the create page's "Generate" button) has no endpoint. Not

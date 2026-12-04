@@ -95,7 +95,7 @@ public sealed partial class IncidentVictim
     public string SequenceLabel => SequenceNumber.ToString("000", CultureInfo.InvariantCulture);
 
     [NotMapped]
-    public bool IsPerson => VictimType is NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement;
+    public bool IsPerson => NibrsCodes.PersonVictimTypes.Contains(VictimType);
     [NotMapped]
     public NibrsAge? ParsedAge => Age is null ? null : NibrsAge.Parse(Age, allowInfantCodes: true);
     [NotMapped]
@@ -178,7 +178,7 @@ public sealed partial class IncidentVictim
 
         var circumstances = NibrsCodeRules.Circumstances(details.Circumstances);
         var justifiable = NibrsCodeRules.Single(NibrsCodes.JustifiableHomicideCircumstance, details.JustifiableHomicideCircumstance);
-        var injuries = NibrsCodeRules.Many(NibrsCodes.Injury, details.Injuries, 5);
+        var injuries = NibrsCodeRules.Many(NibrsCodes.Injury, details.Injuries, NibrsCodeRules.MaxInjuries);
         var relationships = CheckRelationships(details.Relationships);
 
         VictimType = victimType;
