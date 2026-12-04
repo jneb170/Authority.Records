@@ -2,10 +2,12 @@ using System.Text;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Public;
@@ -232,6 +234,45 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal("Crime against a person", Row(blotter, arrest).Printed.What);
         // The draft itself is not on the blotter.
         Assert.DoesNotContain(blotter.Rows, r => r.RecordId == draft);
+    }
+
+    [Fact]
+    public async Task What_the_nibrs_segments_say_protects_a_row_a_charge_on_several_codes_a_child_or_unknown_victim_or_a_juvenile_arrestee()
+    {
+        // A sexual assault of a child as the Texas table maps it, to three codes: the fact holds none, the charge is sensitive.
+        var childAssault = await ChargeAsync("11990002", "SEXUAL ASSLT CHILD", ["11A", "11B", "11C"], OffenseLevel.SecondDegreeFelony);
+        var bySeveral = await ArrestAsync(await CreateNameAsync("ADULT", "ONE", new DateTime(1980, 2, 2)), "AR-N1", null, [childAssault]);
+        // A charge the agency maps itself, with the arrest's NIBRS offense (DE 45) a sexual assault.
+        var unmapped = await ChargeAsync("11990099", "SEXUAL ASSAULT", [], OffenseLevel.SecondDegreeFelony);
+        var byArrestOffense = await ArrestAsync(await CreateNameAsync("ADULT", "TWO", new DateTime(1980, 2, 2)), "AR-N2", null, [unmapped]);
+        await Send(new AcquireArrestLockCommand(byArrestOffense));
+        await Send(new UpdateArrestNibrsCommand(byArrestOffense, new NibrsArresteeDetails { ArrestOffenseCode = "11A" }));
+        // A juvenile known only by the arrestee segment's age (DE 47): left out (D39(a)).
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        var youngBySegment = await ArrestAsync(await CreateNameAsync("NOBIRTH", "DATE", null), "AR-N3", null, [theft]);
+        await Send(new AcquireArrestLockCommand(youngBySegment));
+        await Send(new UpdateArrestNibrsCommand(youngBySegment, new NibrsArresteeDetails { Age = "15" }));
+        // Victims recorded only on the NIBRS victim segment, with no name: a child, and one of unknown age.
+        var childVictim = await IncidentAsync("26-410001", null, ("13B", Plain(weapon: "40")));
+        await Send(new SaveIncidentVictimCommand(childVictim, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "09", Sex = "F", Race = "W" }));
+        await OpenAsync(childVictim);
+        var unknownVictim = await IncidentAsync("26-410002", null, ("13B", Plain(weapon: "40")));
+        await Send(new SaveIncidentVictimCommand(unknownVictim, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "00", Sex = "F", Race = "W" }));
+        await OpenAsync(unknownVictim);
+
+        var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(childVictim));
+
+        foreach (var id in new[] { bySeveral, byArrestOffense, childVictim, unknownVictim })
+        {
+            var row = Row(blotter, id);
+            Assert.Equal(BlotterTreatment.Reduced, row.Treatment);
+            Assert.Null(row.Printed.Number);
+            Assert.Null(row.Printed.Where);
+            Assert.DoesNotContain("between", row.Printed.When);
+        }
+        Assert.DoesNotContain("SEXUAL", PrintedText(blotter));
+        Assert.DoesNotContain(blotter.Rows, r => r.RecordId == youngBySegment);
+        Assert.Equal(1, blotter.LeftOut);
     }
 
     [Fact]
@@ -576,11 +617,15 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var child = await IncidentAsync("26-910004", maple, occurred, ("13B", Plain(weapon: "40")));
         await Send(new SaveIncidentVictimCommand(child, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "09", Sex = "F", Race = "W" }));
         await OpenAsync(child);
+        // A victim aged "16 to 20" may be a child: judged by the youngest age of the range, not its middle (18).
+        var mayBeChild = await IncidentAsync("26-910005", maple, occurred, ("13B", Plain(weapon: "40")));
+        await Send(new SaveIncidentVictimCommand(mayBeChild, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "1620", Sex = "F", Race = "W" }));
+        await OpenAsync(mayBeChild);
 
         var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start)).Table;
 
-        // 78702 holds only a hate crime and a child victim's assault: it gets no column, since one of zeros would say that
-        // agency-only offenses sit there.
+        // 78702 holds only a hate crime and two assaults whose victims are, or may be, children: it gets no column, since one
+        // of zeros would say that agency-only offenses sit there.
         Assert.Equal(["78701", "none", "total"], table.Columns.Select(c => c.Key));
         var property = table.Rows.Single(r => r.Key == NibrsOffenseGroups.Property);
         // The plain burglary and the burglary beside the rape (a sensitive code is left out by offense); never the hate crime's.
@@ -814,10 +859,13 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await db.SaveChangesAsync();
     }
 
-    private async Task<Guid> ChargeAsync(string dps, string name, string nibrs, OffenseLevel level)
+    private Task<Guid> ChargeAsync(string dps, string name, string nibrs, OffenseLevel level) => ChargeAsync(dps, name, [nibrs], level);
+
+    /// <summary>A DPS charge mapped as the Texas table maps it: to one NIBRS code, several ("11A, 11B, 11C"), or none (the agency decides).</summary>
+    private async Task<Guid> ChargeAsync(string dps, string name, IReadOnlyList<string> nibrs, OffenseLevel level)
     {
         var charge = Charge.FromDpsList(JurisdictionId, AgencyA, dps, name, level.ToDpsCode(), "00.00", level, 1, new DateOnly(2019, 9, 1));
-        charge.ApplyNibrsMapping(NibrsMappingKind.Reportable, [nibrs], nibrs);
+        charge.ApplyNibrsMapping(nibrs.Count == 0 ? NibrsMappingKind.LocalAgencyDecision : NibrsMappingKind.Reportable, nibrs, string.Join(", ", nibrs));
         await using var db = CreateDb();
         db.Charges.Add(charge);
         await db.SaveChangesAsync();

@@ -6,6 +6,7 @@ using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
@@ -126,9 +127,20 @@ internal static class MediaBlotter
         var arrestIds = arrests.Select(a => a.ArrestId).ToList();
         var charges = (await db.ArrestChargeFacts.AsNoTracking()
                 .Where(f => arrestIds.Contains(f.ArrestId))
-                .Select(f => new { f.ArrestId, f.NibrsCode, f.CrimeAgainst })
+                .Select(f => new { f.ArrestId, f.ChargeId, f.NibrsCode, f.CrimeAgainst })
                 .ToListAsync(cancellationToken))
             .ToLookup(f => f.ArrestId);
+        // Every NIBRS code a charge may map to: a Texas DPS row mapped to several ("11A, 11B, 11C" for a sexual assault) has
+        // none of its own on the fact, and is sensitive when any of them is (D39(b)).
+        var chargeCodes = charges.SelectMany(g => g).Select(c => c.ChargeId).Distinct().ToList() is { Count: > 0 } everyCharge
+            ? (await db.Charges.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+                    .Where(c => everyCharge.Contains(c.Id))
+                    .Select(c => new { c.Id, c.UcrCode, c.NibrsCandidateCodes })
+                    .ToListAsync(cancellationToken))
+                .ToDictionary(c => c.Id, c => (IReadOnlyList<string>)new[] { c.UcrCode }
+                    .Concat((c.NibrsCandidateCodes ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    .Where(code => code.Length > 0).ToList())
+            : new Dictionary<Guid, IReadOnlyList<string>>();
         var chargeIds = arrests.Select(a => a.MostSeriousChargeId).OfType<Guid>().Distinct().ToList();
         var chargeNames = chargeIds.Count == 0
             ? new Dictionary<Guid, (string Name, OffenseLevel? Level)>()
@@ -156,7 +168,8 @@ internal static class MediaBlotter
         // ---- Restrictions (D37's allow-list), the incidents' own facts, and the protections, all read to decide ----
         var everyIncident = incidentIds.Concat(linkedOf.Values.SelectMany(v => v)).Distinct().ToList();
         var restricted = await RestrictionsAsync(db, everyIncident.Concat(arrestIds).ToList(), cancellationToken);
-        var incidentFacts = await IncidentFactsAsync(db, access, everyIncident, sensitive, printer.State, cancellationToken);
+        var childAge = Math.Max(printer.State.ChildVictimAge, printer.AdultCriminalAge);
+        var incidentFacts = await IncidentFactsAsync(db, access, everyIncident, sensitive, printer.State, childAge, cancellationToken);
 
         var protections = new Dictionary<Guid, ReleaseProtections?>();
         async Task<ReleaseProtections?> IncidentProtectionsAsync(Guid incidentId)
@@ -190,7 +203,7 @@ internal static class MediaBlotter
             }
 
             var counted = offenses[i.IncidentId].Where(o => !o.Unfounded && IsGroupA(o.OffenseCode)).OrderBy(o => o.OffenseCode, StringComparer.Ordinal).ToList();
-            var reduced = facts is null || facts.Sensitive || facts.FamilyViolence || facts.Bias || p is null || p.HasChildOrPseudonym;
+            var reduced = facts is null || facts.Reduces || p is null || p.HasChildOrPseudonym;
             // D38: only the area for a crime against a person; an unfounded one counts too, failing closed, as D39(b) counts
             // an unfounded sensitive offense.
             var personCrime = offenses[i.IncidentId].Any(o => o.CrimeAgainst == "Person");
@@ -210,10 +223,14 @@ internal static class MediaBlotter
                 (0, i.OccurredDate, reduced ? 99 : i.OccurredHour ?? 24, reduced ? i.IncidentId.ToString("N") : facts!.Number)));
         }
 
-        var arrestNumbers = arrestIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => arrestIds.Contains(a.Id))
-                .ToDictionaryAsync(a => a.Id, a => a.ArrestNum, cancellationToken);
+        // Each arrest's number, and what its NIBRS arrestee segment says: the offense (DE 45) and the age (DE 47).
+        var arrestDetails = arrestIds.Count == 0
+            ? new Dictionary<Guid, (string Number, string? Offense, string? Age)>()
+            : (await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => arrestIds.Contains(a.Id))
+                    .Select(a => new { a.Id, a.ArrestNum, a.NibrsArrestOffenseCode, a.NibrsAge })
+                    .ToListAsync(cancellationToken))
+                .ToDictionary(a => a.Id, a => (Number: a.ArrestNum, Offense: a.NibrsArrestOffenseCode, Age: a.NibrsAge));
+        var arrestNumbers = arrestDetails.ToDictionary(a => a.Key, a => a.Value.Number);
 
         foreach (var a in arrests)
         {
@@ -236,15 +253,19 @@ internal static class MediaBlotter
                 ps.Add(await TryAsync(() => ReleaseProtections.LoadForArrestAsync(db, a.ArrestId, printer, cancellationToken)));
             foreach (var incidentId in linked)
                 ps.Add(await IncidentProtectionsAsync(incidentId));
-            if (ps.Any(p => p?.Refusal == "release.juvenile"))
+            var segment = arrestDetails.GetValueOrDefault(a.ArrestId);
+            // A juvenile arrestee (D39(a)), by the people on the record or by the age its NIBRS arrestee segment gives.
+            if (ps.Any(p => p?.Refusal == "release.juvenile") || ExportJuveniles.ReportedAgeUnder(segment.Age, printer.AdultCriminalAge))
             {
                 leftOut++;
                 continue;
             }
 
             var arrestCharges = charges[a.ArrestId].ToList();
-            var reduced = arrestCharges.Any(c => c.NibrsCode is { } code && sensitive.Contains(code))
-                          || linked.Any(id => incidentFacts.GetValueOrDefault(id) is not { } f || f.Sensitive || f.FamilyViolence || f.Bias)
+            var reduced = arrestCharges.Any(c => (c.NibrsCode is { } code && sensitive.Contains(code))
+                                                 || chargeCodes.GetValueOrDefault(c.ChargeId)?.Any(sensitive.Contains) == true)
+                          || (segment.Offense is { } offense && sensitive.Contains(offense))
+                          || linked.Any(id => incidentFacts.GetValueOrDefault(id) is not { } f || f.Reduces)
                           || ps.Any(p => p is null || p.HasChildOrPseudonym);
             var key = $"arrest.{a.ArrestId}";
             string name = "Charge not recorded";
@@ -334,11 +355,20 @@ internal static class MediaBlotter
 
     /// <summary>What reduces an incident's rows (D39(b)), from the incident itself, read to decide whatever its state.</summary>
     /// <param name="PersonCrime">Any offense against a person, unfounded ones included: its place is given only by area (D38).</param>
-    internal sealed record IncidentPublicFacts(string Number, bool Sensitive, bool FamilyViolence, bool Bias, bool PersonCrime);
+    /// <param name="ChildVictim">A victim whose NIBRS segment gives an age under the child age (a range by its youngest age),
+    /// named or not: protected as 1.19 protects a child (D39(b)).</param>
+    /// <param name="UnknownVictimAge">An individual victim with no name record whose segment gives no age: nobody can be
+    /// confirmed "not under the age" (D39(c)), so the row is reduced, failing closed.</param>
+    internal sealed record IncidentPublicFacts(
+        string Number, bool Sensitive, bool FamilyViolence, bool Bias, bool PersonCrime, bool ChildVictim, bool UnknownVictimAge)
+    {
+        /// <summary>Whether the incident's rows, and those of every arrest linked to it, are reduced (D39(b)).</summary>
+        public bool Reduces => Sensitive || FamilyViolence || Bias || ChildVictim || UnknownVictimAge;
+    }
 
     private static async Task<IReadOnlyDictionary<Guid, IncidentPublicFacts>> IncidentFactsAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyList<Guid> ids, IReadOnlySet<string> sensitive, StateProfile state,
-        CancellationToken cancellationToken)
+        int childAge, CancellationToken cancellationToken)
     {
         if (ids.Count == 0)
             return new Dictionary<Guid, IncidentPublicFacts>();
@@ -355,7 +385,9 @@ internal static class MediaBlotter
                 codes.Any(sensitive.Contains), // unfounded ones included (D39(b))
                 familyViolence,
                 i.Offenses.Any(o => o.BiasMotivationCodes.Any(c => c is not "88" and not "99")),
-                codes.Any(c => NibrsOffenseGroups.CrimeAgainstOf(c) == "Person"));
+                codes.Any(c => NibrsOffenseGroups.CrimeAgainstOf(c) == "Person"),
+                i.Victims.Any(v => v.IsPerson && ExportJuveniles.ReportedAgeUnder(v.Age, childAge)),
+                i.Victims.Any(v => v.VictimType == NibrsCodes.VictimIndividual && v.NameId is null && !HasAge(v.Age)));
         });
     }
 
@@ -364,6 +396,10 @@ internal static class MediaBlotter
     /// relationship (OK or CO) still waits for the officer to say whether it is family violence. The facts count only a yes (D5).
     /// </summary>
     internal static bool ReducesAsFamilyViolence(TexasFamilyViolenceIndicator indicator) => indicator.Effective == true || indicator.NeedsChoice;
+
+    /// <summary>Whether a NIBRS segment's age gives any age: not blank, not unknown ("00"), and readable.</summary>
+    private static bool HasAge(string? reported) =>
+        NibrsAge.TryParse(reported, allowInfantCodes: true, out var parsed, out _) && parsed is { IsUnknown: false };
 
     private static bool IsGroupA(string code) => NibrsOffenses.Find(code)?.Group == NibrsOffenseGroup.GroupA;
 

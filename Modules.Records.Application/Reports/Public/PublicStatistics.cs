@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 
@@ -181,12 +182,17 @@ internal static class PublicStatistics
         var childAge = Math.Max(settings.State.ChildVictimAge, adultAge);
         var incidentIds = all.Select(o => o.IncidentId).Distinct().ToList();
         var agencyId = read.AgencyId;
-        var childVictims = (await read.Db.VictimFacts.AsNoTracking()
-                .Where(v => v.AgencyId == agencyId && incidentIds.Contains(v.IncidentId))
-                .Select(v => new { v.IncidentId, v.OffenseCode, v.AgeBand })
+        // The victim segments themselves, read to decide, so a range is judged by its youngest age ("1620" may be 16), as
+        // the blotter judges it; the facts band a range by its middle.
+        var childVictims = (await read.Db.Incidents.AsNoTracking().ReadToDecide(read.Db.Access)
+                .Where(i => i.AgencyId == agencyId && incidentIds.Contains(i.Id))
+                .Select(i => new { i.Id, Victims = i.Victims.Select(v => new { v.VictimType, v.Age, v.OffenseCodes }).ToList() })
                 .ToListAsync(cancellationToken))
-            .Where(v => YoungestOf(v.AgeBand) is { } youngest && youngest < childAge)
-            .Select(v => (v.IncidentId, v.OffenseCode))
+            .SelectMany(i => i.Victims
+                .Where(v => v.VictimType is NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement
+                            && ExportJuveniles.ReportedAgeUnder(v.Age, childAge))
+                .SelectMany(v => v.OffenseCodes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .Select(code => (i.Id, code)))
             .ToHashSet();
         var sensitive = settings.SensitiveOffenses;
         var offenses = all.Where(o => !sensitive.Contains(o.OffenseCode) && !o.FamilyViolence && !o.Bias
@@ -456,20 +462,6 @@ internal static class PublicStatistics
         ReportAgeBands.Under10 => "Under 10",
         ReportAgeBands.From65 => "65 and over",
         _ => band.Replace("-", " to ", StringComparison.Ordinal),
-    };
-
-    /// <summary>The youngest age a band holds; null for an unknown age.</summary>
-    internal static int? YoungestOf(string? band) => band switch
-    {
-        ReportAgeBands.Under10 => 0,
-        ReportAgeBands.From10To17 => 10,
-        ReportAgeBands.From18To24 => 18,
-        ReportAgeBands.From25To34 => 25,
-        ReportAgeBands.From35To44 => 35,
-        ReportAgeBands.From45To54 => 45,
-        ReportAgeBands.From55To64 => 55,
-        ReportAgeBands.From65 => 65,
-        _ => null,
     };
 
     private static PublicTableRow Row(string key, string label, IReadOnlyList<PublicHeading> columns, Func<string, int> count) =>
