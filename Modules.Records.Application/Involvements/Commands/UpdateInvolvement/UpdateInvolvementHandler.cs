@@ -4,6 +4,7 @@ using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.Involvements.ReportVehicles;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -34,6 +35,8 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
             PropertyReportRules.EnsureCanReadProperty(_currentUser);
         if (involvement is PropertyInvolvement)
             await EnsurePropertyChangeAsync(involvement, request, cancellationToken);
+        if (involvement is VehicleInvolvement)
+            await EnsureVehicleChangeAsync(involvement, request, cancellationToken);
 
         if (involvement.RoleId == request.RoleId)
         {
@@ -82,6 +85,23 @@ public sealed class UpdateInvolvementHandler : IRequestHandler<UpdateInvolvement
             fromRoleValue: current);
         await PropertyReportRules.EnsureDateAsync(
             _dbContext, involvement.AgencyId, involvement.OwnerType, involvement.OwnerId, next, request.InvolvedOn, cancellationToken);
+    }
+
+    /// <summary>
+    /// A vehicle on a report (roadmap 1.9): the vehicle read, the report status and date rules, and no Stolen or Recovered
+    /// role, which are property naming the vehicle (D24). The role keeps its vehicle number and facts (D13).
+    /// </summary>
+    private async Task EnsureVehicleChangeAsync(
+        InvolvementLink involvement, UpdateInvolvementCommand request, CancellationToken cancellationToken)
+    {
+        VehicleReportRules.EnsureCanReadVehicles(_currentUser);
+        if (request.RoleId != involvement.RoleId)
+            VehicleReportRules.EnsureVehicleRole(
+                await VehicleReportRules.RoleValueAsync(_dbContext, involvement.AgencyId, request.RoleId, cancellationToken));
+        await VehicleReportRules.EnsureReportMayChangeAsync(
+            _dbContext, involvement.OwnerType, involvement.OwnerId, replacingCopy: false, cancellationToken);
+        await InvolvementRules.EnsureReportDateAsync(
+            _dbContext, involvement.AgencyId, involvement.OwnerType, involvement.OwnerId, request.InvolvedOn, cancellationToken);
     }
 
     /// <summary>

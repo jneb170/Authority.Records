@@ -45,6 +45,7 @@ public sealed class RecordAccess
         bool warrants,
         bool sealedWarrants,
         bool courtOrders,
+        bool vehicles,
         DeletedRecordTypes deleted,
         RecordRestrictions qualifies = AllRestrictions,
         IQueryable<RestrictedRecord>? restrictedRecords = null,
@@ -64,6 +65,7 @@ public sealed class RecordAccess
         CanReadWarrants = warrants;
         CanReadSealedWarrants = warrants && sealedWarrants;
         CanReadCourtOrders = courtOrders;
+        CanReadVehicles = vehicles;
         _deleted = deleted;
         Qualifies = qualifies;
         RestrictedRecords = restrictedRecords;
@@ -107,8 +109,8 @@ public sealed class RecordAccess
     /// </summary>
     public RecordAccess WithRestrictionSources(IQueryable<RestrictedRecord> restrictedRecords, IQueryable<RecordAccessGrant> grants) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
-            CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders, _deleted,
-            Qualifies, restrictedRecords, grants);
+            CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
+            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -140,6 +142,9 @@ public sealed class RecordAccess
 
     /// <summary>Property on reports (roadmap 1.10): <see cref="Permissions.PropertyRead"/> held.</summary>
     public bool CanReadProperty { get; }
+
+    /// <summary>The vehicle index and vehicles on reports (roadmap 1.9): <see cref="Permissions.VehicleRead"/> held.</summary>
+    public bool CanReadVehicles { get; }
 
     /// <summary>Deleted incidents, and the cases on them (D30): <see cref="Permissions.IncidentDelete"/> with the read.</summary>
     public bool CanSeeDeletedIncidents => (_deleted & DeletedRecordTypes.Incidents) != 0;
@@ -200,6 +205,7 @@ public sealed class RecordAccess
             hasPermission(Permissions.WarrantRead),
             hasPermission(Permissions.WarrantConfidential),
             hasPermission(Permissions.CourtOrderRead),
+            hasPermission(Permissions.VehicleRead),
             deleted,
             qualifies);
     }
@@ -210,7 +216,7 @@ public sealed class RecordAccess
     /// without the permission.
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
-        new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
+        new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
             RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal);
 
     /// <summary>
@@ -226,6 +232,7 @@ public sealed class RecordAccess
         "Name" => CanReadNames,
         "Location" => CanReadLocations,
         "Property" => CanReadProperty,
+        "Vehicle" => CanReadVehicles,
         _ => false,
     };
 

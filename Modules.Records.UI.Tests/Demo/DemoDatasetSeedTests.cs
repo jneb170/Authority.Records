@@ -116,11 +116,43 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal((2019, "FORD", "F-150", "PK", "WHI"),
             (vehicle.ModelYear!.Value, vehicle.MakeCode, vehicle.Model, vehicle.StyleCode, vehicle.PrimaryColorCode));
 
-        // Only its description: the vehicle index's own demo seed finds it by VIN and adds its plate and owner.
-        Assert.Empty(vehicle.Plates);
+        // The vehicle index's own demo seed (1.9 PR 4) finds it by VIN and adds its plate, owner and status.
+        Assert.Equal("BXR4518", Assert.Single(vehicle.Plates).Number);
         Assert.Null(vehicle.OwnerAppliedNumber);
         Assert.Null(vehicle.CreatedFromOwnerId);
         Assert.Single(await db.Vehicles.IgnoreQueryFilters().AsNoTracking().Where(v => v.Vin == vehicle.Vin).ToListAsync());
+        Assert.Equal(VehiclePersonRoles.RegisteredOwner, Assert.Single(await db.VehiclePersonLinks.IgnoreQueryFilters().AsNoTracking()
+            .Where(l => l.VehicleId == vehicle.Id).Select(l => l.Role).ToListAsync()));
+        Assert.Single(await db.VehicleStatusEntries.IgnoreQueryFilters().AsNoTracking().Where(e => e.VehicleId == vehicle.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Vehicles_are_on_the_collision_the_car_break_in_and_the_park_arrest_each_with_its_plate_seen()
+    {
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var incidents = await db.Incidents.IgnoreQueryFilters().AsNoTracking()
+            .Where(i => i.IncidentNum == "26-004377" || i.IncidentNum == "26-004583" || i.IncidentNum == "26-004102")
+            .ToDictionaryAsync(i => i.IncidentNum, i => i.Id);
+        var onReports = await db.VehicleInvolvements.IgnoreQueryFilters().AsNoTracking().Where(v => !v.IsDeleted).ToListAsync();
+
+        var collision = onReports.Where(v => v.OwnerId == incidents["26-004377"]).OrderBy(v => v.VehicleNumber).ToList();
+        Assert.Equal([1, 2], collision.Select(v => v.VehicleNumber));
+        Assert.All(collision, v => Assert.NotNull(v.DriverNameId));
+        Assert.All(collision, v => Assert.NotNull(v.Damage));
+        // Vehicle 1's plate changed before the crash: the report holds the plate seen, the vehicle the ended one too.
+        Assert.Equal("KPX2290", collision[0].Snapshot!.PlateNumber);
+        Assert.Equal(2, await db.VehiclePlates.IgnoreQueryFilters().CountAsync(p => p.VehicleId == collision[0].VehicleId));
+
+        Assert.Equal("JVB3307", Assert.Single(onReports, v => v.OwnerId == incidents["26-004583"]).Snapshot!.PlateNumber);
+        var towed = Assert.Single(onReports, v => v.OwnerId == incidents["26-004102"]);
+        Assert.Single(await db.VehicleStatusEntries.IgnoreQueryFilters().AsNoTracking().Where(e => e.VehicleId == towed.VehicleId).ToListAsync());
+
+        // No role is a property loss (D24): the stolen pickup is the vehicle-theft report's property entry only.
+        var roleIds = onReports.Select(v => v.RoleId).Distinct().ToList();
+        Assert.DoesNotContain(await db.PicklistItems.IgnoreQueryFilters().Where(p => roleIds.Contains(p.Id)).Select(p => p.Value).ToListAsync(),
+            VehicleInvolvementRoles.IsPropertyLoss);
+        Assert.Equal(4, onReports.Count);
     }
 
     [Fact]

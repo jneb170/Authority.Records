@@ -1,0 +1,206 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Vehicles;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Involvements.Queries.GetReportVehicles;
+
+/// <summary>
+/// The vehicles on an incident or arrest, in vehicle number then role order: the report's copy of each vehicle with the
+/// plate seen, and what the report says about it (roadmap 1.9, D12). Null when the report is not visible to the caller,
+/// so another agency's report and a missing one look the same; a screen or print without <see cref="Permissions.VehicleRead"/>
+/// never asks, and leaves the vehicle section out. Unlinked involvements are left out.
+/// <para>
+/// D24: a stolen or recovered vehicle is property on the report naming the vehicle; those property entries are listed
+/// beside, read-only, in <see cref="ReportVehiclesDto.PropertyVehicles"/>, only for a caller with
+/// <see cref="Permissions.PropertyRead"/> (withheld, null, without it, never shown as none).
+/// </para>
+/// </summary>
+[RequiresPermission(Permissions.VehicleRead)]
+[Audited(AuditKind.View)]
+public sealed record GetReportVehiclesQuery(string OwnerType, Guid OwnerId) : IRequest<ReportVehiclesDto?>, IAuditSubjectSource
+{
+    /// <summary>The record whose vehicles are shown (roadmap 1.4); its type is in the request.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+}
+
+/// <param name="Vehicles">The vehicle involvements.</param>
+/// <param name="PropertyVehicles">Property on the report that names a vehicle (D24); null without the property read.</param>
+public sealed record ReportVehiclesDto(
+    IReadOnlyList<ReportVehicleDto> Vehicles,
+    IReadOnlyList<ReportPropertyVehicleDto>? PropertyVehicles);
+
+/// <summary>
+/// One vehicle in one role on a report. The description and plate are the report's copy (codes, with the reader's labels);
+/// <see cref="VehicleRecordNumber"/> is the index record's, 0 when the vehicle is no longer visible to the reader.
+/// </summary>
+public sealed record ReportVehicleDto(
+    Guid InvolvementId,
+    Guid VehicleId,
+    long VehicleRecordNumber,
+    int VehicleNumber,
+    Guid RoleId,
+    string RoleValue,
+    string RoleLabel,
+    int SequenceNumber,
+    DateTime? InvolvedOn,
+    string VinState,
+    string? Vin,
+    IReadOnlyList<string> VinWarnings,
+    int? ModelYear,
+    string? MakeCode,
+    string? MakeLabel,
+    string? ModelCode,
+    string? Model,
+    string? StyleCode,
+    string? StyleLabel,
+    string? PrimaryColorCode,
+    string? PrimaryColorLabel,
+    string? SecondaryColorCode,
+    string? SecondaryColorLabel,
+    string? VehicleTypeCode,
+    string? VehicleTypeLabel,
+    string? OwnerAppliedNumberAsMarked,
+    string? Features,
+    Guid? PlateId,
+    string? PlateNumber,
+    string? PlateStateCode,
+    int? PlateExpiryYear,
+    bool PlateIsNonExpiring,
+    string? PlateTypeCode,
+    Guid? DriverNameId,
+    Guid? OwnerNameId,
+    bool IsCommercial,
+    bool CarriesHazardousMaterial,
+    string? Damage,
+    string? Remarks,
+    DateTime? CopiedAtUtc);
+
+/// <summary>A property entry on the report whose item names a vehicle (D24): read-only here, changed through the property requests.</summary>
+public sealed record ReportPropertyVehicleDto(
+    Guid InvolvementId,
+    Guid PropertyItemId,
+    Guid VehicleId,
+    int ItemNumber,
+    Guid RoleId,
+    string RoleValue,
+    string RoleLabel,
+    string? NibrsLossType,
+    DateTime? InvolvedOn,
+    long? Value,
+    bool IsValueUnknown);
+
+public sealed class GetReportVehiclesHandler : IRequestHandler<GetReportVehiclesQuery, ReportVehiclesDto?>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
+
+    public GetReportVehiclesHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
+    }
+
+    public async Task<ReportVehiclesDto?> Handle(GetReportVehiclesQuery request, CancellationToken cancellationToken)
+    {
+        // The same owner check as the report's persons and property, so a later permission on the owner type applies to all.
+        if (!await AgencyRecordAccess.CanAccessOwnerAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken))
+            return null;
+
+        var involvements = await _dbContext.VehicleInvolvements
+            .AsNoTracking()
+            .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId)
+            .ToListAsync(cancellationToken);
+
+        // The index record's number only for a vehicle the reader still sees through the filters.
+        var vehicleIds = involvements.Select(x => x.VehicleId).Distinct().ToList();
+        var visible = vehicleIds.Count == 0
+            ? []
+            : await _dbContext.Vehicles.AsNoTracking()
+                .Where(v => vehicleIds.Contains(v.Id))
+                .ToDictionaryAsync(v => v.Id, v => v.RecordNumber, cancellationToken);
+
+        var roleIds = involvements.Select(x => x.RoleId).Distinct().ToList();
+        var roles = await _dbContext.PicklistItems.AsNoTracking()
+            .Where(p => roleIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => new { p.Value, p.Label }, cancellationToken);
+
+        var copies = involvements.Select(x => x.Snapshot).Where(c => c is not null).ToList();
+        var label = await VehicleRules.LabelsAsync(_dbContext, _tenantProvider,
+            copies.SelectMany(c => new (string, string?)[]
+            {
+                (PicklistTypes.VehicleMake, c!.MakeCode), (PicklistTypes.VehicleStyle, c.StyleCode),
+                (PicklistTypes.VehicleColor, c.PrimaryColorCode), (PicklistTypes.VehicleColor, c.SecondaryColorCode),
+                (PicklistTypes.VehicleType, c.VehicleTypeCode),
+            }),
+            cancellationToken);
+
+        var vehicles = involvements
+            .OrderBy(x => x.VehicleNumber).ThenBy(x => roles.GetValueOrDefault(x.RoleId)?.Label).ThenBy(x => x.SequenceNumber)
+            .Select(x =>
+            {
+                var role = roles.GetValueOrDefault(x.RoleId);
+                var c = x.Snapshot;
+                return new ReportVehicleDto(
+                    x.Id, x.VehicleId, visible.GetValueOrDefault(x.VehicleId), x.VehicleNumber,
+                    x.RoleId, role?.Value ?? string.Empty, role?.Label ?? string.Empty, x.SequenceNumber, x.InvolvedOn,
+                    c?.VinState ?? VehicleVinStates.Unknown, c?.Vin,
+                    string.IsNullOrEmpty(c?.VinWarnings) ? [] : c.VinWarnings.Split(','),
+                    c?.ModelYear,
+                    c?.MakeCode, label(PicklistTypes.VehicleMake, c?.MakeCode),
+                    c?.ModelCode, c?.Model,
+                    c?.StyleCode, label(PicklistTypes.VehicleStyle, c?.StyleCode),
+                    c?.PrimaryColorCode, label(PicklistTypes.VehicleColor, c?.PrimaryColorCode),
+                    c?.SecondaryColorCode, label(PicklistTypes.VehicleColor, c?.SecondaryColorCode),
+                    c?.VehicleTypeCode, label(PicklistTypes.VehicleType, c?.VehicleTypeCode),
+                    c?.OwnerAppliedNumberAsMarked, c?.Features,
+                    x.PlateId, c?.PlateNumber, c?.PlateStateCode, c?.PlateExpiryYear, c?.PlateIsNonExpiring ?? false, c?.PlateTypeCode,
+                    x.DriverNameId, x.OwnerNameId, x.IsCommercial, x.CarriesHazardousMaterial, x.Damage, x.Remarks,
+                    c?.CopiedAtUtc);
+            })
+            .ToList();
+
+        return new ReportVehiclesDto(vehicles, await PropertyVehiclesAsync(request, cancellationToken));
+    }
+
+    /// <summary>D24: the report's property entries whose item names a vehicle the reader can see, or null without the property read.</summary>
+    private async Task<IReadOnlyList<ReportPropertyVehicleDto>?> PropertyVehiclesAsync(GetReportVehiclesQuery request, CancellationToken cancellationToken)
+    {
+        if (!_currentUser.HasPermission(Permissions.PropertyRead))
+            return null;
+
+        // Items through their filters (a deleted one, or another agency's that cannot be told apart, is left out) and
+        // vehicles through theirs.
+        var rows = await _dbContext.PropertyInvolvements.AsNoTracking()
+            .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId)
+            .Join(_dbContext.PropertyItems.AsNoTracking().Where(p => p.VehicleId != null),
+                x => x.PropertyItemId, p => p.Id, (x, p) => new { Involvement = x, VehicleId = p.VehicleId!.Value })
+            .Where(r => _dbContext.Vehicles.Any(v => v.Id == r.VehicleId))
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0)
+            return [];
+
+        var roleIds = rows.Select(r => r.Involvement.RoleId).Distinct().ToList();
+        var roles = await _dbContext.PicklistItems.AsNoTracking()
+            .Where(p => roleIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => new { p.Value, p.Label }, cancellationToken);
+
+        return rows
+            .OrderBy(r => r.Involvement.ItemNumber).ThenBy(r => r.Involvement.SequenceNumber)
+            .Select(r =>
+            {
+                var x = r.Involvement;
+                var role = roles.GetValueOrDefault(x.RoleId);
+                return new ReportPropertyVehicleDto(
+                    x.Id, x.PropertyItemId, r.VehicleId, x.ItemNumber, x.RoleId, role?.Value ?? string.Empty, role?.Label ?? string.Empty,
+                    PropertyInvolvementRoles.LossTypeOf(role?.Value), x.InvolvedOn, x.Value, x.IsValueUnknown);
+            })
+            .ToList();
+    }
+}

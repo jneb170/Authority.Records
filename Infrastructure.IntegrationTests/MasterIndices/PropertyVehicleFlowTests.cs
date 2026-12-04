@@ -326,7 +326,14 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         var vehicle = await VehicleAsync();
         var item = await ItemAsync(Car(vehicle));
-        await Send(new SoftDeleteVehicleCommand(vehicle));
+        // A vehicle an item names is no longer deleted (1.9 PR 4, D19); one deleted before that guard keeps the link.
+        Assert.Equal("vehicle.in-use", (await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteVehicleCommand(vehicle)))).Code);
+        await using (var deleting = CreateDb())
+        {
+            var tracked = await deleting.Vehicles.SingleAsync(v => v.Id == vehicle);
+            tracked.SoftDelete(UserA);
+            await deleting.SaveChangesAsync();
+        }
 
         // The link is withheld (the vehicle is out of sight), and a save that leaves vehicleId out does not drop it.
         var read = (await Send(new GetPropertyItemByIdQuery(item)))!;

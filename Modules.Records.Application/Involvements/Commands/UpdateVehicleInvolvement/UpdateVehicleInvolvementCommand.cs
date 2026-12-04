@@ -1,0 +1,74 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
+using Modules.Records.Application.Involvements.ReportVehicles;
+using Modules.Records.Domain.Abstractions;
+
+namespace Modules.Records.Application.Involvements.Commands.UpdateVehicleInvolvement;
+
+/// <summary>
+/// Saves what a report says about a vehicle on it (roadmap 1.9, D12): the plate seen, the driver and owner as recorded,
+/// the commercial and hazardous-material flags, damage and remarks. A save replaces every fact: one left out is cleared, so
+/// a save without the driver removes the driver. Changing the plate seen replaces the report's copy of the plate, in every
+/// role the vehicle has on the report, which a closed incident keeps as it was closed with. The role and date change through <c>UpdateInvolvementCommand</c>.
+/// </summary>
+[RequiresPermission(Permissions.RecordsWrite)]
+[Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
+public sealed record UpdateVehicleInvolvementCommand(Guid InvolvementId, ReportVehicleFactsInput Facts) : IRequest
+{
+    // The damage and remarks stay out of logs.
+    public override string ToString() => $"{nameof(UpdateVehicleInvolvementCommand)} {{ InvolvementId = {InvolvementId} }}";
+}
+
+public sealed class UpdateVehicleInvolvementCommandValidator : AbstractValidator<UpdateVehicleInvolvementCommand>
+{
+    public UpdateVehicleInvolvementCommandValidator()
+    {
+        RuleFor(x => x.InvolvementId).NotEmpty();
+        RuleFor(x => x.Facts).NotNull().SetValidator(new ReportVehicleFactsInputValidator());
+    }
+}
+
+public sealed class UpdateVehicleInvolvementHandler : IRequestHandler<UpdateVehicleInvolvementCommand>
+{
+    private readonly IApplicationDbContext _dbContext;
+    private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
+
+    public UpdateVehicleInvolvementHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
+    {
+        _dbContext = dbContext;
+        _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
+    }
+
+    public async Task Handle(UpdateVehicleInvolvementCommand request, CancellationToken cancellationToken)
+    {
+        VehicleReportRules.EnsureCanReadVehicles(_currentUser);
+        // Through the agency filter: another agency's involvement is not found.
+        var involvement = await _dbContext.VehicleInvolvements
+            .FirstOrDefaultAsync(x => x.Id == request.InvolvementId, cancellationToken)
+            ?? throw new InvalidOperationException("The vehicle is not on this report.");
+
+        await VehicleReportRules.EnsureReportMayChangeAsync(
+            _dbContext, involvement.OwnerType, involvement.OwnerId,
+            replacingCopy: request.Facts.PlateId != involvement.PlateId, cancellationToken);
+
+        // The vehicle as the report's agency sees it; a vehicle on a report is never deleted (D19), and the report's
+        // agency always sees one that was identified when it was linked (D1's last-identifier guard).
+        var vehicle = await VehicleReportRules.FindVehicleAsync(_dbContext, involvement.VehicleId, cancellationToken);
+        var (facts, plate) = await VehicleReportRules.ResolveFactsAsync(
+            _dbContext, vehicle, request.Facts, defaultPlate: false, cancellationToken, current: involvement);
+        var plateChanges = facts.PlateId != involvement.PlateId;
+        var userId = _tenantProvider.GetUserId();
+        involvement.UpdateVehicleDetails(facts, plate, userId);
+        // The plate seen is part of the report's copy of the vehicle, the same in every role (D13).
+        if (plateChanges)
+            foreach (var other in await VehicleReportRules.OtherRolesAsync(_dbContext, involvement, cancellationToken))
+                other.ChangePlateSeen(plate, userId);
+        await InvolvementRules.SaveAsync(_dbContext, cancellationToken);
+    }
+}

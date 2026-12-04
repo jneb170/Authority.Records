@@ -58,7 +58,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.LocationInvolvementRole => "The role a location plays on a report: occurred at, arrest location, recovery location, residence of.",
         PicklistTypes.PropertyInvolvementRole => "What happened to property on a report. The six NIBRS types of loss (stolen, recovered, seized, damaged, burned, counterfeited) are fixed; local roles such as found or safekeeping are not reported to NIBRS.",
         PicklistTypes.PropertyValueSource => "Whose estimate a property value on a report is: owner, officer, receipt, insurer.",
-        PicklistTypes.VehicleInvolvementRole => "The role a vehicle plays on a report: suspect vehicle, stolen, towed and so on.",
+        PicklistTypes.VehicleInvolvementRole => "The role a vehicle plays on a report: suspect vehicle, victim vehicle, towed and so on. A stolen or recovered vehicle is entered as property naming the vehicle, so Stolen and Recovered are refused here.",
         PicklistTypes.OrganizationInvolvementRole => "The role an organization plays on a report: victim business, suspect group, employer.",
         PicklistTypes.Ethnicity => "NCIC and NIBRS ethnicity codes (H, N, U).",
         PicklistTypes.SkinTone => "NCIC skin tone codes (SKN).",

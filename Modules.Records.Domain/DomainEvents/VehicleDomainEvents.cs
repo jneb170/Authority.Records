@@ -77,3 +77,23 @@ public sealed record VehicleStatusRemovedDomainEvent(
     Guid VehicleId,
     Guid UserId,
     string Reason) : DomainEvent;
+
+/// <summary>
+/// What a report says about a vehicle on it changed (roadmap 1.9, D12). Field names only: never a plate, the damage or
+/// the remarks, and no driver or owner id (the names travel in <see cref="NameLinkMovedDomainEvent"/> only on a move).
+/// </summary>
+public sealed record VehicleInvolvementDetailsUpdatedDomainEvent(
+    Guid InvolvementId,
+    Guid VehicleId,
+    string OwnerType,
+    Guid OwnerId,
+    IReadOnlyList<string> ChangedFields,
+    Guid UserId) : DomainEvent;
+
+/// <summary>The report's copy of a vehicle was replaced with the vehicle as it is now (roadmap 1.9, D12).</summary>
+public sealed record ReportVehicleSnapshotRefreshedDomainEvent(
+    Guid InvolvementId,
+    Guid VehicleId,
+    string OwnerType,
+    Guid OwnerId,
+    Guid UserId) : DomainEvent;

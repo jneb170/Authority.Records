@@ -121,6 +121,23 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
                 .WhereRestrictionsAllow(access, p => p.OwnerId)
                 .CountAsync(cancellationToken);
         }
+        // The driver and owner a report records for a vehicle (roadmap 1.9, D12), as the property owners: with the vehicle
+        // read, on readable report types the reviewer may see. One count per moved link, as the merge counts them.
+        if (involvements is not null && access.CanReadVehicles)
+        {
+            var readable = access.ReadableReportTypes;
+            var deletedIncidents = access.CanSeeDeletedIncidents;
+            var deletedArrests = access.CanSeeDeletedArrests;
+            var onVisibleReports = _db.VehicleInvolvements
+                .Where(v => readable.Contains(v.OwnerType))
+                .Where(v => (v.OwnerType != InvolvementOwnerTypes.Incident || deletedIncidents
+                             || _db.IncidentReadModels.Any(i => i.Id == v.OwnerId && !i.IsDeleted))
+                            && (v.OwnerType != InvolvementOwnerTypes.Arrest || deletedArrests
+                                || _db.ArrestReadModels.Any(a => a.Id == v.OwnerId)))
+                .WhereRestrictionsAllow(access, v => v.OwnerId);
+            involvements += await onVisibleReports.CountAsync(v => v.DriverNameId == name.Id, cancellationToken)
+                + await onVisibleReports.CountAsync(v => v.OwnerNameId == name.Id, cancellationToken);
+        }
         int? nibrsSegments = access.CanReadIncidents
             ? await _db.Incidents
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])

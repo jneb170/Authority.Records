@@ -171,6 +171,37 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         kept += propertyOwnerIds.Except(owned.Select(i => i.Id))
             .Count(id => view.Sees(NameMergeEntryKinds.PropertyOwner, id, null));
 
+        // The driver and owner on vehicle involvements (roadmap 1.9), as the property owners: one unlinked since the merge,
+        // or relinked to someone else, stays as it is.
+        var driverIds = Ids(merge, NameMergeEntryKinds.VehicleDriver);
+        var vehicleOwnerIds = Ids(merge, NameMergeEntryKinds.VehicleOwner);
+        var reportVehicleIds = driverIds.Concat(vehicleOwnerIds).Distinct().ToList();
+        var vehicleLinked = await _db.VehicleInvolvements
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(i => i.JurisdictionId == jurisdictionId && reportVehicleIds.Contains(i.Id))
+            .ToListAsync(cancellationToken);
+        foreach (var involvement in vehicleLinked)
+        {
+            if (driverIds.Contains(involvement.Id))
+            {
+                var moved = !involvement.IsDeleted && involvement.DriverNameId == survivorId;
+                if (moved)
+                    involvement.MoveDriverLink(survivorId, retiredId, merge.Id, null, userId);
+                Count(moved, view.Sees(NameMergeEntryKinds.VehicleDriver, involvement.Id, null));
+            }
+            if (vehicleOwnerIds.Contains(involvement.Id))
+            {
+                var moved = !involvement.IsDeleted && involvement.OwnerNameId == survivorId;
+                if (moved)
+                    involvement.MoveOwnerLink(survivorId, retiredId, merge.Id, null, userId);
+                Count(moved, view.Sees(NameMergeEntryKinds.VehicleOwner, involvement.Id, null));
+            }
+        }
+        kept += driverIds.Except(vehicleLinked.Select(i => i.Id))
+            .Count(id => view.Sees(NameMergeEntryKinds.VehicleDriver, id, null));
+        kept += vehicleOwnerIds.Except(vehicleLinked.Select(i => i.Id))
+            .Count(id => view.Sees(NameMergeEntryKinds.VehicleOwner, id, null));
+
         // A segment removed since the merge, relinked to someone else, or whose incident now lists
         // the retired name in the same segment, stays as it is.
         var victimIds = Ids(merge, NameMergeEntryKinds.IncidentVictim);

@@ -156,6 +156,8 @@ public static class CourtOrderStoreCatalog
         new("PropertyInvolvements", CourtOrderStoreClass.Link, null, "Remarks", "Description"),
         new("PropertyInvolvementDrugs", CourtOrderStoreClass.Link),
         new("PropertyReportItemNumbers", CourtOrderStoreClass.Link),
+        new("VehicleInvolvements", CourtOrderStoreClass.Link, null, "Damage", "Remarks", "Features"),
+        new("ReportVehicleNumbers", CourtOrderStoreClass.Link),
         new("MugshotLinks", CourtOrderStoreClass.Link),
         new("NarrativeLinks", CourtOrderStoreClass.Link),
         new("SupplementReviews", CourtOrderStoreClass.Link, null, "Comments"),
@@ -300,7 +302,7 @@ public static class CourtOrderStoreCatalog
     /// </summary>
     public static readonly IReadOnlySet<string> PointerColumns = new HashSet<string>(StringComparer.Ordinal)
     {
-        "ArrestId", "CitationId", "IncidentId", "CaseId", "NameId", "DefendantNameId", "OwnerNameId", "PersonNameId",
+        "ArrestId", "CitationId", "IncidentId", "CaseId", "NameId", "DefendantNameId", "OwnerNameId", "PersonNameId", "DriverNameId",
         "OwnerId", "OwnerType", "SourceOwnerId", "SourceOwnerType", "RecordId", "SubjectId", "AggregateId",
         "SurvivorNameId", "RetiredNameId", "FirstNameId", "SecondNameId", "IndexEntryId", "PrimaryIncidentId",
     };

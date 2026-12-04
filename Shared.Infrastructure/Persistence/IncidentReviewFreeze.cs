@@ -45,7 +45,7 @@ internal static class IncidentReviewFreeze
         typeof(IncidentOffense), typeof(IncidentVictim), typeof(IncidentOffender),
         typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink), typeof(Arrest),
         typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
-        typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(IncidentTexasSexOffense),
+        typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(ReportVehicleNumber), typeof(IncidentTexasSexOffense),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -182,6 +182,12 @@ internal static class IncidentReviewFreeze
                 case PropertyReportItemNumber number when number.OwnerType == InvolvementOwnerTypes.Incident:
                     content.Add(number.OwnerId);
                     amended.Add(number.OwnerId);
+                    break;
+
+                // A vehicle on the report (roadmap 1.9, D14): its number register, as the property item numbers.
+                case ReportVehicleNumber vehicleNumber when vehicleNumber.OwnerType == InvolvementOwnerTypes.Incident:
+                    content.Add(vehicleNumber.OwnerId);
+                    amended.Add(vehicleNumber.OwnerId);
                     break;
 
                 // A supplement taken off its report: as a change to its text (1.1 PR 6).

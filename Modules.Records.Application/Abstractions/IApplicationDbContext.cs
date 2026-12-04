@@ -82,6 +82,8 @@ public interface IApplicationDbContext
     DbSet<LocationInvolvement> LocationInvolvements { get; }
     DbSet<PropertyInvolvement> PropertyInvolvements { get; }
     DbSet<PropertyReportItemNumber> PropertyReportItemNumbers { get; }
+    DbSet<VehicleInvolvement> VehicleInvolvements { get; }
+    DbSet<ReportVehicleNumber> ReportVehicleNumbers { get; }
 
     DbSet<IncidentReadModel> IncidentReadModels { get; }
     DbSet<ArrestReadModel> ArrestReadModels { get; }

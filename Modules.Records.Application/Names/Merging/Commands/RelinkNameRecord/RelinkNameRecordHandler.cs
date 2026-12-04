@@ -120,6 +120,22 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 await InvolvementRules.SaveAsync(_db, cancellationToken);
                 break;
 
+            case NameLinkRecordTypes.VehicleDriver or NameLinkRecordTypes.VehicleOwner:
+                // A vehicle on a report is the vehicle index's too: no vehicle read, no driver or owner to move.
+                if (!_currentUser.HasPermission(Permissions.VehicleRead))
+                    throw NotFound();
+                var vehicleInvolvement = await _db.VehicleInvolvements.FirstOrDefaultAsync(i => i.Id == request.RecordId, cancellationToken)
+                    ?? throw NotFound();
+                // A relink corrects which name record the driver or owner is, as for a person on the report: refused on a
+                // voided incident, allowed on an archived one (a merge moves them there too).
+                await EnsureOwnerWritableAsync(vehicleInvolvement.OwnerType, vehicleInvolvement.OwnerId, cancellationToken);
+                if (request.RecordType == NameLinkRecordTypes.VehicleDriver)
+                    vehicleInvolvement.MoveDriverLink(request.FromNameId, target.Id, null, reason, userId);
+                else
+                    vehicleInvolvement.MoveOwnerLink(request.FromNameId, target.Id, null, reason, userId);
+                await InvolvementRules.SaveAsync(_db, cancellationToken);
+                break;
+
             case NameLinkRecordTypes.IncidentVictim:
                 var victimIncident = await _db.Incidents
                     .FirstOrDefaultAsync(i => i.Victims.Any(v => v.Id == request.RecordId), cancellationToken)

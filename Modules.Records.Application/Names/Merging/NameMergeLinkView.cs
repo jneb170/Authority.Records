@@ -143,7 +143,24 @@ internal sealed class NameMergeLinkView
                 .ToList();
         }
 
-        var owned = involvements.Concat(propertyOwners).ToList();
+        // The driver and owner a report records for a vehicle on it (roadmap 1.9, D12) go with the report too, and with the
+        // vehicle read permission.
+        var vehicleLinkIds = Ids(NameMergeEntryKinds.VehicleDriver).Concat(Ids(NameMergeEntryKinds.VehicleOwner)).Distinct().ToList();
+        var vehicleLinks = new List<(Guid Id, string OwnerType, Guid OwnerId)>();
+        if (vehicleLinkIds.Count > 0 && access.CanReadVehicles)
+        {
+            var agencyId = access.AgencyId;
+            vehicleLinks = (await db.VehicleInvolvements.AsNoTracking()
+                    .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .Where(i => vehicleLinkIds.Contains(i.Id) && i.AgencyId == agencyId)
+                    .Select(i => new { i.Id, i.OwnerType, i.OwnerId })
+                    .ToListAsync(cancellationToken))
+                .Where(i => access.CanReadOwner(i.OwnerType))
+                .Select(i => (i.Id, i.OwnerType, i.OwnerId))
+                .ToList();
+        }
+
+        var owned = involvements.Concat(propertyOwners).Concat(vehicleLinks).ToList();
         var incidentIds = list
             .Where(l => l.Kind is NameMergeEntryKinds.IncidentVictim or NameMergeEntryKinds.IncidentOffender)
             .Select(l => Guid.TryParse(l.Detail, out var id) ? id : Guid.Empty)
@@ -189,6 +206,9 @@ internal sealed class NameMergeLinkView
         };
         Add(NameMergeEntryKinds.Involvement, involvements.Where(OwnerVisible).Select(i => i.Id));
         Add(NameMergeEntryKinds.PropertyOwner, propertyOwners.Where(OwnerVisible).Select(i => i.Id));
+        var visibleVehicleLinks = vehicleLinks.Where(OwnerVisible).Select(i => i.Id).ToList();
+        Add(NameMergeEntryKinds.VehicleDriver, visibleVehicleLinks);
+        Add(NameMergeEntryKinds.VehicleOwner, visibleVehicleLinks);
 
         return new NameMergeLinkView(visible, visibleIncidents);
     }
