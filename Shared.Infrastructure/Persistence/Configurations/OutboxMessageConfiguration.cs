@@ -10,7 +10,6 @@ namespace Shared.Infrastructure.Persistence.Configurations
         public void Configure(EntityTypeBuilder<OutboxMessage> builder)
         {
             builder.Property(x => x.RowVersion)
-                .IsRowVersion()
                 .IsConcurrencyToken()
                 .ValueGeneratedNever();
         }

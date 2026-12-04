@@ -15,32 +15,12 @@ namespace Shared.Infrastructure.Persistence
         {
             // 1️ Build configuration to get connection string
             var configuration = DesignTimeConfiguration.Build();
+            var connectionString = DesignTimeConfiguration.PostgresConnectionString(configuration, isAuth: false);
 
             var optionsBuilder = new DbContextOptionsBuilder<AppDbContext>();
-
-            var provider = DatabaseProviderResolver.Resolve(configuration);
-            var connectionString = DatabaseProviderResolver.GetConnectionString(
-                configuration, provider, isAuth: false);
-            var migrationsAssembly = typeof(AppDbContext).Assembly.FullName;
-
-            if (provider == DatabaseProvider.SqlServer)
-            {
-                optionsBuilder.UseSqlServer(connectionString,
-                    sql => sql.MigrationsAssembly(migrationsAssembly));
-                optionsBuilder.ReplaceService<IMigrationsAssembly, SqlServerMigrationsAssembly>();
-            }
-            else if (provider == DatabaseProvider.Postgres)
-            {
-                optionsBuilder.UseNpgsql(connectionString,
-                    npgsql => npgsql.MigrationsAssembly(migrationsAssembly));
-                optionsBuilder.ReplaceService<IMigrationsAssembly, PostgresMigrationsAssembly>();
-            }
-            else
-            {
-                optionsBuilder.UseSqlite(connectionString,
-                    sqlite => sqlite.MigrationsAssembly(migrationsAssembly));
-                optionsBuilder.ReplaceService<IMigrationsAssembly, SqliteMigrationsAssembly>();
-            }
+            optionsBuilder.UseNpgsql(connectionString,
+                npgsql => npgsql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName));
+            optionsBuilder.ReplaceService<IMigrationsAssembly, PostgresMigrationsAssembly>();
 
             // 2️ Provide dummy implementations for tenantProvider & domainEventDispatcher
             return new AppDbContext(

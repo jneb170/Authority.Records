@@ -117,7 +117,6 @@ public sealed class MigrationSetModelTests
             [$"ConnectionStrings:{DatabaseProviderResolver.SqliteAppConnectionStringName}"] = "Data Source=:memory:",
             [$"ConnectionStrings:{DatabaseProviderResolver.SqliteAuthConnectionStringName}"] = "Data Source=:memory:",
             // Never opened.
-            [$"ConnectionStrings:{DatabaseProviderResolver.SqlServerConnectionStringName}"] = "Server=unused;Database=unused;Integrated Security=true;TrustServerCertificate=true",
             [$"ConnectionStrings:{DatabaseProviderResolver.PostgresAppConnectionStringName}"] = "Host=unused;Database=unused_app",
             [$"ConnectionStrings:{DatabaseProviderResolver.PostgresAuthConnectionStringName}"] = "Host=unused;Database=unused_auth",
         })

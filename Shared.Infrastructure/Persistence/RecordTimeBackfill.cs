@@ -12,8 +12,8 @@ namespace Shared.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Done in C#, not SQL, because SQLite has no time-zone functions and SQL Server's <c>AT TIME ZONE</c> needs Windows
-/// zone names. Each row is read in its agency's <b>current</b> <see cref="ConfigurationKeys.TimeZoneId"/> (the only
+/// Done in C#, not SQL, so it runs the same on PostgreSQL and on SQLite (the tests), which has no time-zone functions.
+/// Each row is read in its agency's <b>current</b> <see cref="ConfigurationKeys.TimeZoneId"/> (the only
 /// zone known for it), which the record then keeps as its own. An arrest or citation time in the hour repeated when
 /// daylight saving ends takes the standard offset, as the existing readers assume, and is logged; one in the
 /// spring-forward gap is moved forward, as they do, and is logged. A midnight arrest or citation time is flagged

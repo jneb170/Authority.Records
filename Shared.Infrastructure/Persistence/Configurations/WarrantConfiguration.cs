@@ -20,7 +20,8 @@ public sealed class WarrantConfiguration : IEntityTypeConfiguration<Warrant>
 
         builder.Property(x => x.RecordNumber)
                .ValueGeneratedOnAdd()
-               .UseIdentityColumn(seed: 60000, increment: 1);
+               .UseIdentityByDefaultColumn()
+               .HasIdentityOptions(startValue: 60000);
         builder.HasIndex(x => x.RecordNumber).IsUnique();
 
         builder.Property(x => x.WarrantNumber).HasMaxLength(Warrant.WarrantNumberMaxLength).IsRequired();

@@ -18,7 +18,7 @@ internal sealed class AgencyRoleEntityConfiguration : IEntityTypeConfiguration<A
             .HasMaxLength(AgencyRole.PermissionsMaxLength);
 
         builder.Property(x => x.RowVersion)
-            .IsRowVersion();
+            .IsConcurrencyToken();
 
         builder.Ignore(x => x.IsCustomized);
 

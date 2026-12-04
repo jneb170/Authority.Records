@@ -59,18 +59,11 @@ internal abstract class NamespaceFilteredMigrationsAssembly : MigrationsAssembly
     }
 }
 
-internal sealed class SqlServerMigrationsAssembly : NamespaceFilteredMigrationsAssembly
-{
-    public SqlServerMigrationsAssembly(
-        ICurrentDbContext currentContext,
-        IDbContextOptions options,
-        IMigrationsIdGenerator idGenerator,
-        IDiagnosticsLogger<DbLoggerCategory.Migrations> logger)
-        : base(currentContext, options, idGenerator, logger, ".SqlServer")
-    {
-    }
-}
-
+/// <summary>
+/// SQLite, the tests' database, has no migration set since the 1.6D cutover: its schema comes from the model
+/// (<c>EnsureCreated</c>). The filter matches nothing, so a SQLite host does not see the PostgreSQL migrations as
+/// pending and report itself not ready.
+/// </summary>
 internal sealed class SqliteMigrationsAssembly : NamespaceFilteredMigrationsAssembly
 {
     public SqliteMigrationsAssembly(

@@ -42,7 +42,7 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .WithMessage(x => $"{x.Key} is kept by the application and can't be set by hand.");
 
         // The column holds 500 characters (AgencyConfigurationEntityConfiguration). SQLite does not
-        // enforce it, SQL Server does, so refuse a longer value here for every key, measured as it is stored.
+        // enforce it, PostgreSQL does, so refuse a longer value here for every key, measured as it is stored.
         RuleFor(x => x.Value)
             .Must((cmd, v) => v is null || SetAgencyConfigurationHandler.Canonical(cmd.Key ?? string.Empty, v).Length <= ConfigurationKeys.MaxValueLength)
             .WithMessage($"A setting's value can be at most {ConfigurationKeys.MaxValueLength} characters.");

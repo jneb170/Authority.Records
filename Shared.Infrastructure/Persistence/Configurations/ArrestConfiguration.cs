@@ -13,7 +13,8 @@ namespace Shared.Infrastructure.Persistence.Configurations
 
             builder.Property(x => x.RecordNumber)
                    .ValueGeneratedOnAdd()
-                   .UseIdentityColumn(seed: 10000, increment: 1);
+                   .UseIdentityByDefaultColumn()
+                   .HasIdentityOptions(startValue: 10000);
 
             builder.HasIndex(x => x.RecordNumber)
                    .IsUnique();

@@ -30,7 +30,7 @@ record stores the zone it was entered in.
 
 | Field | Stored as | Entered through | Shown or printed |
 |---|---|---|---|
-| `Incident.OccurredOn` | **UTC** (`datetime2`, or `TEXT` on SQLite; `IncidentConfiguration.cs`, `AppDbContext.ApplySqliteOverrides`) | `datetime-local`, then `DateTimeLocalInputHelper.TryParseUtcFromLocal`, then `AgencyClock.ToUtc` | `Clock.Format(…, "MM/dd/yyyy HH:mm")`, no zone (`IncidentDetails.razor:221`) |
+| `Incident.OccurredOn` | **UTC** (`timestamp with time zone` on PostgreSQL, `TEXT` in the SQLite tests; `DateTimeKindConvention`. It was `datetime2` until 1.6D PR 7) | `datetime-local`, then `DateTimeLocalInputHelper.TryParseUtcFromLocal`, then `AgencyClock.ToUtc` | `Clock.Format(…, "MM/dd/yyyy HH:mm")`, no zone (`IncidentDetails.razor:221`) |
 | `Arrest.ArrestedAt` | **Agency wall-clock**, by its doc comment (`Entities/Arrest.cs:16`) | Create: `InputDate`, so a date only, stored as midnight (`ArrestCreate.razor:59`). Details: `datetime-local` parsed with no conversion (`ArrestDetails.razor:1133`) | As stored, mostly date only (`ArrestList.razor:139`, `IncidentDetails.razor:318`) |
 | `Citation.IssueDate` | **Agency wall-clock** (`Entities/Citation.cs:17`) | Like the arrest: a date on create, `datetime-local` on details | As stored. The Texas PDF prints it unconverted (`CitationTexasPrintModelBuilder.cs:14-19`) |
 | `CitationOffenseDetails.CourtAppearanceDateTime` | Agency wall-clock | `datetime-local`, no conversion | Printed as stored, `h:mm tt`, no zone |

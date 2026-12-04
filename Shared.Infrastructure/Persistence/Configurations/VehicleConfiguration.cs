@@ -14,7 +14,8 @@ internal sealed class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
 
         builder.Property(x => x.RecordNumber)
                .ValueGeneratedOnAdd()
-               .UseIdentityColumn(seed: 50000, increment: 1);
+               .UseIdentityByDefaultColumn()
+               .HasIdentityOptions(startValue: 50000);
         builder.HasIndex(x => x.RecordNumber).IsUnique();
 
         builder.Property(x => x.CreatedFromOwnerType).HasMaxLength(20);

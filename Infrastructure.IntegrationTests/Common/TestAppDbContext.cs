@@ -25,7 +25,7 @@ internal sealed class TestAppDbContext : AppDbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        // SQLite does not support SQL Server IDENTITY columns on non-PK columns.
+        // SQLite has no identity column outside a key (RecordNumber is one on PostgreSQL).
         // Override RecordNumber to use a random value so EF Core inserts succeed in tests.
         modelBuilder.Entity<Modules.Records.Domain.Entities.Incident>()
             .Property(x => x.RecordNumber)

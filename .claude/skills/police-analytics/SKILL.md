@@ -100,7 +100,7 @@ Check the current code before relying on this table.
 | Geography | `Location` aggregate and `LocationReadModel`; Google Maps Places for address resolution | Coordinates and reporting areas must be stored on the event's location as of the event. Beat and district layers are not in the model at the time of writing |
 | Lifecycle | Incident Draft, Open, Closed, Archived; soft delete | Decide which statuses each measure includes. Soft-deleted records are excluded by global filters, which is right for analytics |
 | Tenancy | Agency-scoped global query filters | Every analytic query is per agency unless a deliberate multi-agency view is being built with each agency's consent |
-| Database | SQLite in production, SQL Server supported | Heavy aggregation over large tables is limited on SQLite. Pre-aggregate into summary projections and keep queries provider-neutral |
+| Database | PostgreSQL in production (roadmap 1.6D); in-memory SQLite in the tests | Pre-aggregate heavy aggregation into summary projections, and keep queries provider-neutral so the SQLite tests run them as production does |
 | UI | Blazor Server pages and components | Charts render in the browser through JS interop or SVG. Send aggregated series to the client, never record-level data it does not need |
 | Audit | `Shared.Infrastructure/Audit` | Record-level exports and searches by analysts are auditable events |
 

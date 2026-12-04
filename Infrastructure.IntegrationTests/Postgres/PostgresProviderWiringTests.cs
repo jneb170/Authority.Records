@@ -29,8 +29,9 @@ public sealed class PostgresProviderWiringTests
     public void TheProvider_ComesFromDefaultDatabaseProvider(string? value, DatabaseProvider expected) =>
         Assert.Equal(expected, DatabaseProviderResolver.Resolve(Configuration(("DefaultDatabaseProvider", value))));
 
-    // SQL Server has no migration set since the cutover, so nothing would build or check its schema: refused, naming
-    // the item, rather than started on (spec section 9). Before the cutover an unknown value meant SQL Server too.
+    // SQL Server was retired (spec section 9: refused since PR 6, its code deleted by PR 7). A setting that still names
+    // it is refused with a message naming the item and what to use instead. Before the cutover an unknown value meant
+    // SQL Server too.
     [Theory]
     [InlineData("SqlServer")]
     [InlineData("sqlserver")]
@@ -50,6 +51,67 @@ public sealed class PostgresProviderWiringTests
         var error = Assert.Throws<InvalidOperationException>(
             () => DatabaseProviderResolver.Resolve(Configuration(("DefaultDatabaseProvider", value))));
         Assert.Contains(value, error.Message);
+    }
+
+    [Fact]
+    public void NoMember_HasTheValueSqlServerHad()
+    {
+        // An unset field (0, SQL Server's value before it was deleted) is no provider, not SQLite, the tests' database.
+        Assert.False(Enum.IsDefined(typeof(DatabaseProvider), 0));
+        Assert.Equal(1, (int)DatabaseProvider.Sqlite);
+        Assert.Equal(2, (int)DatabaseProvider.Postgres);
+    }
+
+    [Fact]
+    public void AnUnsetProvider_GetsNoConnectionString()
+    {
+        var configuration = Configuration(
+            ("ConnectionStrings:SqliteAppConnection", "Data Source=:memory:"),
+            ("ConnectionStrings:SqliteAuthConnection", "Data Source=:memory:"));
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => DatabaseProviderResolver.GetConnectionString(configuration, default, isAuth: false));
+    }
+
+    [Theory]
+    [InlineData(Npgsql.PostgresErrorCodes.DeadlockDetected, true)]
+    [InlineData(Npgsql.PostgresErrorCodes.SerializationFailure, true)]
+    [InlineData(Npgsql.PostgresErrorCodes.UniqueViolation, false)]
+    public void TheAuditWriter_TakesAPostgresDeadlockForBusy(string sqlState, bool busy)
+    {
+        // The SQL Server deadlock retry (1205) went with the provider; PostgreSQL's own codes take its place.
+        var error = new Npgsql.PostgresException("message", "ERROR", "ERROR", sqlState);
+
+        Assert.Equal(busy, Shared.Infrastructure.Audit.AppDbContextAuditWriter.IsBusy(new DbUpdateException("save", error)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Postgres")]
+    public void DotnetEf_TakesThePostgresConnection(string? provider)
+    {
+        var configuration = Configuration(
+            ("DefaultDatabaseProvider", provider),
+            ("ConnectionStrings:PostgresAppConnection", "Host=db;Database=authority_app"),
+            ("ConnectionStrings:PostgresAuthConnection", "Host=db;Database=authority_auth"));
+
+        Assert.Equal("Host=db;Database=authority_app", DesignTimeConfiguration.PostgresConnectionString(configuration, isAuth: false));
+        Assert.Equal("Host=db;Database=authority_auth", DesignTimeConfiguration.PostgresConnectionString(configuration, isAuth: true));
+    }
+
+    [Fact]
+    public void DotnetEf_RefusesSqlite_WhichHasNoMigrationSet()
+    {
+        // Otherwise "dotnet ef migrations add" with DefaultDatabaseProvider=Sqlite would start a SQLite set beside the
+        // PostgreSQL one, which nothing applies.
+        var configuration = Configuration(
+            ("DefaultDatabaseProvider", "Sqlite"),
+            ("ConnectionStrings:SqliteAppConnection", "Data Source=:memory:"),
+            ("ConnectionStrings:SqliteAuthConnection", "Data Source=:memory:"));
+
+        var error = Assert.Throws<InvalidOperationException>(
+            () => DesignTimeConfiguration.PostgresConnectionString(configuration, isAuth: false));
+        Assert.Contains("PostgreSQL migration sets only", error.Message);
     }
 
     [Fact]

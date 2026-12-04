@@ -17,9 +17,9 @@ internal sealed class AgencySequenceCounterEntityConfiguration : IEntityTypeConf
         builder.Property(x => x.NextValue)
             .IsRequired();
 
-        // SQL Server rowversion — auto-updated by DB on every write; used for optimistic concurrency
+        // Optimistic concurrency: AppDbContext renews the token on every write (UpdateRowVersions).
         builder.Property(x => x.RowVersion)
-            .IsRowVersion();
+            .IsConcurrencyToken();
 
         // One counter per key per agency per year
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.CounterKey, x.Year })
