@@ -5,14 +5,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { FilePlus2, ListChecks, Table2 } from 'lucide-react';
+import { useAgencySettings } from '../../../api/agency';
 import { displayNamesQuery } from '../../../api/users';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { ProblemMessage } from '../../../components/ProblemMessage';
-import { formatDate } from '../format';
 import { unitsQuery } from '../StandardReportScreen';
 import { savedReportsQuery, type SavedReportSummary } from './api';
-import { describeSharing } from './BuilderScreen';
+import { changedOn, describeSharing } from './BuilderScreen';
 import { outputLabels } from './DefinitionForm';
 import { keyWords } from './DefinitionSummary';
 import reportStyles from '../reports.module.css';
@@ -20,6 +20,7 @@ import reportStyles from '../reports.module.css';
 export function SavedReportsSections() {
   const user = useCurrentUser();
   const canBuild = hasPermission(user, Permissions.reportsBuild);
+  const { data: settings } = useAgencySettings();
   const { data, error } = useQuery(savedReportsQuery);
   const { data: unitList } = useQuery({ ...unitsQuery, enabled: hasPermission(user, Permissions.configRead) });
   const units = unitList?.map((u) => ({ id: u.id, label: u.name }));
@@ -46,7 +47,7 @@ export function SavedReportsSections() {
               <p className={reportStyles.note}>
                 {keyWords(r.source)} · {outputLabels[r.output]} · {describeSharing({ ...r, sharedUnitIds: [] }, units)}
                 {!r.isMine && ` · ${names?.[r.ownerUserId] ?? 'another user'}`} · changed{' '}
-                {formatDate(r.lastChangedUtc.slice(0, 10))}
+                {changedOn(r.lastChangedUtc, settings?.timeZoneId)}
               </p>
             </li>
           ))}

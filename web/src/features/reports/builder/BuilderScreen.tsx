@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Copy, Play, Save, Share2, Trash2 } from 'lucide-react';
+import { useAgencySettings } from '../../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
 import { displayNamesQuery } from '../../../api/users';
 import { Permissions } from '../../../auth/permissions';
@@ -29,6 +30,7 @@ import { reportCatalogQuery, type ReportParameters, type ReportComparison, type 
 import { formatDate } from '../format';
 import './notice';
 import { comparisonLabels, comparisons, relativeLabels, relativePeriods } from '../reportSearch';
+import { utcInstant } from '../../../time/zonedTime';
 import { unitsQuery } from '../StandardReportScreen';
 import {
   builderKeys,
@@ -150,6 +152,7 @@ function Builder({
   const user = useCurrentUser();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { data: settings } = useAgencySettings();
   const canBuild = hasPermission(user, Permissions.reportsBuild);
   const canReadUnits = hasPermission(user, Permissions.configRead);
   const { data: unitList } = useQuery({ ...unitsQuery, enabled: canReadUnits && canBuild });
@@ -267,10 +270,19 @@ function Builder({
       report && !changedFromSaved ? { savedReportId: report.id } : { definition: toRequest(definition) };
     const next: Submitted = { reference, parameters: p, definition, title };
     if (submitted && JSON.stringify([submitted.reference, submitted.parameters]) === JSON.stringify([reference, p])) {
-      // Run with nothing changed runs it again (a new audited run the user asked for).
-      void queryClient.refetchQueries({ queryKey: ['reports', 'builder-run', reference, p], exact: true });
-      void queryClient.refetchQueries({ queryKey: ['reports', 'builder-rows', reference, p] });
+      // Run with nothing changed runs it again (a new audited run the user asked for): only what is on screen, never a
+      // list page cached from earlier, whose run would log records the user does not see.
+      void queryClient.refetchQueries({
+        queryKey: ['reports', 'builder-run', reference, p],
+        exact: true,
+        type: 'active',
+      });
+      void queryClient.refetchQueries({ queryKey: ['reports', 'builder-rows', reference, p], type: 'active' });
     } else {
+      // A result cached from an earlier run of the same reference (a saved report before its save, a definition changed
+      // and changed back) is not this run: it goes, so Run runs and shows the report as it is now.
+      queryClient.removeQueries({ queryKey: ['reports', 'builder-run', reference, p], exact: true, type: 'inactive' });
+      queryClient.removeQueries({ queryKey: ['reports', 'builder-rows', reference, p], type: 'inactive' });
       setSubmitted(next);
     }
     resultRef.current?.scrollIntoView?.({ block: 'start' });
@@ -357,14 +369,19 @@ function Builder({
   const showNewest = async () => {
     if (!report) return;
     setConfirmNewest(false);
-    const newest = await queryClient.fetchQuery({ ...savedReportQuery(report.id), staleTime: 0 });
-    const next = normalize(newest.definition);
-    setReport(newest);
-    setBase(next);
-    setDefinition(next);
-    setBaseVersion(newest.version);
-    setActionProblem(undefined);
-    setNotice('This is the newest saved version.');
+    try {
+      const newest = await queryClient.fetchQuery({ ...savedReportQuery(report.id), staleTime: 0 });
+      const next = normalize(newest.definition);
+      setReport(newest);
+      setBase(next);
+      setDefinition(next);
+      setBaseVersion(newest.version);
+      setActionProblem(undefined);
+      setNotice('This is the newest saved version.');
+    } catch (e) {
+      // Deleted meanwhile, or the read failed: said on the page, with the edits kept.
+      setActionProblem(e);
+    }
   };
 
   if (!definition) return null;
@@ -395,7 +412,7 @@ function Builder({
           report
             ? [
                 report.description,
-                `${owner} · ${sharingWords} · changed ${formatDate(report.lastChangedUtc.slice(0, 10))}`,
+                `${owner} · ${sharingWords} · changed ${changedOn(report.lastChangedUtc, settings?.timeZoneId)}`,
               ]
                 .filter(Boolean)
                 .join(' — ')
@@ -732,6 +749,18 @@ function Builder({
       </ConfirmDialog>
     </>
   );
+}
+
+/** The day, in the agency's zone, of a change the API wrote in UTC; its UTC day until the agency's settings load. */
+export function changedOn(utc: string, timeZoneId: string | undefined): string {
+  return timeZoneId
+    ? new Intl.DateTimeFormat('en-US', {
+        timeZone: timeZoneId,
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      }).format(utcInstant(utc))
+    : formatDate(utc.slice(0, 10));
 }
 
 /** "Private", "Shared with the agency", "Shared with Patrol and CID". */

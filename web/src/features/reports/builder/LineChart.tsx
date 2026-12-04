@@ -26,9 +26,11 @@ export interface LineChartProps {
   max?: number;
   /** A small chart of a set: lower, with its title smaller. */
   small?: boolean;
+  /** How the scale's top reads, as the points do ("25.0%" for a rate); a plain number when left out. */
+  formatValue?: (value: number) => string;
 }
 
-export function LineChart({ title, subtitle, points, max, small }: LineChartProps) {
+export function LineChart({ title, subtitle, points, max, small, formatValue }: LineChartProps) {
   const [active, setActive] = useState<number | null>(null);
   const top = Math.max(max ?? 0, ...points.map((p) => p.value ?? 0));
   const scale = top > 0 ? top : 1;
@@ -55,7 +57,7 @@ export function LineChart({ title, subtitle, points, max, small }: LineChartProp
       </figcaption>
       <div className={styles.linePlotArea}>
         <div className={styles.lineAxis} aria-hidden="true">
-          <span>{top.toLocaleString()}</span>
+          <span>{formatValue ? formatValue(top) : top.toLocaleString()}</span>
           <span>0</span>
         </div>
         <div className={styles.linePlot} onPointerLeave={() => setActive(null)}>

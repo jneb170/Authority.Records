@@ -4,7 +4,7 @@
 // For a list of records, the rows the run found, each naming and linking its record, a page at a time. The server
 // decides every figure and refusal; a part the reader cannot see is named, never shown as zero.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button as AriaButton } from 'react-aria-components';
 import { RefreshCw, X } from 'lucide-react';
 import { useAgencySettings } from '../../../api/agency';
@@ -59,6 +59,7 @@ export interface FiguresProps {
 
 /** A table or chart run: POST /reports/run or /reports/saved/{id}/run, once per Run the user presses. */
 export function FiguresResult({ reference, parameters, rowsLabel, title, output, measures, onRefused }: FiguresProps) {
+  const queryClient = useQueryClient();
   const run = useQuery(builderRunQuery(reference, parameters));
   useEffect(() => {
     if (run.error) onRefused?.(run.error);
@@ -88,8 +89,12 @@ export function FiguresResult({ reference, parameters, rowsLabel, title, output,
       </p>
     );
   const result = run.data;
-  const open = (target: CellTarget) =>
+  const open = (target: CellTarget) => {
+    // A figure's records listed before this run (or before Run again) are not this figure's: they go, so the list is
+    // read anew and its total is the figure's.
+    queryClient.removeQueries({ queryKey: ['reports', 'builder-cell-rows', reference], type: 'inactive' });
     setCell({ run: runKey, target, from: result.metadata.from, to: result.metadata.to });
+  };
   return (
     <>
       <Figures
@@ -239,6 +244,7 @@ function Figures({
           <LineChart
             title={`${measure.title}${lineRows.length > 0 ? ', every row' : ''}, by period`}
             subtitle={`${period}. The table below holds every figure.`}
+            formatValue={(v) => formatFigure(v, kind)}
             points={
               lineRows.length > 0 || !result.rows?.[0]
                 ? linePoints(result.total?.cells, null)
@@ -248,7 +254,14 @@ function Figures({
           {multiples && (
             <div className={styles.multiples}>
               {lineRows.map((row) => (
-                <LineChart key={row.key} small title={row.label} points={linePoints(row.cells, row.key)} max={shared} />
+                <LineChart
+                  key={row.key}
+                  small
+                  title={row.label}
+                  points={linePoints(row.cells, row.key)}
+                  max={shared}
+                  formatValue={(v) => formatFigure(v, kind)}
+                />
               ))}
             </div>
           )}

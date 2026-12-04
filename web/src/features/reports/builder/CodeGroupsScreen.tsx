@@ -7,6 +7,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowLeft, Pencil, Plus, Share2, Trash2 } from 'lucide-react';
+import { useAgencySettings } from '../../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
 import { displayNamesQuery } from '../../../api/users';
 import { Permissions } from '../../../auth/permissions';
@@ -18,7 +19,6 @@ import { PageHeader } from '../../../components/PageHeader';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { reportCatalogQuery } from '../api';
-import { formatDate } from '../format';
 import { unitsQuery } from '../StandardReportScreen';
 import {
   builderKeys,
@@ -30,7 +30,7 @@ import {
   type CodeGroup,
   type CodeGroupKind,
 } from './api';
-import { describeSharing } from './BuilderScreen';
+import { changedOn, describeSharing } from './BuilderScreen';
 import { limits, typedValues } from './definition';
 import { FormDialog, ShareDialog } from './dialogs';
 import styles from './builder.module.css';
@@ -48,6 +48,7 @@ export function CodeGroupsScreen() {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const canBuild = hasPermission(user, Permissions.reportsBuild);
+  const { data: settings } = useAgencySettings();
   const { data, error } = useQuery(codeGroupsQuery);
   const { data: catalog } = useQuery(reportCatalogQuery);
   const { data: unitList } = useQuery({ ...unitsQuery, enabled: hasPermission(user, Permissions.configRead) });
@@ -95,7 +96,7 @@ export function CodeGroupsScreen() {
               <p className={reportStyles.note}>
                 {kindLabels[g.kind]} · {describeSharing(g, units)}
                 {!g.isMine && ` · ${names?.[g.ownerUserId] ?? 'another user'}`} · changed{' '}
-                {formatDate(g.lastChangedUtc.slice(0, 10))}
+                {changedOn(g.lastChangedUtc, settings?.timeZoneId)}
               </p>
               <p className={styles.groupCodes}>{g.codes.join(', ')}</p>
               {(g.mayChange || g.mayUnshareOrDelete) && (

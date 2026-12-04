@@ -334,17 +334,22 @@ function TypedValues({
   values: string[];
   onChange: (values: string[]) => void;
 }) {
-  const [text, setText] = useState(values.join(', '));
+  const [typed, setTyped] = useState({ text: values.join(', '), values: values.join('\n') });
+  // Values replaced from outside (the newest saved version after a 409, a save's answer) bring their own text, so the
+  // box never shows codes the filter no longer holds, nor writes them back on the next keystroke.
+  const current = values.join('\n');
+  if (typed.values !== current) setTyped({ text: values.join(', '), values: current });
   return (
     <TextField
       label={`${label}: values`}
       description={`${valuesAre ? `${valuesAre}, ` : ''}separated by commas.`}
-      value={text}
+      value={typed.text}
       maxLength={1600}
       mono
       onChange={(t) => {
-        setText(t);
-        onChange(typedValues(fieldKey, t));
+        const next = typedValues(fieldKey, t);
+        setTyped({ text: t, values: next.join('\n') });
+        onChange(next);
       }}
     />
   );
