@@ -379,6 +379,14 @@ Modules.Records.Application.Release.Requests.RecordReleaseRequestStepCommand	Adm
 Modules.Records.Application.Release.Requests.ReopenReleaseRequestCommand	Admin,Records,Supervisor	release
 Modules.Records.Application.Release.Requests.UpdateReleaseRequestCommand	Admin,Records,Supervisor	release
 Modules.Records.Application.Reports.Outputs.ExportReportResultCommand	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
+Modules.Records.Application.Reports.Public.GetIssuedPublicOutputFileQuery	Command	reports
+Modules.Records.Application.Reports.Public.GetIssuedPublicOutputsQuery	Command	reports
+Modules.Records.Application.Reports.Public.GetPreparedPublicOutputQuery	Command	reports
+Modules.Records.Application.Reports.Public.GetPreparedPublicOutputsQuery	Command	reports
+Modules.Records.Application.Reports.Public.GetPublicTablesQuery	Command	reports
+Modules.Records.Application.Reports.Public.IssuePublicOutputCommand	Command	reports
+Modules.Records.Application.Reports.Public.PrepareMediaBlotterCommand	Command	reports
+Modules.Records.Application.Reports.Public.PreparePublicStatisticsCommand	Command	reports
 Modules.Records.Application.Reports.Queries.GetAnalyticsMapQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetAnalyticsSummaryQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetDailyActivityQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports

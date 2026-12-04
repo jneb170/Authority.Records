@@ -29,13 +29,16 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>One of <see cref="RecordOutputs.Outcomes"/>.</summary>
     public string Outcome { get; private set; } = string.Empty;
 
-    /// <summary>One of <see cref="RecordOutputs.PrintTypes"/> or <see cref="RecordOutputs.ExportTypes"/>.</summary>
+    /// <summary>
+    /// One of <see cref="RecordOutputs.PrintTypes"/> or <see cref="RecordOutputs.ExportTypes"/>; for a release,
+    /// <see cref="RecordOutputs.IncidentRelease"/> or one of <see cref="RecordOutputs.PublicReleaseTypes"/>.
+    /// </summary>
     public string OutputType { get; private set; } = string.Empty;
 
     /// <summary>One of <see cref="RecordOutputs.Formats"/>.</summary>
     public string Format { get; private set; } = string.Empty;
 
-    /// <summary>For a print: the record printed, e.g. "Incident". Null for an export.</summary>
+    /// <summary>For a print or a release copy: the record printed, e.g. "Incident". Null for an export and a public release.</summary>
     public string? SubjectRecordType { get; private set; }
     public Guid? SubjectId { get; private set; }
     public long? SubjectRecordNumber { get; private set; }
@@ -46,7 +49,10 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>Who the copy was prepared for, when the user named someone (e.g. "Harris County DA").</summary>
     public string? Recipient { get; private set; }
 
-    /// <summary>For an export: the list's filter in words, built by the application. Never an identifier.</summary>
+    /// <summary>
+    /// For an export: the list's filter in words, built by the application; for a public release, which output it is (the
+    /// blotter's date, or the table and its period). Never an identifier.
+    /// </summary>
     public string? FilterDescription { get; private set; }
 
     /// <summary>For an export: the rows in the file, or for a refused export the rows the filter matched.</summary>
@@ -157,6 +163,38 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
             Recipient = $"Request {requestNumber.Trim()}",
             RowCount = included,
             WithheldCount = withheld,
+        };
+        output.Raise();
+        return output;
+    }
+
+    /// <summary>
+    /// Records an output issued for the public with no subject record and no records request (roadmap 1.21, D40): the media
+    /// blotter or a table of public statistics. <paramref name="description"/> says which, in words the application builds
+    /// (the date, or the table and its period), never an identifier; <paramref name="rowCount"/> is the blotter's rows or the
+    /// table's figures. What was left out for the preparer is not counted here: it is counted only in the prepared output.
+    /// <see cref="Release"/> stays the release copy of one incident.
+    /// </summary>
+    /// <param name="prepared">True when the audit row that records the request confirms it (<see cref="RecordOutputs.Prepared"/>).</param>
+    public static RecordOutput PublicRelease(
+        Guid jurisdictionId, Guid agencyId, int year, long number, string outputType, string description, int rowCount,
+        Guid byUserId, DateTime atUtc, bool prepared = false)
+    {
+        if (!RecordOutputs.PublicReleaseTypes.Contains(outputType))
+            throw new ArgumentException($"'{outputType}' is not an output issued for the public.", nameof(outputType));
+        if (rowCount < 0) throw new ArgumentOutOfRangeException(nameof(rowCount));
+        if (string.IsNullOrWhiteSpace(description))
+            throw new ArgumentException("A public release says what it is.", nameof(description));
+
+        var trimmed = description.Trim();
+        if (trimmed.Length > RecordOutputs.FilterDescriptionMaxLength)
+            trimmed = trimmed[..(RecordOutputs.FilterDescriptionMaxLength - 1)] + "…";
+
+        var output = new RecordOutput(jurisdictionId, agencyId, year, number, RecordOutputs.Release,
+            prepared ? RecordOutputs.Prepared : RecordOutputs.Completed, outputType, RecordOutputs.Pdf, byUserId, atUtc)
+        {
+            FilterDescription = trimmed,
+            RowCount = rowCount,
         };
         output.Raise();
         return output;

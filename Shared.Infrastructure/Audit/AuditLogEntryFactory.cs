@@ -404,6 +404,22 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", AuditSubjects.VictimPseudonym, "PseudonymDuty", Truncate($"Victim pseudonym: {duty.What}.", AuditMessageMaxLength));
         }
 
+        // The media blotter and public statistics (1.21, D40): the output by its kind and its date or table and period, never a
+        // record or a person.
+        switch (domainEvent)
+        {
+            case PublicOutputPreparedDomainEvent prepared:
+                return new AuditLogMetadata("Information", "PublicOutput", "Prepared", Truncate(
+                    $"{DescribePublicOutput(prepared.Kind, prepared.BlotterDate, prepared.Table, prepared.Period, prepared.PeriodStart)} prepared for issue " +
+                    $"({prepared.RowCount} {(prepared.Kind == RecordOutputs.PublicStatistics ? "figures" : prepared.RowCount == 1 ? "row" : "rows")}" +
+                    $"{(prepared.HeldCount > 0 ? $", {prepared.HeldCount} held" : "")}{(prepared.Decisions > 0 ? $", {prepared.Decisions} decision(s) about held rows" : "")}).",
+                    AuditMessageMaxLength));
+            case PublicOutputIssuedDomainEvent issued:
+                return new AuditLogMetadata("Warning", "PublicOutput", "Issued", Truncate(
+                    $"{DescribePublicOutput(issued.Kind, issued.BlotterDate, issued.Table, issued.Period, issued.PeriodStart)} issued as output {issued.OutputNumber}" +
+                    $"{(issued.ReplacesId is null ? "" : ", replacing an earlier issue")}.", AuditMessageMaxLength));
+        }
+
         // Court orders (1.20, 3.3): the order's number and status, never its subject, court, kind or scope (decision D25).
         switch (domainEvent)
         {
@@ -1008,6 +1024,17 @@ internal static partial class AuditLogEntryFactory
         // A Prepared output is handed over only with the access row that records the request (roadmap 1.4), which
         // says it was printed or exported; this row, written with the output, says only that it was prepared.
         var prepared = e.Outcome == RecordOutputs.Prepared;
+        // Roadmap 1.21, D40: the media blotter or a public statistics table, which has no subject record and no request. It
+        // says which output it is (its date, or its table and period) and how many rows or figures it holds; what was left
+        // out for its preparer is counted only in the prepared output.
+        if (e.Kind == RecordOutputs.Release && RecordOutputs.PublicReleaseTypes.Contains(e.OutputType))
+        {
+            var what = string.IsNullOrEmpty(e.FilterDescription) ? "" : $": {Scrubbed(e.FilterDescription)}";
+            var unit = e.OutputType == RecordOutputs.PublicStatistics ? "figures" : (e.RowCount == 1 ? "row" : "rows");
+            return new AuditLogMetadata("Information", "PublicOutput", "Released",
+                Truncate($"{label} {(prepared ? "prepared for release" : "released")} ({format}, {e.RowCount} {unit}){what}. Output {number}.",
+                    AuditMessageMaxLength));
+        }
         if (e.Kind == RecordOutputs.Release)
         {
             // Roadmap 1.19, D20: the record, the counts and the request; never the requester's details or a withheld value.
@@ -1047,6 +1074,12 @@ internal static partial class AuditLogEntryFactory
             Truncate($"{label} {(prepared ? "export prepared" : "exported")} ({format}, {e.RowCount} rows{withheld}{filter}). Output {number}.",
                 AuditMessageMaxLength));
     }
+
+    /// <summary>"Media blotter for 12/03/2026", "Public statistics: offenses-by-month, March 2026".</summary>
+    private static string DescribePublicOutput(string kind, DateOnly? date, string? table, string? period, DateOnly? start) =>
+        kind == RecordOutputs.MediaBlotter
+            ? $"Media blotter for {date:MM/dd/yyyy}"
+            : $"Public statistics: {table}, {(period is not null && start is { } s ? PublicOutputs.PeriodLabel(period, s) : "")}";
 
     /// <summary>The audit record type of a report's state at the state program (roadmap 1.2): its own row, not the record's.</summary>
     private const string NibrsReportRecordType = "NibrsReport";

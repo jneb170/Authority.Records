@@ -23,6 +23,23 @@ public sealed class ReportClassificationTests
         Assert.Equal(expected, HundredBlock.Mask(number, pre, street, type, post));
     }
 
+    [Theory]
+    // A street number typed into the street name, with no street number (spec Review, PR 3, item 12): still its block.
+    [InlineData(null, null, "1234 Main", "St", null, "1200 block of Main St")]
+    [InlineData("", "N", "1234-1240 Lamar", "Blvd", null, "1200 block of N Lamar Blvd")]
+    [InlineData(" ", null, "12A Oak", "St", null, "0 block of Oak St")]
+    [InlineData("N/A", null, "4521 Maple", "Ave", null, "4500 block of Maple Ave")]
+    // An ordinal names a street; a lone number is the whole name; a street number given keeps the name as typed.
+    [InlineData(null, "W", "5th", "St", null, "W 5th St")]
+    [InlineData(null, null, "21st Avenue", null, null, "21st Avenue")]
+    [InlineData(null, null, "2nd", "St", null, "2nd St")]
+    [InlineData(null, null, "100", "Rd", null, "100 Rd")]
+    [InlineData("300", null, "1234 Main", "St", null, "300 block of 1234 Main St")]
+    public void A_number_typed_into_the_street_name_is_masked_too(string? number, string? pre, string street, string? type, string? post, string expected)
+    {
+        Assert.Equal(expected, HundredBlock.Mask(number, pre, street, type, post));
+    }
+
     [Fact]
     public void A_location_with_no_street_gives_nothing()
     {

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
@@ -22,10 +23,15 @@ public sealed class ReportSettingsTests
         ConfigurationKeys.ReportWeekStartsOn, ConfigurationKeys.ReportFiscalYearStartMonth, ConfigurationKeys.ReportPeriodAnchorDate,
         ConfigurationKeys.PublicMinimumCellCount, ConfigurationKeys.PublicLocationPrecision, ConfigurationKeys.PublicSensitiveOffensesExtra,
         ConfigurationKeys.BlotterTimePrecision, ConfigurationKeys.PublicOutputIssueSeparation, ConfigurationKeys.BlotterMarking,
+        ConfigurationKeys.PublicOutputPreparerRoles, ConfigurationKeys.PublicStatisticsRestrictedRecords,
     ];
 
+    /// <summary>The settings that decide what leaves the agency or who prepares and issues it: changed only with reports.public too.</summary>
+    private static readonly string[] PublicOutputRules =
+        [ConfigurationKeys.PublicOutputIssueSeparation, ConfigurationKeys.PublicOutputPreparerRoles, ConfigurationKeys.PublicStatisticsRestrictedRecords];
+
     [Fact]
-    public void The_nine_settings_make_up_the_Reports_area()
+    public void The_eleven_settings_make_up_the_Reports_area()
         => Assert.Equal(Keys.Order(StringComparer.Ordinal),
             SettingsCatalog.All.Where(d => d.Area == SettingAreas.Reports).Select(d => d.Key).Order(StringComparer.Ordinal));
 
@@ -46,6 +52,60 @@ public sealed class ReportSettingsTests
         Assert.Equal(ReportSettingValues.ToTheHour, settings.BlotterTimePrecision);
         Assert.True(settings.RequiresAnotherIssuer);
         Assert.Equal("Preliminary information from reports received. It may change as cases are investigated.", settings.BlotterMarking);
+        // The owner's rulings on questions 2 and 6: Command prepares, and public statistics count what NIBRS counts.
+        Assert.Equal([RoleNames.Command], settings.PreparerRoles);
+        Assert.True(settings.PublicStatisticsCountRestricted);
+    }
+
+    // --- Who prepares outputs for the public (the owner's ruling on question 2) -------------------------------------
+
+    [Fact]
+    public async Task An_agency_can_name_other_preparer_roles_or_none()
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.PublicOutputPreparerRoles,
+            SettingsCatalog.Get(ConfigurationKeys.PublicOutputPreparerRoles).Canonical("records, command")));
+        var noneAgency = Guid.NewGuid();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), noneAgency, ConfigurationKeys.PublicOutputPreparerRoles, "None"));
+        await db.SaveChangesAsync();
+
+        Assert.Equal([RoleNames.Command, RoleNames.Records], (await ReportSettings.ReadAsync(db, agencyId, CancellationToken.None)).PreparerRoles);
+        Assert.Empty((await ReportSettings.ReadAsync(db, noneAgency, CancellationToken.None)).PreparerRoles);
+    }
+
+    [Fact]
+    public void A_named_role_must_hold_the_restricted_permissions_and_reports_public()
+    {
+        var definition = SettingsCatalog.Get(ConfigurationKeys.PublicOutputPreparerRoles);
+        var context = new SettingContext(StateProfile.Texas, Guid.NewGuid(), new DefaultAgencyRoles());
+
+        Assert.Null(definition.Validate("Command", context));
+        // Records holds neither restricted.sensitive nor reports.public by default, so naming it is refused until it does.
+        var refusal = definition.Validate("Command,Records", context);
+        Assert.NotNull(refusal);
+        Assert.Contains("Records does not hold", refusal);
+        Assert.Contains(Permissions.RestrictedSensitive, refusal);
+        Assert.DoesNotContain("Command does not hold", refusal);
+        Assert.Null(definition.Validate("None", context));
+        Assert.NotNull(definition.Validate("Command,Janitor"));
+    }
+
+    // --- Sealed and restricted records in public statistics (the owner's ruling on question 6) ------------------------
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("Count", true)]
+    [InlineData("LeaveOut", false)]
+    public async Task Public_statistics_count_restricted_records_unless_the_agency_leaves_them_out(string? stored, bool counts)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        if (stored is not null)
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.PublicStatisticsRestrictedRecords, stored));
+        await db.SaveChangesAsync();
+
+        Assert.Equal(counts, (await ReportSettings.ReadAsync(db, agencyId, CancellationToken.None)).PublicStatisticsCountRestricted);
     }
 
     [Theory]
@@ -141,11 +201,29 @@ public sealed class ReportSettingsTests
     // --- Who may lift the two-person rule (D40) ---------------------------------------------------------------------
 
     [Fact]
-    public void Only_the_public_output_rule_needs_more_than_admin_config()
+    public void Only_the_public_output_rules_need_more_than_admin_config()
     {
-        Assert.Equal(Permissions.ReportsPublic, SettingsCatalog.Get(ConfigurationKeys.PublicOutputIssueSeparation).Permission);
-        Assert.All(Keys.Where(k => k != ConfigurationKeys.PublicOutputIssueSeparation),
-            k => Assert.Equal(Permissions.AdminConfig, SettingsCatalog.Get(k).Permission));
+        Assert.All(PublicOutputRules, k => Assert.Equal(Permissions.ReportsPublic, SettingsCatalog.Get(k).Permission));
+        Assert.All(Keys.Except(PublicOutputRules), k => Assert.Equal(Permissions.AdminConfig, SettingsCatalog.Get(k).Permission));
+    }
+
+    [Theory]
+    [InlineData(ConfigurationKeys.PublicOutputPreparerRoles, "None")]
+    [InlineData(ConfigurationKeys.PublicStatisticsRestrictedRecords, "LeaveOut")]
+    public async Task The_administrator_alone_cannot_change_who_prepares_or_what_public_statistics_count(string key, string value)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var tenant = new TestTenantProvider(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var command = new SetAgencyConfigurationCommand(key, value);
+
+        var admin = new Holding([.. RolePermissions.For(RoleNames.Admin)]);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles(), admin).Handle(command, CancellationToken.None));
+        Assert.Contains(Permissions.ReportsPublic, refused.Message);
+
+        await new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles(), new Holding(Permissions.AdminConfig, Permissions.ReportsPublic))
+            .Handle(command, CancellationToken.None);
+        Assert.Equal(value, await db.AgencyConfigurations.Where(c => c.Key == key).Select(c => c.Value).SingleAsync());
     }
 
     [Fact]

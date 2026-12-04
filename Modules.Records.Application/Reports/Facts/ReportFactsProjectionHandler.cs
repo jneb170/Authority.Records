@@ -67,6 +67,7 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<ArrestLinkedToIncidentDomainEvent>,
     INotificationHandler<ArrestUnlinkedFromIncidentDomainEvent>,
     INotificationHandler<IncidentArrestLinkReportingChangedDomainEvent>,
+    INotificationHandler<PicklistItemUpdatedDomainEvent>,
     INotificationHandler<RecordContentChangedDomainEvent<Citation>>,
     INotificationHandler<LifecycleStatusChangedDomainEvent<Citation>>,
     INotificationHandler<CitationIssuedDomainEvent>,
@@ -358,6 +359,30 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
         // A new location is on no record yet: nothing to queue.
         if (jurisdictionId is { } jurisdiction && await LocationIsUsedAsync(notification.AggregateId, cancellationToken))
             await QueueAsync(jurisdiction, Guid.Empty, ReportFactRecordTypes.Location, notification.AggregateId, cancellationToken);
+    }
+
+    /// <summary>
+    /// A street direction or street type relabelled (spec Review, PR 3, item 12): the hundred block prints them by their
+    /// labels (D42), so every location using the item is queued, and the worker rebuilds the records at each. Only the
+    /// label matters; an order change or a new item moves no row. A location on no record expands to nothing.
+    /// </summary>
+    public async Task Handle(PicklistItemUpdatedDomainEvent notification, CancellationToken cancellationToken)
+    {
+        if (notification.PreviousLabel is null || string.Equals(notification.PreviousLabel, notification.Label, StringComparison.Ordinal)
+            || notification.PicklistType is not (PicklistTypes.Direction or PicklistTypes.StreetType))
+            return;
+        using var system = SystemAccess.Begin();
+        var itemId = notification.PicklistItemId;
+        var locations = await db.Locations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .Where(l => l.PreDirectionId == itemId || l.StreetTypeId == itemId || l.PostDirectionId == itemId)
+            .Select(l => new { l.Id, l.JurisdictionId })
+            .ToListAsync(cancellationToken);
+        if (locations.Count == 0)
+            return;
+        var now = DateTime.UtcNow;
+        foreach (var location in locations)
+            db.ReportFactsQueue.Add(new ReportFactsQueueEntry(location.JurisdictionId, Guid.Empty, ReportFactRecordTypes.Location, location.Id, now));
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     public Task Handle(AgencyConfigurationSetDomainEvent notification, CancellationToken cancellationToken)
