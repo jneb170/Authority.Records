@@ -104,7 +104,8 @@ public sealed class PostgresPublicOutputTests : IDisposable
 
         // A demographic table issued, then prepared and issued again: the second reads the first's stored cells (D43).
         var victims = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, new DateOnly(Day.Year, 1, 1));
-        Assert.Equal(1, victims.Table.Total!.Cells.Single().Value);
+        // One victim: a table whose total is under the minimum shows nothing, the total included (D43).
+        Assert.Equal((null, PublicSuppression.Small), (victims.Table.Total!.Cells.Single().Value, victims.Table.Total.Cells.Single().Suppression));
         var first = await IssueAsync(victims.Id, Guid.Parse(victims.Version));
         await ConfirmAsync(first.Id);
         var again = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, new DateOnly(Day.Year, 1, 1));
