@@ -26,6 +26,7 @@ public sealed class AuditRequestRule
             _subjectKey = requestType.GetProperty(key, BindingFlags.Public | BindingFlags.Instance);
 
         IsQuery = ReadsOnly(requestType);
+        IsCommand = NamespaceSegments(requestType).Contains("Commands") || requestType.Name.EndsWith("Command", StringComparison.Ordinal);
     }
 
     /// <summary>The parts of a request's namespace: an Admin request lives under a <c>Queries</c> or <c>Commands</c> one.</summary>
@@ -77,6 +78,12 @@ public sealed class AuditRequestRule
     /// read is told from a write.
     /// </summary>
     public bool IsQuery { get; }
+
+    /// <summary>
+    /// True for a request that stores something, under a <c>Commands</c> namespace or named so (a media blotter prepared and
+    /// stored, audited as a List, 1.21 D40): each is recorded, never coalesced.
+    /// </summary>
+    public bool IsCommand { get; }
 
     /// <summary>True when the request only reads, so a failed audit write refuses it (D9).</summary>
     public bool IsRead => Kind switch

@@ -1267,6 +1267,59 @@ public static class SettingsCatalog
         },
         new()
         {
+            Key = ConfigurationKeys.PublicOutputPreparerRoles,
+            Area = SettingAreas.Reports,
+            Title = "Who may prepare a media blotter or public statistics",
+            Description = "The roles whose members may prepare the media blotter and public statistics for issue (Command, by default). " +
+                          "A role named here must hold reports.public, restricted.juvenile and restricted.sensitive in this agency, " +
+                          "since preparing reads juvenile and sensitive records to leave them out. Issuing takes reports.public alone, " +
+                          "so someone outside these roles can read and issue what was prepared. None: nobody prepares them.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = PublicOutputPreparerRoles.Eligible.Select(r => new SettingChoice(r, r)).ToList(),
+            DefaultFor = _ => ConfigurationKeys.DefaultPublicOutputPreparerRoles,
+            ToCanonical = PublicOutputPreparerRoles.Canonical,
+            Check = v => PublicOutputPreparerRoles.TryParse(v) is null
+                ? $"PublicOutputPreparerRoles must be {PublicOutputPreparerRoles.None} or role names separated by commas, from " +
+                  $"{string.Join(", ", PublicOutputPreparerRoles.Eligible)}."
+                : null,
+            CheckForAgency = (v, ctx) =>
+            {
+                if (PublicOutputPreparerRoles.TryParse(v) is not { } roles)
+                    return null;
+                var lacking = PublicOutputPreparerRoles.Lacking(roles, ctx.Roles, ctx.AgencyId);
+                return lacking.Count == 0 ? null
+                    : "PublicOutputPreparerRoles: " + string.Join("; ", lacking.Select(l => $"{l.Role} does not hold {string.Join(", ", l.Missing)}")) +
+                      " in this agency. Give the role those permissions on the Roles page first, or leave it out.";
+            },
+            // It hands out the preparing of what leaves the agency, which the administrator is kept out of (reports.public is
+            // restricted access): admin.config alone does not change it, as the issue separation takes reports.public too
+            // (the owner's ruling on question 2, as SealedWarrantNotice and CourtOrderConfirmation take their permissions).
+            Permission = Modules.Records.Application.Abstractions.Permissions.ReportsPublic,
+            // PublicOutputPreparerRoles.Parse: an unparsable stored value reads as the default.
+            ResolveWith = (stored, _state) => PublicOutputPreparerRoles.Canonical(
+                string.Join(",", PublicOutputPreparerRoles.Parse(stored)) is { Length: > 0 } joined ? joined : PublicOutputPreparerRoles.None),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PublicStatisticsRestrictedRecords,
+            Area = SettingAreas.Reports,
+            Title = "Sealed and restricted records in public statistics",
+            Description = "Count (recommended): public statistics count sealed, nondisclosure-restricted and internal records, as the " +
+                          "agency's NIBRS submission counts them, so its published figures match what the state and the FBI publish " +
+                          "from that submission. No such record is ever named, listed or put on a media blotter. LeaveOut: they are " +
+                          "not counted, and every table says its figures differ from the agency's NIBRS submission.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportSettingValues.CountRestricted, "Count them, as the NIBRS submission does"),
+                                    (ReportSettingValues.LeaveRestrictedOut, "Leave them out")),
+            DefaultFor = _ => ReportSettingValues.CountRestricted,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.PublicStatisticsRestrictedRecords, ReportSettingValues.RestrictedRecordChoices),
+            // It decides what leaves the agency, which the administrator is kept out of: as the issue separation, it takes
+            // reports.public as well as admin.config.
+            Permission = Modules.Records.Application.Abstractions.Permissions.ReportsPublic,
+        },
+        new()
+        {
             Key = ConfigurationKeys.BlotterMarking,
             Area = SettingAreas.Reports,
             Title = "Media blotter and public statistics marking",

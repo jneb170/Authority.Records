@@ -23,6 +23,51 @@ public sealed class ReportClassificationTests
         Assert.Equal(expected, HundredBlock.Mask(number, pre, street, type, post));
     }
 
+    [Theory]
+    // A street number typed into the street name, with no street number (spec Review, PR 3, item 12): still its block.
+    [InlineData(null, null, "1234 Main", "St", null, "1200 block of Main St")]
+    [InlineData("", "N", "1234-1240 Lamar", "Blvd", null, "1200 block of N Lamar Blvd")]
+    [InlineData(" ", null, "12A Oak", "St", null, "0 block of Oak St")]
+    [InlineData("N/A", null, "4521 Maple", "Ave", null, "4500 block of Maple Ave")]
+    [InlineData(null, null, "#1234 Main", "St", null, "1200 block of Main St")]
+    // An ordinal names a street, as does a name that starts with a letter; typed in both, the name's copy of the number is dropped.
+    [InlineData(null, "W", "5th", "St", null, "W 5th St")]
+    [InlineData(null, null, "21st Avenue", null, null, "21st Avenue")]
+    [InlineData(null, null, "2nd", "St", null, "2nd St")]
+    [InlineData(null, null, "I-35 Frontage", "Rd", null, "I-35 Frontage Rd")]
+    [InlineData("300", null, "1234 Main", "St", null, "300 block of Main St")]
+    public void A_number_typed_into_the_street_name_is_masked_too(string? number, string? pre, string street, string? type, string? post, string expected)
+    {
+        Assert.Equal(expected, HundredBlock.Mask(number, pre, street, type, post));
+    }
+
+    [Theory]
+    // An apartment, suite or other unit typed after the street's name is dropped (D42: never printed).
+    [InlineData(null, "1234 Main St #400", null, "1200 block of Main St")]
+    [InlineData("1234", "Main St Apt 4B", null, "1200 block of Main St")]
+    [InlineData("1234", "Main Suite 200", "St", "1200 block of Main St")]
+    [InlineData("1234", "Main#12", "St", "1200 block of Main St")]
+    [InlineData("1234", "Oak Ste. 5", "Ave", "1200 block of Oak Ave")]
+    // A designator that ends the name, or begins it, is a word of the name.
+    [InlineData("1234", "Parking Lot", "Rd", "1200 block of Parking Lot Rd")]
+    [InlineData("1234", "Unit", "Rd", "1200 block of Unit Rd")]
+    public void A_unit_typed_into_the_street_name_is_dropped(string? number, string street, string? type, string expected) =>
+        Assert.Equal(expected, HundredBlock.Mask(number, null, street, type, null));
+
+    [Theory]
+    // A street name that starts with a number the rule cannot read fails closed: no street, so only the area is shown.
+    [InlineData(null, "1234½ Main")]
+    [InlineData(null, "1234, Main")]
+    [InlineData(null, "1234-B Main")]
+    [InlineData(null, "12AB Main")]
+    [InlineData("300", "1234½ Main")]
+    [InlineData(null, "100")]
+    [InlineData(null, "#")]
+    public void A_street_name_that_starts_with_an_unreadable_number_gives_no_street(string? number, string street)
+    {
+        Assert.Null(HundredBlock.Mask(number, null, street, "St", null));
+    }
+
     [Fact]
     public void A_location_with_no_street_gives_nothing()
     {

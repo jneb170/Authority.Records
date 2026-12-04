@@ -21,6 +21,10 @@ namespace Modules.Records.Application.Reports;
 /// <param name="BlotterTimePrecision">How precisely the media blotter gives when an offense occurred (D38).</param>
 /// <param name="PublicOutputIssueSeparation">Who may issue a prepared public output (D40).</param>
 /// <param name="BlotterMarking">The agency's line on the media blotter and public statistics (D41).</param>
+/// <remarks>
+/// The owner's rulings on the spec's questions 2 and 6 are <see cref="PreparerRoles"/> and
+/// <see cref="PublicStatisticsCountRestricted"/>.
+/// </remarks>
 public sealed record ReportSettings(
     StateProfile State,
     DayOfWeek WeekStartsOn,
@@ -38,6 +42,15 @@ public sealed record ReportSettings(
 
     /// <summary>The Cases setting a case's "no recent activity" is measured against when a report runs (D9).</summary>
     public int CaseStalledAfterDays { get; init; } = ConfigurationKeys.DefaultCaseStalledAfterDays;
+
+    /// <summary>The roles whose members may prepare a public output (the owner's ruling on question 2; default Command).</summary>
+    public IReadOnlyList<string> PreparerRoles { get; init; } = [RoleNames.Command];
+
+    /// <summary>
+    /// Whether public statistics count sealed, nondisclosure-restricted and Internal records, as the NIBRS submission does (the
+    /// owner's ruling on question 6; default yes, D37).
+    /// </summary>
+    public bool PublicStatisticsCountRestricted { get; init; } = true;
 
     /// <summary>True when nobody who prepared a public output, or confirmed one of its held rows, may issue it (D40).</summary>
     public bool RequiresAnotherIssuer => PublicOutputIssueSeparation != ReportSettingValues.PreparerMayIssue;
@@ -65,6 +78,9 @@ public sealed record ReportSettings(
             CaseStalledAfterDays = int.TryParse(settings.Effective(ConfigurationKeys.CaseStalledAfterDays), out var stalled) && stalled is >= 1 and <= 365
                 ? stalled
                 : ConfigurationKeys.DefaultCaseStalledAfterDays,
+            PreparerRoles = PublicOutputPreparerRoles.Parse(settings.Effective(ConfigurationKeys.PublicOutputPreparerRoles)),
+            PublicStatisticsCountRestricted =
+                settings.Effective(ConfigurationKeys.PublicStatisticsRestrictedRecords) != ReportSettingValues.LeaveRestrictedOut,
         };
     }
 }
@@ -94,6 +110,11 @@ public static class ReportSettingValues
     public const string ToFourHours = "FourHours";
     public const string DateWithoutTime = "DateOnly";
     public static readonly IReadOnlyList<string> TimePrecisions = [ToTheHour, ToFourHours, DateWithoutTime];
+
+    // PublicStatisticsRestrictedRecords (D37, question 6).
+    public const string CountRestricted = "Count";
+    public const string LeaveRestrictedOut = "LeaveOut";
+    public static readonly IReadOnlyList<string> RestrictedRecordChoices = [CountRestricted, LeaveRestrictedOut];
 
     // PublicOutputIssueSeparation (D40).
     public const string AnotherUser = "AnotherUser";
@@ -167,4 +188,53 @@ public static class ReportSettingValues
 
     public static string CanonicalExtraSensitiveOffenses(string value) =>
         TryParseExtraSensitiveOffenses(value) is { } codes ? (codes.Count == 0 ? None : string.Join(",", codes)) : value.Trim();
+}
+
+/// <summary>
+/// The roles whose members may prepare the media blotter and public statistics (the owner's ruling on the spec's question 2,
+/// <see cref="ConfigurationKeys.PublicOutputPreparerRoles"/>): the agency's choice, Command by default. A role it names must
+/// hold <c>reports.public</c>, <c>restricted.juvenile</c> and <c>restricted.sensitive</c> in the agency (D27, D37), or the
+/// setting refuses it; the prepare commands check the preparer's own permissions again whatever the roles hold.
+/// </summary>
+public static class PublicOutputPreparerRoles
+{
+    /// <summary>The setting value that names no role: nobody may prepare a public output.</summary>
+    public const string None = "None";
+
+    /// <summary>The roles the setting may name: the agency's roles.</summary>
+    public static readonly IReadOnlyList<string> Eligible = RoleNames.Agency;
+
+    /// <summary>What a role must hold in the agency to be named (D27, D37).</summary>
+    public static readonly IReadOnlyList<string> Needs = [Permissions.ReportsPublic, Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive];
+
+    /// <summary>
+    /// Canonical role names in <see cref="Eligible"/>'s order, or null when one is not a role. "None" is the empty list; a blank
+    /// value is not accepted.
+    /// </summary>
+    public static IReadOnlyList<string>? TryParse(string? value)
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return null;
+        if (string.Equals(trimmed, None, StringComparison.OrdinalIgnoreCase))
+            return [];
+        var asked = trimmed.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var roles = asked.Select(a => Eligible.FirstOrDefault(r => string.Equals(r, a, StringComparison.OrdinalIgnoreCase))).ToList();
+        return roles.Count == 0 || roles.Any(r => r is null) ? null : Eligible.Where(roles.Contains).ToList();
+    }
+
+    /// <summary>The roles a stored value names; the default (Command) when it names none that parse.</summary>
+    public static IReadOnlyList<string> Parse(string? value) =>
+        TryParse(value) ?? TryParse(ConfigurationKeys.DefaultPublicOutputPreparerRoles)!;
+
+    /// <summary>The stored form: the roles in catalog order, or "None".</summary>
+    public static string Canonical(string value) =>
+        TryParse(value) is { } roles ? (roles.Count == 0 ? None : string.Join(",", roles)) : value.Trim();
+
+    /// <summary>The named roles that lack something a preparer needs in the agency, each with what it lacks.</summary>
+    public static IReadOnlyList<(string Role, IReadOnlyList<string> Missing)> Lacking(
+        IEnumerable<string> roles, IAgencyRolePermissions agencyRoles, Guid agencyId) =>
+        roles.Select(r => (Role: r, Missing: (IReadOnlyList<string>)Needs.Where(p => !agencyRoles.For(agencyId, r).Contains(p)).ToList()))
+            .Where(x => x.Missing.Count > 0)
+            .ToList();
 }

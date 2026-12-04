@@ -62,6 +62,20 @@ public sealed class RecordOutputLog(
         return output;
     }
 
+    /// <summary>
+    /// Adds a media blotter or a public statistics table issued for the public (roadmap 1.21, D40); the caller saves it with the
+    /// issued output and its file. Inside a request it is <c>Prepared</c> until its audit row confirms it.
+    /// </summary>
+    public RecordOutput AddPublicRelease(Reservation r, string outputType, string description, int rowCount)
+    {
+        var scope = AuditScope.Current;
+        var output = RecordOutput.PublicRelease(r.JurisdictionId, r.AgencyId, r.Year, r.Number, outputType, description, rowCount,
+            r.UserId, r.AtUtc, prepared: scope is not null);
+        db.RecordOutputs.Add(output);
+        scope?.ConfirmOutput(output.Id);
+        return output;
+    }
+
     /// <summary>Adds a print to the log; the caller saves. Inside a request it is <c>Prepared</c> until its audit row confirms it.</summary>
     public RecordOutput AddPrint(
         Reservation r, string outputType, string format, string subjectRecordType, Guid subjectId,

@@ -135,6 +135,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.PublicLocationPrecision)]
     [InlineData(ConfigurationKeys.BlotterTimePrecision)]
     [InlineData(ConfigurationKeys.PublicOutputIssueSeparation)]
+    [InlineData(ConfigurationKeys.PublicStatisticsRestrictedRecords)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -160,6 +161,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.PublicLocationPrecision => ReportSettingValues.LocationPrecisions,
             ConfigurationKeys.BlotterTimePrecision => ReportSettingValues.TimePrecisions,
             ConfigurationKeys.PublicOutputIssueSeparation => ReportSettingValues.Separations,
+            ConfigurationKeys.PublicStatisticsRestrictedRecords => ReportSettingValues.RestrictedRecordChoices,
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -283,6 +285,10 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.PublicOutputIssueSeparation, "Anyone" },
         { ConfigurationKeys.BlotterMarking, null }, { ConfigurationKeys.BlotterMarking, "" }, { ConfigurationKeys.BlotterMarking, " For the press. " },
         { ConfigurationKeys.BlotterMarking, new string('B', ConfigurationKeys.MaxBlotterMarkingLength + 1) },
+        { ConfigurationKeys.PublicOutputPreparerRoles, null }, { ConfigurationKeys.PublicOutputPreparerRoles, " records , command " },
+        { ConfigurationKeys.PublicOutputPreparerRoles, "none" }, { ConfigurationKeys.PublicOutputPreparerRoles, "Command,Janitor" },
+        { ConfigurationKeys.PublicStatisticsRestrictedRecords, null }, { ConfigurationKeys.PublicStatisticsRestrictedRecords, " LeaveOut " },
+        { ConfigurationKeys.PublicStatisticsRestrictedRecords, "Hide" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -457,6 +463,12 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.BlotterTimePrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterTimePrecision;
             case ConfigurationKeys.PublicOutputIssueSeparation: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicOutputIssueSeparation;
             case ConfigurationKeys.BlotterMarking: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterMarking;
+            case ConfigurationKeys.PublicOutputPreparerRoles:
+                return List((await ReportSettings.ReadAsync(db, agencyId, ct)).PreparerRoles, PublicOutputPreparerRoles.None);
+            case ConfigurationKeys.PublicStatisticsRestrictedRecords:
+                return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicStatisticsCountRestricted
+                    ? ReportSettingValues.CountRestricted
+                    : ReportSettingValues.LeaveRestrictedOut;
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
     }

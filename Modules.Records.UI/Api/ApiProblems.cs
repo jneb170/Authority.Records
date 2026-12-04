@@ -14,8 +14,10 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Application.Reports.Public;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.UI.Api;
 
@@ -224,6 +226,10 @@ public static class ApiProblems
         DomainException { Code: TexasNibrsAvailability.UnavailableCode } texas =>
             Problem(StatusCodes.Status404NotFound, texas.Code, "Not found", texas.Message),
 
+        // A public output built again at issue differs from what was prepared (roadmap 1.21, D40): prepare it again.
+        DomainException { Code: PublicOutputCodes.Changed } changed =>
+            Problem(StatusCodes.Status409Conflict, changed.Code, "Changed since prepared", changed.Message),
+
         // The agency's configuration changed between an import's preview and the import: preview again.
         DomainException { Code: ConfigurationChangedCode } changed =>
             Problem(StatusCodes.Status409Conflict, changed.Code, "Configuration changed", changed.Message),
@@ -242,6 +248,9 @@ public static class ApiProblems
             "Figures are being prepared", building.Message),
         ReportTooLargeException tooLarge => Problem(StatusCodes.Status422UnprocessableEntity, tooLarge.Code, "Report too large", tooLarge.Message),
         ReportCellNotFoundException => NotFound("report cell"),
+        // A record a public table would count carries a restriction the public rules do not classify yet (D37).
+        UnclassifiedRestrictionException unclassified => Problem(StatusCodes.Status422UnprocessableEntity, unclassified.Code, "Refused",
+            unclassified.Message),
 
         InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid) => NotFoundFrom(invalid.Message),
 

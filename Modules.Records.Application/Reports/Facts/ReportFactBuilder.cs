@@ -40,8 +40,11 @@ internal static class ReportFactBuilder
     /// worker then queues every agency whose state row was built with another (<see cref="ReportFactsState.BuilderVersion"/>),
     /// so the stored rows are rebuilt without anybody saving the records (D34). A new column on a fact table needs it.
     /// </summary>
-    /// <remarks>2: the offense rows' weapon and criminal activity codes (1.28, the spec's Review, PR 3 item 17).</remarks>
-    public const int Version = 2;
+    /// <remarks>
+    /// 2: the offense rows' weapon and criminal activity codes (1.28, the spec's Review, PR 3 item 17). 3: the hundred block of a
+    /// location whose street number was typed into its street name (1.21 PR 9, the spec's Review, PR 3 item 12).
+    /// </remarks>
+    public const int Version = 3;
 
     /// <summary>Builds the rows of one record of <paramref name="recordType"/> (one of <see cref="ReportFactRecordTypes.Records"/>).</summary>
     /// <returns>Whether anything was written.</returns>

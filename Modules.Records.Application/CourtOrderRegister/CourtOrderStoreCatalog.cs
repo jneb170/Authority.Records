@@ -212,6 +212,14 @@ public static class CourtOrderStoreCatalog
         new("ReleaseCopyConfirmations", CourtOrderStoreClass.Sent, "ReleaseCopies"),
         new("ReleaseCopyPreparers", CourtOrderStoreClass.Sent, "ReleaseCopies"),
         new("ReleaseCopyFiles", CourtOrderStoreClass.Sent, "ReleaseCopies"),
+        // The media blotter and public statistics (roadmap 1.21, D40): prepared as 1.19's copies are, and stored as they left.
+        // An issued blotter names its records (IssuedPublicOutputRecords), so an order's list of copies that left finds it
+        // (3.3 D30).
+        new("PreparedPublicOutputs", CourtOrderStoreClass.Sent),
+        new("PreparedPublicOutputDecisions", CourtOrderStoreClass.Sent, "PreparedPublicOutputs"),
+        new("IssuedPublicOutputs", CourtOrderStoreClass.Sent),
+        new("IssuedPublicOutputRecords", CourtOrderStoreClass.Sent, "IssuedPublicOutputs"),
+        new("IssuedPublicOutputFiles", CourtOrderStoreClass.Sent, "IssuedPublicOutputs"),
 
         // ---- Index entries that are not the person ----
         new("Locations", CourtOrderStoreClass.Index),
@@ -275,6 +283,8 @@ public static class CourtOrderStoreCatalog
         // catalog keys, codes and unit ids. The name and description are typed text the screen asks to keep free of names.
         new("SavedReports", CourtOrderStoreClass.NoPersonData),
         new("ReportCodeGroups", CourtOrderStoreClass.NoPersonData),
+        // An issued statistics table's figures (1.21, D40, D43): row and column keys and counts, never a record.
+        new("IssuedPublicOutputCells", CourtOrderStoreClass.NoPersonData),
     ];
 
     private static readonly IReadOnlyDictionary<string, CourtOrderStore> ByTable =
