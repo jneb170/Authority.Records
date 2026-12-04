@@ -156,7 +156,7 @@ public static class CourtOrderStoreCatalog
         new("PropertyInvolvements", CourtOrderStoreClass.Link, null, "Remarks", "Description"),
         new("PropertyInvolvementDrugs", CourtOrderStoreClass.Link),
         new("PropertyReportItemNumbers", CourtOrderStoreClass.Link),
-        new("VehicleInvolvements", CourtOrderStoreClass.Link, null, "Damage", "Remarks", "Snapshot_Features"),
+        new("VehicleInvolvements", CourtOrderStoreClass.Link, null, "Damage", "Remarks", "Features"),
         new("ReportVehicleNumbers", CourtOrderStoreClass.Link),
         new("MugshotLinks", CourtOrderStoreClass.Link),
         new("NarrativeLinks", CourtOrderStoreClass.Link),
