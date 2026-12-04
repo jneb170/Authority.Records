@@ -6,10 +6,13 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.UI.Authorization;
 using Modules.Records.UI.Components;
 using Modules.Records.UI.Services;
+using Modules.Records.UI.Services.Audit;
 
 namespace Modules.Records.UI.Tests.Authorization;
 
@@ -44,6 +47,52 @@ public sealed class PageNotAuthorizedTests
     }
 
     [Fact]
+    public async Task A_refusal_by_the_router_is_one_denied_row_however_often_it_is_explained_again()
+    {
+        // Roadmap 1.4 PR 4c (CJIS AU-2): the router refuses an in-app navigation before any request runs. One row per
+        // page refused: explaining it again after an agency switch, or rendering it again, is not another attempt.
+        await using var fixture = await Fixture.StartAsync(AgencyB);
+        await fixture.HtmlAsync();
+        await fixture.SwitchAgencyAsync(AgencyA, announce: true);
+        await fixture.RenderAgainAsync();
+        await fixture.HtmlAsync();
+
+        var row = Assert.Single(fixture.Rows);
+        Assert.Equal((nameof(AuditKind.View), AuditOutcomes.Denied), (row.Category, row.Outcome));
+        Assert.Equal((PageRefusalAuditRecorder.EventType, "Citations.CitationCreate"), (row.EventType, row.RequestName));
+        Assert.Equal(AgencyB, row.AgencyId);
+        Assert.Equal(("203.0.113.9", "session-9"), (row.ClientAddress, row.SessionId));
+        Assert.Contains("\"Refusal\":\"Role\"", row.Payload);
+        Assert.Contains(Permissions.CitationWrite, row.Payload);
+    }
+
+    [Fact]
+    public async Task A_refusal_whose_explanation_fails_is_still_recorded()
+    {
+        // The page was refused whatever the reason turns out to be; a failure to say why must not lose the attempt.
+        var rows = new Rows();
+
+        await Assert.ThrowsAnyAsync<Exception>(() => Fixture.StartAsync(AgencyB, new FailingModules(), rows));
+
+        var row = Assert.Single(rows.Entries);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Contains("\"Refusal\":null", row.Payload);
+    }
+
+    [Fact]
+    public async Task Trying_the_same_refused_page_again_is_another_denied_row()
+    {
+        // Each navigation is an attempt (CJIS AU-2), the same page clicked again included: the router answers each with
+        // a new RouteData, and renders again with the same one.
+        await using var fixture = await Fixture.StartAsync(AgencyB);
+        await fixture.HtmlAsync();
+        await fixture.NavigateAgainAsync();
+        await fixture.HtmlAsync();
+
+        Assert.Equal(2, fixture.Rows.Count);
+    }
+
+    [Fact]
     public async Task The_page_rendered_again_after_an_agency_switch_is_explained_for_the_new_agency()
     {
         // The layout refreshes the page after a switch, so the router renders this again with the same page type.
@@ -73,7 +122,7 @@ public sealed class PageNotAuthorizedTests
             _agency = agency;
         }
 
-        public static async Task<Fixture> StartAsync(Guid agencyId)
+        public static async Task<Fixture> StartAsync(Guid agencyId, IAgencyModules? modules = null, Rows? rows = null)
         {
             var agency = new FakeActiveAgency(agencyId);
             var services = new ServiceCollection();
@@ -81,12 +130,19 @@ public sealed class PageNotAuthorizedTests
             services.AddSingleton(agency);
             services.AddSingleton<IActiveAgencyContext>(agency);
             services.AddSingleton<ITenantProvider>(new AgencyTenant(agency));
-            services.AddSingleton<IAgencyModules>(new CitationsOffInAgencyA());
+            services.AddSingleton<IAgencyModules>(modules ?? new CitationsOffInAgencyA());
             services.AddSingleton<ICurrentUserContext>(new ReaderOfCitations(agency));
             services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor());
             services.AddScoped(sp => new PageRefusalExplainer(
                 sp.GetRequiredService<ICurrentUserContext>(), sp.GetRequiredService<IAgencyModules>(),
                 sp.GetRequiredService<ITenantProvider>(), sp.GetRequiredService<IActiveAgencyContext>()));
+            rows ??= new Rows();
+            services.AddSingleton(rows);
+            services.AddSingleton<IAuditWriter>(rows);
+            services.AddSingleton<IAuditOrigin>(new CircuitOrigin());
+            services.AddSingleton<IAuditIdentifierTokenizer, NoAuditIdentifierTokenizer>();
+            services.AddSingleton(new AuditReadCoalescer());
+            services.AddScoped<PageRefusalAuditRecorder>();
             var provider = services.BuildServiceProvider();
             var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
 
@@ -97,6 +153,8 @@ public sealed class PageNotAuthorizedTests
             return new Fixture(provider, renderer, root, host!, agency);
         }
 
+        public IReadOnlyList<AuditAccessEntry> Rows => _provider.GetRequiredService<Rows>().Entries;
+
         public async Task SwitchAgencyAsync(Guid agencyId, bool announce)
         {
             await _renderer.Dispatcher.InvokeAsync(() => _agency.Switch(agencyId, announce));
@@ -106,6 +164,12 @@ public sealed class PageNotAuthorizedTests
         public async Task RenderAgainAsync()
         {
             await _renderer.Dispatcher.InvokeAsync(_host.RenderAgain);
+            await _root.QuiescenceTask;
+        }
+
+        public async Task NavigateAgainAsync()
+        {
+            await _renderer.Dispatcher.InvokeAsync(_host.NavigateAgain);
             await _root.QuiescenceTask;
         }
 
@@ -137,14 +201,55 @@ public sealed class PageNotAuthorizedTests
 
         protected override void OnInitialized() => Created?.Invoke(this);
 
+        // The router's answer for the current navigation: a new one for each, the same one when it only renders again.
+        private RouteData _navigation = new(RefusedPage, new Dictionary<string, object?>());
+
         public void RenderAgain() => StateHasChanged();
+
+        public void NavigateAgain()
+        {
+            _navigation = new RouteData(RefusedPage, new Dictionary<string, object?>());
+            StateHasChanged();
+        }
 
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             builder.OpenComponent<PageNotAuthorized>(0);
             builder.AddAttribute(1, nameof(PageNotAuthorized.PageType), RefusedPage);
+            builder.AddAttribute(2, nameof(PageNotAuthorized.RouteData), _navigation);
             builder.CloseComponent();
         }
+    }
+
+    private sealed class FailingModules : IAgencyModules
+    {
+        public bool IsSwitchedOn(Guid agencyId, string moduleKey) => throw new TimeoutException("The agency's modules could not be read.");
+        public bool IsEnabled(Guid agencyId, string moduleKey) => throw new TimeoutException("The agency's modules could not be read.");
+        public bool Allows(Guid agencyId, string permission) => true;
+        public bool Allows(Guid agencyId, Guid userId, string permission) => true;
+        public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey) => null;
+        public void Invalidate(Guid agencyId) { }
+    }
+
+    private sealed class Rows : IAuditWriter
+    {
+        private readonly List<AuditAccessEntry> _entries = [];
+
+        public IReadOnlyList<AuditAccessEntry> Entries { get { lock (_entries) return [.. _entries]; } }
+
+        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken)
+        {
+            lock (_entries)
+                _entries.Add(entry);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CircuitOrigin : IAuditOrigin
+    {
+        public string Source => AuditSources.Web;
+        public string? ClientAddress => "203.0.113.9";
+        public string? SessionId => "session-9";
     }
 
     private sealed class FakeActiveAgency(Guid agencyId) : IActiveAgencyContext

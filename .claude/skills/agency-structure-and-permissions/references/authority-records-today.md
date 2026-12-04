@@ -270,8 +270,13 @@ outermost in the pipeline): views with the record viewed, searches with their re
 criteria and the records they returned, lists, prints, exports, administration, audit
 reads, and every refused or failed attempt. Each request declares its kind with
 `[Audited]`, and `RequestAuditCoverageTests` fails without it. Sign-ins are audited too, each
-row of a session carrying its `sid` (PR 4a). Account changes, tamper evidence and retention are
-later slices of `Documents/specs/1.4-complete-audit.md`.
+row of a session carrying its `sid` (PR 4a), and so are account changes and every call to the
+user, agency and jurisdiction management services (PR 4b). Since PR 4c a refusal decided before
+any request runs is a `Denied` row as well: a page's or endpoint's `[Authorize]` policy, and the
+router refusing a page (`PageRefusalAuditRecorder`). A new page, endpoint or file stream loads its
+data through an audited request; `UiDataAccessArchitectureTests` lists the only UI code that may
+take a database context. Tamper evidence, retention and audit search are later slices of
+`Documents/specs/1.4-complete-audit.md`.
 
 ## Gaps against an agency's needs
 
@@ -283,7 +288,7 @@ later slices of `Documents/specs/1.4-complete-audit.md`.
 | No record-level restriction | Juvenile, sensitive and internal records are visible to every user in the agency |
 | Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
-| No account-change auditing yet (1.4 PR 4b) | Role grants and membership changes leave no trace; views, searches and exports are audited since 1.4 PR 3, and sign-ins since PR 4a |
+| No tamper evidence or retention for the audit trail yet (1.4 PR 5) | Every request, refusal, sign-in and account change is recorded (1.4 PR 3 to 4c), but an altered or deleted row is not detected, and access rows have no stated retention |
 | `Admin` doubles as "sees everything" | Privileged administration is not separated from record access |
 | No evidence custodian role | Waits for the evidence module (1.11) and its permissions |
 

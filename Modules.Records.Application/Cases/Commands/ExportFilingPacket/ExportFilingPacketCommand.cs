@@ -14,9 +14,17 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 /// every export is recorded (who, when, which filing and disclosure) in the audit trail. For the
 /// case's primary investigator, or a supervisor or admin.
 /// </summary>
+/// <remarks>
+/// An <see cref="AuditKind.Export"/> (roadmap 1.4 PR 4c): its access row is always written, refused, failed or not, and
+/// names the filing and every record the packet sends out (<see cref="FilingPacket.ExportedRecords"/>), so "who exported
+/// this record" can be answered. The packet is not handed over when that row cannot be written (D9). The filing's own
+/// export log (<c>CaseFilingExport</c>) and its change row stay as they were: they are saved before that row is written,
+/// so they record the attempt, and a packet refused for want of its access row (an alert, CJIS AU-5) still has its log
+/// entry. Whether a packet was handed over is that access row's outcome, as for 1.7's outputs.
+/// </remarks>
 /// <param name="DisclosureNumber">Which disclosure's packet; null for a draft's preview.</param>
 [RequiresPermission(Permissions.CaseWork)]
-[Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
+[Audited(AuditKind.Export, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
 public sealed record ExportFilingPacketCommand(Guid FilingId, int? DisclosureNumber) : IRequest<FilingPacket>;
 
 public sealed class ExportFilingPacketValidator : AbstractValidator<ExportFilingPacketCommand>
@@ -64,6 +72,36 @@ public sealed class ExportFilingPacketHandler(
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        return packet;
+        return packet with { ExportedRecords = ExportedRecords(caseRecord, filing, packet) };
+    }
+
+    /// <summary>
+    /// The records the packet sends out, as it holds them: the case, its incident, the defendant and the arrest the filing
+    /// names, every other person on the report (victims, witnesses, juveniles), each by the name record number the packet
+    /// prints for them, and each narrative (the report and its supplements). A stored packet holds no other id for its
+    /// people. The places in it (the incident's, the arrest's, the people's addresses) are named through those records.
+    /// </summary>
+    private static IReadOnlyList<AuditSubject> ExportedRecords(
+        Modules.Records.Domain.Entities.Case caseRecord, Modules.Records.Domain.Entities.CaseFiling filing, FilingPacket packet)
+    {
+        var defendantNumber = packet.Defendant.NameRecordNumber();
+        var records = new List<AuditSubject>
+        {
+            AuditSubject.ById(AuditSubjects.Case, caseRecord.Id),
+            new(AuditSubjects.Incident, caseRecord.IncidentId, packet.IncidentRecordNumber),
+            new(AuditSubjects.Name, filing.DefendantNameId, defendantNumber),
+        };
+        if (filing.ArrestId is { } arrestId)
+            records.Add(AuditSubject.ById(AuditSubjects.Arrest, arrestId));
+        records.AddRange(packet.Persons
+            .Select(p => p.NameRecordNumber())
+            .OfType<long>()
+            .Where(n => n != defendantNumber)
+            .Distinct()
+            .Select(n => AuditSubject.ByNumber(AuditSubjects.Name, n)));
+        records.AddRange(packet.Narratives
+            .Select(n => AuditSubject.ByNumber(AuditSubjects.Narrative, n.RecordNumber))
+            .Distinct());
+        return records;
     }
 }

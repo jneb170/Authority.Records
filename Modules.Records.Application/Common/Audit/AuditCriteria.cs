@@ -122,6 +122,20 @@ public static partial class AuditCriteria
         return Bound(JsonSerializer.Serialize(result, Json));
     }
 
+    /// <summary>
+    /// The arguments of a call made outside MediatR, each as a keyed digest whose key lives only in this process, for
+    /// telling two calls apart in memory (coalescing an administration service's reads, D18). Never written anywhere.
+    /// </summary>
+    public static string SerializeArgumentsForComparison(IEnumerable<(string Name, object? Value)> arguments)
+    {
+        var result = new SortedDictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var (name, value) in arguments)
+            // A scalar by its value; anything else (a list, an object) by its JSON, never by its type's name alone,
+            // which would make two different values one.
+            result[name ?? string.Empty] = value is null ? null : IsScalar(value.GetType()) ? ComparisonDigest(value) : ForeignDigest(value);
+        return JsonSerializer.Serialize(result, Json);
+    }
+
     private static readonly byte[] ComparisonKey = RandomNumberGenerator.GetBytes(32);
 
     private static string ForeignDigest(object value)

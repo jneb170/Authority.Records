@@ -286,6 +286,22 @@ public sealed class ArrestTests
         Assert.True(arrest.IsFinalized);
     }
 
+    /// <summary>Roadmap 1.4 PR 4c: finalising is recorded by its own event, raised only when the arrest becomes final.</summary>
+    [Fact]
+    public void Finalize_RaisesArrestFinalizedDomainEvent_Once()
+    {
+        var arrest = CreateArrest();
+        arrest.ClearDomainEvents();
+
+        arrest.Finalize();
+        arrest.Finalize();
+
+        var evt = Assert.Single(arrest.DomainEvents);
+        var finalized = Assert.IsType<ArrestFinalizedDomainEvent>(evt);
+        Assert.Equal((arrest.Id, arrest.JurisdictionId, arrest.AgencyId), (finalized.ArrestId, finalized.JurisdictionId, finalized.AgencyId));
+        Assert.Equal(arrest.Id, finalized.AggregateId);
+    }
+
     #endregion
 
     #region UpdateDetails Tests

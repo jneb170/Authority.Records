@@ -19,6 +19,9 @@ namespace Modules.Records.Application.Common.Audit;
 /// user's own password change refused before it reached Identity): the row is then an <c>Account</c> row with this
 /// action and <paramref name="Message"/>, not an <c>Admin</c> one (PR 4b part 2).</param>
 /// <param name="Message">The row's message, in place of the one built from the request name.</param>
+/// <param name="IsReference">A read that names no record and returns none (<c>GetAvailableRoles</c>,
+/// <c>GetManageableAgencyIds</c>): a <see cref="AuditKind.Reference"/> lookup, recorded only when it is refused or fails
+/// (roadmap 1.4 PR 4c, QA's round 10 on #330).</param>
 public sealed record AdminCallAudit(
     string RequestName,
     bool IsRead,
@@ -33,7 +36,8 @@ public sealed record AdminCallAudit(
     (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId)? Actor = null,
     string? AccountAction = null,
     string? Message = null,
-    Guid? CorrelationId = null);
+    Guid? CorrelationId = null,
+    bool IsReference = false);
 
 /// <summary>
 /// Writes the <see cref="AuditKind.Admin"/> row for a call to an administration service that reads and writes
@@ -42,14 +46,24 @@ public sealed record AdminCallAudit(
 /// included, attributed like any access row (D19).
 /// </summary>
 /// <remarks>
+/// <para>
 /// A read whose row cannot be written is refused with <see cref="AuditUnavailableException"/>, as a MediatR read is
 /// (D9). A change, a refusal or a failure whose row cannot be written is logged and the call's result stands.
+/// </para>
+/// <para>
+/// A page load reads twice, in prerender and again in the circuit (roadmap 1.4 PR 4c, QA's round 10 on #330: opening
+/// <c>/admin/users</c> wrote four rows, twice). So a read that answered (found or not) is coalesced with an identical
+/// one the same session made from the same place within <see cref="AuditReadCoalescer.Window"/> (D18), and a lookup that names no
+/// record (<see cref="AdminCallAudit.IsReference"/>) is a <see cref="AuditKind.Reference"/> read, recorded only when it
+/// is refused or fails. A change, a refusal and a failure are each always one row of their own.
+/// </para>
 /// </remarks>
 public sealed class AdminCallAuditRecorder(
     IAuditWriter writer,
     IAuditOrigin origin,
     ITenantProvider tenant,
     IAuditIdentifierTokenizer tokenizer,
+    AuditReadCoalescer coalescer,
     ILogger<AdminCallAuditRecorder> logger)
 {
     private static readonly AsyncLocal<bool> ReadingAuditLog = new();
@@ -88,6 +102,13 @@ public sealed class AdminCallAuditRecorder(
 
     public async Task RecordAsync(AdminCallAudit call)
     {
+        var kind = KindOf(call);
+        var succeeded = call.Outcome == AuditOutcomes.Succeeded && call.Exception is null;
+
+        // A lookup that names no record holds nothing to audit when it succeeds, as a MediatR Reference request does.
+        if (kind == AuditKind.Reference && succeeded)
+            return;
+
         AuditAccessEntry entry;
         try
         {
@@ -100,6 +121,15 @@ public sealed class AdminCallAuditRecorder(
             logger.LogWarning(exception, "Could not build the audit row for {RequestName}.", call.RequestName);
         }
 
+        // Only an administrative read that answered is coalesced (D18), found or not, as a view is: never a change, a
+        // refusal or a failure, nor a read of the audit log, which D18 never coalesces. The outcome is in the key.
+        var answered = call.Exception is null && call.Outcome is AuditOutcomes.Succeeded or AuditOutcomes.NotFound;
+        var coalesceKey = kind == AuditKind.Admin && call.IsRead && answered && call.AccountAction is null
+            ? CoalesceKey(call, entry)
+            : null;
+        if (coalesceKey is not null && coalescer.IsRecent(coalesceKey))
+            return;
+
         try
         {
             // The behavior's bound, never a caller's token: a page navigated away from does not skip its row.
@@ -111,13 +141,48 @@ public sealed class AdminCallAuditRecorder(
             logger.LogCritical(exception,
                 "Audit logging failed for {RequestName} ({Outcome}). CJIS AU-5 requires audit staff to be alerted.",
                 entry.RequestName, entry.Outcome);
-            if (call.IsRead && call.Outcome == AuditOutcomes.Succeeded && call.Exception is null)
+            if (call.IsRead && succeeded)
                 throw new AuditUnavailableException(exception);
+            return;
         }
+
+        // Remembered only once written, so a failed write never lets an identical read through unrecorded.
+        if (coalesceKey is not null)
+            coalescer.Remember(coalesceKey);
     }
 
-    /// <summary>A read inside <see cref="RecordAsAuditRead"/> is part of reading the audit log; a change never is.</summary>
-    private static AuditKind KindOf(AdminCallAudit call) => ReadingAuditLog.Value && call.IsRead ? AuditKind.AuditRead : AuditKind.Admin;
+    /// <summary>
+    /// What two reads are compared by: who and from where, the call, the agency and outcome, the records the row names,
+    /// and every argument in full as an in-memory keyed digest (never "provided"), as the pipeline compares requests.
+    /// A call whose arguments cannot be compared is never coalesced.
+    /// </summary>
+    private static string? CoalesceKey(AdminCallAudit call, AuditAccessEntry entry)
+    {
+        string arguments;
+        try
+        {
+            arguments = AuditCriteria.SerializeArgumentsForComparison(call.Arguments);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        var who = $"{entry.SessionId ?? entry.UserId?.ToString() ?? "system"}@{entry.Source}:{entry.ClientAddress}";
+        var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}:{s.RecordNumber}"));
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(arguments + "\n" + what + "\n" + entry.ResultCount)));
+        return $"admin-call\n{who}\n{entry.RequestName}\n{entry.AgencyId}\n{entry.Outcome}\n{digest}";
+    }
+
+    /// <summary>
+    /// A read inside <see cref="RecordAsAuditRead"/> is part of reading the audit log; a change never is. Otherwise a
+    /// lookup that names no record is a Reference read, and anything else an Admin call.
+    /// </summary>
+    private static AuditKind KindOf(AdminCallAudit call) =>
+        ReadingAuditLog.Value && call.IsRead ? AuditKind.AuditRead
+        : call.IsRead && call.IsReference ? AuditKind.Reference
+        : AuditKind.Admin;
 
     private AuditAccessEntry Build(AdminCallAudit call)
     {

@@ -21,5 +21,8 @@ public static class RecordsAuthorizationPolicies
         // A refused page says why: its module is switched off, it is not found, or the role lacks it (PageRefusal).
         services.AddScoped<PageRefusalExplainer>();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, PageRefusalResultHandler>();
+
+        // Each refusal of a signed-in user is a Denied row in the audit trail (roadmap 1.4 PR 4c, CJIS AU-2).
+        services.AddScoped<Services.Audit.PageRefusalAuditRecorder>();
     }
 }

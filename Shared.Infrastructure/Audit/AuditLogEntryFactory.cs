@@ -667,6 +667,10 @@ internal static partial class AuditLogEntryFactory
                     Truncate($"Vehicle status entry removed as entered in error. Reason: {Scrubbed(removed.Reason)}", AuditMessageMaxLength));
         }
 
+        // Finalising an arrest lets its incidents close and the arrest be archived (roadmap 1.4 PR 4c).
+        if (domainEvent is ArrestFinalizedDomainEvent)
+            return new AuditLogMetadata("Information", "Arrest", "Finalized", "Arrest finalized.");
+
         // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as
         // for the incident's victims and offenders. The link flag says whether the record clears the incident.
         switch (domainEvent)

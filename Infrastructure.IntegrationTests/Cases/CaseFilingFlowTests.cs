@@ -3,6 +3,8 @@ using Modules.Records.Application.Arrests.Commands.UpdateArrestDetails;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
@@ -233,6 +235,21 @@ public sealed partial class CaseManagementFlowTests
         Assert.Contains(audit, a => a.ActionType == "FilingPacketExported");
         Assert.DoesNotContain(audit, a => a.Payload.Contains("DOYLE") || a.Payload.Contains("bartender"));
         Assert.Single(await db.CaseFilingPackets.IgnoreQueryFilters().ToListAsync());
+
+        // Roadmap 1.4 PR 4c: the export is an Export access row naming the filing and every record the packet sends out,
+        // so "who exported this record" can be answered. What it names is never part of the packet itself.
+        var export = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.Category == nameof(AuditKind.Export) && a.RequestName == nameof(ExportFilingPacketCommand)).ToListAsync());
+        Assert.Equal(AuditOutcomes.Succeeded, export.Outcome);
+        var named = await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => x.AuditEntryId == export.Id).ToListAsync();
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.CaseFiling && x.RecordId == filingId);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Case && x.RecordId == s.CaseId);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Incident && x.RecordId == s.Incident.Id && x.RecordNumber == packet.IncidentRecordNumber);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Name && x.RecordId == s.DefendantId);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Arrest && x.RecordId == s.ArrestId);
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Narrative && x.RecordNumber == Assert.Single(packet.Narratives).RecordNumber);
+        Assert.DoesNotContain(nameof(FilingPacket.ExportedRecords), packet.Serialize());
+        Assert.DoesNotContain(nameof(FilingPacket.ExportedRecords), System.Text.Json.JsonSerializer.Serialize(packet, System.Text.Json.JsonSerializerOptions.Web));
     }
 
     [Fact]
@@ -864,6 +881,48 @@ public sealed partial class CaseManagementFlowTests
         await Send(new DiscardCaseFilingCommand(filingId));
         Assert.Equal(CaseFilings.Discarded, Assert.Single((await FilingsAsync(s.CaseId)).Filings).Status);
         await Assert.ThrowsAsync<DomainException>(() => Send(new ExportFilingPacketCommand(filingId, null)));
+
+        // Roadmap 1.4 PR 4c: a refused export is an attempt too, its Export row naming the filing.
+        await using var db = CreateDb();
+        var refused = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.RequestName == nameof(ExportFilingPacketCommand)).ToListAsync());
+        Assert.Equal((nameof(AuditKind.Export), AuditOutcomes.Rejected, filingId), (refused.Category, refused.Outcome, refused.AggregateId));
+    }
+
+    [Fact]
+    public async Task A_packets_export_names_every_person_it_prints()
+    {
+        // Roadmap 1.4 PR 4c (D12): the packet prints the victims' and witnesses' details too, so its Export row names
+        // each of them by the name record number the packet prints, stored packets included.
+        var s = await FilingSetupAsync();
+        long witnessNumber;
+        await using (var db = CreateDb())
+        {
+            var witnessRole = await db.PicklistItems.SingleAsync(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == "Witness");
+            var witness = new Name(JurisdictionId, AgencyA, NameTypes.Person, "QUINN", "ROSA", null, null, null,
+                new DateTime(1985, 1, 9), null, null, null, null, null, null, null, null, null, null, null, true, null);
+            db.Names.Add(witness);
+            db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, s.Incident.Id,
+                witness.Id, witnessRole.Id, s.Incident.OccurredOn, 2, ReportingOfficer));
+            await db.SaveChangesAsync();
+            witnessNumber = await db.Names.Where(n => n.Id == witness.Id).Select(n => n.RecordNumber).SingleAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true));
+        var stored = await Send(new ExportFilingPacketCommand(filingId, 1));
+        Assert.Contains(stored.Persons, p => p.Name.StartsWith("QUINN", StringComparison.Ordinal));
+
+        await using var check = CreateDb();
+        var row = Assert.Single(await check.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.RequestName == nameof(ExportFilingPacketCommand)).ToListAsync());
+        var named = await check.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(x => x.AuditEntryId == row.Id).ToListAsync();
+        Assert.Contains(named, x => x.RecordType == AuditSubjects.Name && x.RecordNumber == witnessNumber);
+        // The defendant once, by id and number, not again as a person on the report.
+        var defendant = Assert.Single(named, x => x.RecordType == AuditSubjects.Name && x.RecordId == s.DefendantId);
+        Assert.Equal(stored.Defendant.NameRecordNumber(), defendant.RecordNumber);
+        Assert.Single(named, x => x.RecordType == AuditSubjects.Name && x.RecordNumber == defendant.RecordNumber);
     }
 
     [Fact]

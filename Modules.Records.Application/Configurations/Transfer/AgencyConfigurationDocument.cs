@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using FluentValidation;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Transfer;
@@ -22,9 +24,20 @@ public sealed record AgencyConfigurationDocument(
     IReadOnlyList<string> Sections,
     IReadOnlyList<ExportedSetting>? Settings,
     IReadOnlyList<ExportedPicklist>? Picklists = null,
-    IReadOnlyList<ExportedRole>? Roles = null)
+    IReadOnlyList<ExportedRole>? Roles = null) : IAuditSubjects
 {
     public const string FormatName = "authority-records.agency-configuration";
+
+    /// <summary>
+    /// The agency whose configuration the export holds, for its audit row (roadmap 1.4 PR 4c): the file is an
+    /// <see cref="AuditKind.Export"/> of that agency's setup. Set by the export only; never in the file, and never read
+    /// from one, so an imported file cannot name an agency.
+    /// </summary>
+    [JsonIgnore]
+    public Guid? ExportedFromAgencyId { get; init; }
+
+    IEnumerable<AuditSubject> IAuditSubjects.GetAuditSubjects() =>
+        ExportedFromAgencyId is { } agencyId ? [AuditSubject.ById(AuditSubjects.Agency, agencyId)] : [];
     public const int CurrentVersion = 1;
 
     /// <summary>Most settings a document may hold: every declared setting fits many times over.</summary>
