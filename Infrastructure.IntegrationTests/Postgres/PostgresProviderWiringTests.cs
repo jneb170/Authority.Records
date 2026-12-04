@@ -77,12 +77,12 @@ public sealed class PostgresProviderWiringTests
     [InlineData(Npgsql.PostgresErrorCodes.DeadlockDetected, true)]
     [InlineData(Npgsql.PostgresErrorCodes.SerializationFailure, true)]
     [InlineData(Npgsql.PostgresErrorCodes.UniqueViolation, false)]
-    public void TheAuditWriter_RetriesAPostgresDeadlock_Once(string sqlState, bool retried)
+    public void TheAuditWriter_TakesAPostgresDeadlockForBusy(string sqlState, bool busy)
     {
         // The SQL Server deadlock retry (1205) went with the provider; PostgreSQL's own codes take its place.
         var error = new Npgsql.PostgresException("message", "ERROR", "ERROR", sqlState);
 
-        Assert.Equal(retried, Shared.Infrastructure.Audit.AppDbContextAuditWriter.IsBusy(new DbUpdateException("save", error)));
+        Assert.Equal(busy, Shared.Infrastructure.Audit.AppDbContextAuditWriter.IsBusy(new DbUpdateException("save", error)));
     }
 
     [Theory]

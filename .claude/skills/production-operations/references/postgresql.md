@@ -38,9 +38,10 @@ When code changes make a statement untrue, correct it in the same pull request.
 
 ## Where the change stands
 
-Until the specification's PR 6 merges, production and the demo run SQLite, the SQL Server
-provider still exists, and there is no PostgreSQL migration set. Statements below about
-"today" describe that state. Update this section as the PRs merge.
+Since the specification's PR 6 (the cutover) production and the demo run PostgreSQL, with one
+PostgreSQL migration set per context; since PR 7 the SQL Server provider is gone. Statements
+below about "today", and the sections marked **[code]** on 2026-11-26, describe the state before
+the cutover unless a paragraph here says what changed. Update this section as the PRs merge.
 
 **PR 2 (#244).** The provider can be selected (`DefaultDatabaseProvider=Postgres`; the
 spellings `PostgreSQL` and `Npgsql` are accepted too) with
@@ -331,7 +332,7 @@ created without those options sorts by code point there.
 ## Raw SQL
 
 - Production code has none: no `FromSql`, `ExecuteSql`, `SqlQuery` or `CommandText`
-  outside tests and `tools/` **[code]**. 49 `ExecuteUpdate` and `ExecuteDelete` calls are
+  outside tests and `tools/` (deleted by PR 7) **[code]**. 49 `ExecuteUpdate` and `ExecuteDelete` calls are
   LINQ and ran on PostgreSQL where the seeder and crawl reach them **[run]**.
 - Tests with SQLite-only SQL **[code]**: `Modules.Records.UI.Tests/Api/ApiTestHost.cs:152,196`
   (`upper(Id)`), `Infrastructure.IntegrationTests/Locks/LockTakeoverFlowTests.cs:485`,
