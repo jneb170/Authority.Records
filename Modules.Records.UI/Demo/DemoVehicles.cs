@@ -166,7 +166,10 @@ internal static class DemoVehicles
             try
             {
                 var incident = await db.Incidents.AsNoTracking().FirstOrDefaultAsync(i => i.IncidentNum == incidentNum);
-                if (incident is null || incident.IsDeleted || incident.Status == RecordStatus.Voided)
+                // A report waiting for review or approved refuses a new vehicle (the review freeze), as on a database seeded
+                // before 1.9: the vehicles are not created either, so a restart does not add them again each time.
+                if (incident is null || incident.IsDeleted || incident.Status == RecordStatus.Voided
+                    || incident.ReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Approved)
                     return;
                 await seed(incident);
             }

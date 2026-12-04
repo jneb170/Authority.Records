@@ -47,6 +47,9 @@ public sealed class LinkVehicleInvolvementCommandValidator : AbstractValidator<L
         RuleFor(x => x.VehicleId).NotEmpty();
         RuleFor(x => x.RoleId).NotEmpty().WithMessage("Role is required.");
         RuleFor(x => x.Facts!).SetValidator(new ReportVehicleFactsInputValidator()).When(x => x.Facts is not null);
+        // Only a new link reads NoPlateSeen; a save ignores it.
+        RuleFor(x => x.Facts!.PlateId).Null().When(x => x.Facts is { NoPlateSeen: true })
+            .WithMessage("Name the plate seen or say none was seen, not both.");
     }
 }
 
@@ -115,7 +118,20 @@ public sealed class LinkVehicleInvolvementHandler : IRequestHandler<LinkVehicleI
         involvement.UpdateVehicleDetails(facts, plate, userId);
 
         _dbContext.TouchConcurrencyToken(vehicle);
-        return await InvolvementRules.SaveNewLinkAsync(_dbContext, involvement, cancellationToken);
+        try
+        {
+            return await InvolvementRules.SaveNewLinkAsync(_dbContext, involvement, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The touch makes any save of the vehicle meanwhile a conflict, the same link sent twice (a double-click)
+            // included: as SaveNewLinkAsync does for its own race, the winner's id is returned when it linked the same
+            // vehicle in the same role.
+            if (await InvolvementRules.FindLinkedIdAsync(_dbContext, MasterIndexTypes.Vehicle, request.OwnerType, request.OwnerId,
+                    vehicle.Id, request.RoleId, cancellationToken) is { } winnerId)
+                return winnerId;
+            throw;
+        }
     }
 
     /// <summary>
@@ -145,7 +161,6 @@ public sealed class ReportVehicleFactsInputValidator : AbstractValidator<ReportV
     public ReportVehicleFactsInputValidator()
     {
         RuleFor(x => x.PlateId).NotEqual(Guid.Empty).When(x => x.PlateId is not null);
-        RuleFor(x => x.PlateId).Null().When(x => x.NoPlateSeen).WithMessage("Name the plate seen or say none was seen, not both.");
         RuleFor(x => x.DriverNameId).NotEqual(Guid.Empty).When(x => x.DriverNameId is not null);
         RuleFor(x => x.OwnerNameId).NotEqual(Guid.Empty).When(x => x.OwnerNameId is not null);
         RuleFor(x => x.Damage).MaximumLength(VehicleInvolvement.DamageMaxLength);
