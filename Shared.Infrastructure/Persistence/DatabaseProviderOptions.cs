@@ -75,6 +75,10 @@ public static class DatabaseProviderResolver
             return value;
         }
 
+        // An unset value (0, SQL Server's before it was deleted) is no provider: refused, not taken for SQLite.
+        if (provider != DatabaseProvider.Sqlite)
+            throw new System.ArgumentOutOfRangeException(nameof(provider), provider, "Not a database provider.");
+
         var key = isAuth ? SqliteAuthConnectionStringName : SqliteAppConnectionStringName;
         var raw = configuration.GetConnectionString(key)
                   ?? throw new System.InvalidOperationException(

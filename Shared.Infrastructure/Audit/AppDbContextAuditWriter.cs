@@ -194,12 +194,20 @@ internal sealed class AppDbContextAuditWriter(
         connection.DefaultTimeout = (int)AttemptTimeout.TotalSeconds;
     }
 
-    /// <summary>SQLite's "database is locked" or "busy": worth one more try.</summary>
-    private static bool IsBusy(Exception exception)
+    /// <summary>
+    /// SQLite's "database is locked" or "busy", or a PostgreSQL deadlock or serialization failure (the server rolled the
+    /// attempt back): worth one more try.
+    /// </summary>
+    internal static bool IsBusy(Exception exception)
     {
         for (var e = exception; e is not null; e = e.InnerException)
         {
             if (e is SqliteException { SqliteErrorCode: 5 or 6 })
+                return true;
+            if (e is Npgsql.PostgresException
+                {
+                    SqlState: Npgsql.PostgresErrorCodes.DeadlockDetected or Npgsql.PostgresErrorCodes.SerializationFailure
+                })
                 return true;
         }
         return false;

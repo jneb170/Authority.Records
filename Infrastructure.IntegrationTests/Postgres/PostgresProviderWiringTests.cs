@@ -62,6 +62,29 @@ public sealed class PostgresProviderWiringTests
         Assert.Equal(2, (int)DatabaseProvider.Postgres);
     }
 
+    [Fact]
+    public void AnUnsetProvider_GetsNoConnectionString()
+    {
+        var configuration = Configuration(
+            ("ConnectionStrings:SqliteAppConnection", "Data Source=:memory:"),
+            ("ConnectionStrings:SqliteAuthConnection", "Data Source=:memory:"));
+
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => DatabaseProviderResolver.GetConnectionString(configuration, default, isAuth: false));
+    }
+
+    [Theory]
+    [InlineData(Npgsql.PostgresErrorCodes.DeadlockDetected, true)]
+    [InlineData(Npgsql.PostgresErrorCodes.SerializationFailure, true)]
+    [InlineData(Npgsql.PostgresErrorCodes.UniqueViolation, false)]
+    public void TheAuditWriter_RetriesAPostgresDeadlock_Once(string sqlState, bool retried)
+    {
+        // The SQL Server deadlock retry (1205) went with the provider; PostgreSQL's own codes take its place.
+        var error = new Npgsql.PostgresException("message", "ERROR", "ERROR", sqlState);
+
+        Assert.Equal(retried, Shared.Infrastructure.Audit.AppDbContextAuditWriter.IsBusy(new DbUpdateException("save", error)));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("Postgres")]

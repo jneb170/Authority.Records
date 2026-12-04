@@ -110,6 +110,10 @@ public sealed class PostgresModelTests
         Assert.Equal(10000, StartOf<Name>(app));
         Assert.Equal(20000, StartOf<Location>(app));
         Assert.Equal(30000, StartOf<Narrative>(app));
+        Assert.Equal(40000, StartOf<PropertyItem>(app));
+        Assert.Equal(50000, StartOf<Vehicle>(app));
+        Assert.Equal(50000, StartOf<ProtectionOrder>(app));
+        Assert.Equal(60000, StartOf<Warrant>(app));
 
         static long? StartOf<T>(AppDbContext context) =>
             Design(context).FindEntityType(typeof(T))!.FindProperty("RecordNumber")!.GetIdentityStartValue();
