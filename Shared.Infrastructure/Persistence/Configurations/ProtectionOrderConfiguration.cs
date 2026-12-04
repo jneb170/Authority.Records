@@ -20,7 +20,8 @@ public sealed class ProtectionOrderConfiguration : IEntityTypeConfiguration<Prot
 
         builder.Property(x => x.RecordNumber)
                .ValueGeneratedOnAdd()
-               .UseIdentityColumn(seed: 50000, increment: 1);
+               .UseIdentityByDefaultColumn()
+               .HasIdentityOptions(startValue: 50000);
         builder.HasIndex(x => x.RecordNumber).IsUnique();
 
         builder.Property(x => x.IssuingCourtName).HasMaxLength(ProtectionOrder.CourtNameMaxLength).IsRequired();

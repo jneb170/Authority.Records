@@ -131,7 +131,7 @@ them.
 PostgreSQL is the only database since roadmap 1.6D's cutover (PR 6). The demo, development and
 every deployment run on it; the migrations are one PostgreSQL set per context and apply at
 startup; CI runs the PostgreSQL tests on a real server. SQLite is the tests' in-memory database
-only, and SQL Server is refused at startup (1.6D PR 7 deletes its code). `postgresql.md` has what
+only. SQL Server is refused at startup with a message naming 1.6D, and its code was deleted (1.6D PR 7). `postgresql.md` has what
 differs from the old providers and what the SQLite tests hide.
 
 What that means for an agency:
@@ -144,8 +144,8 @@ What that means for an agency:
   WAL archiving or a managed service, which the demo does not have.
 - **Encryption at rest.** Not built in: the disk's, or a managed service's.
 - **Reporting access.** Analysts can be given a read-only role or a replica, never the app's role.
-- **Legacy data.** `tools/Authority.Records.DataMigration` copied SQL Server to SQLite and no
-  longer works; roadmap 3.2 covers importing an agency's old records.
+- **Legacy data.** Roadmap 3.2 covers importing an agency's old records. (The old
+  `tools/Authority.Records.DataMigration`, which copied SQL Server to SQLite, was deleted by 1.6D PR 7.)
 
 ## Hosting and CJIS
 

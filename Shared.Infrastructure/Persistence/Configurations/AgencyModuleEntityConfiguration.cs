@@ -19,7 +19,7 @@ internal sealed class AgencyModuleEntityConfiguration : IEntityTypeConfiguration
         builder.Ignore(x => x.LimitedToUnitIds);
 
         builder.Property(x => x.RowVersion)
-            .IsRowVersion();
+            .IsConcurrencyToken();
 
         // One row per module per agency.
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.ModuleKey })

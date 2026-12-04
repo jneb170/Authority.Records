@@ -170,13 +170,11 @@ public sealed class DateTimeKindConventionTests
     }
 
     [Fact]
-    public void ALocalValue_KeepsAColumnTypeChosenOnPurpose_ButNotASqlServerOne()
+    public void ALocalValue_KeepsAColumnTypeChosenOnPurpose()
     {
+        // A SQL Server type chosen by mistake is kept too, and PostgresModelTests.NoColumn_KeepsASqlServerType names it.
         var entity = PostgresModel<Dated>(model =>
-        {
-            model.Entity<Dated>().Property(x => x.DateOfBirth).HasColumnType("date");
-            model.Entity<Dated>().Property(x => x.DeceasedDate).HasColumnType("datetime2");
-        }).FindEntityType(typeof(Dated))!;
+            model.Entity<Dated>().Property(x => x.DateOfBirth).HasColumnType("date")).FindEntityType(typeof(Dated))!;
 
         Assert.Equal("date", entity.FindProperty(nameof(Dated.DateOfBirth))!.GetColumnType());
         Assert.Equal("timestamp without time zone", entity.FindProperty(nameof(Dated.DeceasedDate))!.GetColumnType());

@@ -11,7 +11,7 @@ public sealed record IncidentDetails
 {
     /// <summary>
     /// Hard upper bound on the free-text Description. The DB column is unbounded
-    /// (nvarchar(max)/TEXT), so this is the only thing stopping a single edit from
+    /// (text on PostgreSQL and SQLite), so this is the only thing stopping a single edit from
     /// stuffing the narrative with megabytes. Generous enough for any real narrative;
     /// the create form applies a tighter limit of its own.
     /// </summary>

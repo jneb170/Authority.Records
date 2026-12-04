@@ -205,7 +205,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | In progress: changes, every MediatR request (views, searches, lists, prints, exports, refusals), refusals before MediatR (page and endpoint policies), sign-ins and account changes audited; tamper evidence, retention, alerting and audit search remain (`Documents/specs/1.4-complete-audit.md`) |
 | 1.5 | Session and password hardening | 1 | S | 4 | Partial |
-| 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | In progress: the demo runs PostgreSQL since the cutover (PR 6); SQL Server's code and the account import still to remove |
+| 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | In progress: the demo runs PostgreSQL since the cutover (PR 6); SQL Server's code removed (PR 7); the account import and the deploy script's SQLite handling still to remove (PR 8) |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
@@ -527,7 +527,7 @@ recorded as the agency's responsibility.
 
 ### 1.6D PostgreSQL for production and the demo
 
-Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow); the account import from `auth.db` at the cutover (`LegacyAuthImport`); the cutover (PR 6): one PostgreSQL migration set per context, the image, the local demo and the accessibility crawl on PostgreSQL, SQL Server refused. Still to do: SQL Server's code and package (PR 7), the SQLite leftovers in `AppDbContext` and the deploy script, and the account import (PR 8) · Depends on: builds on decision D2
+Effort M · Value 5 · Status: in progress, see the Progress checklist in `Documents/specs/1.6D-postgresql.md`. Done: the Npgsql provider can be selected (`DefaultDatabaseProvider=Postgres`), the model builds for PostgreSQL, and `Build & Test` runs it on a real server; the demo host has a PostgreSQL container beside the app, and `deploy/aws/deploy.sh` snapshots, rolls back and resets both SQLite files and PostgreSQL databases (rehearsed by `deploy/aws/test-deploy.sh`); the host starts on PostgreSQL (startup path, host tests and a query sweep, `scripts/run-local-demo.sh --postgres`, a browser smoke workflow); the account import from `auth.db` at the cutover (`LegacyAuthImport`); the cutover (PR 6): one PostgreSQL migration set per context, the image, the local demo and the accessibility crawl on PostgreSQL, SQL Server refused; SQL Server retired (PR 7): its provider, package, tool, script and connection settings deleted, and the entity configurations written for PostgreSQL. Still to do: the SQLite handling in the deploy script and the account import (PR 8) · Depends on: builds on decision D2
 
 **Plan.** `Documents/specs/1.6D-postgresql.md` has the pull requests in order with a
 Progress checklist, and the decisions taken.
@@ -1026,7 +1026,7 @@ Effort L · Value 5 · Status: specified in `Documents/specs/3.2-legacy-import.m
 
 **Why.** Data migration is the most common reason RMS replacements fail. The playbook in
 `.claude/skills/production-operations/references/legacy-data-import.md` already describes
-the pipeline. `tools/Authority.Records.DataMigration` only converts between our own providers.
+the pipeline. (`tools/Authority.Records.DataMigration` only converted between our own providers; 1.6D PR 7 deleted it.)
 
 **Scope.** A staged import pipeline: load source extracts, map codes with editable mapping
 tables, dry run, load through the domain with legacy flags, and produce reconciliation

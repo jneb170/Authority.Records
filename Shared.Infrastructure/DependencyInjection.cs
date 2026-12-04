@@ -398,18 +398,15 @@ public static class DependencyInjection
         // the records context loads each collection in its own query.
         var splitting = isAuth ? QuerySplittingBehavior.SingleQuery : QuerySplittingBehavior.SplitQuery;
 
-        if (provider == DatabaseProvider.SqlServer)
-        {
-            options.UseSqlServer(connectionString, sql => sql.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
-            options.ReplaceService<IMigrationsAssembly, SqlServerMigrationsAssembly>();
-        }
-        else if (provider == DatabaseProvider.Postgres)
+        if (provider == DatabaseProvider.Postgres)
         {
             options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
             options.ReplaceService<IMigrationsAssembly, PostgresMigrationsAssembly>();
         }
         else
         {
+            // The tests' database. It has no migration set; the filter keeps the PostgreSQL migrations from being
+            // reported as pending to a SQLite host (readiness).
             options.UseSqlite(connectionString, sqlite => sqlite.MigrationsAssembly(migrationsAssembly).UseQuerySplittingBehavior(splitting));
             options.ReplaceService<IMigrationsAssembly, SqliteMigrationsAssembly>();
         }

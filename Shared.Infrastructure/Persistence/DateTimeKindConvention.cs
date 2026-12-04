@@ -12,7 +12,7 @@ namespace Shared.Infrastructure.Persistence;
 /// <para>
 /// PostgreSQL refuses a <see cref="DateTime"/> whose kind does not match its column:
 /// <c>timestamp with time zone</c> takes only <see cref="DateTimeKind.Utc"/>, and
-/// <c>timestamp without time zone</c> refuses it. SQLite and SQL Server store any kind and read every
+/// <c>timestamp without time zone</c> refuses it. SQLite stores any kind and reads every
 /// value back as <see cref="DateTimeKind.Unspecified"/>, so nothing in the code had to say which a
 /// property is. This does, once, for every provider, so the in-memory SQLite tests see the same kinds
 /// production will.
@@ -119,8 +119,7 @@ public static class DateTimeKindConvention
                 case false:
                     property.SetValueConverter(LocalConverter);
                     // A column type a configuration chose on purpose (a PostgreSQL "date", say) is kept.
-                    // SQL Server's datetime2 is not a choice PostgreSQL can honour.
-                    if (postgres && IsUnsetOrSqlServerType(property))
+                    if (postgres && property.FindAnnotation(RelationalAnnotationNames.ColumnType)?.Value is null)
                         property.SetColumnType("timestamp without time zone");
                     break;
                 default:
@@ -151,12 +150,6 @@ public static class DateTimeKindConvention
     private static IEnumerable<IMutableProperty> MutableDateTimeProperties(IMutableTypeBase type) =>
         type.GetDeclaredProperties().Where(IsDateTime)
             .Concat(type.GetDeclaredComplexProperties().SelectMany(c => MutableDateTimeProperties(c.ComplexType)));
-
-    private static bool IsUnsetOrSqlServerType(IMutableProperty property)
-    {
-        var declared = (string?)property.FindAnnotation(RelationalAnnotationNames.ColumnType)?.Value;
-        return declared is null || declared.StartsWith("datetime", StringComparison.OrdinalIgnoreCase);
-    }
 
     internal static string AlreadyConvertedMessage(IEnumerable<string> properties) =>
         "These DateTime properties already have a value conversion, which DateTimeKindConvention would replace: " +

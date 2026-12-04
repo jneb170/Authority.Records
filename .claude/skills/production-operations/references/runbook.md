@@ -75,8 +75,8 @@ data (see "Reset the demo data"), which runs the visitor check again;
 Things to know before merging:
 
 - **Integration tests run in CI on in-memory SQLite, and the PostgreSQL tests on a real
-  server** (`Build & Test`). A green build says nothing about the SQL Server provider (see
-  `agency-readiness.md`; retired by 1.6D PR 7).
+  server** (`Build & Test`). There is no other provider: SQL Server was retired by 1.6D,
+  which deleted its code in PR 7.
 - **Migrations apply at startup** on PostgreSQL. A migration that fails stops the app from
   starting, the deploy's health wait fails, and `deploy.sh` rolls back to the snapshot it
   took.
@@ -212,7 +212,7 @@ adds one migration to the set of the context it changes:
 | `AuthDbContext` | `Shared.Infrastructure/Persistence/Migrations/Auth/Postgres` | `Shared.Infrastructure.Persistence.Migrations.Auth.Postgres` |
 
 The SQLite and SQL Server sets are gone. SQLite is the test database only, and its schema comes from the model
-(`EnsureCreated`); SQL Server is retired by 1.6D PR 7. Each set starts at `InitialPostgres` / `InitialPostgresAuth`,
+(`EnsureCreated`); SQL Server was retired by 1.6D (its code deleted in PR 7). Each set starts at `InitialPostgres` / `InitialPostgresAuth`,
 generated from the model at the cutover; the old history is not replayed.
 
 To add one (no database is needed; the connection strings are never opened), from the solution root, with
@@ -252,6 +252,12 @@ the two migrations touch different tables, nothing needs regenerating (the sprin
 regenerate" rule). `dotnet ef` writes a set's first snapshot under `Shared.Infrastructure/Shared/Infrastructure/...`;
 that happened once, at the cutover, and the files were moved into the folders above, where later runs update them in
 place.
+
+**A migration generated before 1.6D PR 7 (#491) merged:** its designer file names `SqlServerValueGenerationStrategy`
+(the `SqlServer:` annotations on each `RecordNumber`), a type from the package PR 7 deleted. Git merges it with
+`master` cleanly, but `Shared.Infrastructure` no longer compiles (`CS0103` in the designer). Regenerate it after
+merging `master`, as above; the new designer carries no SQL Server annotations. The same applies to a merged snapshot
+that still holds them.
 
 **A branch from before the cutover that still carries SQLite and SQL Server migrations:** merge `master`, delete the
 migration and designer files the branch added under the old folders (they no longer exist on `master`; do not restore

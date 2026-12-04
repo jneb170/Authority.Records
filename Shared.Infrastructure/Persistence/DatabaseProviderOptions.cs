@@ -3,29 +3,27 @@ using Microsoft.Extensions.Configuration;
 
 namespace Shared.Infrastructure.Persistence;
 
+/// <summary>
+/// The database providers the application runs on. SQL Server was retired by roadmap 1.6D (PR 6 refused it, PR 7 deleted
+/// its code); <see cref="DatabaseProviderResolver.Resolve"/> still names the item when a setting asks for it. The values
+/// are those the members had beside SQL Server's 0, so an unset field is no provider rather than SQLite.
+/// </summary>
 public enum DatabaseProvider
 {
-    /// <summary>
-    /// Retired by roadmap 1.6D: <see cref="DatabaseProviderResolver.Resolve"/> refuses it, and PR 7 deletes the code that
-    /// still names it.
-    /// </summary>
-    SqlServer,
-
     /// <summary>In-memory SQLite, the tests' database (decision D2), with its schema built from the model.</summary>
-    Sqlite,
+    Sqlite = 1,
 
     /// <summary>
     /// PostgreSQL through Npgsql (roadmap 1.6D): the database of the demo, of every deployment and of development, and
     /// the default. See <c>Documents/specs/1.6D-postgresql.md</c>.
     /// </summary>
-    Postgres,
+    Postgres = 2,
 }
 
 public static class DatabaseProviderResolver
 {
     public const string ProviderConfigKey = "DefaultDatabaseProvider";
 
-    public const string SqlServerConnectionStringName = "DefaultConnection";
     public const string SqliteAppConnectionStringName = "SqliteAppConnection";
     public const string SqliteAuthConnectionStringName = "SqliteAuthConnection";
 
@@ -39,8 +37,8 @@ public static class DatabaseProviderResolver
 
     /// <summary>
     /// The provider <c>DefaultDatabaseProvider</c> selects: PostgreSQL when it is unset, SQLite for the tests. SQL Server
-    /// and any other value are refused, rather than read as SQL Server as they were before the cutover: SQL Server has
-    /// no migration set since roadmap 1.6D, so nothing would create or check its schema.
+    /// and any other value are refused, rather than read as SQL Server as they were before the cutover: SQL Server was
+    /// retired by roadmap 1.6D, and the application has no code for it.
     /// </summary>
     /// <exception cref="System.InvalidOperationException">The setting names SQL Server or an unknown provider.</exception>
     public static DatabaseProvider Resolve(IConfiguration configuration)
@@ -52,7 +50,7 @@ public static class DatabaseProviderResolver
         if (string.Equals(value, "Sqlite", System.StringComparison.OrdinalIgnoreCase))
             return DatabaseProvider.Sqlite;
 
-        if (string.Equals(value, nameof(DatabaseProvider.SqlServer), System.StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(value, "SqlServer", System.StringComparison.OrdinalIgnoreCase))
             throw new System.InvalidOperationException(
                 $"{ProviderConfigKey}=SqlServer is no longer supported: SQL Server was retired by roadmap 1.6D " +
                 "(Documents/specs/1.6D-postgresql.md, section 9). Use Postgres, with the connection strings " +
@@ -64,15 +62,6 @@ public static class DatabaseProviderResolver
 
     public static string GetConnectionString(IConfiguration configuration, DatabaseProvider provider, bool isAuth)
     {
-        if (provider == DatabaseProvider.SqlServer)
-        {
-            var conn = configuration.GetConnectionString(SqlServerConnectionStringName)
-                       ?? configuration[SqlServerConnectionStringName]
-                       ?? throw new System.InvalidOperationException(
-                           $"Missing connection string '{SqlServerConnectionStringName}'.");
-            return conn;
-        }
-
         if (provider == DatabaseProvider.Postgres)
         {
             // No environment-variable expansion: the value carries a password, and a '%' in one must stay as typed.
@@ -85,6 +74,10 @@ public static class DatabaseProviderResolver
                     $"Missing connection string '{name}' for the PostgreSQL provider.");
             return value;
         }
+
+        // An unset value (0, SQL Server's before it was deleted) is no provider: refused, not taken for SQLite.
+        if (provider != DatabaseProvider.Sqlite)
+            throw new System.ArgumentOutOfRangeException(nameof(provider), provider, "Not a database provider.");
 
         var key = isAuth ? SqliteAuthConnectionStringName : SqliteAppConnectionStringName;
         var raw = configuration.GetConnectionString(key)

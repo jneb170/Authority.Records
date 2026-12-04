@@ -2,7 +2,7 @@
 
 How to shape RMS data so that counts are correct, fast and reproducible. Written for
 this codebase's architecture (CQRS with MediatR, EF Core, read models updated by
-projectors, SQLite or SQL Server, Blazor Server). Check `ARCHITECTURE.md` and the
+projectors, PostgreSQL in production and in-memory SQLite in the tests, Blazor Server). Check `ARCHITECTURE.md` and the
 current read models before building.
 
 ## Contents
@@ -90,7 +90,7 @@ A formal star schema is worth it once an outside BI tool is attached.
 - Store instants in UTC and also store the **agency-local date and hour** on the fact
   row, computed with `AgencyTimeZone` when the row is projected. Grouping by a stored
   local date is correct, fast and provider-neutral. Converting time zones inside SQL is
-  neither portable between SQLite and SQL Server nor safe around daylight-saving
+  neither portable between PostgreSQL and SQLite (the tests) nor safe around daylight-saving
   changes.
 - Keep occurrence start, occurrence end and report date as separate columns, with a
   flag for "occurrence unknown".
@@ -189,9 +189,10 @@ search screen, so that record-level access rules apply there.
 
 ## Performance
 
-- SQLite is the production provider here. It handles indexed range scans and simple
-  group-by queries well, but has limited concurrency for writes, limited window and
-  date functions compared with SQL Server, and no spatial support by default.
+- PostgreSQL is the production provider here (roadmap 1.6D): many concurrent writers,
+  window functions, and PostGIS when spatial work needs it (not installed today). The
+  tests run on in-memory SQLite, which has fewer date and window functions, so a query
+  the tests must also run stays within what both support.
 - Index fact tables on (agency, local date) and (agency, offense code, local date),
   and keep rows narrow.
 - Pre-aggregate daily counts by agency, date, offense code and area into a summary
@@ -263,5 +264,6 @@ unless law requires otherwise.
 - Assert that the incremental projector and a full rebuild produce identical tables.
 - Assert period boundaries in an agency time zone that differs from UTC and across a
   daylight-saving change.
-- Run the same tests on SQLite and SQL Server.
+- Run the queries on PostgreSQL too (the PostgreSQL tests in `Build & Test`), not only on
+  the in-memory SQLite the other tests use.
 - Assert tenant isolation: a query for one agency never counts another's rows.

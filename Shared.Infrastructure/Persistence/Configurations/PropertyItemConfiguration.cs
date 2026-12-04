@@ -13,7 +13,8 @@ internal sealed class PropertyItemConfiguration : IEntityTypeConfiguration<Prope
 
         builder.Property(x => x.RecordNumber)
                .ValueGeneratedOnAdd()
-               .UseIdentityColumn(seed: 40000, increment: 1);
+               .UseIdentityByDefaultColumn()
+               .HasIdentityOptions(startValue: 40000);
         builder.HasIndex(x => x.RecordNumber).IsUnique();
 
         builder.Property(x => x.PropertyDescriptionCode).HasMaxLength(PropertyItem.CodeMaxLength).IsRequired();

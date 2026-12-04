@@ -19,7 +19,7 @@ internal sealed class AgencyConfigurationEntityConfiguration : IEntityTypeConfig
             .IsRequired();
 
         builder.Property(x => x.RowVersion)
-            .IsRowVersion();
+            .IsConcurrencyToken();
 
         // One configuration entry per key per agency per jurisdiction
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.Key })

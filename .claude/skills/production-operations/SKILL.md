@@ -35,8 +35,7 @@ application in three ways:
 
 Source documents in the repo, which win over this skill when they disagree:
 `Documents/aws-deployment-guide.md`, `.github/workflows/deploy.yml`, `Dockerfile`,
-`deploy/aws/`, `tools/Authority.Records.DataMigration/README.md`, and the "Deployment"
-section of `CLAUDE.md`.
+`deploy/aws/`, and the "Deployment" section of `CLAUDE.md`.
 
 Related skills: `ncic-cjis` holds the CJIS Security Policy digest and its application
 checklist; this skill maps those requirements onto this deployment and does not restate

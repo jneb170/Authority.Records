@@ -316,7 +316,7 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
     [Fact]
     public async Task FineAlternativesNotice_IsCappedAtWhatTheValueColumnHolds()
     {
-        // AgencyConfiguration.Value is HasMaxLength(500); SQL Server refuses a longer value on save.
+        // AgencyConfiguration.Value is HasMaxLength(500); PostgreSQL refuses a longer value on save.
         var longest = new string('n', ConfigurationKeys.MaxValueLength);
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, "  " + longest + "  "));
         Assert.Equal(longest, (await Send(new GetCitationPrintNoticesQuery())).FineAlternatives);
