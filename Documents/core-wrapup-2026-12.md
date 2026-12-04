@@ -58,10 +58,34 @@ Started as an Opus slot frees. Each brief is "the next unticked line of the spec
     - at `xhigh`: 1.3R, 1.5, 1.10N, 1.11, 1.15, 1.6I, 1.6;
     - at `high`: 1.8, 1.12, 1.13, 1.14, 1.17, 1.22, 1.23, 1.24.
 
+## Owner decisions (4 December, 12:00 UTC)
+
+**Public outputs (#487; spec 1.21 Review "PR 9", item 11):**
+- **Differencing.** Public area and monthly tables are issued only for periods whose blotters have all closed. A table is never issued for a period still being blottered, so subtracting blotters from it reveals nothing new.
+- **Charge names.** The blotter prints a neutral label in place of a charge's catalog description for the offense categories that can reveal family violence or a child (the categories D39 withholds). The label is a per-agency setting with a default.
+- **Corrections.** A correction that can be worked out because every other figure is unchanged is accepted as a known limit, and the spec says so.
+
+**Kept as built:** a refused visit to the Logs page is a visible View row, not a hidden AuditRead row (#489).
+
+**Resolved:** the declined review threads on #487, #488, #489 and #490.
+
+**Queued (below):** the public-output fixes, the officer and investigator filter endpoint (#488), and the vehicle-role data step (#490).
+
+## Queued fixes, taken before the next item of the Opus queue
+
+- **Q1, public outputs (Opus 5.5, `xhigh`).** Build the three rulings above in the 1.21 back end, with tests:
+  - closed periods only;
+  - the neutral charge label, as a setting;
+  - the corrections limit written into the spec.
+
+  Then reports PR 10 (the React screens) builds on them.
+- **Q2, the builder's officer and investigator filters (Opus 5.5, `xhigh`).** An endpoint that lists the officers and investigators a `reports.officer` holder may filter on, scoped as the rest of 1.21 is, plus the builder's filter on it (spec 1.21 Review "PR 8", item 4). A charge lookup by id, so a saved charge filter shows its name, may go in the same PR.
+- **Q3, retired vehicle roles (Opus 5.5, `xhigh`, data step).** A one-time data step that switches off the Stolen and Recovered vehicle-role picklist items that existing agencies hold. They are only switched off, never deleted. The step is idempotent and audited, following `RestrictedJuvenileGrant` (#490).
+
 ## Fable, queued for later
 
 - **3.2 legacy import, slice 1** (draft #411, its first slice). 3.2 PR 3 onward (Opus `xhigh`) waits
-  for it.
+  for it. After #491 retired SQL Server, #411's migrations must be regenerated once it takes master.
 
 ## Sonnet briefs
 
