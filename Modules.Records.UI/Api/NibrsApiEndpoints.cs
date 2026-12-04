@@ -16,7 +16,7 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// NIBRS over HTTP (roadmap 1.2, PRs 6a and 6b, <c>Documents/specs/1.2-nibrs-completion.md</c>, "API changes"): an
+/// NIBRS over HTTP (roadmap 1.2, PRs 6a, 6b and 6c, <c>Documents/specs/1.2-nibrs-completion.md</c>, "API changes"): an
 /// incident's NIBRS view, its offense, victim and offender segments (#181), its own administrative answers (cargo
 /// theft, exceptional clearance), the Texas DPS addendum (the family violence override and the Segment 9 sexual
 /// assault lines), an arrest's and a citation's arrestee report (its details and whether each incident link reports

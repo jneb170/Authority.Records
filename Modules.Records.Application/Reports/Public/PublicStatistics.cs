@@ -190,7 +190,7 @@ internal static class PublicStatistics
                 .Select(i => new { i.Id, Victims = i.Victims.Select(v => new { v.VictimType, v.Age, v.OffenseCodes }).ToList() })
                 .ToListAsync(cancellationToken))
             .SelectMany(i => i.Victims
-                .Where(v => v.VictimType is NibrsCodes.VictimIndividual or NibrsCodes.VictimLawEnforcement
+                .Where(v => NibrsCodes.PersonVictimTypes.Contains(v.VictimType)
                             && ExportJuveniles.ReportedAgeUnder(v.Age, childAge))
                 .SelectMany(v => v.OffenseCodes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 .Select(code => (i.Id, code)))

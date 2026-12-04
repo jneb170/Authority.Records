@@ -16,7 +16,7 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// NIBRS over HTTP (roadmap 1.2, PRs 6a and 6b): the incident's NIBRS view, its offense, victim and offender segments
+/// NIBRS over HTTP (roadmap 1.2, PRs 6a, 6b and 6c): the incident's NIBRS view, its offense, victim and offender segments
 /// and its administrative and Texas answers under the incident's lock rules, an arrest's and a citation's arrestee
 /// report and link flag under their own edit rules, recording the state's acceptance and deletion, and the work queue.
 /// The routes send the requests the pages send, so the permissions, locks, the Texas gate and what each reader is

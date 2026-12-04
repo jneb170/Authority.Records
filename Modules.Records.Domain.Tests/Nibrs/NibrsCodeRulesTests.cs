@@ -96,6 +96,12 @@ public sealed class NibrsCodeRulesTests
         Assert.Equal(["10", "20", "21", "30", "31", "32", "33", "34"],
             NibrsCodes.Circumstances.Codes.Select(c => c.Code).Where(c => NibrsCodeRules.StandsAlone(NibrsCodes.Circumstances, c)));
         Assert.False(NibrsCodeRules.StandsAlone(NibrsCodes.CriminalActivity, "N"));
+        // The circumstances that stand alone are those of the homicides that take one: negligent manslaughter (09B) and
+        // justifiable homicide (09C), whatever table names them.
+        Assert.All(NibrsOffenseFields.Circumstances(["09B"]).Concat(NibrsOffenseFields.Circumstances(["09C"])),
+            c => Assert.True(NibrsCodeRules.CircumstanceStandsAlone(c.Code), c.Code));
+        Assert.All(NibrsOffenseFields.Circumstances(["09A", "13A"]),
+            c => Assert.False(NibrsCodeRules.CircumstanceStandsAlone(c.Code), c.Code));
         Assert.Equal(["G", "J"], NibrsCodeRules.CriminalActivityExclusions["N"].Order());
     }
 }
