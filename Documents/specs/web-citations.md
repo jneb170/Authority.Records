@@ -33,7 +33,7 @@ listed under [Build on what exists](#build-on-what-exists).
       citation through "Correct issued citation…" with its warning (`LockBanner` gained `modifyLabel`). Built with PR 6
       as one PR, "entry and correction". The save sends every part it does not edit back exactly as read
       (`citationForm.ts`, `toUpdateCitationRequest`), because a part left out is deleted.
-- [ ] **PR 3b. The defendant and the snapshot, under the lock.** The defendant (name search; a new name through
+- [x] **PR 3b. The defendant and the snapshot, under the lock** (#492). The defendant (name search; a new name through
       `DuplicateReview`), the snapshot ("Defendant at the time of the citation") with the SSN keep-or-replace.
 - [ ] **PR 4. The rest of the form, under the lock:** officer, vehicle, offense and court appearance, the
       state's form fields, violation flags.
