@@ -103,8 +103,17 @@ public sealed class LinkVehicleInvolvementHandler : IRequestHandler<LinkVehicleI
         if (existing is { } existingId)
             return existingId;
 
+        // The vehicle in another role on this report (D13): the new role takes its copy and plate seen.
+        var sameVehicle = await _dbContext.VehicleInvolvements.AsNoTracking()
+            .Where(x => x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId && x.VehicleId == vehicle.Id)
+            .OrderByDescending(x => x.LinkedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
         var (facts, plate) = await VehicleReportRules.ResolveFactsAsync(
-            _dbContext, vehicle, request.Facts ?? new(), defaultPlate: true, cancellationToken);
+            _dbContext, vehicle, request.Facts ?? new(), defaultPlate: true, cancellationToken, current: sameVehicle);
+        // Naming another plate seen replaces the report's copy of the plate, which a closed incident keeps (D14).
+        if (sameVehicle is not null && facts.PlateId != sameVehicle.PlateId)
+            await VehicleReportRules.EnsureReportMayChangeAsync(
+                _dbContext, request.OwnerType, request.OwnerId, replacingCopy: true, cancellationToken);
 
         var sequenceNumber = await InvolvementRules.NextSequenceNumberAsync(
             _dbContext, MasterIndexTypes.Vehicle, request.OwnerType, request.OwnerId, request.RoleId, cancellationToken);
@@ -114,7 +123,7 @@ public sealed class LinkVehicleInvolvementHandler : IRequestHandler<LinkVehicleI
         var userId = _tenantProvider.GetUserId();
         var involvement = new VehicleInvolvement(
             jurisdictionId, agencyId, request.OwnerType, request.OwnerId, vehicle, plate,
-            request.RoleId, request.InvolvedOn, sequenceNumber, vehicleNumber, userId);
+            request.RoleId, request.InvolvedOn, sequenceNumber, vehicleNumber, userId, sameVehicle);
         involvement.UpdateVehicleDetails(facts, plate, userId);
 
         _dbContext.TouchConcurrencyToken(vehicle);

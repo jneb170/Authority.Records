@@ -113,6 +113,11 @@ public sealed class VehicleInvolvement : InvolvementLink
     }
 
     /// <param name="plate">The plate seen, one of the vehicle's not removed; null when none was seen.</param>
+    /// <param name="sameVehicleOnReport">
+    /// The vehicle's entry in another role on the same report, when it has one: the new role takes that entry's copy of
+    /// the vehicle and of the plate seen, so one vehicle reads the same in every role and a closed report keeps its copy
+    /// (D13, D14). <paramref name="plate"/> is then ignored; the facts may still name another plate seen.
+    /// </param>
     public VehicleInvolvement(
         Guid jurisdictionId,
         Guid agencyId,
@@ -124,18 +129,30 @@ public sealed class VehicleInvolvement : InvolvementLink
         DateTime? involvedOn,
         int sequenceNumber,
         int vehicleNumber,
-        Guid linkedByUserId)
+        Guid linkedByUserId,
+        VehicleInvolvement? sameVehicleOnReport = null)
         : base(jurisdictionId, agencyId, EnsureOwnerType(ownerType), ownerId, roleId, involvedOn, sequenceNumber, linkedByUserId)
     {
         ArgumentNullException.ThrowIfNull(vehicle);
         if (vehicleNumber < 1)
             throw new ArgumentOutOfRangeException(nameof(vehicleNumber), vehicleNumber, "Vehicle numbers start at 1.");
-        EnsurePlateSeen(vehicle, plate, keptPlateId: null);
 
         VehicleId = vehicle.Id;
         VehicleNumber = vehicleNumber;
-        PlateId = plate?.Id;
-        Snapshot = ReportVehicleSnapshot.Of(vehicle, plate, linkedByUserId);
+        if (sameVehicleOnReport is not null)
+        {
+            if (sameVehicleOnReport.VehicleId != vehicle.Id || sameVehicleOnReport.OwnerType != ownerType
+                || sameVehicleOnReport.OwnerId != ownerId || sameVehicleOnReport.VehicleNumber != vehicleNumber)
+                throw new DomainException("report.vehicle.snapshot", "The entry to copy is not this vehicle on this report.");
+            PlateId = sameVehicleOnReport.PlateId;
+            Snapshot = sameVehicleOnReport.Snapshot?.Copy();
+        }
+        else
+        {
+            EnsurePlateSeen(vehicle, plate, keptPlateId: null);
+            PlateId = plate?.Id;
+            Snapshot = ReportVehicleSnapshot.Of(vehicle, plate, linkedByUserId);
+        }
         RaiseLinked();
     }
 

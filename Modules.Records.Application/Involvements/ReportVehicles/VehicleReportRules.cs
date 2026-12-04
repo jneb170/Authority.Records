@@ -100,7 +100,8 @@ internal static class VehicleReportRules
     /// <summary>
     /// Checks what a report says about a vehicle and returns it with the plate seen. The plate must be one of the
     /// vehicle's plates and not removed as entered in error, unless the report already names it; with no plate given on a
-    /// new link (<paramref name="defaultPlate"/>) the vehicle's current plate is taken when it has exactly one, unless the
+    /// new link (<paramref name="defaultPlate"/>) the plate seen of <paramref name="current"/> (the vehicle's entry in
+    /// another role on the report) is kept, or else the vehicle's current plate is taken when it has exactly one, unless the
     /// request says none was seen. The driver and owner must be names in the jurisdiction, not merged away, except one the
     /// report already names.
     /// </summary>
@@ -113,8 +114,10 @@ internal static class VehicleReportRules
         VehicleInvolvement? current = null)
     {
         var plateId = input.PlateId;
-        if (plateId is null && defaultPlate && !input.NoPlateSeen && vehicle.GetCurrentPlates() is { Count: 1 } only)
-            plateId = only[0].Id;
+        // A new role of a vehicle already on the report keeps that entry's plate seen; otherwise the one current plate.
+        if (plateId is null && defaultPlate && !input.NoPlateSeen)
+            plateId = current is not null ? current.PlateId
+                : vehicle.GetCurrentPlates() is { Count: 1 } only ? only[0].Id : null;
 
         VehiclePlate? plate = null;
         if (plateId is { } id)

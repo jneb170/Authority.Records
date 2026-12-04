@@ -505,4 +505,100 @@ public sealed class VehicleOnReportsFlowTests : MasterIndexHarness
             Assert.DoesNotContain("1HGCM82633A004352", p);
         });
     }
+
+    [Fact]
+    public async Task ASecondRole_TakesTheReportsCopyAndPlateSeen_SoAClosedIncidentKeepsIt()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var vehicle = await VehicleAsync();
+        var first = await CurrentPlateIdAsync(vehicle);
+        await LinkAsync(incident, vehicle);
+
+        // The vehicle changes after the report copied it.
+        await Send(new EndVehiclePlateCommand(vehicle, first, LocalToday));
+        await Send(new RecordVehiclePlateCommand(vehicle, Plate("XYZ9876")));
+        await SetIncidentAsync(incident, RecordStatus.Closed);
+
+        var towed = await LinkAsync(incident, vehicle, "Towed");
+        var entry = (await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, incident)))!.Vehicles.Single(v => v.InvolvementId == towed);
+        Assert.Equal(1, entry.VehicleNumber);
+        Assert.Equal(first, entry.PlateId);
+        Assert.Equal("ABC1234", entry.PlateNumber);
+
+        // Naming the new plate as seen in the new role would replace the closed report's copy of the plate.
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await LinkAsync(incident, vehicle, "CrashInvolved",
+            new ReportVehicleFactsInput { PlateId = await CurrentPlateIdAsync(vehicle) }));
+    }
+
+    [Fact]
+    public async Task AnArrest_TakesAVehicle_AndItsReportsListIt()
+    {
+        ActAs(UserA, AgencyA);
+        var person = await CreateNameAsync("Reyes", "Ana");
+        var arrestId = Guid.Empty;
+        await using (var db = CreateDb())
+        {
+            var arrest = new Arrest(JurisdictionId, AgencyA, person, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999), null);
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+            arrestId = arrest.Id;
+        }
+        var vehicle = await VehicleAsync();
+
+        var entry = await Send(new LinkVehicleInvolvementCommand(InvolvementOwnerTypes.Arrest, arrestId, vehicle, await Role("SuspectVehicle"),
+            null, new ReportVehicleFactsInput { DriverNameId = person }));
+        var onArrest = Assert.Single((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Arrest, arrestId)))!.Vehicles);
+        Assert.Equal(person, onArrest.DriverNameId);
+        Assert.Equal(InvolvementOwnerTypes.Arrest, Assert.Single((await Send(new GetVehicleReportsQuery(vehicle)))!.Involvements).OwnerType);
+
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Vehicle, entry));
+        Assert.Empty((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Arrest, arrestId)))!.Vehicles);
+    }
+
+    [Fact]
+    public async Task APlateRemovedAsEnteredInError_IsNotChosenAsThePlateSeen()
+    {
+        ActAs(UserA, AgencyA);
+        var incident = await CreateIncidentAsync();
+        var vehicle = await VehicleAsync();
+        var wrong = await CurrentPlateIdAsync(vehicle);
+        await Send(new RecordVehiclePlateCommand(vehicle, Plate("XYZ9876")));
+        await Send(new RemoveVehiclePlateCommand(vehicle, wrong));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => LinkAsync(incident, vehicle,
+            facts: new ReportVehicleFactsInput { PlateId = wrong }));
+        Assert.Equal("report.vehicle.plate", refused.Code);
+        // Without a plate named, the one current plate (not the removed one) is the plate seen.
+        await LinkAsync(incident, vehicle);
+        Assert.Equal("XYZ9876", (await OnlyVehicleAsync(incident)).PlateNumber);
+    }
+
+    [Fact]
+    public async Task WithoutVehicleRead_ANamesDriverAndOwnerLinks_AreLeftOut_AndWithoutPropertyRead_TheReportsPropertyRowsAre()
+    {
+        ActAs(UserA, AgencyA);
+        var driver = await CreateNameAsync("Reyes", "Ana");
+        var incident = await CreateIncidentAsync();
+        await LinkAsync(incident, await VehicleAsync(), facts: new ReportVehicleFactsInput { DriverNameId = driver, OwnerNameId = driver });
+        var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+        {
+            PropertyDescriptionCode = "07", IsIdentifiable = true, SerialNumberState = PropertySerialStates.Known, SerialNumber = "C02XK1234"
+        }))).Id;
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item,
+            await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7"), null));
+        Assert.Equal(2, (await Send(new GetNameLinksQuery(driver)))
+            .Count(l => l.RecordType is NameLinkRecordTypes.VehicleDriver or NameLinkRecordTypes.VehicleOwner));
+
+        ActWith(Permissions.All.Where(p => p != Permissions.VehicleRead).ToHashSet());
+        Assert.DoesNotContain(await Send(new GetNameLinksQuery(driver)),
+            l => l.RecordType is NameLinkRecordTypes.VehicleDriver or NameLinkRecordTypes.VehicleOwner);
+        Assert.Contains(await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incident)),
+            i => i.IndexType == MasterIndexTypes.Property);
+
+        ActWith(Permissions.All.Where(p => p != Permissions.PropertyRead).ToHashSet());
+        var rows = await Send(new GetInvolvementsByOwnerQuery(InvolvementOwnerTypes.Incident, incident));
+        Assert.DoesNotContain(rows, i => i.IndexType == MasterIndexTypes.Property);
+        Assert.Contains(rows, i => i.IndexType == MasterIndexTypes.Vehicle);
+    }
 }
