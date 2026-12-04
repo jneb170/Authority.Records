@@ -846,6 +846,34 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task What_holds_a_period_open_is_read_at_each_records_own_date_and_a_deleted_draft_holds_nothing()
+    {
+        var (start, occurred) = LastMonth();
+        var end = start.AddMonths(1).AddDays(-1);
+
+        // A draft at 23:30 on the period's last day in the agency's zone, already the next day in UTC, holds the period open.
+        var lastNight = await IncidentAsync("26-962001", null, end.ToDateTime(new TimeOnly(23, 30)), ("220", Plain()));
+        Assert.Contains("has not left draft", (await PeriodOpenAsync(PublicTables.OffensesByMonth, start)).Message);
+        // Deleted, it holds nothing; and one at 23:30 the evening before the period starts is the month before's.
+        await StampAsync(lastNight, u => u.SetProperty(i => i.IsDeleted, true));
+        await IncidentAsync("26-962002", null, start.AddDays(-1).ToDateTime(new TimeOnly(23, 30)), ("220", Plain()));
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+
+        // A draft whose occurrence is not known counts by the agency-local date it was entered (D3).
+        var undated = await CreateIncidentAsync(open: false, number: "26-962003");
+        await StampAsync(undated, u => u.SetProperty(i => i.CreatedAt, TimeZoneInfo.ConvertTimeToUtc(occurred, Zone)));
+        Assert.Contains("has not left draft", (await PeriodOpenAsync(PublicTables.OffensesByMonth, start)).Message);
+        await StampAsync(undated, u => u.SetProperty(i => i.IsDeleted, true));
+
+        // A draft of the month before, cleared exceptionally in the period: the clearance table waits for it, the offenses
+        // table does not.
+        var cleared = await IncidentAsync("26-962004", null, occurred.AddMonths(-1), ("220", Plain()));
+        await StampAsync(cleared, u => u.SetProperty(i => i.ExceptionalClearanceDate, DateOnly.FromDateTime(occurred)));
+        Assert.Contains("counts as cleared in it has not left draft", (await PeriodOpenAsync(PublicTables.ClearancesByCategory, start)).Message);
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+    }
+
+    [Fact]
     public async Task The_clearance_table_waits_for_a_report_of_an_earlier_period_it_counts_as_cleared_in_this_one()
     {
         var (start, occurred) = LastMonth();
@@ -1157,6 +1185,14 @@ public sealed class PublicOutputTests : MasterIndexHarness
         {
             ActWith(null);
         }
+    }
+
+    /// <summary>Writes an incident's columns directly, as a later edit, an older record or a deletion would have left them.</summary>
+    private async Task StampAsync(Guid incidentId,
+        System.Linq.Expressions.Expression<Func<Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<Incident>, Microsoft.EntityFrameworkCore.Query.SetPropertyCalls<Incident>>> set)
+    {
+        await using var db = CreateDb();
+        await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).ExecuteUpdateAsync(set);
     }
 
     /// <summary>A month's table refused while its period is still being blottered (the owner's ruling of 4 December).</summary>

@@ -46,8 +46,8 @@ internal static class PublicPeriods
         if (open.Count > 0)
             throw new DomainException(PublicOutputCodes.PeriodOpen,
                 $"{PublicOutputs.PeriodLabel(period, from)} is still being blottered: {string.Join("; ", open)}. Public statistics are " +
-                "issued only for a period whose media blotters have all closed. Finish and approve its drafts, or delete them, and prepare the " +
-                "table the day after its last report is approved.");
+                "issued only for a period whose media blotters have all closed. Its drafts must be finished and approved, or deleted, by " +
+                "someone who can open them; then prepare the table the day after the last of them is approved.");
     }
 
     /// <summary>What holds the period open, one phrase per kind of record; empty when its blotters have all closed.</summary>
