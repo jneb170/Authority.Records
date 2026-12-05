@@ -77,8 +77,12 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
             throw Domain.Entities.ProtectionOrder.Invalid(ProtectionOrderRules.RemovalNeedsConfidentialMessage);
         // And no correction shows a withheld address to every reader: removing the protected person whose address it is
         // would (D11). Only a holder of the confidential details, who can read the address, gets this far with a removal.
+        // Said without naming the address to a reader the juvenile mask applies to: that it is a protected person's is
+        // withheld from them (where the juvenile lives, and with whom).
         if (order.ShowsWithheldSince(withheld))
-            throw Domain.Entities.ProtectionOrder.Invalid(ProtectionOrderRules.WithheldAddressShownMessage);
+            throw Domain.Entities.ProtectionOrder.Invalid(maskedBefore
+                ? ProtectionOrderRules.WithheldDetailsMessage
+                : ProtectionOrderRules.WithheldAddressShownMessage);
         order.SetRestrainedPersonIsJuvenile(await ProtectionOrderRules.RestrainedPersonIsJuvenileAsync(_db, agency, order, cancellationToken));
         // Nor does a correction lift the juvenile mask for the reader it applies to (another restrained person, a later issue
         // date): the address kept above, and the date of birth, would then show. Someone who may see juvenile records makes it.

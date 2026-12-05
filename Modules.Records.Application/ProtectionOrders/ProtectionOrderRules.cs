@@ -33,8 +33,17 @@ internal static class ProtectionOrderRules
     /// restrained person, or an issue date by which the restrained person is an adult, would show them the details withheld.
     /// </summary>
     public const string JuvenileMaskLiftedMessage =
-        "This correction would no longer treat the restrained person as a juvenile on the order, and so would show you "
-        + "details withheld from you. Ask someone who may see juvenile records to make it.";
+        "Saved, this order would no longer treat the restrained person as a juvenile (by this correction, or by a change to "
+        + "their date of birth since), and so would show you details withheld from you. Ask someone who may see juvenile "
+        + "records to save it.";
+
+    /// <summary>
+    /// The refusal, for a reader the juvenile mask applies to, of a correction that would show a protected person's address
+    /// (roadmap 1.3, PR 4c): <see cref="WithheldAddressShownMessage"/> would tell them the juvenile lives at a protected
+    /// person's address, which the mask withholds from them.
+    /// </summary>
+    public const string WithheldDetailsMessage =
+        "This correction changes details withheld from you on this order. Ask someone who may see juvenile records to make it.";
     private const string ForbiddenMessage = "You don't have permission to do this.";
 
     /// <summary>

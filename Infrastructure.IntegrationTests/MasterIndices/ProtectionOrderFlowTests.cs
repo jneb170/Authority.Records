@@ -538,6 +538,46 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
     }
 
+    [Fact]
+    public async Task A_refusal_never_tells_a_masked_reader_that_the_juveniles_address_is_a_protected_persons()
+    {
+        var juvenile = await CreateNameAsync("Roe", "Minor", dob: AgencyToday().AddYears(-15).ToDateTime(TimeOnly.MinValue));
+        var victim = await CreateNameAsync("Doe", "Mother");
+        var duplicate = await CreateNameAsync("Doe", "Mother");
+        ActWith(RecordsClerk);
+        var details = await DetailsAsync(juvenile, victim) with
+        {
+            RestrainedAddress = new PostalAddress(HiddenStreet, "Springfield", "TX", "75002", null, null),
+        };
+        var created = await Send(new CreateProtectionOrderCommand(details,
+            new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(60))));
+        await AddConfidentialDetailsAsync(created.Id); // the victim's address is the restrained juvenile's: a shared home
+
+        // A reader who may edit orders and read their confidential details, but not juvenile records: the address is
+        // withheld as a juvenile's, with nothing saying it is the victim's.
+        var deskOfficer = Officer.Concat([Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential]).ToHashSet(StringComparer.Ordinal);
+        ActWith(deskOfficer);
+        var read = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.True(read.RestrainedJuvenileDetailsWithheld);
+        Assert.False(read.RestrainedAddressWithheld);
+        var confidential = (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!;
+        Assert.DoesNotContain(confidential.Advisories, a => a.Code == "restrained-address-is-protected");
+        Assert.Null(confidential.RestrainedAddress);
+
+        // Replacing the victim with their duplicate would show the address; the refusal does not say whose it is.
+        var parties = read.Parties.Where(p => p.Role == ProtectionOrderPartyRole.Restrained)
+            .Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId))
+            .Append(new ProtectionOrderPartyInput(null, ProtectionOrderPartyRole.Protected, duplicate, null, null)).ToList();
+        var replaced = await DetailsAsync(juvenile, victim) with
+        {
+            RestrainedAddress = null,
+            Parties = parties,
+            Places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
+        };
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateProtectionOrderCommand(created.Id, replaced, read.Version)));
+        Assert.Equal(ProtectionOrderRules.WithheldDetailsMessage, refused.Message);
+    }
+
     private async Task<bool> JuvenileFlagAsync(Guid orderId)
     {
         await using var db = CreateDb();

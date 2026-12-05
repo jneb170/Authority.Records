@@ -1,3 +1,7 @@
+using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
@@ -356,5 +360,39 @@ public sealed partial class RestrictedRecordSurfaceTests
         }
         Assert.NotNull(notice);
         Assert.Equal(Taker, notice.TakenByUserId);
+    }
+    [Theory]
+    [InlineData(Reader.Outsider, false)]
+    [InlineData(Reader.Author, true)]
+    [InlineData(Reader.Holder, true)]
+    public async Task The_lock_takeover_notice_on_a_narrative_of_a_juvenile_report_answers_only_those_who_qualify(Reader reader, bool sees)
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        var incidentNum = "26-" + Random.Shared.Next(100000, 999999);
+        var incidentId = await CreateIncidentWithCfsAsync(incidentNum, Cfs(incidentNum));
+        var number = await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, incidentId, "Report", "Text."));
+        Guid narrativeId;
+        await using (var db = CreateDb())
+            narrativeId = await db.Narratives.IgnoreQueryFilters().Where(n => n.RecordNumber == number).Select(n => n.Id).SingleAsync();
+
+        // The reader's narrative lock is taken over, and only then does the report become Juvenile.
+        ActAsReader(reader);
+        await Send(new AcquireNarrativeLockCommand(narrativeId));
+        ActAs(Taker, AgencyA);
+        ActInRole(RoleNames.Supervisor);
+        await Send(new TakeOverNarrativeLockCommand(narrativeId, "Went off shift"));
+        await Send(new ReleaseNarrativeLockCommand(narrativeId));
+        ActWith(null);
+
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        var juvenile = await CreateNameAsync("YOUNG", "KID" + Guid.NewGuid().ToString("N")[..6], YearsAgo(14));
+        await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, incidentId, juvenile, await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+
+        // A narrative follows the report it is on: no notice for a reader who may not see the report.
+        ActAsReader(reader);
+        Assert.Equal(sees, await Send(new GetLockTakeoverNoticeQuery(narrativeId)) is not null);
     }
 }
