@@ -109,6 +109,29 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
             a.Ignore(x => x.IsEnded);
         });
         builder.Navigation(x => x.Amendments).HasField("_amendments").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Reopen on request (1.1 PR 8): an author asks for the closed report to be reopened; someone who may reopen
+        // reports decides. At most one request waits per report, which the filtered unique index holds when two authors
+        // ask at the same moment.
+        builder.Ignore(x => x.PendingReopenRequest);
+        builder.OwnsMany(x => x.ReopenRequests, r =>
+        {
+            r.ToTable("IncidentReopenRequests");
+            r.WithOwner().HasForeignKey(x => x.IncidentId);
+            r.HasKey(x => x.Id);
+            r.Property(x => x.Id).ValueGeneratedNever();
+            r.HasIndex(x => new { x.IncidentId, x.RequestedAtUtc });
+            r.HasIndex(x => x.IncidentId)
+             .IsUnique()
+             .HasFilter($"\"Outcome\" = '{ReopenRequestOutcomes.Pending}'")
+             .HasDatabaseName("IX_IncidentReopenRequests_IncidentId_Pending");
+            r.HasIndex(x => new { x.Outcome, x.RequestedAtUtc });
+            r.Property(x => x.Outcome).HasMaxLength(ReopenRequestOutcomes.MaxLength).IsRequired();
+            r.Property(x => x.Reason).HasMaxLength(ReopenRequestOutcomes.MaxReasonLength).IsRequired();
+            r.Property(x => x.DeclineReason).HasMaxLength(ReopenRequestOutcomes.MaxReasonLength);
+            r.Ignore(x => x.IsPending);
+        });
+        builder.Navigation(x => x.ReopenRequests).HasField("_reopenRequests").UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     /// <summary>

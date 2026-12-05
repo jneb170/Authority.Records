@@ -218,3 +218,36 @@ public static class ReportAmendmentModes
         return trimmed is not null && All.Contains(trimmed) ? trimmed : Default;
     }
 }
+
+/// <summary>
+/// How an author's request to reopen a closed incident report ended (roadmap 1.1 PR 8). Each request is one
+/// <c>IncidentReopenRequest</c> row, never removed.
+/// </summary>
+public static class ReopenRequestOutcomes
+{
+    /// <summary>Waiting for someone who may reopen reports to decide it.</summary>
+    public const string Pending   = "Pending";
+
+    /// <summary>The report was reopened: by approving the request, or by someone else reopening it in one step meanwhile.</summary>
+    public const string Approved  = "Approved";
+
+    /// <summary>Declined with a reason; the report stays closed.</summary>
+    public const string Declined  = "Declined";
+
+    /// <summary>Taken back by the person who asked, or ended because the report was voided or they reopened it themselves.</summary>
+    public const string Withdrawn = "Withdrawn";
+
+    public const int MaxLength = 20;
+
+    /// <summary>Longest reason for asking, or for declining: the reopen reason's limit, since an approved request's reason becomes it.</summary>
+    public const int MaxReasonLength = 500;
+
+    public static string Label(string? outcome) => outcome switch
+    {
+        Pending   => "Waiting for a decision",
+        Approved  => "Approved",
+        Declined  => "Declined",
+        Withdrawn => "Withdrawn",
+        _         => outcome ?? string.Empty,
+    };
+}

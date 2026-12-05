@@ -10423,6 +10423,57 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .HasForeignKey("IncidentId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.IncidentReopenRequest", "ReopenRequests", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateTime?>("DecidedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("DecidedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("DeclineReason")
+                                .HasMaxLength(500)
+                                .HasColumnType("character varying(500)");
+
+                            b1.Property<Guid>("IncidentId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<string>("Reason")
+                                .IsRequired()
+                                .HasMaxLength(500)
+                                .HasColumnType("character varying(500)");
+
+                            b1.Property<DateTime>("RequestedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid>("RequestedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("IncidentId")
+                                .IsUnique()
+                                .HasDatabaseName("IX_IncidentReopenRequests_IncidentId_Pending")
+                                .HasFilter("\"Outcome\" = 'Pending'");
+
+                            b1.HasIndex("IncidentId", "RequestedAtUtc");
+
+                            b1.HasIndex("Outcome", "RequestedAtUtc");
+
+                            b1.ToTable("IncidentReopenRequests", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("IncidentId");
+                        });
+
                     b.OwnsMany("Modules.Records.Domain.Entities.IncidentReview", "Reviews", b1 =>
                         {
                             b1.Property<Guid>("Id")
@@ -10671,6 +10722,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Offenders");
 
                     b.Navigation("Offenses");
+
+                    b.Navigation("ReopenRequests");
 
                     b.Navigation("Reviews");
 

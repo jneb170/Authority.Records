@@ -54,8 +54,19 @@ internal static class IncidentReviewFreeze
         typeof(IncidentReviewReturnedDomainEvent), typeof(IncidentReviewWithdrawnDomainEvent),
     ];
 
+    /// <summary>
+    /// A request to reopen the report (1.1 PR 8) and how it ends. Asking, declining or withdrawing changes nothing the
+    /// report says; its approval comes with the reopen, a status change.
+    /// </summary>
+    internal static readonly HashSet<Type> ReopenRequestEvents =
+    [
+        typeof(IncidentReopenRequestedDomainEvent), typeof(IncidentReopenRequestApprovedDomainEvent),
+        typeof(IncidentReopenRequestDeclinedDomainEvent), typeof(IncidentReopenRequestWithdrawnDomainEvent),
+    ];
+
     private static readonly HashSet<Type> StatusChangeEvents =
     [
+        typeof(IncidentReopenRequestApprovedDomainEvent), typeof(IncidentReopenRequestWithdrawnDomainEvent),
         typeof(LifecycleStatusChangedDomainEvent<Incident>), typeof(IncidentReopenedDomainEvent),
         typeof(IncidentVoidedDomainEvent), typeof(IncidentSoftDeletedDomainEvent), typeof(IncidentRestoredDomainEvent),
         typeof(LockAcquiredDomainEvent<Incident>), typeof(LockReleasedDomainEvent<Incident>), typeof(LockOverriddenDomainEvent<Incident>),
@@ -82,7 +93,14 @@ internal static class IncidentReviewFreeze
     /// changed it (<see cref="UserRecordChangeRecorder"/>).
     /// </summary>
     internal static bool IsReviewTransition(Incident incident) =>
-        incident.DomainEvents.Any(e => ReviewTransitionEvents.Contains(e.GetType()));
+        incident.DomainEvents.Any(e => ReviewTransitionEvents.Contains(e.GetType())) || IsReopenRequestOnly(incident);
+
+    /// <summary>
+    /// The save only asks for the report to be reopened, declines or withdraws that request (1.1 PR 8): a step of its
+    /// review on a closed report, which changes nothing it says.
+    /// </summary>
+    internal static bool IsReopenRequestOnly(Incident incident) =>
+        incident.DomainEvents.Count > 0 && incident.DomainEvents.All(e => ReopenRequestEvents.Contains(e.GetType()));
 
     /// <summary>The save only moves the report's status (and its lock), changing nothing it says.</summary>
     private static bool IsStatusChangeOnly(Incident incident) =>

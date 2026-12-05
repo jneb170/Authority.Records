@@ -313,6 +313,24 @@ internal static partial class AuditLogEntryFactory
             case IncidentAmendmentStartedDomainEvent started:
                 return new AuditLogMetadata("Information", "Incident", "AmendmentStarted",
                     Truncate($"Amendment of the approved report started. Reason: {Scrubbed(started.Reason)}", AuditMessageMaxLength));
+            // Reopen on request (PR 8): the request's reason is the one text it carries, as a reopen's is; a decline's
+            // reason stays on the request, shown to its requester and to those who may reopen reports.
+            case IncidentReopenRequestedDomainEvent requested:
+                return new AuditLogMetadata("Information", "Incident", "ReopenRequested",
+                    Truncate($"Asked for the closed report to be reopened. Reason: {Scrubbed(requested.Reason)}", AuditMessageMaxLength));
+            case IncidentReopenRequestApprovedDomainEvent reopenApproved:
+                return new AuditLogMetadata("Information", "Incident", "ReopenRequestApproved",
+                    reopenApproved.ReopenedDirectly
+                        ? "Request to reopen the report ended: the report was reopened directly, with its own reason."
+                        : "Request to reopen the report approved; the report was reopened with the request's reason.");
+            case IncidentReopenRequestDeclinedDomainEvent:
+                return new AuditLogMetadata("Information", "Incident", "ReopenRequestDeclined",
+                    "Request to reopen the report declined, with a reason for the requester.");
+            case IncidentReopenRequestWithdrawnDomainEvent reopenWithdrawn:
+                return new AuditLogMetadata("Information", "Incident", "ReopenRequestWithdrawn",
+                    reopenWithdrawn.OnVoid ? "Request to reopen the report withdrawn when the report was voided."
+                    : reopenWithdrawn.OnReopen ? "Request to reopen the report withdrawn: its requester reopened the report."
+                    : "Request to reopen the report withdrawn.");
             case IncidentAmendedDomainEvent:
                 return new AuditLogMetadata("Information", "Incident", "Amended",
                     "Changed in an amendment after approval; it needs approval again before it closes.");
