@@ -14,7 +14,7 @@ namespace Shared.Infrastructure.Persistence;
 /// <item>A change is what makes the user the record's "modified by" (<see cref="AuditInterceptor.IsEdit"/>): an edit of an
 /// incident, arrest, citation or name record, its status included. Creating one is not noted, since the record names its
 /// creator for good; taking, renewing or releasing its lock is not a change, and neither is reading it. Nor is a step of
-/// an incident report's review (<see cref="IncidentReviewFreeze.IsReviewTransition"/>): a submission is shown as one from
+/// an incident or arrest report's review (<see cref="IncidentReviewFreeze.IsReviewTransition"/>, <see cref="ArrestReviewFreeze.IsReviewTransition"/>): a submission is shown as one from
 /// the review itself, and a reviewer has not changed what the report says. Nor is a change to another agency's incident,
 /// arrest or citation (a name merge relinks every agency's records), which this agency's home page never shows.</item>
 /// <item>One row per user, agency and record. A record the user has no row for gets one in the save's own write
@@ -60,7 +60,8 @@ internal static class UserRecordChangeRecorder
                 && entry.Entity is IMultiTenant record
                 && !(entry.Entity is IAgencyOwned owned && owned.AgencyId != agencyId)
                 && AuditInterceptor.IsEdit(entry)
-                && !(entry.Entity is Incident incident && IncidentReviewFreeze.IsReviewTransition(incident)))
+                && !(entry.Entity is Incident incident && IncidentReviewFreeze.IsReviewTransition(incident))
+                && !(entry.Entity is Arrest arrest && ArrestReviewFreeze.IsReviewTransition(arrest)))
             {
                 changed[entry.Entity.Id] = (recordType, record.JurisdictionId);
             }

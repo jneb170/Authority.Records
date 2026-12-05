@@ -66,6 +66,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<AuditInterceptor>();
         services.AddScoped<ILifecyclePolicy<Incident>>(_ => new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        services.AddScoped<ILifecyclePolicy<Arrest>>(_ => new DefaultLifecyclePolicy<Arrest>(new DefaultClosePolicy<Arrest>()));
         services.AddScoped<IJurisdictionRulesService, Modules.Records.Infrastructure.Services.JurisdictionRulesService>();
         services.AddScoped<IArrestRepository, Shared.Infrastructure.Arrests.EfArrestRepository>();
         services.AddScoped<ICitationRepository, Shared.Infrastructure.Citations.EfCitationRepository>();

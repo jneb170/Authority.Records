@@ -1,0 +1,210 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.CloseArrest;
+using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
+using Modules.Records.Application.Arrests.Commands.OpenArrest;
+using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
+using Modules.Records.Application.Arrests.Review;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+
+namespace Infrastructure.IntegrationTests.Review;
+
+/// <summary>
+/// Arrest report review through the real pipeline (roadmap 1.1 PR 7): off by default, so an arrest opens as before; once
+/// the agency adds Arrest to ReportApprovalRequired, only a reviewer's approval opens a draft arrest, nothing about it
+/// changes while it waits, and it is closed or finalized only once approved. Denials first.
+/// </summary>
+public sealed partial class IncidentReviewFlowTests
+{
+    private const string ArrestsReviewed = "Incident,Supplement,Arrest";
+
+    [Fact]
+    public async Task With_the_defaults_an_arrest_opens_directly_and_is_not_reviewed()
+    {
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsOfficer();
+
+        var review = await Send(new GetArrestReviewQuery(arrest.Id));
+        Assert.False(review.ApprovalRequired);
+        Assert.False(review.Actions.CanSubmit);
+        Assert.False(review.Actions.OpenNeedsApproval);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SubmitArrestForReviewCommand(arrest.Id)));
+        Assert.Equal("arrest.review.not-required", refused.Code);
+
+        await Send(new OpenArrestCommand(arrest.Id));
+        await Send(new FinalizeArrestCommand(arrest.Id));
+        var stored = await StoredArrestAsync(arrest.Id);
+        Assert.Equal((RecordStatus.Open, ReviewStatuses.NotRequired, true), (stored.Status, stored.ReviewStatus, stored.IsFinalized));
+    }
+
+    [Fact]
+    public async Task Where_arrests_are_reviewed_an_officer_cannot_open_or_approve_an_arrest()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsOfficer();
+
+        var open = await Assert.ThrowsAsync<DomainException>(() => Send(new OpenArrestCommand(arrest.Id)));
+        Assert.Equal("arrest.review.required", open.Code);
+        var reviewId = await Send(new SubmitArrestForReviewCommand(arrest.Id));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ApproveArrestReportCommand(arrest.Id, reviewId)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ReturnArrestReportCommand(arrest.Id, reviewId, "No")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetArrestsAwaitingReviewQuery()));
+        Assert.Equal(RecordStatus.Draft, (await StoredArrestAsync(arrest.Id)).Status);
+    }
+
+    [Fact]
+    public async Task A_pending_arrest_is_frozen_and_a_reviewer_opens_it_by_approving_it()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsOfficer();
+        var reviewId = await Send(new SubmitArrestForReviewCommand(arrest.Id));
+
+        // Nothing about it changes while it waits: its lock, and what it keeps beside it (a narrative here), which the
+        // save-time freeze refuses whatever command sends it.
+        Assert.Equal("arrest.review.pending",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireArrestLockCommand(arrest.Id)))).Code);
+        Assert.Equal("arrest.review.pending", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Added while it waits.")))).Code);
+        // A draft is never finalized: it is opened by the approval first.
+        Assert.Equal("arrest.finalize.status",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new FinalizeArrestCommand(arrest.Id)))).Code);
+
+        ActAsSergeant();
+        var asReviewer = await Send(new GetArrestReviewQuery(arrest.Id));
+        Assert.Equal((ReviewStatuses.Pending, reviewId), (asReviewer.ReviewStatus, asReviewer.PendingReviewId));
+        Assert.True(asReviewer.Actions.CanApprove);
+        Assert.True(asReviewer.Actions.CanReturn);
+        var queue = await Send(new GetArrestsAwaitingReviewQuery());
+        Assert.Equal(arrest.Id, Assert.Single(queue.Items).ArrestId);
+
+        await Send(new ApproveArrestReportCommand(arrest.Id, reviewId, "Checked against the booking sheet."));
+
+        var stored = await StoredArrestAsync(arrest.Id);
+        Assert.Equal((RecordStatus.Open, ReviewStatuses.Approved, Sergeant, false), (stored.Status, stored.ReviewStatus, stored.ApprovedByUserId, stored.IsFinalized));
+        Assert.Empty((await Send(new GetArrestsAwaitingReviewQuery())).Items);
+
+        // Approved, the officer finalizes and closes it as before.
+        ActAsOfficer();
+        await Send(new FinalizeArrestCommand(arrest.Id));
+        await Send(new CloseArrestCommand(arrest.Id));
+        Assert.Equal(RecordStatus.Closed, (await StoredArrestAsync(arrest.Id)).Status);
+
+        await using var db = CreateDb();
+        var messages = await db.AuditLogReadModels.AsNoTracking().Where(a => a.AggregateId == arrest.Id).Select(a => a.Message).ToListAsync();
+        Assert.Contains("Arrest report submitted for review.", messages);
+        Assert.Contains("Arrest report approved and opened.", messages);
+        // No comment or note is in the audit trail.
+        Assert.DoesNotContain(messages, m => m.Contains("booking sheet", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_supervisor_who_changed_the_arrest_cannot_approve_it_and_the_queue_leaves_it_out()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsSergeant();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "The sergeant's account."));
+        ActAsOfficer();
+        var reviewId = await Send(new SubmitArrestForReviewCommand(arrest.Id));
+
+        ActAsSergeant();
+        Assert.Empty((await Send(new GetArrestsAwaitingReviewQuery())).Items);
+        var review = await Send(new GetArrestReviewQuery(arrest.Id));
+        Assert.True(review.Actions.IsAuthor);
+        Assert.False(review.Actions.CanApprove);
+        Assert.Equal("arrest.review.self-approval",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new ApproveArrestReportCommand(arrest.Id, reviewId)))).Code);
+
+        // Another supervisor in the agency decides it; one in another agency doesn't find it.
+        ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor);
+        Assert.Empty((await Send(new GetArrestsAwaitingReviewQuery())).Items);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new ApproveArrestReportCommand(arrest.Id, reviewId)));
+
+        ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor);
+        Assert.Single((await Send(new GetArrestsAwaitingReviewQuery())).Items);
+        await Send(new ApproveArrestReportCommand(arrest.Id, reviewId));
+        Assert.Equal(ReviewStatuses.Approved, (await StoredArrestAsync(arrest.Id)).ReviewStatus);
+    }
+
+    [Fact]
+    public async Task A_returned_arrest_is_listed_for_its_author_with_the_comments_and_resubmitted()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsOfficer();
+        var reviewId = await Send(new SubmitArrestForReviewCommand(arrest.Id));
+
+        ActAsSergeant();
+        await Send(new ReturnArrestReportCommand(arrest.Id, reviewId, "Add the arresting charge."));
+
+        ActAsOfficer();
+        var returned = Assert.Single((await Send(new GetArrestsReturnedToMeQuery())).Items);
+        Assert.Equal((arrest.Id, "Add the arresting charge."), (returned.ArrestId, returned.ReturnComments));
+        // Changed again freely, then resubmitted.
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Charge added."));
+        var again = await Send(new SubmitArrestForReviewCommand(arrest.Id));
+        Assert.NotEqual(reviewId, again);
+        Assert.Empty((await Send(new GetArrestsReturnedToMeQuery())).Items);
+
+        // A reader who is neither author nor reviewer sees that it was returned, not why.
+        ActAs(Dispatcher, AgencyA, RoleNames.Dispatcher);
+        var asReader = await Send(new GetArrestReviewQuery(arrest.Id));
+        var round = asReader.History.Single(h => h.ReviewId == reviewId);
+        Assert.Null(round.Comments);
+        Assert.True(round.CommentsHidden);
+    }
+
+    [Fact]
+    public async Task Under_required_reapproval_a_change_after_approval_sends_the_arrest_back_before_it_finalizes()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsOfficer();
+        var reviewId = await Send(new SubmitArrestForReviewCommand(arrest.Id));
+        ActAsSergeant();
+        await Send(new ApproveArrestReportCommand(arrest.Id, reviewId));
+
+        ActAsOfficer();
+        await Send(new AcquireArrestLockCommand(arrest.Id));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Added after approval."));
+        await Send(new ReleaseArrestLockCommand(arrest.Id));
+        Assert.Equal(ReviewStatuses.Amended, (await StoredArrestAsync(arrest.Id)).ReviewStatus);
+
+        Assert.Equal("arrest.review.not-approved",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new FinalizeArrestCommand(arrest.Id)))).Code);
+        Assert.Equal("arrest.review.not-approved",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new CloseArrestCommand(arrest.Id, Force: true)))).Code);
+
+        var again = await Send(new SubmitArrestForReviewCommand(arrest.Id));
+        ActAsSergeant();
+        await Send(new ApproveArrestReportCommand(arrest.Id, again));
+        ActAsOfficer();
+        await Send(new FinalizeArrestCommand(arrest.Id));
+        Assert.True((await StoredArrestAsync(arrest.Id)).IsFinalized);
+    }
+
+    private async Task<Arrest> CreateDraftArrestAsync(Guid author)
+    {
+        ActAs(author, AgencyA, RoleNames.Officer);
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, null, DateTime.UtcNow.AddHours(-2), "AR-" + Random.Shared.Next(100000, 999999), null);
+        await using var db = CreateDb();
+        db.Arrests.Add(arrest);
+        await db.SaveChangesAsync();
+        return arrest;
+    }
+
+    private async Task<Arrest> StoredArrestAsync(Guid arrestId)
+    {
+        await using var db = CreateDb();
+        return await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrestId);
+    }
+}

@@ -123,6 +123,7 @@ public interface IApplicationDbContext
 
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
+    DbSet<ArrestContributor> ArrestContributors { get; }
 
     /// <summary>
     /// The records each user changed, and when they last did (roadmap 2.2), for their "My recent work". Written only by

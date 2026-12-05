@@ -68,6 +68,8 @@ public sealed class MigrationSetModelTests
         ["GrantNewPermissionsToEditedRoles"] = "FROM \"AgencyRoles\"",
         // The audit row for each Stolen or Recovered vehicle-role item switched off (roadmap 1.9 D24, RetiredVehicleRolesOff).
         ["SwitchOffRetiredVehicleRoles"] = "FROM \"PicklistItems\"",
+        // The audit row for each edited role that deletes arrests and gains arrest.approve (roadmap 1.1 PR 7, ArrestReviewData).
+        ["AddArrestReview"] = "FROM \"AgencyRoles\"",
     };
 
     private static bool CopiesStoredRowsOnly(string migrationId, string sql) =>

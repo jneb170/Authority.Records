@@ -47,7 +47,9 @@ public sealed class CloseArrestHandler : IRequestHandler<CloseArrestCommand>, IT
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, arrest.AgencyId, cancellationToken);
         RecordLockRules.EnsureNotBeingEditedByAnother(arrest, _tenantProvider.GetUserId(), lockTimeout, "arrest", "closed");
 
-        arrest.Close(_modificationContext, _lifecyclePolicy, request.Force);
+        // An arrest report the agency reviews closes only once approved (roadmap 1.1 PR 7); force doesn't skip that.
+        var review = await Review.ArrestReviewSupport.GetPolicyAsync(_dbContext, arrest.AgencyId, cancellationToken);
+        arrest.Close(_modificationContext, _lifecyclePolicy, request.Force, approvalRequiredNow: review.ApprovalRequired);
 
         if (!save)
             return;

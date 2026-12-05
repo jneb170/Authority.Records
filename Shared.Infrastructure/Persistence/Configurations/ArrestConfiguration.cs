@@ -48,6 +48,8 @@ namespace Shared.Infrastructure.Persistence.Configurations
             builder.HasIndex(x => x.NameId);
             builder.HasIndex(x => x.PrimaryIncidentId);
 
+            ConfigureReview(builder);
+
             builder.HasOne<Name>()
                    .WithMany()
                    .HasForeignKey(x => x.NameId)
@@ -57,6 +59,36 @@ namespace Shared.Infrastructure.Persistence.Configurations
                    .WithMany()
                    .HasForeignKey(x => x.PrimaryIncidentId)
                    .OnDelete(DeleteBehavior.Restrict);
+        }
+
+        /// <summary>
+        /// Supervisor review of arrest reports (roadmap 1.1 PR 7). The column's default is NotSubmitted, so an arrest the
+        /// previous image creates while this one is being deployed starts in review as a new one does here; the
+        /// migration sets every arrest past Draft to NotRequired.
+        /// </summary>
+        private static void ConfigureReview(EntityTypeBuilder<Arrest> builder)
+        {
+            builder.Property(x => x.ReviewStatus)
+                   .HasMaxLength(ReviewStatuses.MaxLength)
+                   .IsRequired()
+                   .HasDefaultValue(ReviewStatuses.NotSubmitted);
+            builder.HasIndex(x => new { x.AgencyId, x.ReviewStatus });
+
+            builder.Ignore(x => x.PendingReview);
+            builder.Ignore(x => x.IsAwaitingReview);
+
+            builder.OwnsMany(x => x.Reviews, r =>
+            {
+                r.ToTable("ArrestReviews");
+                r.WithOwner().HasForeignKey(x => x.ArrestId);
+                r.HasKey(x => x.Id);
+                r.Property(x => x.Id).ValueGeneratedNever();
+                r.HasIndex(x => new { x.ArrestId, x.SubmittedAtUtc });
+                r.Property(x => x.Outcome).HasMaxLength(ReviewOutcomes.MaxLength).IsRequired();
+                r.Property(x => x.Comments).HasMaxLength(ReportReviewRules.MaxCommentsLength);
+                r.Ignore(x => x.IsPending);
+            });
+            builder.Navigation(x => x.Reviews).HasField("_reviews").UsePropertyAccessMode(PropertyAccessMode.Field);
         }
     }
 }
