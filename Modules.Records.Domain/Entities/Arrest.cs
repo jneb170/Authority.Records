@@ -428,8 +428,18 @@ namespace Modules.Records.Domain.Entities
             nameof(NibrsRace), nameof(NibrsEthnicity), nameof(NibrsResidentStatus), nameof(NibrsJuvenileDisposition),
         ];
 
+        /// <summary>
+        /// The review columns (roadmap 1.1 PR 7): a review step, or a change after approval sending the arrest back
+        /// (Amended), says nothing new about the arrest, so it does not move the content version a page edit was opened
+        /// on. A narrative added while the arrest is being edited would otherwise refuse the editor's own save.
+        /// </summary>
+        private static readonly HashSet<string> ReviewColumns =
+        [
+            nameof(ReviewStatus), nameof(ApprovedAtUtc), nameof(ApprovedByUserId), nameof(ApprovalWasSelf),
+        ];
+
         /// <inheritdoc />
-        public override bool IsSavedSeparately(string column) => NibrsArresteeColumns.Contains(column);
+        public override bool IsSavedSeparately(string column) => NibrsArresteeColumns.Contains(column) || ReviewColumns.Contains(column);
 
         // -------------------------------------------------------
         // Soft delete overrides

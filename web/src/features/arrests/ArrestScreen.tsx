@@ -1003,7 +1003,8 @@ function ArrestEditor({
               </h2>
               <NarrativesSection
                 owner={arrestNarrativeOwner(arrest.id, user, queryClient, {
-                  mayChange: mayModify || hasEdited,
+                  // Not while it waits for review: Modify isn't offered then, so the card mustn't point to it.
+                  mayChange: (mayModify || hasEdited) && !awaitingReview,
                   isEditing: editing && editableStatuses.includes(arrest.status),
                   onActivity: lock.noteActivity,
                 })}

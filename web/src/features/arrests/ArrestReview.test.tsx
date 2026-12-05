@@ -2,7 +2,7 @@
 // review read allows, with Submit held while the arrest is being edited; the reason a step is withheld; the return
 // comments for those who may read them. The review read and the API are replaced.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../auth/session';
@@ -158,5 +158,19 @@ describe('the panel', () => {
     } as Partial<ArrestReview>);
     show();
     expect(await screen.findByText('Add the charge.', { selector: 'p span' })).toBeInTheDocument();
+
+    // A reader the read withholds the comments from sees that there are some, not what they say.
+    cleanup();
+    review = baseReview({}, {
+      reviewStatus: 'Returned',
+      reviewStatusLabel: 'Returned',
+      history: [{ ...returned, comments: null, commentsHidden: true }],
+    } as Partial<ArrestReview>);
+    show();
+    await userEvent.click(await screen.findByText(/Review history/));
+    expect(
+      await screen.findByText("Shown to the arrest's authors and reviewers", { exact: false }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Add the charge.')).not.toBeInTheDocument();
   });
 });

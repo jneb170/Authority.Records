@@ -196,9 +196,13 @@ public sealed partial class IncidentReviewFlowTests
 
         ActAsOfficer();
         await Send(new AcquireArrestLockCommand(arrest.Id));
+        var editedOn = (await StoredArrestAsync(arrest.Id)).ContentVersion;
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Added after approval."));
+        var amended = await StoredArrestAsync(arrest.Id);
+        Assert.Equal(ReviewStatuses.Amended, amended.ReviewStatus);
+        // Sending it back says nothing new about the arrest: the page edit opened on this version still saves.
+        Assert.Equal(editedOn, amended.ContentVersion);
         await Send(new ReleaseArrestLockCommand(arrest.Id));
-        Assert.Equal(ReviewStatuses.Amended, (await StoredArrestAsync(arrest.Id)).ReviewStatus);
 
         Assert.Equal("arrest.review.not-approved",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new FinalizeArrestCommand(arrest.Id)))).Code);

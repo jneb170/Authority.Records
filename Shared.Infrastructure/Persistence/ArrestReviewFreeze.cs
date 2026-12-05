@@ -106,8 +106,13 @@ internal static class ArrestReviewFreeze
                     break;
 
                 // Linking an incident from either side: frozen while the arrest waits, but not a change to what it says.
+                // Whether the incident reports the arrest as its arrestee is the arrest's NIBRS data, written under the
+                // arrest's edit rules: a change to it is.
                 case IncidentArrestLink incidentLink:
-                    links.Add(incidentLink.ArrestId);
+                    if (entry.State == EntityState.Modified && entry.Property(nameof(IncidentArrestLink.ReportAsArrestee)).IsModified)
+                        content.Add(incidentLink.ArrestId);
+                    else
+                        links.Add(incidentLink.ArrestId);
                     break;
 
                 case InvolvementLink involvement when involvement.OwnerType == InvolvementOwnerTypes.Arrest:

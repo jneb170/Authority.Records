@@ -100,4 +100,71 @@ public sealed class ArrestReviewApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsync($"{route}/approve", new { reviewId })).StatusCode);
         Assert.Empty((await JsonAsync(await stranger.GetAsync("/api/v1/arrests/reviews/awaiting"))).GetProperty("items").EnumerateArray());
     }
+
+    [Fact]
+    public async Task Approve_now_needs_self_approval_and_arrest_approve_and_an_officer_never_approves_their_own()
+    {
+        var agency = Guid.NewGuid();
+        await ReviewArrestsAsync(agency);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var own = await CreateArrestAsync(sergeant);
+
+        // Under the default mode nobody approves their own arrest in one step.
+        var refused = await Problem.ReadAsync(await sergeant.PostAsync($"/api/v1/arrests/{own}/review/submit", new { approveNow = true }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("arrest.review.self-approval", Problem.Code(refused));
+
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval);
+        // An officer holds no arrest.approve: even where the agency allows self-approval, refused, and nothing submitted.
+        var officers = await CreateArrestAsync(officer);
+        var noPermission = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/arrests/{officers}/review/submit", new { approveNow = true }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("arrest.review.self-approval", Problem.Code(noPermission));
+        Assert.Equal("NotSubmitted", (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{officers}/review"))).GetProperty("reviewStatus").GetString());
+
+        var approved = await JsonAsync(await sergeant.PostAsync($"/api/v1/arrests/{own}/review/submit", new { approveNow = true }));
+        Assert.Equal("Approved", approved.GetProperty("reviewStatus").GetString());
+        Assert.True(approved.GetProperty("approvalWasSelf").GetBoolean());
+        Assert.Equal("Open", (await JsonAsync(await sergeant.GetAsync($"/api/v1/arrests/{own}"))).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Only_the_creator_or_submitter_withdraws_and_a_withdrawn_arrest_can_be_changed_again()
+    {
+        var agency = Guid.NewGuid();
+        await ReviewArrestsAsync(agency);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var id = await CreateArrestAsync(officer);
+        var reviewId = (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/review/submit", new { }))).GetProperty("pendingReviewId").GetGuid();
+
+        var denied = await Problem.ReadAsync(await sergeant.PostAsync($"/api/v1/arrests/{id}/review/withdraw", new { reviewId }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("arrest.review.withdraw-denied", Problem.Code(denied));
+
+        var withdrawn = await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/review/withdraw", new { reviewId }));
+        Assert.Equal("NotSubmitted", withdrawn.GetProperty("reviewStatus").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Relinking_the_arrestee_of_a_pending_arrest_is_allowed_and_makes_no_author()
+    {
+        var agency = Guid.NewGuid();
+        await ReviewArrestsAsync(agency);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var sergeant = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var wrong = await CreatePersonAsync(officer);
+        var right = await CreatePersonAsync(officer);
+        var id = await CreateArrestAsync(officer, wrong);
+        var reviewId = (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/review/submit", new { }))).GetProperty("pendingReviewId").GetGuid();
+
+        // As a merge moving the same link: which master record it points to, not what the arrest says.
+        await JsonAsync(await records.PostAsync("/api/v1/names/relink",
+            new { recordType = "Arrest", recordId = id, fromNameId = wrong, toNameId = right, reason = "The wrong person was chosen" }));
+        Assert.Equal(right, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("nameId").GetGuid());
+
+        var review = await JsonAsync(await sergeant.GetAsync($"/api/v1/arrests/{id}/review"));
+        Assert.Equal(("Pending", reviewId), (review.GetProperty("reviewStatus").GetString(), review.GetProperty("pendingReviewId").GetGuid()));
+        Assert.True(review.GetProperty("actions").GetProperty("canApprove").GetBoolean());
+    }
 }
