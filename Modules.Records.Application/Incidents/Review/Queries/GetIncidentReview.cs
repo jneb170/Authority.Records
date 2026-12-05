@@ -209,7 +209,10 @@ public sealed class GetIncidentReviewHandler(
         var canReopen = currentUser.HasPermission(Permissions.IncidentReopen);
         var pendingReopen = incident.PendingReopenRequest;
         var closed = !incident.IsDeleted && incident.Status == RecordStatus.Closed;
-        var everyone = await IncidentReviewSupport.GetAllContributorsAsync(db, incident, cancellationToken);
+        // Every writer of the report, read only where it can decide the answer: not on every review read.
+        IReadOnlyCollection<Guid> everyone = canWrite && closed && !canReopen && pendingReopen is null
+            ? await IncidentReviewSupport.GetAllContributorsAsync(db, incident, cancellationToken)
+            : [];
         string? cannotRequestReopen =
             !canWrite ? "You can't change incident reports."
             : !closed ? (incident.Status == RecordStatus.Archived && !incident.IsDeleted

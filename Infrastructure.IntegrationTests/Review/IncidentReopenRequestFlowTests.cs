@@ -289,4 +289,30 @@ public sealed partial class IncidentReviewFlowTests
         Assert.Equal(RecordStatus.Open, stored.Status);
         Assert.Equal(ReopenRequestOutcomes.Approved, Assert.Single(stored.ReopenRequests).Outcome);
     }
+
+    [Fact]
+    public async Task Each_step_of_a_request_keeps_the_report_facts_in_step_with_the_incident()
+    {
+        var incident = await ClosedReportAsync();
+
+        async Task AssertFactsInStepAsync()
+        {
+            var stored = await StoredAsync(incident.Id);
+            await using var db = CreateDb();
+            var fact = await db.IncidentFacts.IgnoreQueryFilters().SingleAsync(f => f.IncidentId == incident.Id);
+            Assert.Equal(stored.Version, fact.SourceVersion);
+        }
+
+        ActAsOfficer();
+        var first = await Send(new RequestIncidentReopenCommand(incident.Id, "The victim's address is wrong."));
+        await AssertFactsInStepAsync();
+
+        await Send(new WithdrawIncidentReopenRequestCommand(incident.Id, first));
+        await AssertFactsInStepAsync();
+
+        var second = await Send(new RequestIncidentReopenCommand(incident.Id, "The victim's address is wrong."));
+        ActAsSergeant();
+        await Send(new DeclineIncidentReopenRequestCommand(incident.Id, second, "Add a supplement instead."));
+        await AssertFactsInStepAsync();
+    }
 }
