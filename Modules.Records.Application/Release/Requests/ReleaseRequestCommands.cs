@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Printing;
@@ -33,7 +34,7 @@ public sealed record LogReleaseRequestCommand(
     DateTime? ReceivedAtUtc = null,
     DateOnly? PostmarkedOn = null,
     IReadOnlyList<Guid>? IncidentIds = null,
-    DateOnly? DueOn = null) : IRequest<LoggedReleaseRequest>;
+    DateOnly? DueOn = null) : IRequest<LoggedReleaseRequest>, IRateLimitedCommand;
 
 public sealed record LoggedReleaseRequest(Guid Id, string Number, DateOnly? DueOn);
 
@@ -71,7 +72,7 @@ public sealed record RecordReleaseRequestStepCommand(
     [property: AuditRedact(AuditMask.Omit)] string? Note,
     bool RestartClock = false,
     string? Method = null,
-    bool ConsequenceStated = false) : IRequest;
+    bool ConsequenceStated = false) : IRequest, IRateLimitedCommand;
 
 /// <summary>Closes a request with its disposition and a summary of what was released.</summary>
 [RequiresPermission(Permissions.ReleaseWrite)]

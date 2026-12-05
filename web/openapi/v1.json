@@ -1394,6 +1394,28 @@
         ],
         "type": "object"
       },
+      "AssignReleaseRequestBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "userId"
+        ],
+        "type": "object"
+      },
       "AssignUserRequest": {
         "properties": {
           "endsOn": {
@@ -4603,6 +4625,34 @@
         ],
         "type": "object"
       },
+      "CloseReleaseRequestBody": {
+        "properties": {
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "disposition",
+          "summary"
+        ],
+        "type": "object"
+      },
       "ClosureDecisionRequest": {
         "properties": {
           "note": {
@@ -5421,6 +5471,35 @@
         ],
         "type": "object"
       },
+      "CreateReleaseCopyBody": {
+        "properties": {
+          "fromCopyId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "incidentId",
+          "kind"
+        ],
+        "type": "object"
+      },
       "CreateWarrantRequest": {
         "properties": {
           "details": {
@@ -5897,6 +5976,27 @@
           "owningUnit",
           "status",
           "reviewStatus"
+        ],
+        "type": "object"
+      },
+      "DiscardReleaseCopyBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -8801,6 +8901,21 @@
         ],
         "type": "object"
       },
+      "IssueReleaseCopyBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "IssuedPublicOutputDto": {
         "properties": {
           "entries": {
@@ -8939,6 +9054,40 @@
           "preparedBy",
           "replacesId",
           "preparedId"
+        ],
+        "type": "object"
+      },
+      "IssuedReleaseCopyDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "included": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "outputNumber": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "withheld": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "outputNumber",
+          "sha256",
+          "included",
+          "withheld",
+          "version"
         ],
         "type": "object"
       },
@@ -9724,6 +9873,108 @@
           "typeCode",
           "performedAt",
           "summary"
+        ],
+        "type": "object"
+      },
+      "LogReleaseRequestBody": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "postmarkedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedVia": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requesterContact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requesterKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requesterName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requesterOrganization": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "requesterName",
+          "requesterKind",
+          "receivedVia",
+          "description"
+        ],
+        "type": "object"
+      },
+      "LoggedReleaseRequest": {
+        "properties": {
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "dueOn"
         ],
         "type": "object"
       },
@@ -14327,6 +14578,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfReleaseRequestListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseRequestListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfReviewQueueItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -18191,6 +18483,1041 @@
         ],
         "type": "object"
       },
+      "RecordPseudonymDutyBody": {
+        "properties": {
+          "duty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "duty",
+          "onDate"
+        ],
+        "type": "object"
+      },
+      "RecordReleaseRequestStepBody": {
+        "properties": {
+          "consequenceStated": {
+            "default": false,
+            "type": "boolean"
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "method": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "restartClock": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "RecordVictimPseudonymBody": {
+        "properties": {
+          "basis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "basisCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formReceivedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "pseudonym",
+          "basis",
+          "formReceivedOn"
+        ],
+        "type": "object"
+      },
+      "ReleaseClerkSpanDto": {
+        "properties": {
+          "length": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "length",
+          "reasonCode"
+        ],
+        "type": "object"
+      },
+      "ReleaseConfirmationEntry": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "key"
+        ],
+        "type": "object"
+      },
+      "ReleaseCopyDto": {
+        "properties": {
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "discardedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNumber": {
+            "type": "string"
+          },
+          "issuedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "preparedBy": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseReasonDto"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "refusal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "requestNumber": {
+            "type": "string"
+          },
+          "requiredConfirmations": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseRequiredConfirmationDto"
+            },
+            "type": "array"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseCopySectionDto"
+            },
+            "type": "array"
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "undecided": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "requestId",
+          "requestNumber",
+          "sequence",
+          "kind",
+          "status",
+          "incidentId",
+          "recordNumber",
+          "incidentNumber",
+          "refusal",
+          "sections",
+          "requiredConfirmations",
+          "reasons",
+          "undecided",
+          "warnings",
+          "preparedBy",
+          "createdAtUtc",
+          "issuedAtUtc",
+          "discardedAtUtc",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ReleaseCopyElementDto": {
+        "properties": {
+          "changedSinceDecided": {
+            "type": "boolean"
+          },
+          "clerkSpans": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseClerkSpanDto"
+            },
+            "type": "array"
+          },
+          "confirmationKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "decision": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isBasic": {
+            "type": "boolean"
+          },
+          "isFreeText": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "mandatorySpans": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseMandatorySpanDto"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "protection": {
+            "type": "string"
+          },
+          "protectionNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewed": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "value",
+          "isFreeText",
+          "isBasic",
+          "protection",
+          "protectionNote",
+          "confirmationKey",
+          "confirmed",
+          "decision",
+          "reasonCode",
+          "reasonLabel",
+          "note",
+          "reviewed",
+          "clerkSpans",
+          "mandatorySpans",
+          "changedSinceDecided"
+        ],
+        "type": "object"
+      },
+      "ReleaseCopySectionDto": {
+        "properties": {
+          "elements": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseCopyElementDto"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "elements"
+        ],
+        "type": "object"
+      },
+      "ReleaseCopySummaryDto": {
+        "properties": {
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "issuedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "kind",
+          "status",
+          "incidentId",
+          "recordNumber",
+          "createdAtUtc",
+          "issuedAtUtc"
+        ],
+        "type": "object"
+      },
+      "ReleaseDecisionEntry": {
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasonCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewed": {
+            "type": "boolean"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseSpanInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "decision",
+          "reasonCode",
+          "note",
+          "reviewed",
+          "spans"
+        ],
+        "type": "object"
+      },
+      "ReleaseMandatorySpanDto": {
+        "properties": {
+          "length": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "replacement": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "length",
+          "reasonCode",
+          "replacement"
+        ],
+        "type": "object"
+      },
+      "ReleaseNonBusinessDayDto": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ReleaseReasonDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "needsNote": {
+            "type": "boolean"
+          },
+          "needsRuling": {
+            "type": "boolean"
+          },
+          "printedCitation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "printedCitation",
+          "needsRuling",
+          "needsNote"
+        ],
+        "type": "object"
+      },
+      "ReleaseRequestDatesDto": {
+        "properties": {
+          "businessDaysLeft": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "clarificationMethod": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clarificationSentOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clarificationWithdrawalOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clockStartsOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOnSetByHand": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "flag": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextDateKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "originalStatutoryDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "productionCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "productionDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "productionPromisedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rulingSubmissionCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rulingSubmissionDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statutoryCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statutoryDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetDueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "dueOn",
+          "statutoryDueOn",
+          "statutoryCitation",
+          "originalStatutoryDueOn",
+          "productionDueOn",
+          "productionCitation",
+          "dueOnSetByHand",
+          "targetDueOn",
+          "rulingSubmissionDueOn",
+          "rulingSubmissionCitation",
+          "productionPromisedOn",
+          "clarificationSentOn",
+          "clarificationMethod",
+          "clarificationWithdrawalOn",
+          "clockStartsOn",
+          "nextDate",
+          "nextDateKind",
+          "businessDaysLeft",
+          "flag"
+        ],
+        "type": "object"
+      },
+      "ReleaseRequestDto": {
+        "properties": {
+          "assignedToName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assignedToUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "closedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "closingSummary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseCopySummaryDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "dates": {
+            "$ref": "#/components/schemas/ReleaseRequestDatesDto"
+          },
+          "description": {
+            "type": "string"
+          },
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseRequestEntryDto"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "lawName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "postmarkedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "receivedVia": {
+            "type": "string"
+          },
+          "requesterContact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requesterKind": {
+            "type": "string"
+          },
+          "requesterName": {
+            "type": "string"
+          },
+          "requesterOrganization": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rulingNeeded": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rulingRequestedLate": {
+            "default": false,
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusLabel": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "requesterName",
+          "requesterOrganization",
+          "requesterContact",
+          "requesterKind",
+          "receivedAtUtc",
+          "receivedOn",
+          "receivedVia",
+          "postmarkedOn",
+          "description",
+          "status",
+          "statusLabel",
+          "disposition",
+          "closingSummary",
+          "closedAtUtc",
+          "assignedToUserId",
+          "assignedToName",
+          "dates",
+          "entries",
+          "incidentIds",
+          "lawName",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ReleaseRequestEntryDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "onDate",
+          "note",
+          "atUtc",
+          "byName"
+        ],
+        "type": "object"
+      },
+      "ReleaseRequestListItemDto": {
+        "properties": {
+          "assignedToName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assignedToUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "businessDaysLeft": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "flag": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nextDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextDateKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "number": {
+            "type": "string"
+          },
+          "receivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusLabel": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "receivedOn",
+          "status",
+          "statusLabel",
+          "dueOn",
+          "nextDate",
+          "nextDateKind",
+          "businessDaysLeft",
+          "flag",
+          "assignedToUserId",
+          "assignedToName",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ReleaseRequiredConfirmationDto": {
+        "properties": {
+          "confirmed": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "confirmed"
+        ],
+        "type": "object"
+      },
+      "ReleaseSpanInput": {
+        "properties": {
+          "length": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "start": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "length",
+          "reasonCode"
+        ],
+        "type": "object"
+      },
       "RelinkNameRecordRequest": {
         "properties": {
           "fromNameId": {
@@ -18245,6 +19572,27 @@
         },
         "required": [
           "toRecordNumber"
+        ],
+        "type": "object"
+      },
+      "ReopenReleaseRequestBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
         ],
         "type": "object"
       },
@@ -20862,6 +22210,39 @@
         ],
         "type": "object"
       },
+      "SetReleaseCopyDecisionsBody": {
+        "properties": {
+          "confirmations": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseConfirmationEntry"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseDecisionEntry"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "decisions"
+        ],
+        "type": "object"
+      },
       "SetSettingRequest": {
         "properties": {
           "value": {
@@ -22941,6 +24322,89 @@
         ],
         "type": "object"
       },
+      "UpdateReleaseRequestBody": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "incidentIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "postmarkedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "receivedVia": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requesterContact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requesterKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requesterName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requesterOrganization": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "requesterName",
+          "requesterKind",
+          "receivedVia",
+          "description",
+          "receivedAt"
+        ],
+        "type": "object"
+      },
       "UpdateReportPersonRequest": {
         "properties": {
           "descriptionAtTime": {
@@ -23086,6 +24550,92 @@
         },
         "required": [
           "version"
+        ],
+        "type": "object"
+      },
+      "VictimPseudonymDto": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "basisCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "basisLabel": {
+            "type": "string"
+          },
+          "dutiesDone": {
+            "items": {
+              "$ref": "#/components/schemas/VictimPseudonymDutyDto"
+            },
+            "type": "array"
+          },
+          "formReceivedOn": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "outstandingDuties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pseudonym": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "involvementId",
+          "pseudonym",
+          "basis",
+          "basisLabel",
+          "basisCitation",
+          "formReceivedOn",
+          "dutiesDone",
+          "outstandingDuties",
+          "version"
+        ],
+        "type": "object"
+      },
+      "VictimPseudonymDutyDto": {
+        "properties": {
+          "duty": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onDate": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "duty",
+          "label",
+          "onDate",
+          "note"
         ],
         "type": "object"
       },
@@ -25450,6 +27000,27 @@
         "required": [
           "byUserId",
           "atUtc",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "WithdrawVictimPseudonymBody": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
           "reason"
         ],
         "type": "object"
@@ -32695,6 +34266,41 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/pseudonyms": {
+      "get": {
+        "description": "Needs records.read and incident.read. involvementId names the person on the incident; show the pseudonym beside the true name wherever that person appears on the incident and its linked arrests and citations, marked for use on anything that leaves the agency (spec D26). outstandingDuties are the duties the pseudonym's basis brings with no entry yet. An incident you cannot see is a 404. Audited as a view of the incident.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VictimPseudonymDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The victim pseudonyms in force on an incident's persons, with their outstanding duties",
+        "tags": [
+          "Victim pseudonyms"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/readiness": {
       "get": {
         "parameters": [
@@ -33342,6 +34948,48 @@
         "summary": "Void the incident, with the reason",
         "tags": [
           "Incidents"
+        ]
+      }
+    },
+    "/api/v1/involvements/{involvementId}/pseudonym": {
+      "post": {
+        "description": "Needs records.pseudonym, records.read and incident.read. The person must be on an incident you can read, in a role that is not an offender's (Deceased, Driver, MissingPerson, Owner, ParentGuardian, Passenger, ReportingParty, Victim, Witness); another role, or one the agency defined, is a 422. pseudonym is 1 to 100 characters and may not be or contain the person's recorded name, middle name or alias. basis is the law it rests on (Texas: SexOffense, StalkingRecordingIndecentAssault, FamilyViolence, Trafficking; elsewhere StateLaw with basisCitation). formReceivedOn (required) is the day the form arrived. One pseudonym in force per entry: a person entered twice on the incident (in two roles) has a pseudonym on each entry that needs one.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordVictimPseudonymBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record the pseudonym a victim chose for a person on an incident; 201 with its id",
+        "tags": [
+          "Victim pseudonyms"
         ]
       }
     },
@@ -38370,6 +40018,76 @@
         ]
       }
     },
+    "/api/v1/pseudonyms/{id}/duties": {
+      "post": {
+        "description": "Needs records.pseudonym, records.read and incident.read. duty is one of ProsecutorNotified, FormCopySent, VictimGivenCopy; the pseudonym's outstandingDuties say which its basis brings. onDate (required) is the day it was done, on or after the day the form arrived and not later than today. expectedVersion is the version you read. The answer carries no body: read GET /incidents/{id}/pseudonyms again for the pseudonym's new version before recording another duty.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPseudonymDutyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record that a duty the pseudonym brings was done, and on which day",
+        "tags": [
+          "Victim pseudonyms"
+        ]
+      }
+    },
+    "/api/v1/pseudonyms/{id}/withdraw": {
+      "post": {
+        "description": "Needs records.pseudonym, records.read and incident.read. expectedVersion is the version you read. The pseudonym leaves the incident's list (GET /incidents/{id}/pseudonyms lists those in force).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawVictimPseudonymBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw a pseudonym recorded in error, with the reason (it is kept, marked withdrawn)",
+        "tags": [
+          "Victim pseudonyms"
+        ]
+      }
+    },
     "/api/v1/records/{type}/{id}/owning-unit": {
       "put": {
         "description": "type is incidents, arrests or citations. Needs records.write and the record type's write permission; refused (409) while another user has the record open. Audited on the record.",
@@ -38410,6 +40128,635 @@
         "summary": "Move an incident, arrest or citation to another of the agency's active units",
         "tags": [
           "Organization"
+        ]
+      }
+    },
+    "/api/v1/release-copies/{id}": {
+      "get": {
+        "description": "Needs release.read and incident.read, on an incident you can see. The values are read with your permissions: an element the law withholds, or one you cannot read, has none (protection Withheld or Unreadable), and is decided by someone who can. Free text is the record's own, for review, with the spans the copy will withhold whatever you decide (mandatorySpans, and the pseudonym that replaces a victim's name): show it as the record, never as the copy. refusal is release.juvenile when no copy of the incident can be released. undecided counts what still blocks issue. Audited as a view of the copy naming the incident.",
+        "operationId": "api.v1.release-copies.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCopyDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The workbench: a copy's elements as they stand today, each with its protection and the decision on it",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-copies/{id}/decisions": {
+      "put": {
+        "description": "Needs release.prepare and incident.read. Each decision is Included or Withheld with a reasonCode (and a note where the reason needs one) for one element key; free text is included only with reviewed (\"I have read this text and withheld what the law requires\") and may withhold spans (start and length in the text as read, each with its reason). A protected element can only be withheld (422 release.protected). confirmations are Age (for a person key listed in requiredConfirmations) or Location. Elements not sent keep their decisions. expectedVersion is the version you read. Deciding makes you one of the copy's preparers. Preparing needs release.read too: a copy is found only by those who may read it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetReleaseCopyDecisionsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCopyDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record decisions and confirmations on a draft copy; 200 with the copy",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-copies/{id}/discard": {
+      "post": {
+        "description": "Needs release.prepare and incident.read. An issued copy is never discarded (422 release.copy.not-draft).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscardReleaseCopyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCopyDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Discard a draft copy, with the reason; 200 with the copy",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-copies/{id}/file": {
+      "get": {
+        "description": "Needs release.read, incident.read and the read permission of each part the copy includes (people and narratives records.read, arrests arrest.read, offenses and charges charge.read, the location location.read). A copy not issued is a 404. 422 release.unconfirmed if its issue was never confirmed in the audit trail: issue it again to confirm it. Audited as an Export naming the incident and the copy.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The stored PDF of an issued copy, byte for byte as it was issued",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-copies/{id}/issue": {
+      "post": {
+        "description": "Needs release.issue, incident.read and the read permission of every part the copy includes. expectedVersion is required: the version you read. The elements are built again with your permissions and the protections read again: 422 release.undecided, release.changed (decide again), release.unreadable, release.confirmation-needed or release.juvenile; under the agency's default separation the copy's preparers may not issue it (422 release.separation). The answer carries the output number, the SHA-256 of the stored file and the included and withheld counts; download the file from GET /release-copies/{id}/file. Audited as a Print of the copy, with an output log row naming the incident.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueReleaseCopyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedReleaseCopyDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Issue a decided copy: the PDF is drawn and stored as issued, and it cannot be recalled",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests": {
+      "get": {
+        "description": "Needs release.read. status may be given more than once (Open, AwaitingClarification, RulingRequested, Closed); left out, every request not closed. due is All, Overdue, DueSoon, Attention (All, the default; Attention is overdue or due soon). assignedTo is a user id. Each item's nextDate is the earliest date still to be met (nextDateKind: Due, Decision, RequesterNotice, RulingSubmission, ProductionPromised or ClarificationWithdrawal), worked out on today's agency calendar and never later than the date stored; flag is Overdue, DueSoon or null. Requests with no date still to meet (a closed one) come last. Requester details are not in the list. pageSize defaults to 50; over 200 is a 400. Audited as a List.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Due",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "AssignedTo",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfReleaseRequestListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The records request queue: one page of the agency's requests, the earliest date first",
+        "tags": [
+          "Records release"
+        ]
+      },
+      "post": {
+        "description": "Needs release.write. requesterKind is one of Public, Media, Attorney, Insurer, PartyToRecord, OtherAgency, Other (for the agency's own reporting; it changes nothing about what is released); receivedVia one of Email, Mail, InPerson, Fax, Portal, Other. receivedAt is when it arrived, with its offset (now when left out); its date in the agency's zone is the day the clock counts from. postmarkedOn is only for a mailed request whose receipt date cannot be established. incidentIds are incidents you can read; one you cannot is a 422. dueOn is a date you set by hand, never later than the law's. The statutory dates are worked out from the agency's state and calendar and stored. The requester's details are omitted from the audit trail.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogReleaseRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggedReleaseRequest"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Log a public information request; 201 with its id, number and due date",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}": {
+      "get": {
+        "description": "Needs release.read. The law's dates (statutoryDueOn, productionDueOn, rulingSubmissionDueOn) are each the earlier of the date stored and the same date worked out on today's calendar; the agency's target and the date set by hand are as stored; dueOn is the earliest of them all. incidentIds and copies are null when your roles may not read incidents (never shown as none), and list only the incidents you can see. rulingNeeded carries the warning that an issued copy withholds information under an exception needing an Attorney General decision, until one is requested or a previous determination is recorded. Audited as a view of the request.",
+        "operationId": "api.v1.release-requests.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One request with its dates, the provisions they come from, its steps and its copies",
+        "tags": [
+          "Records release"
+        ]
+      },
+      "put": {
+        "description": "Needs release.write. Replaces every field it carries: a field left out is cleared, and incidentIds left out removes every incident you can see (those you cannot are kept as they are). A corrected postmark, or received date for a request without one, works the dates out again; a new channel or time of day on the same date moves nothing. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency). Changing a request needs release.read too: a request is found only by those who may read it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReleaseRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Correct a request's requester, receipt, description, incidents and hand-set due date; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/assign": {
+      "post": {
+        "description": "Needs release.write. userId is required: a user of your agency, or null to clear the assignment. A user who is not in the agency is a 422.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignReleaseRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Assign the request to a user of the agency, or clear the assignment; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/close": {
+      "post": {
+        "description": "Needs release.write. disposition is one of ReleasedInFull, ReleasedInPart, Withheld, NoResponsiveRecords, Withdrawn, Other. Where the state's law has a ruling step, a request whose issued copies withhold under an exception needing an Attorney General decision closes only as Withdrawn until a ruling request or a previous determination is recorded, and Withheld needs one on record (422 release.ruling.needed); a request whose issued copies withheld anything is not ReleasedInFull (422 release.disposition.withheld).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseReleaseRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Close a request with its disposition and a summary of what was released; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/copies": {
+      "post": {
+        "description": "Needs release.prepare and incident.read. kind is BasicInformation (its basic elements start included, except the complainant's name and the description) or Report (every element undecided). fromCopyId starts from an issued copy of the same incident: what changed since starts undecided. An incident the request does not name, or one you cannot see, is a 422; a report concerning a juvenile in an offender role, arrested or cited, is a 422 release.juvenile and never released. Read the copy from GET /release-copies/{id}.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReleaseCopyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Start a release copy of an incident the request names; 201 with the copy's id",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/reopen": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenReleaseRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Reopen a closed request, with the reason; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release-requests/{id}/steps": {
+      "post": {
+        "description": "Needs release.write. kind is ClarificationSent (with method, one of CertifiedMail, Email, Other to the requester's address, and consequenceStated: whether the written request stated that it is withdrawn without an answer; both decide whether it can lapse for want of one), ClarificationAnswered (restartClock counts the deadlines again from the answer's date, with a note saying why), RulingRequested, or one the clerk records by hand: RequesterNotified, RulingSubmitted, ProductionDateCertified, NoRecordsNotice, PreviousDetermination, Note (PreviousDetermination's note names it; ProductionDateCertified's onDate is the date the information will be available). onDate is the step's date on the agency's calendar.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordReleaseRequestStepBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseRequestDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record a dated step on the request; 200 with the request",
+        "tags": [
+          "Records release"
+        ]
+      }
+    },
+    "/api/v1/release/calendar": {
+      "get": {
+        "description": "Needs release.read. from and to are calendar dates, to on or after from, at most 400 days apart. Weekends are not listed. The state's statutory holidays where the system holds the state's law (Texas), and the days the agency observes or designates (its settings), each with why it is not a business day.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "From",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "To",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReleaseNonBusinessDayDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's nonbusiness weekdays between two dates, with why each is one",
+        "tags": [
+          "Records release"
         ]
       }
     },
@@ -41132,6 +43479,12 @@
     },
     {
       "name": "NIBRS"
+    },
+    {
+      "name": "Records release"
+    },
+    {
+      "name": "Victim pseudonyms"
     },
     {
       "name": "Locations"
