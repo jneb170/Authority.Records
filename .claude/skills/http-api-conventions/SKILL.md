@@ -39,6 +39,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the record prints and list exports
 - NIBRS
 - the signed-in user's own work (`/me/recent-work`, the React home page)
+- arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)
 - a report's PDF or CSV (1.21 PR 5: `POST /reports/export`, in `OutputApiEndpoints` with the other prints and exports; a custom report's from 1.28 PR 7b)
 - the custom report builder (1.28: `/reports/run`, `/reports/rows`, `/reports/saved`, `/reports/code-groups`, `/reports/officers`, `/reports/investigators`; a saved filter's charge names at `/charges/labels`)

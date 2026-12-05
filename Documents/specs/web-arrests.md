@@ -465,6 +465,13 @@ lock is recorded (see "Decisions taken"):
   a `ProblemMessage`, and the record is read again after every action, refused or not. When the API serves the actions it allows, the
   screen uses that instead and deletes the function (see [API gaps](#api-gaps)).
 
+- **Supervisor review** (roadmap 1.1 PR 7, off unless the agency adds Arrest to "Reports that need approval"; spec
+  `1.1-report-approval.md`, "Arrests"). Below the Status card, the review panel (`ArrestReview.tsx`) shows where the
+  arrest report stands, the steps `GET /arrests/{id}/review` allows (submit, approve my arrest report, approve, return,
+  withdraw), the reason a step is withheld, the last return's comments and the history; Submit waits while the arrest
+  is being edited or someone else holds it. The Status card follows the review's gates: no Open where only an approval
+  opens the draft, no Close or Finalize on an open arrest until it is approved, and no Open or Delete while it waits.
+
 After a delete the screen goes to the list with "Arrest #n deleted." and an "Undo" that restores it
 (`POST /restore`, `arrest.delete`). This is the only way to restore over the API until a deleted-arrests list exists.
 A deleted record of any type is visible only to holders of that type's delete permission (owner decision,
