@@ -21,7 +21,7 @@ namespace Infrastructure.IntegrationTests.Restrictions;
 /// Roadmap 1.3, D33: the list exports (1.7) go through <c>WhereVisibleTo</c>, so a restricted record is absent from the
 /// incident, arrest, citation and case exports of a user who may not see it, as from the lists, and is not counted among
 /// the rows an export withholds either (a count would say it exists). One test per restriction: Juvenile, computed, and
-/// Sensitive, which a person applies in PR 4c and is stored the same way (written directly here).
+/// Sensitive and Internal, which a person applies in PR 4c and which are stored the same way (written directly here).
 /// </summary>
 public sealed class RestrictedRecordExportTests : MasterIndexHarness
 {
@@ -62,8 +62,8 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
             caseId);
     }
 
-    /// <summary>Marks the records Sensitive as PR 4c's ledger will: one stored row of flags per record.</summary>
-    private async Task MarkSensitiveAsync(Records records)
+    /// <summary>Marks the records as PR 4c's ledger will (Sensitive, Internal): one stored row of flags per record.</summary>
+    private async Task MarkAsync(Records records, RecordRestrictions restriction)
     {
         await using var db = CreateDb();
         foreach (var (id, type) in new[]
@@ -74,7 +74,7 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
                  })
         {
             Assert.False(await db.RestrictedRecords.AnyAsync(r => r.RecordId == id));
-            db.Set<RestrictedRecord>().Add(new RestrictedRecord(id, JurisdictionId, AgencyA, type, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(id, JurisdictionId, AgencyA, type, restriction, DateTime.UtcNow));
         }
         await db.SaveChangesAsync();
     }
@@ -87,11 +87,18 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
 
     private static bool Holds(CsvExport export, Guid id) => export.Records.Any(r => r.Id == id);
 
-    [Fact]
-    public async Task A_sensitive_record_is_absent_from_every_export_of_a_user_who_may_not_see_it()
+    /// <summary>
+    /// Sensitive: a supervisor holds <c>restricted.sensitive</c>. Internal: no role holds <c>restricted.internal</c> before
+    /// PR 4c, so only those who took part export it. Sealed (1.20) is never applied before 1.20.
+    /// </summary>
+    [Theory]
+    [InlineData(RecordRestrictions.Sensitive, true)]
+    [InlineData(RecordRestrictions.Internal, false)]
+    public async Task A_record_restricted_by_a_person_is_absent_from_every_export_of_a_user_who_may_not_see_it(
+        RecordRestrictions restriction, bool supervisorQualifies)
     {
         var records = await RecordsAsync(suspectAge: 34);
-        await MarkSensitiveAsync(records);
+        await MarkAsync(records, restriction);
 
         // An officer, and a records clerk, who holds restricted.juvenile but not restricted.sensitive: absent, not withheld.
         foreach (var role in new[] { RoleNames.Officer, RoleNames.Records })
@@ -107,14 +114,14 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
             Assert.Equal(0, incidents.WithheldCount + arrests.WithheldCount + citations.WithheldCount + cases.WithheldCount);
         }
 
-        // A supervisor, who holds restricted.sensitive: every one of them, as on the lists.
+        // A supervisor: every one of them if they qualify for the category, as on the lists; none if not.
         ActAs(Holder, AgencyA);
         ActWith(Exporting(RoleNames.Supervisor));
         var all = await ExportAllAsync();
-        Assert.True(Holds(all.Incidents, records.IncidentId));
-        Assert.True(Holds(all.Arrests, records.ArrestId));
-        Assert.True(Holds(all.Citations, records.CitationId));
-        Assert.True(Holds(all.Cases, records.CaseId));
+        Assert.Equal(supervisorQualifies, Holds(all.Incidents, records.IncidentId));
+        Assert.Equal(supervisorQualifies, Holds(all.Arrests, records.ArrestId));
+        Assert.Equal(supervisorQualifies, Holds(all.Citations, records.CitationId));
+        Assert.Equal(supervisorQualifies, Holds(all.Cases, records.CaseId));
 
         // The officer who wrote them took part in each of them, and exports them.
         ActAs(UserA, AgencyA);

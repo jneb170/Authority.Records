@@ -72,10 +72,13 @@ public sealed class RestrictedRecordAccessLog(
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
-    /// <summary>The record types an open can be of: the restrictable records, and the case, which follows its incident.</summary>
-    private static readonly IReadOnlySet<string> Candidates = new HashSet<string>(StringComparer.Ordinal)
+    /// <summary>
+    /// The record types an open can be of: the restrictable records; the case, which follows its incident; and a release
+    /// copy (roadmap 1.19), which is drawn from its record.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> Candidates = new HashSet<string>(StringComparer.Ordinal)
     {
-        AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.Case,
+        AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.Case, AuditSubjects.ReleaseCopy,
     };
 
     public async Task RecordOpenedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> opened, CancellationToken cancellationToken)
@@ -88,18 +91,22 @@ public sealed class RestrictedRecordAccessLog(
         {
             // Not the request's token: a user who navigates away must not leave a shown record unrecorded.
             using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
-            var found = await FindRestrictedAsync(attempt, opened, timeout.Token);
+            // Restrictions read for someone other than the request's actor cannot say what this open showed: fail closed.
+            var found = await FindRestrictedAsync(attempt, opened, timeout.Token)
+                ?? throw new InvalidOperationException("The signed-in user changed while the record was opened.");
             entry = found.Count == 0 ? null : Entry(attempt, IRestrictedRecordAccessLog.Opened, AuditOutcomes.Succeeded, found);
             if (entry is null)
                 return;
 
-            // A Blazor page opens its record twice (prerender, then the circuit), as 1.4 coalesces (D18): one row per look.
-            var key = CoalesceKey(attempt, entry);
-            if (coalescer.IsRecent(key))
+            // A Blazor page opens its record twice (prerender, then the circuit), as 1.4 coalesces a view (D18): one row per
+            // look. A print or an export is an act of the user's, each recorded, as its 1.4 row is.
+            var key = attempt.Kind == AuditKind.View ? CoalesceKey(attempt, entry) : null;
+            if (key is not null && coalescer.IsRecent(key))
                 return;
 
             await writer.WriteAsync(entry, timeout.Token);
-            coalescer.Remember(key);
+            if (key is not null)
+                coalescer.Remember(key);
         }
         catch (Exception exception)
         {
@@ -119,7 +126,7 @@ public sealed class RestrictedRecordAccessLog(
         {
             using var timeout = new CancellationTokenSource(AuditWriteLimits.WriteTimeout);
             var found = await FindRestrictedAsync(attempt, asked, timeout.Token);
-            var refused = found.Where(r => r.Basis.Count == 0).ToList();
+            var refused = (found ?? []).Where(r => r.Basis.Count == 0).ToList();
             if (refused.Count == 0)
                 return;
 
@@ -145,19 +152,19 @@ public sealed class RestrictedRecordAccessLog(
     /// <summary>
     /// The restricted records among <paramref name="subjects"/>, in the user's active agency, deleted ones included (a
     /// deleted record keeps its restriction), each with what qualified the user to see it: the permission for each of its
-    /// categories, or their part in it (a grant's reason). An empty basis means the user does not qualify.
+    /// categories, or their part in it (a grant's reason). An empty basis means the user does not qualify. Null when the
+    /// context's user or agency is not the request's actor (a principal revalidated away mid-request).
     /// </summary>
-    private async Task<IReadOnlyList<Found>> FindRestrictedAsync(
+    private async Task<IReadOnlyList<Found>?> FindRestrictedAsync(
         RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> subjects, CancellationToken cancellationToken)
     {
         await using var lease = contexts.Create();
         var db = lease.Context;
         var access = db.Access;
         var agencyId = attempt.AgencyId!.Value;
-        // The access the context computed is the signed-in user's; a request whose actor changed mid-flight (a principal
-        // revalidated away) records nothing it cannot attribute.
+        // The access the context computed is the signed-in user's, which must be the request's actor.
         if (access.AgencyId != agencyId || access.UserId != attempt.UserId)
-            return [];
+            return null;
 
         // Each subject resolved to the restrictable record its restriction is held on (a case's is its incident's).
         var resolved = new List<(AuditSubject Subject, Guid RecordId, string RecordType, long? RecordNumber)>();
@@ -194,16 +201,23 @@ public sealed class RestrictedRecordAccessLog(
                 .Where(c => caseIds.Contains(c.Id))
                 .Select(c => new { c.Id, c.IncidentId })
                 .ToListAsync(cancellationToken);
-            var incidentIds = cases.Select(c => c.IncidentId).Distinct().ToList();
-            var numbers = await db.Incidents.ReadToDecide(access)
-                .Where(i => incidentIds.Contains(i.Id))
-                .ToDictionaryAsync(i => i.Id, i => i.RecordNumber, cancellationToken);
+            // A case is named by its id, as its 1.4 row names it; the restriction is its incident's. Not by the incident's
+            // number under the type Case: the audit viewer withholds a deleted incident's number by the row's record type.
             foreach (var c in cases)
-            {
-                // The case is named by its incident's number, as the case pages name it.
-                var number = numbers.TryGetValue(c.IncidentId, out var n) ? n : (long?)null;
-                resolved.Add((new AuditSubject(AuditSubjects.Case, c.Id, number), c.IncidentId, AuditSubjects.Incident, number));
-            }
+                resolved.Add((AuditSubject.ById(AuditSubjects.Case, c.Id), c.IncidentId, AuditSubjects.Incident, null));
+        }
+
+        var copyIds = subjects.Where(s => s.RecordType == AuditSubjects.ReleaseCopy && s.RecordId is not null)
+            .Select(s => s.RecordId!.Value).Distinct().ToList();
+        if (copyIds.Count > 0)
+        {
+            // A release copy is drawn from its record: preparing, reading, issuing or downloading it opens that record.
+            var copies = await db.ReleaseCopies.ReadToDecide(access)
+                .Where(c => copyIds.Contains(c.Id))
+                .Select(c => new { c.RecordType, c.RecordId, c.RecordNumber })
+                .ToListAsync(cancellationToken);
+            foreach (var c in copies.Where(c => RestrictableRecordTypes.All.Contains(c.RecordType)))
+                resolved.Add((new AuditSubject(c.RecordType, c.RecordId, c.RecordNumber), c.RecordId, c.RecordType, c.RecordNumber));
         }
 
         if (resolved.Count == 0)
@@ -293,7 +307,6 @@ public sealed class RestrictedRecordAccessLog(
             SessionId = attempt.SessionId,
             CorrelationId = attempt.CorrelationId,
             Subjects = subjects,
-            ResultCount = attempt.Kind == AuditKind.Export ? subjects.Count : null,
             Message = message,
             Payload = payload,
         };

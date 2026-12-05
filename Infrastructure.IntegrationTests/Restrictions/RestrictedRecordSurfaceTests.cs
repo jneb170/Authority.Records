@@ -26,7 +26,18 @@ using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
+using Modules.Records.Application.Charges.Commands.LinkChargeToIncident;
+using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
+using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Incidents.Queries.FindPossibleDuplicateIncidents;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
 
 namespace Infrastructure.IntegrationTests.Restrictions;
 
@@ -49,7 +60,8 @@ public sealed class RestrictedRecordSurfaceTests : MasterIndexHarness
     public enum Reader { Outsider, Author, Contributor, Holder }
 
     private sealed record Report(
-        Guid IncidentId, long IncidentNumber, string IncidentNum, Guid ArrestId, long ArrestNumber, Guid JuvenileNameId, Guid CaseId);
+        Guid IncidentId, long IncidentNumber, string IncidentNum, Guid ArrestId, long ArrestNumber, Guid JuvenileNameId, Guid CaseId,
+        long JuvenileNameNumber, long DuplicateNameNumber);
 
     private static DateTime YearsAgo(int years) => DateTime.UtcNow.Date.AddYears(-years).AddDays(-10);
 
@@ -63,7 +75,7 @@ public sealed class RestrictedRecordSurfaceTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         ActWith(Officer);
         var incidentNum = "26-" + Random.Shared.Next(100000, 999999);
-        var incidentId = await CreateIncidentAsync(number: incidentNum);
+        var incidentId = await CreateIncidentWithCfsAsync(incidentNum, Cfs(incidentNum));
 
         ActAs(Contributor, AgencyA);
         var witness = await CreateNameAsync("ADULT", "WIT" + Guid.NewGuid().ToString("N")[..6], YearsAgo(40));
@@ -71,10 +83,23 @@ public sealed class RestrictedRecordSurfaceTests : MasterIndexHarness
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
 
         ActAs(UserA, AgencyA);
-        var juvenile = await CreateNameAsync("YOUNG", "KID" + Guid.NewGuid().ToString("N")[..6], YearsAgo(14));
+        var juvenileFirst = "KID" + Guid.NewGuid().ToString("N")[..6];
+        var juvenile = await CreateNameAsync("YOUNG", juvenileFirst, YearsAgo(14));
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, juvenile,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
         await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, incidentId, "Report", "The suspect was found at the scene."));
+        var chargeId = Guid.Empty;
+        await using (var db = CreateDb())
+        {
+            var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF HABITATION", "Burglary", "A", "Property", "220",
+                OffenseLevel.SecondDegreeFelony, isCitationEligible: false, "PC", "30.02");
+            db.Charges.Add(charge);
+            await db.SaveChangesAsync();
+            chargeId = charge.Id;
+        }
+        await Send(new LinkChargeToIncidentCommand(incidentId, chargeId));
+        // The same person entered twice, for the merge preview: the duplicate is on no record.
+        var duplicate = await CreateNameAsync("YOUNG", juvenileFirst, YearsAgo(14));
         var today = DateTime.UtcNow.Date;
         var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1);
         var arrestNumber = await Send(new CreateArrestCommand(juvenile, arrestedAt, [], "AR-" + Random.Shared.Next(100000, 999999), incidentId));
@@ -90,7 +115,27 @@ public sealed class RestrictedRecordSurfaceTests : MasterIndexHarness
             await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == arrestNumber).Select(a => a.Id).SingleAsync(),
             arrestNumber,
             juvenile,
-            caseId);
+            caseId,
+            await db.Names.Where(n => n.Id == juvenile).Select(n => n.RecordNumber).SingleAsync(),
+            await db.Names.Where(n => n.Id == duplicate).Select(n => n.RecordNumber).SingleAsync());
+    }
+
+    private static string Cfs(string incidentNum) => "CFS" + incidentNum;
+
+    /// <summary>An open incident of UserA's, as <see cref="MasterIndexHarness.CreateIncidentAsync"/> makes one, with a CFS number.</summary>
+    private async Task<Guid> CreateIncidentWithCfsAsync(string incidentNum, string cfsNum)
+    {
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = JurisdictionId,
+            AgencyId = AgencyA,
+            Details = new IncidentDetails { IncidentNum = incidentNum, Description = "Burglary of a home", LocalNum = string.Empty, CFSNum = cfsNum },
+        });
+        incident.Open(new UserModificationContext(UserA), new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        await using var db = CreateDb();
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync();
+        return incident.Id;
     }
 
     private void ActAsReader(Reader reader)
@@ -134,7 +179,31 @@ public sealed class RestrictedRecordSurfaceTests : MasterIndexHarness
             ["case by id"] = await Send(new GetCaseByIdQuery(report.CaseId)) is not null,
             ["case by incident"] = await Send(new GetCaseByIncidentQuery(report.IncidentNumber)) is not null,
             ["cases queue"] = cases.Any(c => c.Id == report.CaseId),
+            // The arrest and citation pages' incident picker.
+            ["incident picker"] = (await Send(new GetIncidentsByJurisdictionQuery(JurisdictionId))).Any(i => i.Id == report.IncidentId),
+            // The duplicate check a new report runs on its CFS number.
+            ["duplicate-incident check"] = (await Send(new FindPossibleDuplicateIncidentsQuery(Cfs(report.IncidentNum))))
+                .Any(d => d.IncidentId == report.IncidentId),
+            ["charges by owner"] = (await Send(new GetChargesByIncidentQuery(report.IncidentId))).Count > 0,
+            ["merge preview (involvements)"] = await MergePreviewAsync(report, side => side.Involvements > 0),
         };
+    }
+
+    /// <summary>The merge preview of the juvenile and their duplicate, read with <c>name.merge</c> added.</summary>
+    private async Task<bool> MergePreviewAsync(Report report, Func<NameMergeSideDto, bool> shows)
+    {
+        var (_, _, held) = Acting;
+        ActWith(new HashSet<string>(held ?? Supervisor) { Permissions.NameMerge });
+        try
+        {
+            var preview = await Send(new GetNameMergePreviewQuery(report.JuvenileNameNumber, report.DuplicateNameNumber));
+            Assert.NotNull(preview); // the names are a shared index (D29); only what their records say is withheld
+            return shows(preview.First);
+        }
+        finally
+        {
+            ActWith(held);
+        }
     }
 
     /// <summary>Every surface of the juvenile's arrest, a record of its own.</summary>
@@ -152,6 +221,7 @@ public sealed class RestrictedRecordSurfaceTests : MasterIndexHarness
             ["arrest's incidents"] = (await Send(new GetIncidentsByArrestQuery(report.ArrestId))).Count > 0,
             ["the incident's arrests"] = (await Send(new GetArrestsByIncidentQuery(report.IncidentId))).Any(a => a.Id == report.ArrestId),
             ["the juvenile's name links"] = await NameLinksShowAsync(report),
+            ["merge preview (arrests)"] = await MergePreviewAsync(report, side => side.Arrests > 0),
         };
     }
 

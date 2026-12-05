@@ -56,7 +56,7 @@ public sealed record DiscardReleaseCopyCommand(Guid Id, Guid? ExpectedVersion, [
 /// the copy.
 /// </summary>
 [RequiresPermission(Permissions.ReleaseRead)]
-[Audited(AuditKind.View, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
+[Audited(AuditKind.View, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id), OpensRecord = true)]
 public sealed record GetReleaseCopyQuery(Guid Id) : IRequest<ReleaseCopyDto?>;
 
 /// <param name="Replacement">The pseudonym that replaces a victim's name, printed in brackets; null for a withheld part.</param>

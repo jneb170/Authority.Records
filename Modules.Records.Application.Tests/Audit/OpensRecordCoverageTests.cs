@@ -9,8 +9,11 @@ namespace Modules.Records.Application.Tests.Audit;
 /// <summary>
 /// Roadmap 1.3, D22 and D28: an open of a restricted record writes a row of its own, and so does a refused attempt at
 /// one, for the views that open a record whole (marked <see cref="AuditedAttribute.OpensRecord"/>) and every print and
-/// export. A view that answers with a whole incident, arrest, citation or case is such an open, so a new one that is not
-/// marked would open restricted records unrecorded; this fails for it.
+/// export. What these tests check: a view whose answer is an <c>IncidentDto</c>, <c>ArrestDto</c>, <c>CitationDto</c> or
+/// <c>CaseDetailDto</c> is marked; and every print and export can name the restrictable records it opens (by its subject,
+/// by what it says it is about, or by what its answer holds), or is listed as opening none. A view that shows a record
+/// under another type (the release workbench) is marked by hand; a list of a record's parts (its arrests, its review
+/// history) is a part, not an open (D28).
 /// </summary>
 public sealed class OpensRecordCoverageTests
 {
@@ -50,6 +53,7 @@ public sealed class OpensRecordCoverageTests
     [InlineData("GetCitationByRecordNumberQuery")]
     [InlineData("GetCaseByIdQuery")]
     [InlineData("GetCaseByIncidentQuery")]
+    [InlineData("GetReleaseCopyQuery")]
     public void The_opens_of_each_record_are_marked(string requestName)
     {
         var request = Assert.Single(CommandAuthorizationCoverageTests.RequestTypes(), t => t.Name == requestName);
@@ -64,5 +68,42 @@ public sealed class OpensRecordCoverageTests
         foreach (var request in CommandAuthorizationCoverageTests.RequestTypes()
                      .Where(t => t.GetCustomAttribute<AuditedAttribute>(inherit: false)?.Kind is AuditKind.Print or AuditKind.Export))
             Assert.True(AuditRequestRule.For(request).OpensRecord, request.Name);
+    }
+
+    /// <summary>
+    /// Prints and exports that open no incident, arrest, citation or case as a whole, and why. Each other print or export
+    /// must name what it opens, so the restricted ones among them get their row.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> OpenNoRestrictableRecord = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["ExportNameListCommand"] = "the name index, a shared index (D29); no incident, arrest, citation or case",
+        ["ExportLocationListCommand"] = "the location index, a shared index (D29)",
+        ["RecordNamePrintCommand"] = "a name's record; the records it lists are read through WhereVisibleTo and are parts (D28)",
+        ["ExportAgencyConfigurationQuery"] = "the agency's settings, no record",
+    };
+
+    [Fact]
+    public void Every_print_and_export_names_what_it_opens_or_is_listed_as_opening_no_restrictable_record()
+    {
+        var unnamed = new List<string>();
+        foreach (var request in CommandAuthorizationCoverageTests.RequestTypes())
+        {
+            var audited = request.GetCustomAttribute<AuditedAttribute>(inherit: false);
+            if (audited?.Kind is not (AuditKind.Print or AuditKind.Export))
+                continue;
+            var named = (audited.Subject is { } subject && RestrictedRecordAccessLog.Candidates.Contains(subject))
+                || typeof(IAuditSubjectSource).IsAssignableFrom(request)
+                || (ResponseType(request) is { } response && typeof(IAuditSubjects).IsAssignableFrom(response));
+            if (!named && !OpenNoRestrictableRecord.ContainsKey(request.Name))
+                unnamed.Add(request.Name);
+        }
+
+        Assert.True(unnamed.Count == 0,
+            "A print or export must name the restrictable records it opens (its Subject, IAuditSubjectSource, or an answer "
+            + "implementing IAuditSubjects), so an open of a restricted one writes its row (1.3, D22), or be listed as opening "
+            + "none with the reason: " + string.Join(", ", unnamed));
+
+        var stale = OpenNoRestrictableRecord.Keys.Where(name => !CommandAuthorizationCoverageTests.RequestTypes().Any(t => t.Name == name)).ToList();
+        Assert.True(stale.Count == 0, "Remove these from the list: " + string.Join(", ", stale));
     }
 }

@@ -18,6 +18,8 @@ using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
 
 namespace Infrastructure.IntegrationTests.Restrictions;
@@ -188,7 +190,7 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
 
         var rows = await RowsAsync(IRestrictedRecordAccessLog.Opened);
         Assert.Equal(2, rows.Count);
-        Assert.Contains(rows, r => r.RecordType == AuditSubjects.Case && r.AggregateId == caseId && r.RecordNumber == number);
+        Assert.Contains(rows, r => r.RecordType == AuditSubjects.Case && r.AggregateId == caseId && r.RecordNumber == null);
         Assert.Contains(rows, r => r.RecordType == AuditSubjects.Incident && r.AggregateId == incidentId);
 
         ActAs(Outsider, AgencyA);
@@ -241,6 +243,34 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         var opened = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened));
         Assert.Equal(incidentId, opened.AggregateId);
         Assert.Equal(nameof(AuditKind.Print), opened.Category);
+
+        // A second copy at once is a second print, and a second row: only a page's repeated view is one look.
+        Assert.NotNull(await Send(new PrintIncidentReportCommand(RecordNumber: number)));
+        Assert.Equal(2, (await RowsAsync(IRestrictedRecordAccessLog.Opened)).Count);
+    }
+
+    [Fact]
+    public async Task A_release_copy_opens_the_record_it_is_drawn_from()
+    {
+        // An adult's report, marked Sensitive as 4c's ledger will, and a request to release it.
+        var (incidentId, number) = await IncidentWithSuspectAsync(40);
+        await using (var db = CreateDb())
+        {
+            db.Set<Modules.Records.Domain.Entities.RestrictedRecord>().Add(new Modules.Records.Domain.Entities.RestrictedRecord(
+                incidentId, JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        ActWith(new HashSet<string>(Permissions.Agency));
+        var request = await Send(new LogReleaseRequestCommand("Quentin Requesterly", null, null, ReleaseRequests.Media,
+            ReleaseRequests.Email, "The offense report.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [incidentId]));
+        var copyId = await Send(new CreateReleaseCopyCommand(request.Id, incidentId, ReleaseCopies.Report));
+
+        Assert.NotNull(await Send(new GetReleaseCopyQuery(copyId)));
+
+        var row = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened), r => r.RequestName == nameof(GetReleaseCopyQuery));
+        Assert.Equal(incidentId, row.AggregateId);
+        Assert.Equal(number, row.RecordNumber);
+        Assert.Equal(["Sensitive"], Payload(row).GetProperty("Records")[0].GetProperty("Restrictions").EnumerateArray().Select(e => e.GetString()));
     }
 
     [Fact]
@@ -263,9 +293,15 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         var row = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened));
         Assert.Equal(nameof(AuditKind.Export), row.Category);
         Assert.Equal(restrictedId, row.AggregateId);
-        await using var db = CreateDb();
-        var subjects = await db.Set<AuditEntrySubjectReadModel>().Where(s => s.AuditEntryId == row.Id).Select(s => s.RecordId).ToListAsync();
-        Assert.DoesNotContain(adultId, subjects);
+        await using (var db = CreateDb())
+        {
+            var subjects = await db.Set<AuditEntrySubjectReadModel>().Where(s => s.AuditEntryId == row.Id).Select(s => s.RecordId).ToListAsync();
+            Assert.DoesNotContain(adultId, subjects);
+        }
+
+        // The same export again at once is a second export, and a second row.
+        await Send(new ExportIncidentListCommand(new GetIncidentsPageQuery()));
+        Assert.Equal(2, (await RowsAsync(IRestrictedRecordAccessLog.Opened)).Count);
     }
 
     [Fact]
