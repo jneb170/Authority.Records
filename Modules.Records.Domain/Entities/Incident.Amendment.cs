@@ -115,6 +115,14 @@ public sealed partial class Incident
             EndOpenAmendments(Clock.UtcNow);
     }
 
+    /// <summary>A holder who may no longer see the report loses its lock and, with it, the amendment they had open.</summary>
+    public override void ReleaseLockOfHolderWhoCannotSee(Guid userId)
+    {
+        base.ReleaseLockOfHolderWhoCannotSee(userId);
+        if (!IsLocked)
+            EndOpenAmendments(Clock.UtcNow);
+    }
+
     /// <summary>
     /// The save-time freeze calls this when a save by <paramref name="userId"/> changes what the approved report says:
     /// the amendment they hold open records its first change, which is what "changed after approval" reads. Where

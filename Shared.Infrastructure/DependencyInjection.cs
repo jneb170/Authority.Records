@@ -244,6 +244,7 @@ public static class DependencyInjection
         services.AddScoped<IAgencyNameLookup, AgencyNameLookup>();
         services.AddScoped<IAgencyDirectory, AgencyDirectory>();
         services.AddScoped<ICaseAssigneeDirectory, CaseAssigneeDirectory>();
+        services.AddScoped<IUserRecordAccess, UserRecordAccess>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IDemoAccountDirectory, DemoAccountDirectory>();
         services.Configure<MugshotStorageOptions>(configuration.GetSection(MugshotStorageOptions.SectionName));

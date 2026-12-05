@@ -241,6 +241,23 @@ public abstract class LockableAggregateRoot<TAggregate>
     }
 
     /// <summary>
+    /// Releases the lock of a holder who may no longer see the record (roadmap 1.3, PR 4c): a restriction was applied to
+    /// it, or their place on its access list ended, while they had it open. Without this their next save would be refused
+    /// as "not found" and the record would stay locked against everyone who may still edit it until the lock lapsed. It is
+    /// recorded as a release by <paramref name="userId"/>, whose change caused it, as the lock trail records every other
+    /// release; the caller decides that the holder may no longer see the record.
+    /// </summary>
+    public virtual void ReleaseLockOfHolderWhoCannotSee(Guid userId)
+    {
+        if (LockedByUserId is null)
+            return;
+
+        LockedByUserId = null;
+        LockedAtUtc = null;
+        AddDomainEvent(new LockReleasedDomainEvent<TAggregate>(Id, userId));
+    }
+
+    /// <summary>
     /// A record deleted under a lock leaves it unlocked (1.25 PR 7, found by the citations session). Before, the lock
     /// stayed: the holder's release after the delete was a 404, and a restore brought the record back still locked to
     /// them. The delete commands refuse a live lock of anyone else's, so what is cleared here is the deleter's own lock or

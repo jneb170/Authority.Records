@@ -47,6 +47,12 @@ public abstract class MasterIndexHarness : IDisposable
     /// <summary>Each user's agency, as the user directory knows it (an access list takes only the agency's own users).</summary>
     protected readonly Dictionary<Guid, Guid> UserAgencies = new();
 
+    /// <summary>
+    /// Each user's role as Identity would hold it, for a decision about a user other than the one acting (whether a lock's
+    /// holder may still see a record, <see cref="IUserRecordAccess"/>); a user not listed sees nothing.
+    /// </summary>
+    protected readonly Dictionary<Guid, string> UserRoles = new();
+
     /// <summary>Replaces services before the provider is built; a derived class's field initializers have run by then.</summary>
     protected virtual void ConfigureServices(IServiceCollection services) { }
 
@@ -81,6 +87,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
         services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames, UserAgencies));
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
+        services.AddScoped<IUserRecordAccess>(sp => new RoleMapRecordAccess(UserRoles, sp.GetService<IUserOrganization>()));
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
         // Closing an incident checks its linked arrests and citations (RestrictedRecordPartTests closes one).
         services.AddScoped<Modules.Records.Domain.Abstractions.ILifecyclePolicy<Incident>>(
@@ -327,6 +334,16 @@ public abstract class MasterIndexHarness : IDisposable
     {
         _actor.Roles = new HashSet<string>(StringComparer.Ordinal) { role };
         _actor.Permissions = permissions ?? RolePermissions.For(role);
+    }
+
+    /// <summary>Another user's access from <see cref="UserRoles"/>, with their units from the harness's organisation, if any.</summary>
+    private sealed class RoleMapRecordAccess(Dictionary<Guid, string> roles, IUserOrganization? organization) : IUserRecordAccess
+    {
+        public Task<RecordAccess> ForAsync(Guid agencyId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(roles.TryGetValue(userId, out var role)
+                ? RecordAccess.For(agencyId, userId, RolePermissions.For(role).Contains,
+                    organization is null ? null : () => organization.For(agencyId, userId).UnitsAndAncestors)
+                : RecordAccess.For(agencyId, userId, static _ => false));
     }
 
     private sealed class NoCaseAssignees : ICaseAssigneeDirectory
