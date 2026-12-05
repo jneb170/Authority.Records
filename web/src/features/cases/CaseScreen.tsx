@@ -39,6 +39,8 @@ import {
 import { CaseStatusBadge } from './CaseStatusBadge';
 import { afterCaseChange, CaseSteps } from './CaseSteps';
 import { supplementOwner } from './supplements';
+import { showsSupplementReview, SupplementReviewPanel } from './SupplementReview';
+import type { Narrative } from '../../api/narratives';
 import { FilingsSection } from './FilingsSection';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import styles from './caseScreen.module.css';
@@ -101,9 +103,20 @@ function CaseView({
     modes: { ambiguousLocalTime: settings.ambiguousLocalTime, nonexistentLocalTime: settings.nonexistentLocalTime },
   };
   const work = { user, ctx };
-  const narrativeOwner = supplementOwner(detail, user, incident.data?.status, () =>
-    afterCaseChange(queryClient, s.id, true),
-  );
+  const narrativeOwner = {
+    ...supplementOwner(detail, user, incident.data?.status, () => afterCaseChange(queryClient, s.id, true)),
+    // Each supplement the agency reviews carries its review: its state, the steps this user may take, its history.
+    renderReview: (n: Narrative, editing: boolean) =>
+      showsSupplementReview(n) ? (
+        <SupplementReviewPanel
+          incidentId={s.incidentId}
+          narrative={n}
+          zone={settings.timeZoneId}
+          clock={settings.timeDisplayFormat}
+          editing={editing}
+        />
+      ) : null,
+  };
 
   return (
     <>

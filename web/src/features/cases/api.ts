@@ -226,6 +226,67 @@ export const incidentNarrativesQuery = (incidentId: string) =>
       unwrap(() => api.GET('/api/v1/incidents/{id}/narratives', { signal, params: { path: { id: incidentId } } })),
   });
 
+export type SupplementReview = components['schemas']['SupplementReviewDto'];
+
+/**
+ * A supplement's review (1.1 PR 6, GET /incidents/{id}/supplements/{narrativeId}/review): its state, history and what
+ * this user may do now. Under the report's narratives key, so a change to the narratives reads it again too.
+ */
+export const supplementReviewQuery = (incidentId: string, narrativeId: string) =>
+  queryOptions({
+    queryKey: [...incidentNarrativesQuery(incidentId).queryKey, narrativeId, 'review'],
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/incidents/{id}/supplements/{narrativeId}/review', {
+          signal,
+          params: { path: { id: incidentId, narrativeId } },
+        }),
+      ),
+    retry: false,
+  });
+
+export type SupplementReviewStep = 'submit' | 'approve' | 'return' | 'withdraw';
+
+/**
+ * Sends one supplement review step; resolves to the review as it now stands, or undefined (204) for a role that may
+ * take the step but not read the report. Approve, return and withdraw name the pending submission, so a decision on
+ * one that has changed meanwhile is refused (`supplement.review.stale`).
+ */
+export function runSupplementStep(
+  incidentId: string,
+  narrativeId: string,
+  step: SupplementReviewStep,
+  reviewId?: string | null,
+  comments?: string,
+): Promise<SupplementReview | undefined> {
+  const params = { path: { id: incidentId, narrativeId } };
+  switch (step) {
+    case 'submit':
+      return unwrap(() => api.POST('/api/v1/incidents/{id}/supplements/{narrativeId}/review/submit', { params }));
+    case 'approve':
+      return unwrap(() =>
+        api.POST('/api/v1/incidents/{id}/supplements/{narrativeId}/review/approve', {
+          params,
+          body: { reviewId: reviewId ?? null, note: null },
+        }),
+      );
+    case 'return':
+      return unwrap(() =>
+        api.POST('/api/v1/incidents/{id}/supplements/{narrativeId}/review/return', {
+          params,
+          body: { reviewId: reviewId ?? null, comments: comments ?? '' },
+        }),
+      );
+    case 'withdraw':
+      return unwrap(() =>
+        api.POST('/api/v1/incidents/{id}/supplements/{narrativeId}/review/withdraw', {
+          params,
+          body: { reviewId: reviewId ?? null, note: null },
+        }),
+      );
+  }
+}
+
 /** The work on a case (CaseApiEndpoints): each answers 201 with an id, or 204; GET the case to read it. */
 export const caseWorkRoutes = {
   logActivity: (caseId: string, body: Body<'/api/v1/cases/{caseId}/activity'>) =>
