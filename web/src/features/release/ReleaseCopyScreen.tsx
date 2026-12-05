@@ -109,7 +109,12 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
       await replace(undefined);
       await queryClient.invalidateQueries({ queryKey: ['release', 'list'] });
     },
-    onError: (e) => setProblem({ error: e, action: 'Could not issue the copy' }),
+    onError: async (e) => {
+      setProblem({ error: e, action: 'Could not issue the copy' });
+      // Someone saved the copy meanwhile: read it again, so the next attempt starts from what is there now.
+      if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency)
+        await queryClient.invalidateQueries({ queryKey: releaseKeys.copy(copy.id) });
+    },
   });
 
   const actions: ElementActions = {

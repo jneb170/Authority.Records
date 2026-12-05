@@ -196,4 +196,37 @@ describe('composePreview (ReleaseCopyReport.Compose)', () => {
     expect(preview.undecided).toBe(1);
     expect(preview.heading).toBe('Incident report');
   });
+
+  it('prints a part the reader cannot read as the issue does: included in place, withheld on the list', () => {
+    const copy = testCopy({
+      sections: [
+        {
+          title: 'Arrests',
+          elements: [
+            element({ key: 'arrests', label: 'Arrests', value: null, protection: 'Unreadable', decision: 'Included' }),
+          ],
+        },
+        {
+          title: 'Narratives',
+          elements: [
+            element({
+              key: 'narratives',
+              label: 'Narratives',
+              value: null,
+              protection: 'Unreadable',
+              decision: 'Withheld',
+              reasonCode: 'TX-552.108(a)(1)',
+              printedCitation: "Gov't Code 552.108(a)(1)",
+            }),
+          ],
+        },
+      ],
+    });
+    const preview = composePreview(copy);
+    expect(preview.sections).toEqual([
+      { title: 'Arrests', blocks: [{ kind: 'field', label: 'Arrests', value: '[A part you cannot read]' }] },
+    ]);
+    expect(preview.withheld).toEqual([{ label: 'Narratives', citation: "Gov't Code 552.108(a)(1)" }]);
+    expect(preview.undecided).toBe(0);
+  });
 });

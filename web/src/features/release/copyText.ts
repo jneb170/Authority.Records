@@ -168,10 +168,10 @@ export function composePreview(copy: ReleaseCopy): Preview {
     let anyIncluded = false;
     for (const element of section.elements) {
       // A part the reader cannot read (D22): its value never reaches the screen, and only someone who can read it issues.
-      if (element.protection === 'Unreadable') {
-        const block = { label: element.label, undecided: !isDecided(element) };
-        if (!isDecided(element)) undecided++;
-        blocks.push({ kind: 'field', value: '[A part you cannot read]', ...block });
+      // Included, it is printed where it stands; withheld, it goes on the list like any other item (below).
+      if (element.protection === 'Unreadable' && isDecided(element) && element.decision === 'Included') {
+        anyIncluded = true;
+        blocks.push({ kind: 'field', label: element.label, value: '[A part you cannot read]' });
         continue;
       }
       if (!isDecided(element)) {

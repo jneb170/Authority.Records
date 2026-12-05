@@ -158,7 +158,8 @@ const stepSchema = z
         path: ['note'],
         message: kind === 'PreviousDetermination' ? 'Name the previous determination.' : 'Write the note.',
       });
-    if (v.restartClock && !v.note)
+    // Only a clarification answer restarts the deadlines: a box ticked before the step changed is hidden and not sent.
+    if (needs.restart && v.restartClock && !v.note)
       ctx.addIssue({ code: 'custom', path: ['note'], message: 'Say why the deadlines count again from the answer.' });
   });
 

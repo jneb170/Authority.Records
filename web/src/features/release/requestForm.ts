@@ -48,8 +48,9 @@ export function requestSchema(timeZone: string, now: () => number = Date.now) {
         .min(1, 'Enter when it arrived.')
         .refine((v) => resolveLocal(v, timeZone) !== undefined, 'Enter a date and time.')
         .refine((v) => (instantOf(v, timeZone) ?? 0) <= now() + clockSkewMs, 'It cannot have arrived in the future.'),
-      // LogReleaseRequestValidator: "Only a mailed request has a postmark."
-      postmarkedOn: z.string().refine((v) => v === '' || date.test(v), 'Enter a date.'),
+      // Only a mailed request has a postmark (LogReleaseRequestValidator): the field shows only for Mail, and the body
+      // leaves it out otherwise (toLogBody), so a date typed before the channel changed is ignored, not an error.
+      postmarkedOn: z.string(),
       // ReleaseRequests.DescriptionMaxLength.
       description: z.string().trim().min(1, 'Say what was asked for.').max(4000, 'At most 4,000 characters.'),
       // ReleaseRequests.MaxRecordLinks.
@@ -58,9 +59,9 @@ export function requestSchema(timeZone: string, now: () => number = Date.now) {
         .max(50, 'A request names at most 50 incidents.'),
       dueOn: z.string().refine((v) => v === '' || date.test(v), 'Enter a date.'),
     })
-    .refine((v) => v.postmarkedOn === '' || v.receivedVia === 'Mail', {
+    .refine((v) => v.receivedVia !== 'Mail' || v.postmarkedOn === '' || date.test(v.postmarkedOn), {
       path: ['postmarkedOn'],
-      message: 'Only a mailed request has a postmark.',
+      message: 'Enter a date.',
     });
 }
 

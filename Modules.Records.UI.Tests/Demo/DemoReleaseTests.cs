@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Demo;
 using Shared.Infrastructure.Persistence;
 using UglyToad.PdfPig;
@@ -76,13 +77,36 @@ public sealed class DemoReleaseTests(DemoDatasetSeedTests.SeededHost host) : ICl
                 Assert.DoesNotContain(secret, text, StringComparison.OrdinalIgnoreCase);
         }
 
-        // A later start (a deploy that keeps the data) adds nothing: the agency already has requests.
-        await DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoReleaseTests)));
+        // A later start (a deploy that keeps the data) adds nothing, and leaves an administrator's change to the role alone.
+        // (Written as the Roles page stores it, sorted and space-separated, outside the audited save the test has no user for.)
+        var withoutIssue = string.Join(AgencyRole.Separator,
+            (await SupervisorPermissionsAsync(agencyId)).Where(p => p != Permissions.ReleaseIssue).Order(StringComparer.Ordinal));
+        await InScopeAsync(db => db.AgencyRoles.IgnoreQueryFilters()
+            .Where(r => r.AgencyId == agencyId && r.RoleName == RoleNames.Supervisor)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.Permissions, withoutIssue)));
+        await StartAgainAsync();
         Assert.Equal(2, await InScopeAsync(db => db.ReleaseRequests.IgnoreQueryFilters().CountAsync(r => r.AgencyId == agencyId)));
         Assert.Equal(1, await InScopeAsync(db => db.Incidents.IgnoreQueryFilters().CountAsync(i => i.CFSNum == DemoRelease.StalkingCfs)));
+        Assert.DoesNotContain(Permissions.ReleaseIssue, await SupervisorPermissionsAsync(agencyId));
+
+        // A start that finds a seeded request missing (one that failed part way) puts it back, and touches the issued copy not.
+        await InScopeAsync(db => db.ReleaseRequests.IgnoreQueryFilters()
+            .Where(r => r.AgencyId == agencyId && r.RequesterName == DemoRelease.InsurerRequester).ExecuteDeleteAsync());
+        await StartAgainAsync();
+        Assert.Equal(2, await InScopeAsync(db => db.ReleaseRequests.IgnoreQueryFilters().CountAsync(r => r.AgencyId == agencyId)));
+        Assert.Equal(1, await InScopeAsync(db => db.ReleaseCopies.IgnoreQueryFilters().CountAsync(c => c.AgencyId == agencyId)));
+        Assert.Equal("Issued", await InScopeAsync(db => db.ReleaseCopies.IgnoreQueryFilters().Where(c => c.Id == copyId).Select(c => c.Status).SingleAsync()));
+        Assert.Contains(Permissions.ReleaseIssue, await SupervisorPermissionsAsync(agencyId));
         Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("records release", StringComparison.OrdinalIgnoreCase)
                                                         || w.Contains("records clerk", StringComparison.OrdinalIgnoreCase));
     }
+
+    private Task StartAgainAsync() =>
+        DemoSeeder.SeedAsync(host.Services, host.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DemoReleaseTests)));
+
+    private Task<IReadOnlySet<string>> SupervisorPermissionsAsync(Guid agencyId) => InScopeAsync(async db =>
+        (await db.AgencyRoles.IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.AgencyId == agencyId && r.RoleName == RoleNames.Supervisor))
+        .EffectivePermissions(RolePermissions.For(RoleNames.Supervisor).ToArray()));
 
     private async Task<(Guid JurisdictionId, Guid AgencyId)> DemoAgencyAsync()
     {
