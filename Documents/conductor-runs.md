@@ -30,6 +30,8 @@ per child session, under these rules:
 
    The "Rules for every brief" in `Documents/demo-prep-2026-12.md` apply to every child.
 
+**Times** in every report to the owner are in US Central time (CST in winter, CDT in summer). UTC may follow in brackets.
+
 The hours count from when the owner gives the line, or from the end of anything they asked to finish
 first, such as a deploy. A scheduled check every two hours, plus one at X and one at Y, keeps the run
 going when the conductor's own session is idle.
