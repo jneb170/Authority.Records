@@ -283,7 +283,15 @@ internal static class RestrictableRecords
         db.AuditLogReadModels.Add(ChangeRow(record, "RecordLockReleased",
             $"The {record.RecordType.ToLowerInvariant()}'s lock was released: the user who held it may no longer see it.",
             new { lockHolderUserId = holder }, userId, DateTime.UtcNow));
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The holder renewed or released the lock as this ran. The change is made already and must not be answered
+            // as a conflict; the lock stays, their next save is refused as "not found", and it lapses on its own.
+        }
     }
 
     public static Guid RequireUser(ITenantProvider tenant)

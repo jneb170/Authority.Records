@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.ProtectionOrders;
@@ -488,6 +489,53 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         Assert.Equal("County Court at Law No. 2", after.IssuingCourtName);
         Assert.Equal("12 Elm St", after.RestrainedAddress!.Street);
         Assert.Equal("12 Elm St", (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!.RestrainedAddress!.Street);
+    }
+
+    [Fact]
+    public async Task The_juvenile_mask_follows_a_birth_date_recorded_after_the_order_and_covers_a_place_of_service_at_the_address()
+    {
+        var restrained = await CreateNameAsync("Roe", "Unknown"); // no date of birth yet: not juvenile
+        var victim = await CreateNameAsync("Doe", "Guardian");
+        ActWith(RecordsClerk);
+        var details = await DetailsAsync(restrained, victim) with
+        {
+            RestrainedAddress = new PostalAddress("12 Elm St", "Springfield", "TX", "75002", null, null),
+        };
+        var created = await Send(new CreateProtectionOrderCommand(details,
+            new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))));
+        await Send(new RecordProtectionOrderServiceCommand(created.Id,
+            new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(), ServedByUserId: UserA, Place: "12 Elm St, front door")));
+
+        // Another user, who did not record the service, without restricted.juvenile: an unknown age is not juvenile.
+        ActAs(UserB, AgencyA);
+        ActWith(Officer);
+        var before = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.False(before.RestrainedJuvenileDetailsWithheld);
+        Assert.Equal("12 Elm St, front door", Assert.Single(before.History.Service).Place);
+
+        // The records unit records the restrained person's date of birth on the name: 15. The order is not saved again.
+        ActAs(UserA, AgencyA);
+        ActWith(RecordsClerk);
+        var dob = AgencyToday().AddYears(-15).ToDateTime(TimeOnly.MinValue);
+        await Send(new UpdateNameDetailsCommand(restrained, NameTypes.Person, "Roe", "Unknown", null, null, null, dob,
+            null, null, null, null, null, null, null, null, null, null, null, false, null));
+
+        ActAs(UserB, AgencyA);
+        ActWith(Officer);
+        var seen = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.True(seen.RestrainedJuvenileDetailsWithheld);
+        Assert.Null(seen.RestrainedAddress);
+        Assert.Null(seen.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained).DateOfBirth);
+        var service = Assert.Single(seen.History.Service);
+        Assert.Null(service.Place); // service at the juvenile's home would name the address withheld above
+        Assert.True(service.PlaceWithheld);
+
+        // A holder of restricted.juvenile reads them all.
+        ActWith(RecordsClerk);
+        var full = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.False(full.RestrainedJuvenileDetailsWithheld);
+        Assert.Equal("12 Elm St, front door", Assert.Single(full.History.Service).Place);
+        ActAs(UserA, AgencyA);
     }
 
     private async Task<bool> JuvenileFlagAsync(Guid orderId)

@@ -1,6 +1,12 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
@@ -139,6 +145,59 @@ public sealed class RestrictionLockAndGrantAuditTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Lifting_the_last_restriction_releases_a_listed_holders_lock_when_the_record_is_also_Juvenile()
+    {
+        UserRoles[Listed] = RoleNames.Officer;
+        UserAgencies[Listed] = AgencyA;
+        UserAgencies[Supervisor] = AgencyA;
+        var incidentId = await IncidentAsync();
+        await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Supervisor, Listed], []));
+
+        // The author adds a juvenile suspect: the report is Juvenile as well.
+        As(UserA, RoleNames.Officer);
+        var juvenile = await CreateNameAsync("MINOR", "JO" + Guid.NewGuid().ToString("N")[..6], DateTime.UtcNow.Date.AddYears(-15));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, juvenile,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        await TakeLockAsync(incidentId, Listed, RoleNames.Officer);
+        Assert.Equal((Listed, Listed), await HolderAsync(incidentId));
+
+        // Lifting Sensitive ends the list, and with it the officer's sight of a juvenile record: their lock goes.
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Review closed."));
+        Assert.Equal((null, null), await HolderAsync(incidentId));
+        Assert.Single(await RowsAsync(incidentId, "RecordLockReleased"));
+    }
+
+    [Fact]
+    public async Task Opening_a_narrative_for_editing_and_changing_nothing_is_no_part_in_the_report()
+    {
+        var other = Guid.NewGuid();
+        var incidentId = await IncidentAsync();
+        As(UserA, RoleNames.Officer);
+        var number = await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Initial", "Text."));
+        Guid narrativeId;
+        await using (var db = CreateDb())
+            narrativeId = await db.Narratives.IgnoreQueryFilters().Where(n => n.RecordNumber == number).Select(n => n.Id).SingleAsync();
+
+        // Another officer presses Edit on the narrative and cancels.
+        As(other, RoleNames.Officer);
+        await Send(new AcquireNarrativeLockCommand(narrativeId));
+        await Send(new ReleaseNarrativeLockCommand(narrativeId));
+
+        await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
+
+        await using (var check = CreateDb())
+            Assert.False(await check.RecordAccessGrants.AnyAsync(g => g.RecordId == incidentId && g.UserId == other));
+        As(other, RoleNames.Officer);
+        Assert.Null(await Send(new GetIncidentByIdQuery(incidentId)));
+        // The author, who wrote it, still sees it.
+        As(UserA, RoleNames.Officer);
+        Assert.NotNull(await Send(new GetIncidentByIdQuery(incidentId)));
+    }
+
+    [Fact]
     public async Task Each_grant_written_or_ended_has_an_audit_row_naming_the_user_and_the_part()
     {
         var incidentId = await IncidentAsync();
@@ -160,6 +219,20 @@ public sealed class RestrictionLockAndGrantAuditTests : MasterIndexHarness
         Assert.Contains(Supervisor.ToString(), ended.Payload);
         Assert.Contains("\"AccessList\"", ended.Payload);
         Assert.Equal(Supervisor, ended.UserId);
+
+        // An audit reader who may not see the record reads who, when and what, never whose sight it was.
+        As(Guid.NewGuid(), RoleNames.Admin);
+        var viewed = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => r.AggregateId == incidentId && r.ActionType.StartsWith("RecordAccessGrant", StringComparison.Ordinal))
+            .ToList();
+        // The author's parts (author, and contributor for the save that created it), the supervisor's place on the list, its end.
+        Assert.Contains(viewed, r => r.ActionType == "RecordAccessGrantEnded");
+        Assert.True(viewed.Count >= 3, $"{viewed.Count} grant rows");
+        Assert.All(viewed, r =>
+        {
+            Assert.True(r.RecordRestricted);
+            Assert.Equal(string.Empty, r.Payload);
+        });
     }
 
     [Fact]

@@ -143,7 +143,9 @@ internal static class RecordRestrictionStamper
                 case NarrativeLink link:
                     touched.Add(link.OwnerType, link.OwnerId, hasUser);
                     break;
-                case Narrative narrative when hasUser:
+                // Opening a narrative for editing is no more taking part than opening the report (PR 4c, review): only a
+                // narrative written or changed makes its writer a contributor to the records it is on.
+                case Narrative narrative when hasUser && !OnlyTakesTheLock(db, entry, narrative):
                     touched.Narratives.Add(narrative.Id);
                     break;
                 case Case @case:
@@ -273,7 +275,7 @@ internal static class RecordRestrictionStamper
 
     private static AuditLogReadModel GrantRow(
         Guid jurisdictionId, Guid agencyId, Guid? userId, DateTime now, string action, string message, object payload, IReadOnlyList<AuditSubject> subjects) =>
-        AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        WithOrigin(AuditLogReadModel.CreateAccess(new AuditAccessEntry
         {
             Category = AuditCategories.Change,
             ActionType = action,
@@ -289,7 +291,18 @@ internal static class RecordRestrictionStamper
             Subjects = subjects,
             Message = message,
             Payload = System.Text.Json.JsonSerializer.Serialize(payload),
-        }, userDisplayName: null);
+        }, userDisplayName: null));
+
+    /// <summary>
+    /// The request's origin (source, client address, session) on a row the stamper adds: the save stamped its change rows
+    /// before the stamper ran, so its own rows would otherwise carry only the correlation id.
+    /// </summary>
+    private static AuditLogReadModel WithOrigin(AuditLogReadModel row)
+    {
+        if (AuditScope.Current is { } scope)
+            row.StampOrigin(scope.CorrelationId, scope.Source, scope.ClientAddress, scope.SessionId);
+        return row;
+    }
 
     /// <summary>Every record of <paramref name="jurisdictionId"/> and <paramref name="agencyIds"/>, either null for all (the start-up backfill and the rebuild).</summary>
     public static async Task<Touched> EverythingAsync(

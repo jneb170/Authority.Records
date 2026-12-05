@@ -22,6 +22,7 @@ internal sealed class ProtectionOrderPresenter
     private readonly DateOnly _today;
     private readonly Guid _viewerId;
     private readonly bool _seesJuveniles;
+    private readonly IReadOnlySet<Guid> _juvenileOrders;
 
     private ProtectionOrderPresenter(
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
@@ -31,7 +32,8 @@ internal sealed class ProtectionOrderPresenter
         ProtectionOrderAgency agency,
         DateOnly today,
         Guid viewerId,
-        bool seesJuveniles)
+        bool seesJuveniles,
+        IReadOnlySet<Guid> juvenileOrders)
     {
         _picklist = picklist;
         _names = names;
@@ -41,18 +43,16 @@ internal sealed class ProtectionOrderPresenter
         _today = today;
         _viewerId = viewerId;
         _seesJuveniles = seesJuveniles;
+        _juvenileOrders = juvenileOrders;
     }
 
     /// <summary>
     /// The juvenile mask (roadmap 1.3, "Protection orders are never hidden because a party is a juvenile"): a restrained
     /// person who was a juvenile on the issue date keeps their date of birth and address from a reader who does not hold
-    /// <see cref="Permissions.RestrictedJuvenile"/>. The order itself, its terms and their name stay visible.
+    /// <see cref="Permissions.RestrictedJuvenile"/>. The order itself, its terms and their name stay visible. Decided as
+    /// <see cref="ProtectionOrderRules.MasksJuvenileAsync"/> decides it: by the stored flag or by the date of birth now.
     /// </summary>
-    public bool MasksJuvenile(ProtectionOrder order) => order.RestrainedPersonIsJuvenile && !_seesJuveniles;
-
-    /// <summary>The same rule for a reader known only by their access (the confidential details' handler).</summary>
-    public static bool MasksJuvenile(ProtectionOrder order, RecordAccess access) =>
-        order.RestrainedPersonIsJuvenile && (access.Qualifies & RecordRestrictions.Juvenile) == 0;
+    public bool MasksJuvenile(ProtectionOrder order) => !_seesJuveniles && _juvenileOrders.Contains(order.Id);
 
     public DateOnly Today => _today;
 
@@ -106,8 +106,24 @@ internal sealed class ProtectionOrderPresenter
 
         var links = await LinkedRecords.LoadAsync(db, orders, cancellationToken);
         var access = db.Access;
+
+        // The juvenile mask (roadmap 1.3, PR 4c), from the stored flag or the restrained person's date of birth now. Read
+        // to decide (D36): the dates decide the mask and are never shown.
+        var restrainedNames = orders.Select(o => o.GetRestrainedParty().NameId).Distinct().ToList();
+        var births = restrainedNames.Count == 0
+            ? new Dictionary<Guid, DateTime?>()
+            : await db.Names.AsNoTracking()
+                .ReadToDecide(access)
+                .Where(n => restrainedNames.Contains(n.Id))
+                .ToDictionaryAsync(n => n.Id, n => n.DateOfBirth, cancellationToken);
+        var juvenileOrders = orders
+            .Where(o => o.RestrainedPersonIsJuvenile
+                        || ProtectionOrderRules.IsJuvenile(agency, o, births.GetValueOrDefault(o.GetRestrainedParty().NameId)))
+            .Select(o => o.Id)
+            .ToHashSet();
+
         return new ProtectionOrderPresenter(picklist, names, activeNameOf, links, agency, agency.Today(nowUtc), access.UserId,
-            (access.Qualifies & RecordRestrictions.Juvenile) != 0);
+            (access.Qualifies & RecordRestrictions.Juvenile) != 0, juvenileOrders);
     }
 
     public string? ValueOf(Guid picklistId) => _picklist.TryGetValue(picklistId, out var item) ? item.Value : null;
@@ -152,7 +168,9 @@ internal sealed class ProtectionOrderPresenter
             order.ReceivedFrom,
             order.BradyIndicator,
             order.RestrainedAddressIsProtected() || masked ? null : order.GetRestrainedAddress(),
-            order.RestrainedAddressIsProtected(),
+            // Masked, the address is withheld as a juvenile's: saying it is also a protected person's would tell the reader
+            // where the juvenile lives (with whom), which their confidential details then name.
+            order.RestrainedAddressIsProtected() && !masked,
             masked,
             order.OtherTerms,
             status,
@@ -191,7 +209,15 @@ internal sealed class ProtectionOrderPresenter
     /// matched a protected one (one probe per address, or many in one place text).
     /// </summary>
     private bool PlaceWithheld(ProtectionOrder order, ProtectionOrderServiceEntry entry) =>
-        entry.RecordedByUserId != _viewerId && order.MentionsProtectedAddress(entry.Place);
+        entry.RecordedByUserId != _viewerId
+        && (order.MentionsProtectedAddress(entry.Place) || MentionsMaskedAddress(order, entry.Place));
+
+    /// <summary>
+    /// A place of service that names the restrained person's address while the juvenile mask applies (roadmap 1.3, PR 4c):
+    /// service on a respondent is mostly at their home, so it would show the address the order's view withholds.
+    /// </summary>
+    public bool MentionsMaskedAddress(ProtectionOrder order, string? place) =>
+        MasksJuvenile(order) && order.GetRestrainedAddress() is { Street: not null } home && PostalAddress.Mentions(place, home);
 
     private ProtectionOrderHistoryDto HistoryOf(ProtectionOrder order) => new(
         order.ServiceEntries.OrderBy(e => e.ServedOn).ThenBy(e => e.RecordedAtUtc).Select(e => new ProtectionOrderServiceEntryDto(

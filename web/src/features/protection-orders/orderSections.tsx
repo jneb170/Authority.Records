@@ -246,7 +246,11 @@ export function Service({ order, names }: { order: ProtectionOrder; names: Names
               {e.methodLabel && `, ${e.methodLabel.toLowerCase()}`}
               {(e.servedByUserId || e.servedByText) && `, by ${userText(names, e.servedByUserId) ?? e.servedByText}`}
               {e.placeWithheld ? (
-                <span className={styles.muted}> · place withheld (a protected address)</span>
+                <span className={styles.muted}>
+                  {order.restrainedJuvenileDetailsWithheld
+                    ? " · place withheld (a protected address, or the restrained person's while they are withheld as a juvenile's)"
+                    : ' · place withheld (a protected address)'}
+                </span>
               ) : (
                 e.place && `, at ${e.place}`
               )}

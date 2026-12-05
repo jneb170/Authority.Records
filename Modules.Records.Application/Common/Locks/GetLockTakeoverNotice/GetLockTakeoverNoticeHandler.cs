@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 
@@ -32,11 +33,23 @@ public sealed class GetLockTakeoverNoticeHandler(
         // again since, from whoever took it from this user, this user still needs to hear who took it from them.
         // The previous holder is in the payload, so it is read here; a record is taken over only a few times.
         // A restricted incident, arrest or citation the user may no longer see answers as one with no notice (roadmap 1.3,
-        // PR 4c): the notice says who took the lock and why, which is about the record. Other records carry no restrictions.
+        // PR 4c): the notice says who took the lock and why, which is about the record. A narrative follows the records it is
+        // on, as everywhere else; the other lockable records (the shared indices, orders, warrants) carry no restrictions.
+        var access = db.Access;
+        var restrictableOwners = db.NarrativeLinks.AsNoTracking()
+            .Where(l => l.NarrativeId == request.RecordId
+                        && (l.OwnerType == RestrictableRecordTypes.Incident
+                            || l.OwnerType == RestrictableRecordTypes.Arrest
+                            || l.OwnerType == RestrictableRecordTypes.Citation))
+            .Select(l => l.OwnerId);
+        if (await restrictableOwners.AnyAsync(cancellationToken)
+            && !await restrictableOwners.WhereRestrictionsAllow(access, id => id).AnyAsync(cancellationToken))
+            return null;
+
         var takeovers = await db.AuditLogReadModels
             .AsNoTracking()
             .Where(a => a.AggregateId == request.RecordId && a.ActionType == LockOverridden && a.UserId != null)
-            .WhereRestrictionsAllow(db.Access, a => a.AggregateId)
+            .WhereRestrictionsAllow(access, a => a.AggregateId)
             .OrderByDescending(a => a.OccurredOnUtc)
             .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload })
             .ToListAsync(cancellationToken);

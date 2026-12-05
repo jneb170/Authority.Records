@@ -152,7 +152,18 @@ internal static class ProtectionOrderRules
         return IsJuvenile(agency, order, dateOfBirth);
     }
 
-    private static bool IsJuvenile(ProtectionOrderAgency agency, ProtectionOrder order, DateTime? dateOfBirth) =>
+    /// <summary>
+    /// True when the juvenile mask applies to the reader (roadmap 1.3, PR 4c): they do not hold
+    /// <see cref="Permissions.RestrictedJuvenile"/>, and the restrained person was a juvenile on the issue date by the stored
+    /// flag or by the date of birth on their name now. Decided when read as well as when saved, so a date of birth recorded
+    /// or corrected on the name since, or a changed adult age, masks the order before its next save; either one is enough.
+    /// </summary>
+    public static async Task<bool> MasksJuvenileAsync(
+        IApplicationDbContext db, ProtectionOrderAgency agency, ProtectionOrder order, CancellationToken cancellationToken) =>
+        (db.Access.Qualifies & RecordRestrictions.Juvenile) == 0
+        && (order.RestrainedPersonIsJuvenile || await RestrainedPersonIsJuvenileAsync(db, agency, order, cancellationToken));
+
+    internal static bool IsJuvenile(ProtectionOrderAgency agency, ProtectionOrder order, DateTime? dateOfBirth) =>
         PersonAge.On(dateOfBirth, order.IssuedOn.ToDateTime(TimeOnly.MinValue)) is { } years && years < agency.AdultCriminalAge;
 
     /// <summary>
