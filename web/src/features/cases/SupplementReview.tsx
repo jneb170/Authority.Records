@@ -95,14 +95,15 @@ export function SupplementReviewPanel({
   const user = useCurrentUser();
   const query = supplementReviewQuery(incidentId, narrative.id);
   const { data: review, error: readError } = useQuery(query);
-  const [asking, setAsking] = useState<'approve' | 'return'>();
+  // The decision being asked about, with the submission it was asked on: a dialog left open while the review is read
+  // again (another reviewer decided it meanwhile) still names that submission, so the server refuses it as stale.
+  const [asking, setAsking] = useState<{ step: 'approve' | 'return'; reviewId: string | null }>();
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [problem, setProblem] = useState<unknown>();
   const [message, setMessage] = useState<string>();
   const outcomeRef = useRef<HTMLDivElement>(null);
   const title = narrative.title || 'Untitled';
-  const headingId = `supplement-review-${narrative.id}`;
 
   if (!review) {
     // The review couldn't be read: say so, rather than show the supplement as if it needed none.
@@ -130,14 +131,19 @@ export function SupplementReviewPanel({
    * (not allowed, stale, locked by someone else) is shown and the review read again, so the steps follow the server.
    * Throws only what the caller keeps for another try: a validation error, or a failure to get an answer.
    */
-  const run = async (step: SupplementReviewStep, comments?: string, keepFailures = false): Promise<boolean> => {
+  const run = async (
+    step: SupplementReviewStep,
+    reviewId: string | null,
+    comments?: string,
+    keepFailures = false,
+  ): Promise<boolean> => {
     if (sending.current) return false;
     sending.current = true;
     setBusy(true);
     setProblem(undefined);
     setMessage(undefined);
     try {
-      const updated = await runSupplementStep(incidentId, narrative.id, step, review.pendingReviewId, comments);
+      const updated = await runSupplementStep(incidentId, narrative.id, step, reviewId, comments);
       if (updated) queryClient.setQueryData(query.queryKey, updated);
       await refresh();
       setMessage(done[step]);
@@ -157,13 +163,14 @@ export function SupplementReviewPanel({
   };
 
   const press = (step: SupplementReviewStep) => {
-    if (step === 'approve' || step === 'return') setAsking(step);
-    else void run(step);
+    if (step === 'approve' || step === 'return') setAsking({ step, reviewId: review.pendingReviewId });
+    else void run(step, review.pendingReviewId);
   };
 
   return (
-    <section className={styles.review} aria-labelledby={headingId}>
-      <h4 id={headingId} className={styles.heading}>
+    // Named by the supplement's title, so two supplements in the same state are two different regions.
+    <section className={styles.review} aria-label={`Supplement review: ${title}`}>
+      <h4 className={styles.heading}>
         Supplement review: <span className={styles.status}>{review.reviewStatusLabel}</span>
         {review.approvalWasSelf && review.reviewStatus === 'Approved' ? ' (self-approved)' : ''}
       </h4>
@@ -269,13 +276,14 @@ export function SupplementReviewPanel({
       )}
 
       <ConfirmDialog
-        isOpen={asking === 'approve'}
+        isOpen={asking?.step === 'approve'}
         title={review.actions.isAuthor ? 'Approve your own supplement?' : 'Approve this supplement?'}
         confirmLabel="Confirm approval"
         onConfirm={() => {
           // Closed before sending, so a second press cannot send it again.
+          const reviewId = asking?.reviewId ?? null;
           setAsking(undefined);
-          void run('approve');
+          void run('approve', reviewId);
         }}
         onCancel={() => setAsking(undefined)}
       >
@@ -283,7 +291,7 @@ export function SupplementReviewPanel({
           ? 'It is recorded as a self-approval, which your agency allows. Once approved it cannot be changed; a correction is a new supplement.'
           : 'Once approved it cannot be changed; a correction is a new supplement.'}
       </ConfirmDialog>
-      {asking === 'return' && (
+      {asking?.step === 'return' && (
         <ReturnReviewDialog
           busy={busy}
           title="Return this supplement?"
@@ -294,7 +302,7 @@ export function SupplementReviewPanel({
           onConfirm={async (comments) => {
             // Done, or refused in a way that ends the step (the panel then says why): either way the dialog closes.
             // A validation error or a failure to get an answer is thrown back, and the dialog keeps the comments.
-            await run('return', comments, true);
+            await run('return', asking.reviewId, comments, true);
             setAsking(undefined);
           }}
         />

@@ -17,6 +17,7 @@ import {
 
 let review: SupplementReview;
 let readError: unknown;
+const reads = vi.fn();
 let permissions: string[];
 const post = vi.fn();
 const sent: { url: string; init: { params?: unknown; body?: unknown } }[] = [];
@@ -29,7 +30,10 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   supplementReviewQuery: (incidentId: string, narrativeId: string) => ({
     queryKey: ['incidents', 'detail', incidentId, 'narratives', narrativeId, 'review'],
-    queryFn: () => (readError ? Promise.reject(readError) : Promise.resolve(review)),
+    queryFn: () => {
+      reads();
+      return readError ? Promise.reject(readError) : Promise.resolve(review);
+    },
     retry: false,
   }),
 }));
@@ -41,7 +45,8 @@ vi.mock('../../api/client', async (original) => ({
       return post(url, init);
     },
   },
-  unwrap: async (f: () => Promise<unknown>) => f(),
+  // As the real one: the answer's data, undefined for a 204.
+  unwrap: async (f: () => Promise<{ data?: unknown }>) => (await f()).data,
 }));
 
 const actions = (over: Partial<SupplementReview['actions']> = {}): SupplementReview['actions'] => ({
@@ -98,7 +103,7 @@ const pendingReview = (a: Partial<SupplementReview['actions']> = {}) =>
 
 function show(editing = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const rendered = render(
     <QueryClientProvider client={client}>
       <SupplementReviewPanel
         incidentId="inc-1"
@@ -109,12 +114,15 @@ function show(editing = false) {
       />
     </QueryClientProvider>,
   );
+  return { ...rendered, client };
 }
 
 beforeEach(() => {
   readError = undefined;
   permissions = ['records.write', 'incident.approve'];
   sent.length = 0;
+  reads.mockReset();
+  // A 204 by default: a role that may take the step but not read the report; the review is read again.
   post.mockReset().mockResolvedValue({ data: undefined, response: { ok: true } });
 });
 
@@ -324,5 +332,84 @@ describe('the panel', () => {
     await screen.findByRole('group', { name: /Review actions/ });
     await userEvent.click(screen.getByText('Review history (2)'));
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('follows the review the step answers with, and reads it again after a 204', async () => {
+    review = make({ actions: actions({ canSubmit: true }) });
+    const submitted = pendingReview({ canWithdraw: true });
+    post.mockImplementation(async () => {
+      review = submitted;
+      return { data: submitted, response: { ok: true } };
+    });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit supplement for review' }));
+    expect(await screen.findByRole('button', { name: 'Withdraw submission' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit supplement for review' })).toBeNull();
+
+    // Withdrawn with no review in the answer (204): what the panel offers comes from the read that follows.
+    const before = reads.mock.calls.length;
+    post.mockImplementation(async () => {
+      review = make({ actions: actions({ canSubmit: true }) });
+      return { data: undefined, response: { ok: true } };
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Withdraw submission' }));
+    expect(await screen.findByRole('button', { name: 'Submit supplement for review' })).toBeInTheDocument();
+    expect(reads.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it('closes the Return dialog on a stale refusal, says why and reads the review again', async () => {
+    review = pendingReview({ canReturn: true });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Return supplement' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Return this supplement?' });
+    const before = reads.mock.calls.length;
+    review = make({ reviewStatus: 'Approved', reviewStatusLabel: 'Approved' });
+    post.mockRejectedValue(
+      new ApiProblem(422, {
+        status: 422,
+        code: 'supplement.review.stale',
+        detail: 'This submission has already been decided or withdrawn.',
+      }),
+    );
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /What must be fixed/ }), 'Add the time');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Return' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByText(/already been decided or withdrawn/)).toBeInTheDocument();
+    expect(reads.mock.calls.length).toBeGreaterThan(before);
+    expect(screen.queryByRole('button', { name: 'Return supplement' })).toBeNull();
+  });
+
+  it('names the submission the dialog was opened on, even after the review is read again', async () => {
+    review = pendingReview({ canApprove: true });
+    const { client } = show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve supplement' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Approve this supplement?' });
+    // Another reviewer decided it meanwhile: the read no longer has a pending submission.
+    review = make({ reviewStatus: 'Returned', reviewStatusLabel: 'Returned' });
+    await client.invalidateQueries();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Supplement review: Returned/, hidden: true })).toBeInTheDocument(),
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm approval' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.init.body).toEqual({ reviewId: 'rev-1', note: null });
+  });
+
+  it('says why Submit is withheld from a writer who may not submit it', async () => {
+    permissions = ['records.write'];
+    review = make({
+      actions: actions({
+        cannotSubmitReason: "Only the supplement's author, someone who changed it, or a supervisor can submit it.",
+      }),
+    });
+    show();
+    expect(await screen.findByText(/Only the supplement's author, someone who changed it/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit supplement for review' })).toBeNull();
+  });
+
+  it('names each review region by its supplement, so two in the same state differ', async () => {
+    review = make({ actions: actions({ canSubmit: true }) });
+    show();
+    expect(await screen.findByRole('region', { name: 'Supplement review: Follow-up supplement' })).toBeInTheDocument();
   });
 });

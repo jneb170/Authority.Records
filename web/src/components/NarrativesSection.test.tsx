@@ -642,6 +642,20 @@ describe('a supplement under review (1.1 PR 6)', () => {
     expect(within(returned).getByRole('button', { name: /Delete/ })).toBeInTheDocument();
   });
 
+  it('tells the owner’s review whether another narrative is being edited', async () => {
+    mock.list.mockResolvedValue([
+      narrative({ id: 'n1', title: 'Report' }),
+      narrative({ id: 'n2', title: 'Other', isSupplement: true }),
+    ]);
+    show(undefined, {
+      canEditItem: (n) => n.id === 'n1',
+      renderReview: (n, editing) => <p>{`${n.title}: ${editing ? 'an editor is open' : 'nothing open'}`}</p>,
+    });
+    expect(await screen.findByText('Other: nothing open')).toBeInTheDocument();
+    await openEditor();
+    expect(screen.getByText('Other: an editor is open')).toBeInTheDocument();
+  });
+
   it('shows what the owner renders under each narrative, and not under the one being edited', async () => {
     mock.list.mockResolvedValue([narrative({ id: 'n1', title: 'Mine', isSupplement: true })]);
     show(undefined, { renderReview: (n) => <p>Review of {n.title}</p> });
