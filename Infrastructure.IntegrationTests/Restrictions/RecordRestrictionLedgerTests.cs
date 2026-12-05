@@ -364,8 +364,13 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
             AsSupervisorSend(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Supervisor], [])));
         Assert.Equal("record.access-list.not-restricted", noList.Code);
 
-        // A supervisor marks it Internal, which they do not hold: they stay on the list, but may not lift it or set the list.
+        // A supervisor marks it Internal, which they do not hold: they stay on the list, but may not lift it or set the list,
+        // and the read says so rather than offer what would be refused.
         await RestrictAsync(incidentId, RestrictionCategories.Internal);
+        As(Supervisor, RoleNames.Supervisor);
+        var advice = await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId));
+        Assert.False(advice!.CanRestrict);
+        Assert.Empty(advice.CanLift);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AsSupervisorSend(
             new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Internal, "Mine to lift?")));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AsSupervisorSend(
@@ -386,6 +391,9 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
         var both = RolePermissions.For(RoleNames.Command).Append(Permissions.RecordRestrict).ToHashSet(StringComparer.Ordinal);
         ActAs(Commander, AgencyA);
         ActWith(both);
+        var holder = await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, incidentId));
+        Assert.True(holder!.CanRestrict);
+        Assert.Equal([RestrictionCategories.Internal], holder.CanLift);
         await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Supervisor, Listed], []));
         await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Internal, "Closed."));
         await using var db = CreateDb();

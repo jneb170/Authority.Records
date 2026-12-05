@@ -14,10 +14,10 @@ namespace Modules.Records.Application.Restrictions;
 
 // Restrictions applied by a person and the access list (roadmap 1.3, PR 4c). Every request acts on an incident, arrest
 // or citation of the active agency that its user can see now: a record they cannot see is answered as one that does not
-// exist, whatever its restrictions (D17). None of them lets anyone see more than its user may, as nobody gives a role a
-// permission they do not hold (D37): lifting a category needs that category's permission, and an access list is set only
-// by a user who holds the permission for every category the record carries, not one who sees it through their part in
-// it. A list exists only while a person's restriction is on the record: it is refused on a record without one, and lifting
+// exist, whatever its restrictions (D17). None of them lets anyone see more than its user may now, as nobody gives a
+// role a permission they do not hold (D37): lifting a category needs that category's permission, and an access list is set
+// only by a user who holds the permission for every category the record carries, not one who sees it through their part
+// in it. A list exists only while a person's restriction is on the record: it is refused on a record without one, and lifting
 // the last one ends it, so no entry waits on a record for a restriction to come (a Juvenile one, say).
 
 /// <summary>A category a person may apply, as the requests carry it: <c>Sensitive</c> or <c>Internal</c>.</summary>
@@ -42,6 +42,8 @@ public static class RestrictionCategories
 
 /// <summary>A record's restrictions, the ledger of those people applied and lifted, and its access list.</summary>
 /// <param name="Categories">What the record carries now: Juvenile (computed), Sensitive, Internal, Sealed.</param>
+/// <param name="CanRestrict">The reader may mark it and set its list: they hold <c>record.restrict</c> and every category it carries.</param>
+/// <param name="CanLift">The categories applied to it that the reader may lift: none without <c>record.restrict</c>, else those whose permission they hold.</param>
 public sealed record RecordRestrictionsDto(
     string RecordType,
     Guid RecordId,
@@ -50,7 +52,8 @@ public sealed record RecordRestrictionsDto(
     IReadOnlyList<RecordRestrictionEntryDto> Ledger,
     IReadOnlyList<RecordAccessListUserDto> Users,
     IReadOnlyList<RecordAccessListUnitDto> Units,
-    bool CanRestrict);
+    bool CanRestrict,
+    IReadOnlyList<string> CanLift);
 
 public sealed record RecordRestrictionEntryDto(
     Guid Id,
@@ -157,8 +160,8 @@ public sealed class SetRecordAccessListValidator : AbstractValidator<SetRecordAc
     {
         RuleFor(c => c.RecordType).Must(t => RestrictableRecordTypes.All.Contains(t)).WithMessage("Choose an incident, an arrest or a citation.");
         RuleFor(c => c.RecordId).NotEmpty();
-        RuleFor(c => c.UserIds).NotNull().Must(ids => ids.Count <= MaxEntries).WithMessage($"Name at most {MaxEntries} users.");
-        RuleFor(c => c.UnitIds).NotNull().Must(ids => ids.Count <= MaxEntries).WithMessage($"Name at most {MaxEntries} units.");
+        RuleFor(c => c.UserIds).Cascade(CascadeMode.Stop).NotNull().Must(ids => ids.Count <= MaxEntries).WithMessage($"Name at most {MaxEntries} users.");
+        RuleFor(c => c.UnitIds).Cascade(CascadeMode.Stop).NotNull().Must(ids => ids.Count <= MaxEntries).WithMessage($"Name at most {MaxEntries} units.");
         RuleForEach(c => c.UserIds).NotEmpty();
         RuleForEach(c => c.UnitIds).NotEmpty();
     }
@@ -213,7 +216,6 @@ internal static class RestrictableRecords
             Payload = System.Text.Json.JsonSerializer.Serialize(payload),
         }, userDisplayName: null);
 
-    public const string NotQualifiedCode = "record.restriction.not-qualified";
     public const string NoListCode = "record.access-list.not-restricted";
 
     /// <summary>The record's flags as stored now (Juvenile computed, the ledger's categories, Sealed).</summary>
@@ -280,6 +282,8 @@ public sealed class GetRecordRestrictionsHandler(
             .ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
 
         string Name(Guid id) => names.TryGetValue(id, out var name) ? name : "Unknown user";
+        var access = db.Access;
+        var restricts = currentUser.HasPermission(Permissions.RecordRestrict);
 
         return new RecordRestrictionsDto(
             record.RecordType,
@@ -293,7 +297,12 @@ public sealed class GetRecordRestrictionsHandler(
                 .Select(e => new RecordAccessListUserDto(e.UserId!.Value, Name(e.UserId!.Value), e.AddedAtUtc)).ToList(),
             listed.Where(e => e.UnitId is not null)
                 .Select(e => new RecordAccessListUnitDto(e.UnitId!.Value, units.GetValueOrDefault(e.UnitId!.Value, "Unknown unit"), e.AddedAtUtc)).ToList(),
-            currentUser.HasPermission(Permissions.RecordRestrict));
+            // The requests' own checks, so a screen offers nothing the server refuses.
+            restricts && ((int)flags & access.UnqualifiedRestrictions) == 0,
+            restricts
+                ? ledger.Where(r => r.IsActive && ((int)r.Flag & access.UnqualifiedRestrictions) == 0)
+                    .Select(r => r.Flag.ToString()).Distinct().ToList()
+                : []);
     }
 }
 
@@ -397,7 +406,8 @@ public sealed class SetRecordAccessListHandler(
         var record = await RestrictableRecords.FindAsync(db, request.RecordType, request.RecordId, cancellationToken);
 
         // A list belongs to a restriction a person applied, and is set only by someone who holds every category the
-        // record carries: it can give no one more than its setter may see, now or when a restriction is computed later.
+        // record carries now: it gives no one more than its setter may see. (A list stays when a computed restriction is
+        // added later, as the spec's table has it: its users then see a record its setter may not, until it is lifted.)
         if (!await db.RecordRestrictionLedger.AnyAsync(r => r.RecordId == record.Id && r.LiftedAtUtc == null, cancellationToken))
             throw new DomainException(RestrictableRecords.NoListCode,
                 "Only a record marked Sensitive or Internal has an access list. Mark it first.");

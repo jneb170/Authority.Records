@@ -70,6 +70,7 @@ public static class RolePermissions
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead,
                 Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive,
                 // Internal records (PR 4c): Command only by default, the narrowest role that oversees the whole agency.
+                // Command changes nothing, so lifting Internal waits for a role that holds both (PR 6's default roles).
                 Permissions.RestrictedInternal,
                 .. ReportBuilding, Permissions.ReportsOfficer, Permissions.ReportsPublic]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,

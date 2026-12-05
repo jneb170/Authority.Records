@@ -51,6 +51,9 @@ internal static class RecordRestrictionStamper
         /// <summary>Records whose access list changed (PR 4c): their access-list grants are set to the list.</summary>
         public HashSet<Guid> AccessLists { get; } = [];
 
+        /// <summary>Records whose ledger changed (PR 4c): a list left with no active entry ends.</summary>
+        public HashSet<Guid> Ledger { get; } = [];
+
         /// <summary>True for the rebuild and the backfill: every touched record's access-list grants are set to its list.</summary>
         public bool EveryAccessList { get; set; }
 
@@ -152,6 +155,7 @@ internal static class RecordRestrictionStamper
                 // A person's restriction (the ledger) or the access list (PR 4c): the record's flags and its access-list grants.
                 case RecordRestriction restriction:
                     touched.Add(restriction.RecordType, restriction.RecordId, contributed: false);
+                    touched.Ledger.Add(restriction.RecordId);
                     break;
                 case RecordAccessListEntry listed:
                     touched.Add(listed.RecordType, listed.RecordId, contributed: false);
@@ -180,6 +184,7 @@ internal static class RecordRestrictionStamper
         await ExpandAsync(db, touched, cancellationToken);
 
         await LockRecordsAsync(db, [.. touched.Incidents, .. touched.Arrests, .. touched.Citations], cancellationToken);
+        await EndOrphanedListsAsync(db, touched, userId, now, cancellationToken);
 
         var changes = new List<FlagChange>();
         changes.AddRange(await StampAsync(db, RestrictableRecordTypes.Incident, touched.Incidents, now, cancellationToken));
@@ -247,10 +252,15 @@ internal static class RecordRestrictionStamper
         if (recordIds.Count == 0)
             return;
         var ids = recordIds.ToList();
-        var listed = await db.Set<RecordAccessListEntry>().IgnoreQueryFilters().AsNoTracking()
+        // Entries this save is ending (EndOrphanedListsAsync) are still stored until it saves: they no longer count.
+        var ending = db.ChangeTracker.Entries<RecordAccessListEntry>()
+            .Where(e => e.State == EntityState.Deleted).Select(e => e.Entity.Id).ToHashSet();
+        var listed = (await db.Set<RecordAccessListEntry>().IgnoreQueryFilters().AsNoTracking()
             .Where(e => ids.Contains(e.RecordId) && e.UserId != null)
-            .Select(e => new { e.JurisdictionId, e.AgencyId, e.RecordType, e.RecordId, UserId = e.UserId!.Value })
-            .ToListAsync(cancellationToken);
+            .Select(e => new { e.Id, e.JurisdictionId, e.AgencyId, e.RecordType, e.RecordId, UserId = e.UserId!.Value })
+            .ToListAsync(cancellationToken))
+            .Where(e => !ending.Contains(e.Id))
+            .ToList();
         var grants = await db.Set<RecordAccessGrant>()
             .Where(g => ids.Contains(g.RecordId) && g.Reason == RecordAccessReason.AccessList)
             .ToListAsync(cancellationToken);
@@ -471,21 +481,78 @@ internal static class RecordRestrictionStamper
 
     private sealed record RecordFacts(Guid JurisdictionId, Guid AgencyId, long? RecordNumber, bool IsJuvenile);
 
+    /// <summary>
+    /// Ends, under the stamper's lock, the access list of a record this save touched that has no restriction a person
+    /// applied (PR 4c): a list exists only while one is on the record. The requests keep that rule, but two of them at once
+    /// (lifting both categories, or lifting the last while the list is set) each decide before the other commits; this
+    /// reads what both committed. Its change is audited, and the grants follow the list.
+    /// </summary>
+    private static async Task EndOrphanedListsAsync(AppDbContext db, Touched touched, Guid? userId, DateTime now, CancellationToken cancellationToken)
+    {
+        var ids = touched.Ledger.Concat(touched.AccessLists).Distinct().ToList();
+        if (ids.Count == 0)
+            return;
+        var orphaned = await db.Set<RecordAccessListEntry>().IgnoreQueryFilters()
+            .Where(e => ids.Contains(e.RecordId)
+                        && !db.Set<RecordRestriction>().IgnoreQueryFilters().Any(r => r.RecordId == e.RecordId && r.LiftedAtUtc == null))
+            .ToListAsync(cancellationToken);
+        foreach (var record in orphaned.GroupBy(e => e.RecordId))
+        {
+            db.Set<RecordAccessListEntry>().RemoveRange(record);
+            touched.AccessLists.Add(record.Key);
+            var first = record.First();
+            db.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(new AuditAccessEntry
+            {
+                Category = AuditCategories.Change,
+                ActionType = "RecordAccessListChanged",
+                EventType = "RecordAccessListChanged",
+                Outcome = AuditOutcomes.Succeeded,
+                Severity = "Information",
+                OccurredOnUtc = now,
+                JurisdictionId = first.JurisdictionId,
+                AgencyId = first.AgencyId,
+                UserId = userId,
+                Source = AuditSources.System,
+                CorrelationId = AuditScope.Current?.CorrelationId,
+                Subjects = [new AuditSubject(first.RecordType, first.RecordId, null)],
+                Message = $"The {first.RecordType.ToLowerInvariant()}'s access list ended: no restriction a person applied is on it.",
+                Payload = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    usersAdded = Array.Empty<Guid>(),
+                    usersRemoved = record.Where(e => e.UserId is not null).Select(e => e.UserId),
+                    unitsAdded = Array.Empty<Guid>(),
+                    unitsRemoved = record.Where(e => e.UnitId is not null).Select(e => e.UnitId),
+                }),
+            }, userDisplayName: null));
+        }
+    }
+
     /// <summary>The first key of the stamper's advisory locks; other locks in this database use other numbers.</summary>
     private const int StampLockSpace = 0x13C4;
 
+    /// <summary>Above this many records a save locks the flags table instead of each record (PostgreSQL's lock table is small).</summary>
+    private const int MostRecordLocks = 256;
+
     /// <summary>
-    /// Takes, for the rest of the save's transaction, a lock per record whose flags this save recomputes (PostgreSQL only;
-    /// SQLite, the tests' database, writes one transaction at a time). Each save reads the ledger and the flags row only
-    /// once it holds the lock, so two saves that change one record's restrictions at once (one lifting Sensitive while
-    /// another applies Internal, or a Juvenile recompute beside either) are stamped one after the other, and the second
-    /// reads what the first committed: neither overwrites the other with flags worked out from a ledger that misses its
-    /// change. Taken in key order, so two saves over the same records cannot each wait for the other.
+    /// Serialises the stamps of a record for the rest of the save's transaction (PostgreSQL only; SQLite, the tests'
+    /// database, writes one transaction at a time). Each save reads the ledger and the flags row only once it holds the
+    /// lock, so two saves that change one record's restrictions at once (one lifting Sensitive while another applies
+    /// Internal, or a Juvenile recompute beside either) are stamped one after the other, and the second reads what the
+    /// first committed. An ordinary save takes the flags table in ROW EXCLUSIVE mode (which other saves share) and an
+    /// advisory lock per record, in key order; a save over more records than <see cref="MostRecordLocks"/> (a setting's
+    /// recompute of an agency, the rebuild, the backfill) takes the table in EXCLUSIVE mode instead, which waits for the
+    /// ordinary saves under way and holds the next ones back before they read, without a lock per record.
     /// </summary>
     private static async Task LockRecordsAsync(AppDbContext db, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
     {
         if (recordIds.Count == 0 || !db.Database.IsNpgsql())
             return;
+        if (recordIds.Count > MostRecordLocks)
+        {
+            await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"RestrictedRecords\" IN EXCLUSIVE MODE", cancellationToken);
+            return;
+        }
+        await db.Database.ExecuteSqlRawAsync("LOCK TABLE \"RestrictedRecords\" IN ROW EXCLUSIVE MODE", cancellationToken);
         var keys = recordIds.Select(id => id.GetHashCode()).Distinct().Order().ToArray();
         await db.Database.ExecuteSqlRawAsync(
             "SELECT pg_advisory_xact_lock({0}, k) FROM (SELECT k FROM unnest({1}) AS k ORDER BY k) AS ordered",

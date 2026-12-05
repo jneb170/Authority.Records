@@ -18872,6 +18872,12 @@
       },
       "RecordRestrictionsDto": {
         "properties": {
+          "canLift": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "canRestrict": {
             "type": "boolean"
           },
@@ -18922,7 +18928,8 @@
           "ledger",
           "users",
           "units",
-          "canRestrict"
+          "canRestrict",
+          "canLift"
         ],
         "type": "object"
       },

@@ -218,11 +218,12 @@ marked `OpensRecord`, a print, an export) writes a `RestrictedRecordOpened` row 
 attempt writes `RestrictedRecordRefused` (D22, `IRestrictedRecordAccessLog`): a new view that answers with a whole incident,
 arrest, citation or case must be marked (`OpensRecordCoverageTests`). `RecordVisibilityCoverageTests` fails on a bare
 `IgnoreQueryFilters()` and on a restrictable read model read without `WhereVisibleTo`, unless listed with its reason.
-Since 4c's first part a holder of `record.restrict` (Supervisor by default) marks a record they can see Sensitive or
+Since 4c's first part a holder of `record.restrict` marks a record they can see Sensitive or
 Internal, with a reason, through the ledger (`RecordRestriction`), and sets its access list of users and units (a unit
-covers its members and the units beneath); `restricted.internal` is Command's by default, and `record.restrict` is
-restricted access. Nobody lifts a category, marks a record or sets its list without holding, by role, every category it
-carries (D37), and a list exists only while a person's restriction is on the record. The audit viewers keep the
+covers its members and the units beneath); `restricted.internal` is Command's by default, and `record.restrict`
+(Supervisor) is restricted access. Nobody lifts a category without its permission, or marks a record or sets
+its list without holding, by role, every category it carries (D37); a list exists only while a person's restriction is on
+the record. The audit viewers keep the
 time, user, type, action and number of a row about a restricted record the reader may not see, and withhold its text.
 Not built yet: the unit's default restriction, juvenile-only names, the protection-order mask, and scopes. When a new feature reads a record another record points at only to decide
 something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not

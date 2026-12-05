@@ -324,7 +324,8 @@ internal static class AuditLogQueryExecutor
                 withheld.Add(row.Id); // another agency's record by number: cannot be decided here, so closed
         }
 
-        // Rows about a part of a record, resolved to their record, one query per kind of part. A case's task, activity or
+        // Rows about a part of a record, resolved to their record, one query per kind of part, by the part's id past the
+        // tenant filters: the super-user's viewer has no jurisdiction or agency of its own, and must still find the record. A case's task, activity or
         // filing row is typed Case with its own id; its incident is in its payload (above).
         List<Guid> PartIds(string type) => parts.Where(r => r.RecordType == type).Select(r => r.AggregateId).Distinct().ToList();
         var caseIds = PartIds(AuditSubjects.Case);
@@ -337,19 +338,19 @@ internal static class AuditLogQueryExecutor
             owners.AddRange((await db.Cases.ReadToDecide(access).Where(c => caseIds.Contains(c.Id))
                 .Select(c => new { c.Id, c.IncidentId }).ToListAsync(cancellationToken)).Select(c => (c.Id, c.IncidentId)));
         if (filingIds.Count > 0)
-            owners.AddRange((await db.CaseFilings.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            owners.AddRange((await db.CaseFilings.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(f => filingIds.Contains(f.Id))
                 .Select(f => new { f.Id, f.IncidentId }).ToListAsync(cancellationToken)).Select(f => (f.Id, f.IncidentId)));
         if (narrativeIds.Count > 0)
-            owners.AddRange((await db.NarrativeLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            owners.AddRange((await db.NarrativeLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(l => narrativeIds.Contains(l.NarrativeId) && RestrictableTypes.Contains(l.OwnerType))
                 .Select(l => new { l.NarrativeId, l.OwnerId }).ToListAsync(cancellationToken)).Select(l => (l.NarrativeId, l.OwnerId)));
         if (involvementIds.Count > 0)
-            owners.AddRange((await db.NameInvolvements.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            owners.AddRange((await db.NameInvolvements.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(i => involvementIds.Contains(i.Id) && RestrictableTypes.Contains(i.OwnerType))
                 .Select(i => new { i.Id, i.OwnerId }).ToListAsync(cancellationToken)).Select(i => (i.Id, i.OwnerId)));
         if (mugshotIds.Count > 0)
-            owners.AddRange((await db.MugshotLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
+            owners.AddRange((await db.MugshotLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(l => (mugshotIds.Contains(l.Id) || mugshotIds.Contains(l.MugshotId)) && RestrictableTypes.Contains(l.OwnerType))
                 .Select(l => new { l.Id, l.MugshotId, l.OwnerId }).ToListAsync(cancellationToken))
                 .SelectMany(l => new[] { (l.Id, l.OwnerId), (l.MugshotId, l.OwnerId) }));
