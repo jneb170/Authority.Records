@@ -307,7 +307,11 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
 `/agency/settings` while the screen is mounted, and returns them to show in `<kbd>` (`showBinding`). A key pressed
 inside a dialog, menu or listbox is left to it, so Escape closes that first, and Escape typed in a combobox (a
 `SearchComboBox` picker) is left to it too: Release is Escape by default, and closing a list must not release the lock
-(`leftToControl`). Offer only the actions the screen currently allows (`IncidentScreen.tsx`).
+(`leftToControl`). Offer only the actions the screen currently allows (`IncidentScreen.tsx`). A subform saved by itself
+inside a record being edited (a person on the report, a NIBRS offense, victim or offender) keeps the record's hotkeys
+out with `useContainHotkeys` (`web/src/layout/containHotkeys.ts`): Save there saves the subform, and Release, New and
+Modify do nothing, so Escape typed in it never releases the record's lock. A subform that stays on screen while it
+cannot be saved (the lock lapsed) passes `letModifyThrough`, so Modify, which its note asks for, works from inside it.
 
 **The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `commandPalette.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,
 and the header's "Go to…" button. It offers only the entries of `visibleNavigation` and, for a typed number, the types with

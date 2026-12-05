@@ -1,7 +1,8 @@
 // One incident, read and edited under its lock: the reference screen for forms, locks and server errors
 // (Documents/specs/frontend-shell.md), growing to parity with the Blazor incident page in the slices of
-// Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests and
-// citations are here; NIBRS stays on the classic page until its slice lands.
+// Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests,
+// citations and the NIBRS segments are here; the NIBRS arrestees, Texas segments and report status stay on the classic
+// page for now.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -53,6 +54,7 @@ import { incidentNarrativeOwner } from './incidentNarratives';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { IncidentCaseCard } from '../cases/IncidentCaseCard';
 import { IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
+import { NibrsSection } from './nibrs/NibrsSection';
 import { PeopleSection } from './PeopleSection';
 import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
@@ -162,6 +164,8 @@ function IncidentEditor({
   // An Add person or Add property form holding input: it is saved by itself, so Submit waits for it.
   const [personDraft, setPersonDraft] = useState(false);
   const [propertyDraft, setPropertyDraft] = useState(false);
+  // A NIBRS offense, victim or offender editor holding input: it is saved by itself, so leaving asks and Submit waits.
+  const [nibrsDraft, setNibrsDraft] = useState(false);
   // The linked charges need charge.read (GetChargesByIncidentQuery); a role without it is told, not shown an error.
   const canReadCharges = hasPermission(user, Permissions.chargeRead);
   const charges = useQuery({ ...incidentChargesQuery(incident.id), enabled: canReadCharges });
@@ -407,8 +411,8 @@ function IncidentEditor({
   // lapsed or was lost (the values are still on screen, waiting for Modify again).
   const unsaved = pending && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useBlocker({
-    shouldBlockFn: () => unsaved,
-    enableBeforeUnload: () => unsaved,
+    shouldBlockFn: () => unsaved || nibrsDraft,
+    enableBeforeUnload: () => unsaved || nibrsDraft,
     withResolver: true,
   });
 
@@ -505,7 +509,7 @@ function IncidentEditor({
             ? 'lapsed'
             : lock.mode !== 'view' || unsaved
               ? 'editing'
-              : personDraft || propertyDraft
+              : personDraft || propertyDraft || nibrsDraft
                 ? 'adding'
                 : heldByOther
                   ? 'heldByOther'
@@ -790,6 +794,26 @@ function IncidentEditor({
             !incident.isDeleted && (
               <IncidentCitationsSection incident={incident} user={user} settings={settings} headingId="sec-citations" />
             )}
+
+          {/* NIBRS (web-incidents PR 6): the segments change while the report is edited, each saved by itself under the
+              report's lock; the exceptional clearance takes none. A deleted report has no NIBRS view. */}
+          {!incident.isDeleted && (
+            <section className={styles.card} aria-labelledby="sec-nibrs">
+              <h2 id="sec-nibrs" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+                NIBRS
+              </h2>
+              <NibrsSection
+                incident={incident}
+                user={user}
+                settings={settings}
+                editing={editing}
+                canChange={editability.sections.nibrs}
+                headingId="sec-nibrs"
+                onActivity={() => lock.noteActivity()}
+                onDraft={setNibrsDraft}
+              />
+            </section>
+          )}
         </div>
 
         <aside className={styles.card} aria-labelledby="facts-title">
@@ -847,7 +871,9 @@ function IncidentEditor({
         onCancel={() => blocker.reset?.()}
         onConfirm={() => blocker.proceed?.()}
       >
-        You have unsaved changes to this incident. Leaving discards them and releases the lock.
+        {unsaved
+          ? `You have unsaved changes to this incident${nibrsDraft ? ', and a NIBRS entry or clearance you were writing' : ''}. Leaving discards them and releases the lock.`
+          : `A NIBRS entry or clearance you were writing is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
       </ConfirmDialog>
     </>
   );

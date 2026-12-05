@@ -22,7 +22,7 @@ import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterD
 import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { leftToControl, matchesBinding } from '../../layout/shortcuts';
+import { useContainHotkeys } from '../../layout/containHotkeys';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { NameSearch } from '../arrests/ArresteePicker';
 import { NewNameDialog } from '../arrests/NewNameDialog';
@@ -74,38 +74,6 @@ export interface PeopleSectionProps {
 
 type Done = { kind: 'success' | 'info'; text: string };
 type Hotkeys = AgencySettings['hotkeys'];
-
-/**
- * Keeps the enclosing incident screen's Save, Release and New hotkeys from firing while focus is inside a person
- * subform: Save submits this subform, and Release/New stop here instead of releasing the report's lock.
- */
-function useContainHotkeys(ref: React.RefObject<HTMLElement | null>, hotkeys: Hotkeys | undefined, onSave: () => void) {
-  const onSaveRef = useRef(onSave);
-  useEffect(() => {
-    onSaveRef.current = onSave;
-  });
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !hotkeys) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || leftToControl(event)) return;
-      if (matchesBinding(event, hotkeys.save)) {
-        event.preventDefault();
-        event.stopPropagation();
-        onSaveRef.current();
-      } else if (
-        matchesBinding(event, hotkeys.release) ||
-        matchesBinding(event, hotkeys.new) ||
-        matchesBinding(event, hotkeys.modify)
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-    el.addEventListener('keydown', onKey);
-    return () => el.removeEventListener('keydown', onKey);
-  }, [ref, hotkeys]);
-}
 
 export function PeopleSection({ incident, user, settings, headingId, rules, onActivity, onDraft }: PeopleSectionProps) {
   const queryClient = useQueryClient();

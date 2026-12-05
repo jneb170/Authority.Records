@@ -43,8 +43,9 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
   - [x] **5b. People** (in review): the People card (`features/incidents/PeopleSection.tsx`, `people.ts`) over
         `/incidents/{id}/persons` (1.25 slice F, #387) replaces the link to the classic page. See
         [People, arrests and citations](#people-arrests-and-citations-pr-5).
-- [ ] **PR 6. NIBRS segments** (Opus 5.5 `xhigh`). Offenses (with "Add from charges"), victims, offenders, the
-      check findings, and the administrative segment and clearance. Over the NIBRS track's `/incidents/{id}/nibrs`
+- [x] **PR 6. NIBRS segments** (Opus 5.5 `xhigh`, in review). Offenses (with "Add from charges"), victims, offenders, the
+      check findings, and the administrative segment and clearance (`features/incidents/nibrs/`; see [NIBRS](#nibrs-pr-6)).
+      Over the NIBRS track's `/incidents/{id}/nibrs`
       routes and segment writes (1.2 PRs 6a and 6b, #386 and #390) and its code lists and field rules
       (`GET /nibrs/code-lists`, 1.2 PR 6c, asked on 4 December when this PR found the screen would otherwise have to
       copy the FBI's lists and `NibrsOffenseFields`).
@@ -300,6 +301,35 @@ The segments the Blazor `IncidentNibrsSection` edits (offenses with "Add from ch
 clearance. Fields appear only where they apply, as the API's view says, and a non-Texas agency never sees a Texas
 panel: the screen draws what the response contains and holds no NIBRS rule of its own. 1.2's PR 7 changes the
 Blazor section at the same time; this PR follows the same API view so both show the same thing.
+
+As built (`features/incidents/nibrs/`):
+
+- **Two reads.** The incident's view (`GET /incidents/{id}/nibrs`) and the code lists and field rules (`GET
+  /nibrs/code-lists`, read once a session). Every value offered, every field shown, every limit and every value that
+  stands alone comes from the lists (`forms.ts`); the meanings shown are the FBI's. A saved value the lists no longer
+  hold stays on screen as it is.
+- **Changes while editing.** As on the classic page, an offense, victim or offender is added, edited and removed while
+  the report is edited under the user's lock (`editability.sections.nibrs`), each saved at once by itself; cargo theft
+  likewise. Removing asks first. A write while editing renews the lock first (`lockEvents`), and a lock refusal is the
+  banner's. An editor keeps what was typed when the lock lapses or is lost, and Save waits for Modify again. The
+  report's hotkeys stop inside an editor (`layout/containHotkeys.ts`, shared with the People card): Save saves the
+  editor and Escape does not release the report; Modify goes through while the editor cannot save. A save first
+  checks the entry is still the one the editor opened (the segments carry no version), and an editor whose entry was
+  removed meanwhile stays, with a warning, to copy from. An editor with unsaved input asks before leaving and holds
+  Submit.
+- **What a field offers.** An offense shows DE 10, 11, 12 and 13 only where it uses them, offers cyberspace only where
+  allowed, its weapons without those it cannot take and only 88 for 09C's bias; a victim's fields follow its type and
+  the union of its offenses' rules (injury, circumstances, relationships, the officer type); relationships are to the
+  numbered offenders only. A save sends only the fields shown; a value saved earlier that the offense or the lists no
+  longer allow stays in its field, marked "not allowed here", until the user changes it. What is missing or
+  inconsistent is the check's findings, listed with their source ("FBI error 221", "DPS warning T-221", "RMS check").
+- **The administrative segment.** The ORI (or where to set it), cargo theft where the agency reports it and an offense
+  uses it, "cleared by arrest", and the exceptional clearance for `incident.clear`: set, changed or removed with the
+  reason and the four conditions, offered only where the view's refusals allow (the case's rule), never on a voided,
+  archived or deleted report, and taking no lock.
+- **Still on the classic page** (a link under the section): the arrestees, the Texas segments (family violence,
+  Segment 9) and the report's status with the state (recording acceptance and deletion), so the work queue still
+  opens the classic page.
 
 ## Room for report approval
 

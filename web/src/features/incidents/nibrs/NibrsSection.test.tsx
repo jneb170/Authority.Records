@@ -1,0 +1,661 @@
+// The NIBRS section: what the server's view holds, drawn over its code lists; the segments changed only while the
+// report is edited, each change sent as the API takes it; the findings with their source; the clearance for holders of
+// incident.clear where the view allows it. The API calls, the name search and the router link are replaced.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import type { AgencySettings } from '../../../api/agency';
+import { ApiProblem } from '../../../api/problems';
+import type { CurrentUser } from '../../../auth/session';
+import type { Incident } from '../api';
+import type { IncidentNibrs, NibrsOffense } from './api';
+import { NibrsSection } from './NibrsSection';
+import { emptyNibrs, lists } from './testLists';
+
+let view: IncidentNibrs = emptyNibrs();
+const calls = {
+  addOffense: vi.fn(),
+  updateOffense: vi.fn(),
+  removeOffense: vi.fn(),
+  addOffensesFromCharges: vi.fn(),
+  addVictim: vi.fn(),
+  updateVictim: vi.fn(),
+  addUnknownOffender: vi.fn(),
+  setCargoTheft: vi.fn(),
+  setClearance: vi.fn(),
+  removeClearance: vi.fn(),
+};
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, params }: { children: ReactNode; to: string; params?: Record<string, string> }) => (
+    <a href={`/app${Object.entries(params ?? {}).reduce((p, [k, v]) => p.replace(`$${k}`, v), to)}`}>{children}</a>
+  ),
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  incidentNibrsQuery: (id: string) => ({
+    queryKey: ['incidents', 'detail', id, 'nibrs'],
+    queryFn: () => Promise.resolve(view),
+  }),
+  nibrsCodeListsQuery: () => ({ queryKey: ['nibrs-code-lists'], queryFn: () => Promise.resolve(lists) }),
+  addOffense: (...a: unknown[]) => calls.addOffense(...a),
+  updateOffense: (...a: unknown[]) => calls.updateOffense(...a),
+  removeOffense: (...a: unknown[]) => calls.removeOffense(...a),
+  addOffensesFromCharges: (...a: unknown[]) => calls.addOffensesFromCharges(...a),
+  addVictim: (...a: unknown[]) => calls.addVictim(...a),
+  updateVictim: (...a: unknown[]) => calls.updateVictim(...a),
+  addUnknownOffender: (...a: unknown[]) => calls.addUnknownOffender(...a),
+  setCargoTheft: (...a: unknown[]) => calls.setCargoTheft(...a),
+  setClearance: (...a: unknown[]) => calls.setClearance(...a),
+  removeClearance: (...a: unknown[]) => calls.removeClearance(...a),
+}));
+// The name index search is the Arrests track's (tested there): here a choice is one button.
+vi.mock('../../arrests/ArresteePicker', () => ({
+  NameSearch: ({ id, label, onChoose }: { id: string; label: string; onChoose: (n: unknown) => void }) => (
+    <button id={id} type="button" onClick={() => onChoose({ id: 'name-9', label: 'Doe, John' })}>
+      {label}
+    </button>
+  ),
+}));
+
+const settings = {
+  timeZoneId: 'America/Chicago',
+  timeDisplayFormat: '24h',
+  hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+S', release: 'Escape' },
+} as AgencySettings;
+const user = (...permissions: string[]) => ({ userId: 'me', permissions, roles: [] }) as unknown as CurrentUser;
+const incident = { id: 'inc-1', recordNumber: 10005, status: 'Open', isDeleted: false, isVoided: false } as Incident;
+const writer = ['incident.read', 'incident.write', 'name.read'];
+
+const assault = (over: Partial<NibrsOffense['details']> = {}): NibrsOffense => ({
+  id: 'off-1',
+  offenseCode: '13A',
+  offenseName: 'Aggravated Assault',
+  crimeAgainst: 'Person',
+  details: {
+    attemptedCompleted: 'C',
+    offenderSuspectedOfUsing: ['N'],
+    biasMotivations: ['88'],
+    locationType: '20',
+    weapons: [{ code: '12', automatic: false }],
+    criminalActivities: [],
+    ...over,
+  },
+});
+
+function show({
+  editing = false,
+  permissions = writer,
+  report = incident,
+}: { editing?: boolean; permissions?: string[]; report?: Incident } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const onActivity = vi.fn();
+  const onDraft = vi.fn();
+  const ui = (editingNow: boolean) => (
+    <QueryClientProvider client={client}>
+      <h2 id="sec-nibrs" tabIndex={-1}>
+        NIBRS
+      </h2>
+      <NibrsSection
+        incident={report}
+        user={user(...permissions)}
+        settings={settings}
+        editing={editingNow}
+        canChange
+        headingId="sec-nibrs"
+        onActivity={onActivity}
+        onDraft={onDraft}
+      />
+    </QueryClientProvider>
+  );
+  const result = render(ui(editing));
+  /** The lock lapses or is taken again: the same section, editing or not. */
+  const setEditing = (editingNow: boolean) => result.rerender(ui(editingNow));
+  /** Someone else changes the report: the view is read again. */
+  const reread = () => client.invalidateQueries();
+  return { ...result, client, onActivity, onDraft, setEditing, reread };
+}
+
+const lockLapsed = () =>
+  new ApiProblem(409, { title: 'Not locked', status: 409, code: 'record.lock.notHeld', detail: 'Lock lapsed.' });
+const forbidden = () =>
+  new ApiProblem(403, { title: 'Forbidden', status: 403, detail: 'You may not change this report.' });
+
+/** Opens the editor of the assault and types a location the save will send. */
+async function editAssault() {
+  await userEvent.click(await screen.findByRole('button', { name: /Edit 13A Aggravated Assault/ }));
+  const editor = screen.getByRole('region', { name: /13A Aggravated Assault/ });
+  await userEvent.click(within(editor).getByRole('button', { name: /Location type/ }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Hotel/Motel/Etc.' }));
+  return editor;
+}
+
+beforeEach(() => {
+  view = emptyNibrs();
+  for (const fn of Object.values(calls)) fn.mockReset().mockResolvedValue(undefined);
+});
+
+describe('reading', () => {
+  it('shows the segments over the lists, the findings with their source, and offers no change', async () => {
+    view = emptyNibrs({
+      offenses: [assault()],
+      victims: [
+        {
+          id: 'v-1',
+          sequenceNumber: 1,
+          sequenceLabel: '001',
+          nameDisplay: 'Lee, Ann',
+          nameRecordNumber: 7,
+          details: { victimType: 'I', nameId: 'name-7', offenseCodes: ['13A'], age: '34', sex: 'F', injuries: ['M'] },
+        },
+      ],
+      offenders: [
+        {
+          id: 'o-1',
+          sequenceNumber: 1,
+          sequenceLabel: '01',
+          isUnknown: false,
+          nameDisplay: null,
+          nameRecordNumber: null,
+          details: { age: '2530', sex: 'M' },
+        },
+      ],
+      findings: [
+        {
+          errorNumber: '401',
+          severity: 'Error',
+          segment: 'Victim',
+          itemId: 'v-1',
+          itemLabel: 'Victim 001',
+          message: 'Enter the relationship.',
+          sourceLabel: 'FBI error 401',
+        },
+        {
+          errorNumber: 'T-221',
+          severity: 'Warning',
+          segment: 'Offense',
+          itemId: 'off-1',
+          itemLabel: '13A',
+          message: 'A Texas rule.',
+          sourceLabel: 'DPS warning T-221',
+        },
+      ],
+      errorCount: 1,
+      warningCount: 1,
+    });
+    const { container } = show();
+
+    expect(await screen.findByRole('heading', { name: '13A Aggravated Assault' })).toBeInTheDocument();
+    expect(screen.getByText('1 to fix')).toBeInTheDocument();
+    expect(screen.getByText('Residence/Home')).toBeInTheDocument();
+    expect(screen.getByText('Handgun')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Victim 001' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Lee, Ann' })).toHaveAttribute('href', '/app/names/name-7');
+    expect(screen.getByText('age 34 · female')).toBeInTheDocument();
+    expect(screen.getByText('Apparent Minor Injury')).toBeInTheDocument();
+    expect(screen.getByText('age 25–30 · male')).toBeInTheDocument();
+
+    const findings = within(screen.getByRole('region', { name: 'NIBRS check' }));
+    expect(findings.getByText('FBI error 401')).toBeInTheDocument();
+    expect(findings.getByText('DPS warning T-221')).toBeInTheDocument();
+    expect(findings.getByText('Error')).toBeInTheDocument();
+    expect(findings.getByText('Warning')).toBeInTheDocument();
+
+    expect(screen.queryByRole('button', { name: /Add offense|Edit|Remove|Add from charges/ })).not.toBeInTheDocument();
+    expect(screen.getByText('TX1234500')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /classic view/ })).toHaveAttribute(
+      'href',
+      '/incidents/10005#nibrs-section',
+    );
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("names the Texas segments among what stays on the classic page only where the view carries Texas's", async () => {
+    view = emptyNibrs({ texas: {} as IncidentNibrs['texas'] });
+    show();
+    expect(
+      await screen.findByRole('link', { name: /Arrestees, the Texas segments and the report's status/ }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('editing', () => {
+  it('adds the offenses the linked charges name, and says which', async () => {
+    view = emptyNibrs({ unreportedChargeCodes: ['13A', '120'] });
+    calls.addOffensesFromCharges.mockResolvedValue({ added: ['13A', '120'] });
+    show({ editing: true });
+
+    expect(await screen.findByText(/reported as 13A Aggravated Assault, 120 Robbery/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Add from charges/ }));
+    expect(calls.addOffensesFromCharges).toHaveBeenCalledWith('inc-1');
+    expect(await screen.findByText('Added 13A Aggravated Assault, 120 Robbery.')).toBeInTheDocument();
+  });
+
+  it('offers only the fields the chosen offense uses, and sends them', async () => {
+    view = emptyNibrs();
+    const { onActivity, onDraft } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Add offense/ }));
+
+    // No offense chosen: nothing to save yet, and no conditional field.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Method of entry/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Offense \(DE 6\)/ }));
+    await userEvent.click(await screen.findByRole('option', { name: /220 Burglary/ }));
+    expect(onActivity).toHaveBeenCalled();
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(true));
+    expect(screen.getByRole('button', { name: /Method of entry \(DE 11\)/ })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /Weapon or force/ })).not.toBeInTheDocument();
+    // Cyberspace is not a burglary's location (the offense's allowsCyberspace).
+    await userEvent.click(screen.getByRole('button', { name: /Location type/ }));
+    expect(screen.queryByRole('option', { name: 'Cyberspace' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('option', { name: 'Hotel/Motel/Etc.' }));
+    // At a hotel a burglary counts the rooms entered (DE 10).
+    expect(screen.getByRole('textbox', { name: /Rooms or units entered/ })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: /Rooms or units entered/ }), 'x');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.clear(screen.getByRole('textbox', { name: /Rooms or units entered/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Rooms or units entered/ }), '4');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.addOffense).toHaveBeenCalled());
+    const [incidentId, code, details] = calls.addOffense.mock.calls[0] ?? [];
+    expect([incidentId, code]).toEqual(['inc-1', '220']);
+    expect(details).toMatchObject({ locationType: '14', premisesEntered: 4, weapons: [] });
+    expect(await screen.findByText('Offense 220 Burglary/Breaking & Entering saved.')).toBeInTheDocument();
+  });
+
+  it('asks before removing an offense, then sends it', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Remove 13A Aggravated Assault/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/Its victims are disconnected from it/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(calls.removeOffense).toHaveBeenCalledWith('inc-1', 'off-1'));
+  });
+
+  it('records "nothing known" only while there is no offender, and adds no numbered one beside it', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'Nothing known (00)' }));
+    expect(calls.addUnknownOffender).toHaveBeenCalledWith('inc-1');
+  });
+
+  it('keeps an unknown offender from being added beside 00', async () => {
+    view = emptyNibrs({
+      offenses: [assault()],
+      offenders: [
+        {
+          id: 'o-0',
+          sequenceNumber: 0,
+          sequenceLabel: '00',
+          isUnknown: true,
+          nameDisplay: null,
+          nameRecordNumber: null,
+          details: {},
+        },
+      ],
+    });
+    show({ editing: true });
+    expect(await screen.findByText('Nothing is known about the offenders.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add offender/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nothing known (00)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Edit offender 00/ })).not.toBeInTheDocument();
+  });
+
+  it('answers cargo theft only where the agency reports it and an offense uses it', async () => {
+    view = emptyNibrs({
+      offenses: [assault()],
+      administrative: { ...emptyNibrs().administrative, usesCargoTheft: true },
+    });
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Cargo theft/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Yes' }));
+    expect(calls.setCargoTheft).toHaveBeenCalledWith('inc-1', true);
+  });
+
+  it('does not ask about cargo theft where no offense uses it, or where the agency does not report it', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const { unmount } = show({ editing: true });
+    await screen.findByRole('heading', { name: '13A Aggravated Assault' });
+    expect(screen.queryByRole('button', { name: /Cargo theft/ })).not.toBeInTheDocument();
+    unmount();
+
+    view = emptyNibrs({
+      offenses: [assault()],
+      administrative: { ...emptyNibrs().administrative, usesCargoTheft: true, reportsCargoTheft: false },
+    });
+    show({ editing: true });
+    await screen.findByRole('heading', { name: '13A Aggravated Assault' });
+    expect(screen.queryByRole('button', { name: /Cargo theft/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cargo theft/)).not.toBeInTheDocument();
+  });
+
+  it("names its blocks apart from the report's own Offenses card", async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show();
+    for (const name of ['NIBRS offenses', 'NIBRS victims', 'NIBRS offenders', 'NIBRS administrative segment'])
+      expect(await screen.findByRole('region', { name })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Offenses' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the exceptional clearance', () => {
+  it('is offered to a holder of incident.clear, with the four conditions, and sent with the reason', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show({ permissions: ['incident.read', 'incident.clear'] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear exceptionally' }));
+    for (const condition of lists.rules.exceptionalClearanceConditions)
+      expect(screen.getByText(condition)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Reason \(DE 4\)/ }));
+    await userEvent.click(await screen.findByRole('option', { name: /Victim Refused/ }));
+    await userEvent.click(screen.getByText('All four conditions are met'));
+    await userEvent.type(screen.getByRole('textbox', { name: /What the conditions rest on/ }), 'The victim declined.');
+    await userEvent.click(screen.getByRole('button', { name: 'Save the clearance' }));
+    await waitFor(() => expect(calls.setClearance).toHaveBeenCalled());
+    expect(calls.setClearance.mock.calls[0]?.[1]).toMatchObject({
+      code: 'D',
+      conditionsConfirmed: true,
+      reason: 'The victim declined.',
+    });
+    expect(await screen.findByText('Exceptional clearance saved.')).toBeInTheDocument();
+  });
+
+  it("is not offered where the incident's case refuses it, and says why", async () => {
+    view = emptyNibrs({
+      administrative: {
+        ...emptyNibrs().administrative,
+        clearanceSetRefusal: 'The case is still open: close it to clear the incident.',
+      },
+    });
+    show({ permissions: ['incident.read', 'incident.clear'] });
+    expect(await screen.findByText('The case is still open: close it to clear the incident.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear exceptionally' })).not.toBeInTheDocument();
+  });
+
+  it('takes the focus to say it is saved each time, the same words or not', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show({ permissions: ['incident.read', 'incident.clear'] });
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(await screen.findByRole('button', { name: /Clear exceptionally/ }));
+      await userEvent.click(screen.getByRole('button', { name: /Reason \(DE 4\)/ }));
+      await userEvent.click(await screen.findByRole('option', { name: /Victim Refused/ }));
+      await userEvent.click(screen.getByText('All four conditions are met'));
+      await userEvent.type(screen.getByRole('textbox', { name: /What the conditions rest on/ }), 'Declined.');
+      await userEvent.click(screen.getByRole('button', { name: 'Save the clearance' }));
+      const message = await screen.findByText('Exceptional clearance saved.');
+      await waitFor(() => expect(document.activeElement?.contains(message)).toBe(true));
+      // Away from the message, so the next save has to bring the focus back.
+      screen.getByRole('heading', { name: 'NIBRS' }).focus();
+    }
+    expect(calls.setClearance).toHaveBeenCalledTimes(2);
+  });
+
+  it('is removed with the reason, after a question of its own', async () => {
+    view = emptyNibrs({
+      offenses: [assault()],
+      administrative: {
+        ...emptyNibrs().administrative,
+        exceptionalClearance: 'D',
+        exceptionalClearanceDate: '2026-11-30',
+        exceptionalClearanceLabel: 'Victim Refused to Cooperate',
+      },
+    });
+    show({ permissions: ['incident.read', 'incident.clear'] });
+    expect(await screen.findByText(/Exceptionally \(DE 4\): Victim Refused to Cooperate/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the exceptional clearance' }));
+    const form = screen.getByRole('region', { name: 'Remove the exceptional clearance' });
+    expect(within(form).queryByText('All four conditions are met')).not.toBeInTheDocument();
+    await userEvent.type(within(form).getByRole('textbox', { name: /Why the clearance is removed/ }), 'Arrested.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Remove the clearance' }));
+    await waitFor(() => expect(calls.removeClearance).toHaveBeenCalledWith('inc-1', 'Arrested.'));
+    expect(await screen.findByText('Exceptional clearance removed.')).toBeInTheDocument();
+  });
+
+  it('keeps a refusal beside the form, with the focus on it', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    calls.setClearance.mockRejectedValue(forbidden());
+    show({ permissions: ['incident.read', 'incident.clear'] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear exceptionally' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save the clearance' }));
+    const message = await screen.findByText(/You may not change this report/);
+    await waitFor(() => expect(document.activeElement?.contains(message)).toBe(true));
+    expect(screen.getByRole('region', { name: 'Clear the incident by exceptional means' })).toContainElement(message);
+  });
+
+  it('is not offered without incident.clear', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show({ editing: true });
+    await screen.findByRole('heading', { name: '13A Aggravated Assault' });
+    expect(screen.queryByRole('button', { name: /exceptional|Clear exceptionally/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('an open editor', () => {
+  it('keeps the report-wide keys inside: Save saves the entry, Escape and Modify release nothing', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const reachedScreen = vi.fn();
+    document.addEventListener('keydown', reachedScreen);
+    try {
+      show({ editing: true });
+      const editor = await editAssault();
+      const field = within(editor).getAllByRole('checkbox')[0] as HTMLElement;
+      fireEvent.keyDown(field, { key: 'Escape' });
+      fireEvent.keyDown(field, { key: 'F2' });
+      expect(reachedScreen).not.toHaveBeenCalled();
+      fireEvent.keyDown(field, { key: 's', ctrlKey: true });
+      await waitFor(() => expect(calls.updateOffense).toHaveBeenCalled());
+      expect(reachedScreen).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', reachedScreen);
+    }
+  });
+
+  it('stays with what was typed when the lock lapses, cannot save, and lets Modify through', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const reachedScreen = vi.fn();
+    document.addEventListener('keydown', reachedScreen);
+    try {
+      const { setEditing } = show({ editing: true });
+      const editor = await editAssault();
+      setEditing(false);
+      expect(within(editor).getByRole('button', { name: /Location type/ })).toHaveTextContent('Hotel/Motel/Etc.');
+      expect(within(editor).getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(within(editor).getByText(/where Modify is offered, press it to save this/)).toBeInTheDocument();
+      const field = within(editor).getAllByRole('checkbox')[0] as HTMLElement;
+      fireEvent.keyDown(field, { key: 's', ctrlKey: true });
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(reachedScreen).not.toHaveBeenCalled();
+      fireEvent.keyDown(field, { key: 'F2' });
+      expect(reachedScreen).toHaveBeenCalledTimes(1);
+      expect(calls.updateOffense).not.toHaveBeenCalled();
+
+      // Modify again: the same editor saves what was typed.
+      setEditing(true);
+      await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(calls.updateOffense).toHaveBeenCalled());
+      expect(calls.updateOffense.mock.calls[0]?.[3]).toMatchObject({ locationType: '14' });
+    } finally {
+      document.removeEventListener('keydown', reachedScreen);
+    }
+  });
+
+  it('does not save over a change someone made meanwhile', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show({ editing: true });
+    const editor = await editAssault();
+    view = emptyNibrs({ offenses: [assault({ attemptedCompleted: 'A' })] });
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(await within(editor).findByText(/Someone changed this offense since you opened it/)).toBeInTheDocument();
+    expect(calls.updateOffense).not.toHaveBeenCalled();
+    // The refusal takes the focus.
+    await waitFor(() => expect(editor.contains(document.activeElement)).toBe(true));
+    expect(document.activeElement).toHaveTextContent(/Someone changed this offense/);
+  });
+
+  it('stays, with a warning, when its entry is removed meanwhile', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const { reread } = show({ editing: true });
+    await editAssault();
+    view = emptyNibrs();
+    await reread();
+    const warning = await screen.findByText(/This offense was removed meanwhile/);
+    // The field being typed in went with the entry: the warning takes the focus, not the editor's first control.
+    await waitFor(() => expect(document.activeElement?.contains(warning)).toBe(true));
+    const editor = screen.getByRole('region', { name: /13A Aggravated Assault/ });
+    expect(within(editor).getByRole('button', { name: /Location type/ })).toHaveTextContent('Hotel/Motel/Etc.');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    expect(await within(editor).findByText(/was removed meanwhile, so it cannot be saved/)).toBeInTheDocument();
+    expect(calls.updateOffense).not.toHaveBeenCalled();
+  });
+
+  it('of a victim stays too, when the victim is removed meanwhile', async () => {
+    const victim = {
+      id: 'v-1',
+      sequenceNumber: 1,
+      sequenceLabel: '001',
+      nameDisplay: null,
+      nameRecordNumber: null,
+      details: { victimType: 'I', offenseCodes: ['13A'], age: '34' },
+    };
+    view = emptyNibrs({ offenses: [assault()], victims: [victim] });
+    const { reread } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Edit victim 001/ }));
+    const editor = screen.getByRole('region', { name: 'Edit victim' });
+    await userEvent.clear(within(editor).getByRole('textbox', { name: /Age \(DE 26\)/ }));
+    await userEvent.type(within(editor).getByRole('textbox', { name: /Age \(DE 26\)/ }), '35');
+    view = emptyNibrs({ offenses: [assault()] });
+    await reread();
+    expect(await screen.findByText(/This victim was removed meanwhile/)).toBeInTheDocument();
+    const moved = screen.getByRole('region', { name: 'Edit victim' });
+    expect(within(moved).getByRole('textbox', { name: /Age \(DE 26\)/ })).toHaveValue('35');
+    await userEvent.click(within(moved).getByRole('button', { name: 'Save' }));
+    expect(await within(moved).findByText(/was removed meanwhile, so it cannot be saved/)).toBeInTheDocument();
+    expect(calls.updateVictim).not.toHaveBeenCalled();
+  });
+
+  it('offers the officer victim type once an offense that allows it is ticked, and says so', async () => {
+    const burglary: NibrsOffense = {
+      id: 'off-2',
+      offenseCode: '220',
+      offenseName: 'Burglary/Breaking & Entering',
+      crimeAgainst: 'Property',
+      details: {},
+    };
+    view = emptyNibrs({ offenses: [assault(), burglary] });
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+    const editor = screen.getByRole('region', { name: 'Add a victim' });
+    expect(within(editor).getByText(/Law Enforcement Officer is offered once an offense/)).toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('button', { name: /Type of victim/ }));
+    expect(screen.queryByRole('option', { name: 'Law Enforcement Officer' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(within(editor).getByRole('checkbox', { name: '13A Aggravated Assault' }));
+    expect(within(editor).queryByText(/Law Enforcement Officer is offered once/)).not.toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('button', { name: /Type of victim/ }));
+    expect(await screen.findByRole('option', { name: 'Law Enforcement Officer' })).toBeInTheDocument();
+  });
+
+  it('names a linked person without linking to the record where the role cannot read names', async () => {
+    view = emptyNibrs({
+      offenses: [assault()],
+      victims: [
+        {
+          id: 'v-1',
+          sequenceNumber: 1,
+          sequenceLabel: '001',
+          nameDisplay: 'Lee, Ann',
+          nameRecordNumber: 7,
+          details: { victimType: 'I', nameId: 'name-7', offenseCodes: ['13A'] },
+        },
+      ],
+    });
+    show({ editing: true, permissions: ['incident.read', 'incident.write'] });
+    await userEvent.click(await screen.findByRole('button', { name: /Edit victim 001/ }));
+    const editor = screen.getByRole('region', { name: 'Edit victim' });
+    expect(within(editor).getByText('Lee, Ann')).toBeInTheDocument();
+    expect(within(editor).queryByRole('link', { name: 'Lee, Ann' })).not.toBeInTheDocument();
+    expect(within(editor).getByText(/cannot read the name index/)).toBeInTheDocument();
+  });
+
+  it("links a victim to a person in the name index, and sends the person with the victim's answers", async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+    const editor = screen.getByRole('region', { name: 'Add a victim' });
+    await userEvent.click(within(editor).getByRole('button', { name: 'Link a person' }));
+    expect(within(editor).getByRole('link', { name: 'Doe, John' })).toHaveAttribute('href', '/app/names/name-9');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.addVictim).toHaveBeenCalled());
+    expect(calls.addVictim.mock.calls[0]?.[1]).toMatchObject({
+      victimType: 'I',
+      nameId: 'name-9',
+      offenseCodes: ['13A'],
+    });
+  });
+});
+
+describe('after a change', () => {
+  it("reads an approved report again, since an amendment's first change moves it", async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const approved = { ...incident, reviewStatus: 'Approved' } as Incident;
+    const { client } = show({ editing: true, report: approved });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    await userEvent.click(await screen.findByRole('button', { name: 'Nothing known (00)' }));
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['incidents', 'detail', 'inc-1'], exact: true }),
+    );
+  });
+
+  it('leaves the report itself alone otherwise', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const { client } = show({ editing: true });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    await userEvent.click(await screen.findByRole('button', { name: 'Nothing known (00)' }));
+    expect(await screen.findByText(/Recorded that nothing is known/)).toBeInTheDocument();
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['incidents', 'detail', 'inc-1'], exact: true });
+  });
+});
+
+describe('a refusal', () => {
+  it('of a removal takes the focus from the closed dialog', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    calls.removeOffense.mockRejectedValue(forbidden());
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Remove 13A Aggravated Assault/ }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+    const message = await screen.findByText(/You may not change this report/);
+    await waitFor(() => expect(document.activeElement?.contains(message)).toBe(true));
+    // Two frames later the dialog's focus return has run; the refusal keeps the focus.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(document.activeElement?.contains(message)).toBe(true);
+  });
+
+  it('is shown, and takes the focus', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    calls.addUnknownOffender.mockRejectedValue(forbidden());
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'Nothing known (00)' }));
+    const message = await screen.findByText(/You may not change this report/);
+    await waitFor(() => expect(document.activeElement?.contains(message)).toBe(true));
+  });
+
+  it('about the lock is left to the lock banner while editing, in the section and in an editor', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    calls.addUnknownOffender.mockRejectedValue(lockLapsed());
+    calls.updateOffense.mockRejectedValue(lockLapsed());
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'Nothing known (00)' }));
+    await waitFor(() => expect(calls.addUnknownOffender).toHaveBeenCalled());
+    const editor = await editAssault();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.updateOffense).toHaveBeenCalled());
+    await waitFor(() => expect(within(editor).getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(screen.queryByText(/Lock lapsed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not/)).not.toBeInTheDocument();
+  });
+});
