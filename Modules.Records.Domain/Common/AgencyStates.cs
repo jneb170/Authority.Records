@@ -281,6 +281,15 @@ public sealed record StateProfile(string Code)
     public string? PublicRecordsLawName => IsTexas ? "Texas Public Information Act (Gov't Code ch. 552)" : null;
 
     /// <summary>
+    /// The law under which a victim chooses a pseudonym, as prints cite it, where it is on file (roadmap 1.19, D13 and D26).
+    /// Texas: Code of Criminal Procedure chapter 58, whose subchapters C, D and F have the agency substitute the pseudonym
+    /// for the victim's name on all its reports, files and records (arts. 58.103(d)(1), 58.153(c)(1), 58.253(c)(1); read
+    /// 2026-11-27). Elsewhere none is on file: the agency cites its state's law on each pseudonym, and no Texas article is
+    /// printed.
+    /// </summary>
+    public string? VictimPseudonymLawName => IsTexas ? "Code of Criminal Procedure chapter 58" : null;
+
+    /// <summary>
     /// Business days after receiving a written request by which a body that wishes to withhold must ask the Attorney
     /// General for a decision and tell the requester (Gov't Code 552.301(b), (d)); also the 552.221(d) and (f) limit.
     /// Null where no law is on file.

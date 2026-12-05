@@ -244,6 +244,7 @@ public sealed class SettingsCatalogTests
         { FilingCustodyDays, null }, { FilingCustodyDays, "5" }, { FilingCustodyDays, "45" },
         { ConfigurationKeys.PrintHeaderText, null }, { ConfigurationKeys.PrintHeaderText, " City of Example PD " }, { ConfigurationKeys.PrintHeaderText, " " }, { ConfigurationKeys.PrintHeaderText, new string('H', 121) },
         { ConfigurationKeys.PrintMarking, null }, { ConfigurationKeys.PrintMarking, "" }, { ConfigurationKeys.PrintMarking, " Law enforcement only. " }, { ConfigurationKeys.PrintMarking, new string('M', 201) },
+        { ConfigurationKeys.PseudonymPrintNotice, null }, { ConfigurationKeys.PseudonymPrintNotice, "" }, { ConfigurationKeys.PseudonymPrintNotice, " Ask Records first. " },
         { ConfigurationKeys.IncidentPrintSectionsOff, null }, { ConfigurationKeys.IncidentPrintSectionsOff, "NARRATIVES, persons" }, { ConfigurationKeys.IncidentPrintSectionsOff, "none" },
         { ConfigurationKeys.IncidentPrintSectionsOff, "weather" }, { ConfigurationKeys.IncidentPrintSectionsOff, "persons,offenses,property,narratives,links,case" },
         { ConfigurationKeys.ArrestPrintSectionsOff, null }, { ConfigurationKeys.ArrestPrintSectionsOff, "photo" }, { ConfigurationKeys.ArrestPrintSectionsOff, " " },
@@ -396,6 +397,8 @@ public sealed class SettingsCatalogTests
                 var header = (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).HeaderText;
                 return header == NoHeading ? null : header;
             }
+            // The prints read it through AgencySettings (ReportPrinter.PseudonymNoteAsync), as new code does.
+            case ConfigurationKeys.PseudonymPrintNotice: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.PrintMarking:
             {
                 var marking = (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).Marking;
