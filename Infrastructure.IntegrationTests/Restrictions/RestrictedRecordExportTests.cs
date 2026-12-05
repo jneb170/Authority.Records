@@ -11,6 +11,7 @@ using Modules.Records.Application.Citations.Queries.GetCitationsPage;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using DomainCaseQueue = Modules.Records.Application.Cases.Queries.GetCases.CaseQueue;
@@ -21,7 +22,7 @@ namespace Infrastructure.IntegrationTests.Restrictions;
 /// Roadmap 1.3, D33: the list exports (1.7) go through <c>WhereVisibleTo</c>, so a restricted record is absent from the
 /// incident, arrest, citation and case exports of a user who may not see it, as from the lists, and is not counted among
 /// the rows an export withholds either (a count would say it exists). One test per restriction: Juvenile, computed, and
-/// Sensitive and Internal, which a person applies in PR 4c and which are stored the same way (written directly here).
+/// Sensitive and Internal, which a person applies (PR 4c) and which are stored the same way.
 /// </summary>
 public sealed class RestrictedRecordExportTests : MasterIndexHarness
 {
@@ -62,21 +63,25 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
             caseId);
     }
 
-    /// <summary>Marks the records as PR 4c's ledger will (Sensitive, Internal): one stored row of flags per record.</summary>
+    /// <summary>Marks the records Sensitive or Internal as a person does (PR 4c): through the ledger, as their author.</summary>
     private async Task MarkAsync(Records records, RecordRestrictions restriction)
     {
-        await using var db = CreateDb();
+        var (user, agency, permissions) = Acting;
+        ActAs(UserA, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Officer).Append(Permissions.RecordRestrict).ToHashSet(StringComparer.Ordinal));
         foreach (var (id, type) in new[]
                  {
                      (records.IncidentId, RestrictableRecordTypes.Incident),
                      (records.ArrestId, RestrictableRecordTypes.Arrest),
                      (records.CitationId, RestrictableRecordTypes.Citation),
                  })
-        {
-            Assert.False(await db.RestrictedRecords.AnyAsync(r => r.RecordId == id));
-            db.Set<RestrictedRecord>().Add(new RestrictedRecord(id, JurisdictionId, AgencyA, type, restriction, DateTime.UtcNow));
-        }
-        await db.SaveChangesAsync();
+            await Send(new RestrictRecordCommand(type, id, restriction.ToString(), "Under review."));
+        ActAs(user, agency);
+        ActWith(permissions);
+
+        await using var db = CreateDb();
+        foreach (var id in new[] { records.IncidentId, records.ArrestId, records.CitationId })
+            Assert.Equal(restriction, (await db.RestrictedRecords.SingleAsync(r => r.RecordId == id)).Flags);
     }
 
     private async Task<(CsvExport Incidents, CsvExport Arrests, CsvExport Citations, CsvExport Cases)> ExportAllAsync() => (
@@ -96,8 +101,8 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
     }
 
     /// <summary>
-    /// Sensitive: a supervisor holds <c>restricted.sensitive</c>. Internal: no role holds <c>restricted.internal</c> before
-    /// PR 4c, so only those who took part export it. Sealed (1.20) is never applied before 1.20.
+    /// Sensitive: a supervisor holds <c>restricted.sensitive</c>. Internal: a supervisor does not hold
+    /// <c>restricted.internal</c> (Command does), so only those who took part export it. Sealed (1.20) is never applied before 1.20.
     /// </summary>
     [Theory]
     [InlineData(RecordRestrictions.Sensitive, true)]

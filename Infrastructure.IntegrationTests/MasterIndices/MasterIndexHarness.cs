@@ -44,6 +44,12 @@ public abstract class MasterIndexHarness : IDisposable
     /// <summary>Display names the user lookup returns, by user id; empty unless a test fills it.</summary>
     protected readonly Dictionary<Guid, string> UserNames = new();
 
+    /// <summary>Each user's agency, as the user directory knows it (an access list takes only the agency's own users).</summary>
+    protected readonly Dictionary<Guid, Guid> UserAgencies = new();
+
+    /// <summary>Replaces services before the provider is built; a derived class's field initializers have run by then.</summary>
+    protected virtual void ConfigureServices(IServiceCollection services) { }
+
     /// <summary>Files the mugshot storage holds (photos, the print logo), by storage key.</summary>
     protected readonly MemoryFileStorage StoredFiles = new();
 
@@ -73,7 +79,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
         services.AddScoped<ArrestFactory>(); // CreateArrestHandler needs it; AddApplication() doesn't register domain factories
-        services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames));
+        services.AddSingleton<IUserLookupService>(new TestUserNames(UserNames, UserAgencies));
         services.AddSingleton<ICaseAssigneeDirectory>(new NoCaseAssignees()); // OpenCaseCommand needs one
         services.AddSingleton<IMugshotStorageService>(StoredFiles); // the record prints read the agency's logo
         // Closing an incident checks its linked arrests and citations (RestrictedRecordPartTests closes one).
@@ -92,6 +98,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddSingleton<IApplicationActivityTracker, ApplicationActivityTracker>();
         services.AddSingleton<IOptions<ApplicationMaintenanceOptions>>(Options.Create(new ApplicationMaintenanceOptions()));
         services.AddScoped<DeadLetterQueueWriter>();
+        ConfigureServices(services);
 
         Provider = services.BuildServiceProvider();
 

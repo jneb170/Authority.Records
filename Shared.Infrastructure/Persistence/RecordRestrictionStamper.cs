@@ -446,10 +446,11 @@ internal static class RecordRestrictionStamper
         {
             existing.TryGetValue(id, out var row);
             var before = row?.Flags ?? RecordRestrictions.None;
-            // Juvenile computed, the ledger's categories, and Sealed as it stands (1.20's, never set here).
+            // Juvenile computed and the ledger's categories; every other bit as it stands (Sealed is 1.20's, and a mark a
+            // later track adds is its own), so this never clears what it does not decide.
             var after = (facts.IsJuvenile ? RecordRestrictions.Juvenile : RecordRestrictions.None)
                         | applied.GetValueOrDefault(id)
-                        | (before & RecordRestrictions.Sealed);
+                        | (before & ~Decided);
             if (after == before)
                 continue;
 
@@ -467,6 +468,9 @@ internal static class RecordRestrictionStamper
     }
 
     private sealed record RecordFacts(Guid JurisdictionId, Guid AgencyId, long? RecordNumber, bool IsJuvenile);
+
+    /// <summary>The bits the stamper decides: Juvenile from the record, Sensitive and Internal from the ledger.</summary>
+    private const RecordRestrictions Decided = RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal;
 
     private static async Task<Dictionary<Guid, RecordFacts>> JuvenileIncidentsAsync(AppDbContext db, List<Guid> ids, CancellationToken cancellationToken)
     {
