@@ -512,6 +512,30 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         await Problem.ReadAsync(await client.GetAsync("/api/v1/charges/in-effect?on=2024-06-15"), HttpStatusCode.BadRequest);
     }
 
+    /// <summary>
+    /// A saved report's charge filter names its charges (roadmap 1.28, spec Review "PR 8", item 4): the agency's own, an
+    /// inactive one too, as a report names them, and never another agency's.
+    /// </summary>
+    [Fact]
+    public async Task ChargeLabels_NameTheAgencysChargesById_InactiveOnesToo_AndNeedAtLeastOne()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+        var word = $"Labelled {Guid.NewGuid():N}";
+        var cited = await host.AddCitationChargeAsync(ApiTestHost.AgencyA, "PC", "31.03", word);
+        var retired = await host.AddChargeAsync(ApiTestHost.AgencyA, $"{word} retired", active: false);
+        var otherAgencys = await host.AddChargeAsync(ApiTestHost.AgencyB, $"{word} elsewhere");
+
+        var response = await client.GetAsync($"/api/v1/charges/labels?ids={cited}&ids={retired}&ids={otherAgencys}&ids={Guid.NewGuid()}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var labels = (await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).EnumerateObject()
+            .ToDictionary(p => Guid.Parse(p.Name), p => p.Value.GetString());
+        Assert.Equal(new Dictionary<Guid, string?> { [cited] = $"{word} (31.03)", [retired] = $"{word} retired" }, labels);
+
+        await Problem.ReadAsync(await client.GetAsync("/api/v1/charges/labels"), HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task ChargesInEffect_IsForbidden_ToARoleItsAgencyTookChargeReadFrom()
     {

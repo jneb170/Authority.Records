@@ -4,6 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportSource } from './api';
 import {
+  canonicalValue,
+  chargeIdsOf,
   definitionProblems,
   fieldsOutside,
   filterEditor,
@@ -17,6 +19,7 @@ import {
   withFilter,
   withOutput,
   withoutFilter,
+  writtenLength,
 } from './definition';
 
 const source: ReportSource = {
@@ -190,8 +193,39 @@ describe('definition', () => {
     expect(filterEditor({ key: 'code-group', values: null })).toBe('codeGroups');
     expect(filterEditor({ key: 'charge', values: null })).toBe('charges');
     expect(filterEditor({ key: 'court', values: null })).toBe('courts');
-    expect(filterEditor({ key: 'officer', values: null })).toBe('kept');
+    expect(filterEditor({ key: 'officer', values: null })).toBe('people');
+    expect(filterEditor({ key: 'investigator', values: null })).toBe('people');
     expect(filterEditor({ key: 'zip', values: null })).toBe('text');
+  });
+
+  it('counts filter values as the audit row writes them, and says when they hold too many characters together', () => {
+    expect(writtenLength('badge:4471')).toBe(10);
+    expect(writtenLength("O'Fallon")).toBe(13);
+    expect(writtenLength('Peñasco')).toBe(12);
+    // An officer's name record key is 41 characters: 39 fit in the server's 1,600, 40 do not.
+    const officers = Array.from({ length: 40 }, (_, i) => `name:${String(i).padStart(36, '0')}`);
+    const tooMany = definitionProblems(withFilter(newDefinition(source), 'officer', officers), source);
+    expect(tooMany).toContainEqual(
+      expect.objectContaining({ section: 'filters', message: expect.stringContaining('too many long values') }),
+    );
+    const fits = definitionProblems(withFilter(newDefinition(source), 'officer', officers.slice(0, 39)), source);
+    expect(fits.filter((p) => p.section === 'filters')).toEqual([]);
+  });
+
+  it("lists the charge ids a definition's charge filters hold, once each and without none", () => {
+    let d = withFilter(newDefinition(source), 'charge', ['c2', 'none', 'c1', '00000000-0000-0000-0000-000000000000']);
+    d = withFilter(withFilter(d, 'most-serious-charge', ['c1', 'c3']), 'zip', ['75074']);
+    expect(chargeIdsOf(d)).toEqual(['c1', 'c2', 'c3']);
+    expect(chargeIdsOf(undefined)).toEqual([]);
+  });
+
+  it('spells a charge, officer or investigator value as the server does, so a saved spelling still matches', () => {
+    expect(canonicalValue('charge', 'AB-CD')).toBe('ab-cd');
+    expect(canonicalValue('investigator', ' AB-CD ')).toBe('ab-cd');
+    expect(canonicalValue('officer', 'name:AB-CD')).toBe('name:ab-cd');
+    expect(canonicalValue('officer', 'badge: ab12|3 ')).toBe('badge:AB12/3');
+    expect(canonicalValue('officer', 'none')).toBe('none');
+    expect(chargeIdsOf(withFilter(newDefinition(source), 'charge', ['C1', 'c1']))).toEqual(['c1']);
   });
 
   it('reads typed codes: split at commas, trimmed, once each, NIBRS and level codes in capitals', () => {

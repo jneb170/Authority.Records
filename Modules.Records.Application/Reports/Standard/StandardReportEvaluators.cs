@@ -252,7 +252,7 @@ internal static class StandardReportEvaluators
             .Where(c => wanted.Contains(c.Id) && c.JurisdictionId == run.JurisdictionId)
             .Select(c => new { c.Id, c.OffenseName, c.StatuteCitation })
             .ToListAsync(cancellationToken);
-        return charges.ToDictionary(c => c.Id, c => string.IsNullOrWhiteSpace(c.StatuteCitation) ? c.OffenseName : $"{c.OffenseName} ({c.StatuteCitation})");
+        return charges.ToDictionary(c => c.Id, c => DTOs.ChargeLabels.Named(c.OffenseName, c.StatuteCitation));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -299,15 +299,20 @@ internal static class StandardReportEvaluators
     /// counted that carries the key, with the badge or identifier. The typed name is never the key, so two spellings
     /// under one badge are one row, labelled by the latest.
     /// </summary>
+    internal static Task<IReadOnlyDictionary<string, string>> OfficerLabelsAsync(
+        ReportRunContext run, IEnumerable<Guid> citationIds, CancellationToken cancellationToken) =>
+        OfficerLabelsAsync(run.Db, citationIds, cancellationToken);
+
+    /// <inheritdoc cref="OfficerLabelsAsync(ReportRunContext, IEnumerable{Guid}, CancellationToken)"/>
     internal static async Task<IReadOnlyDictionary<string, string>> OfficerLabelsAsync(
-        ReportRunContext run, IEnumerable<Guid> citationIds, CancellationToken cancellationToken)
+        IApplicationDbContext db, IEnumerable<Guid> citationIds, CancellationToken cancellationToken)
     {
         var ids = citationIds.Distinct().ToList();
         if (ids.Count == 0)
             return new Dictionary<string, string>();
-        var profiles = await run.Db.CitationOfficerProfiles.AsNoTracking()
+        var profiles = await db.CitationOfficerProfiles.AsNoTracking()
             .Where(p => ids.Contains(p.CitationId))
-            .Join(run.Db.Citations.AsNoTracking(), p => p.CitationId, c => c.Id,
+            .Join(db.Citations.AsNoTracking(), p => p.CitationId, c => c.Id,
                 (p, c) => new { p.SourceNameId, p.BadgeOrIdentifier, p.OfficerName, c.RecordNumber })
             .ToListAsync(cancellationToken);
         return profiles

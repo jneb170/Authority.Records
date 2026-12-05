@@ -11,7 +11,7 @@
 // is named in `notIncluded`, and such a definition is neither edited nor copied. A save sends the version its edit
 // began from, and a newer one is refused (409) with the edits kept on screen.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Copy, Play, Save, Share2, Trash2 } from 'lucide-react';
 import { useAgencySettings } from '../../../api/agency';
@@ -34,11 +34,15 @@ import { utcInstant } from '../../../time/zonedTime';
 import { unitsQuery } from '../StandardReportScreen';
 import {
   builderKeys,
+  chargeLabelsQuery,
   codeGroupsQuery,
   createSavedReport,
   deleteSavedReport,
   exportBuilderReport,
+  reportInvestigatorsQuery,
+  reportOfficersQuery,
   savedReportQuery,
+  type ReportPerson,
   shareSavedReport,
   updateSavedReport,
   type BuilderReference,
@@ -49,7 +53,10 @@ import { FiguresResult, RecordsResult } from './BuilderResult';
 import { DefinitionForm } from './DefinitionForm';
 import { DefinitionSummary } from './DefinitionSummary';
 import {
+  canUse,
+  chargeIdsOf,
   definitionProblems,
+  fieldOf,
   fieldsOutside,
   newDefinition,
   normalize,
@@ -60,6 +67,7 @@ import {
   type DefinitionSection,
 } from './definition';
 import { SaveDialog, ShareDialog } from './dialogs';
+import type { Option, PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
 import reportStyles from '../reports.module.css';
 
@@ -188,8 +196,40 @@ function Builder({
   // the version its edit began with").
   const [baseVersion, setBaseVersion] = useState(saved?.version);
   const [report, setReport] = useState<SavedReport | undefined>(saved);
-  const [chargeLabels, setChargeLabels] = useState(new Map<string, string>());
+  const [chosenCharges, setChosenCharges] = useState(new Map<string, string>());
+  // A saved report's charge filter holds ids: their names are read (charge.read), the picker names the ones chosen here.
+  const canReadCharges = hasPermission(user, Permissions.chargeRead);
+  const unnamedCharges = useMemo(
+    () => chargeIdsOf(definition).filter((id) => !chosenCharges.has(id)),
+    [definition, chosenCharges],
+  );
+  const { data: chargeNames } = useQuery({
+    ...chargeLabelsQuery(unnamedCharges),
+    enabled: canReadCharges && unnamedCharges.length > 0,
+    placeholderData: keepPreviousData,
+  });
+  const chargeLabels = useMemo(
+    () => new Map([...Object.entries(chargeNames ?? {}), ...chosenCharges]),
+    [chargeNames, chosenCharges],
+  );
   const source = sources.find((s) => s.key === definition?.source);
+  // The officers and investigators a filter may choose (reports.officer; spec Review "PR 8", item 4). Each list is
+  // audited as a List naming every value, so each is read only once a filter on it is shown, and only where the server
+  // would answer: reports.build and reports.officer, and the field in the reader's catalog (its source's reads, its
+  // module on).
+  const canPickPeople = canBuild && hasPermission(user, Permissions.reportsOfficer);
+  const listable = (field: string) =>
+    canPickPeople && canUse(fieldOf(source, field), 'Filter') && !!definition?.filters.some((f) => f.field === field);
+  const officersRead = useQuery({ ...reportOfficersQuery, enabled: listable('officer') });
+  const investigatorsRead = useQuery({ ...reportInvestigatorsQuery, enabled: listable('investigator') });
+  const people = useMemo<PeopleChoices>(() => {
+    const choices = (read: { isError: boolean; data: ReportPerson[] | undefined }): Option[] | 'loading' | 'error' =>
+      read.isError ? 'error' : read.data ? read.data.map((o) => ({ id: o.key, label: o.label })) : 'loading';
+    return {
+      officer: choices({ isError: officersRead.isError, data: officersRead.data }),
+      investigator: choices({ isError: investigatorsRead.isError, data: investigatorsRead.data }),
+    };
+  }, [officersRead.isError, officersRead.data, investigatorsRead.isError, investigatorsRead.data]);
   const withheld = (report ?? copyOf)?.notIncluded ?? [];
   // A definition read with withheld values cannot be sent back (a filter with no values is a 400): it is not edited.
   // A definition this reader's catalog cannot hold (a field that needs a permission they lack, a Texas field outside
@@ -554,7 +594,9 @@ function Builder({
             codeGroups={codeGroups}
             canPickCharges={hasPermission(user, Permissions.chargeRead)}
             chargeLabels={chargeLabels}
-            onChargeChosen={(id, label) => setChargeLabels((m) => new Map(m).set(id, label))}
+            onChargeChosen={(id, label) => setChosenCharges((m) => new Map(m).set(id, label))}
+            canPickPeople={canPickPeople}
+            people={people}
           />
         </>
       ) : (
@@ -564,6 +606,8 @@ function Builder({
           measures={measures}
           units={units}
           codeGroups={codeGroups}
+          chargeLabels={chargeLabels}
+          people={people}
         />
       )}
 

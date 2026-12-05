@@ -1,8 +1,9 @@
 // A custom report's filters (D24): each a field of the source and the values it is one of, one filter per field, no
-// free text. A coded field's values are its catalog list; units, code groups, charges and courts are chosen from their
-// lists; ZIP codes, cities, NIBRS and DPS codes, charge levels and numbers are typed, separated by commas, and the server
-// checks each value's shape (ReportFieldDefinition.Accepts). Officers and investigators cannot be chosen here (their
-// keys are ids the screen has no list of): a saved report's filter on them is kept as it is, or removed.
+// free text. A coded field's values are its catalog list; units, code groups, charges, courts, officers and
+// investigators are chosen from their lists; ZIP codes, cities, NIBRS and DPS codes, charge levels and numbers are typed,
+// separated by commas, and the server checks each value's shape (ReportFieldDefinition.Accepts). Officers and
+// investigators are those on the records the reader may open (GET /reports/officers and /reports/investigators, for
+// reports.officer and reports.build; spec Review "PR 8", item 4), each by name, never ranked (D16).
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
@@ -12,6 +13,7 @@ import { ChargePicker } from '../../../components/ChargePicker';
 import { CheckboxField, SelectField, TextField } from '../../../components/fields';
 import type { CodeGroup, ReportField, ReportSource } from './api';
 import {
+  canonicalValue,
   canUse,
   fieldOf,
   filterEditor,
@@ -28,6 +30,22 @@ export interface Option {
   label: string;
 }
 
+/** Whose list: the officer filter's (GET /reports/officers) or the investigator filter's (GET /reports/investigators). */
+export type PeopleKind = 'officer' | 'investigator';
+
+/**
+ * The officers and investigators the filters may choose, by filter field, or where each read stands: `loading` until it
+ * answers (each is read only once a filter on it is shown), `error` if it could not be.
+ */
+export type PeopleChoices = Record<PeopleKind, Option[] | 'loading' | 'error'>;
+
+/** What a filter on officers or investigators says for a record with none, as a run labels it. */
+export const noPerson = { officer: 'Not recorded', investigator: 'No investigator assigned' } as const;
+
+/** A charge as a report names it: the offense, with the statute citation in brackets (ChargeLabels.Named). */
+export const chargeName = (c: { offenseName: string; statuteCitation?: string | null }) =>
+  c.statuteCitation?.trim() ? `${c.offenseName} (${c.statuteCitation})` : c.offenseName;
+
 export interface FilterListProps {
   definition: Definition;
   source: ReportSource;
@@ -38,9 +56,12 @@ export interface FilterListProps {
   codeGroups: CodeGroup[];
   /** The reader may search the charge catalogue (charge.read). */
   canPickCharges: boolean;
-  /** Labels of charges chosen on this screen, by id (the catalogue gives none for an id read back from a saved report). */
+  /** Charge names by id: those chosen on this screen, and those a saved report's filter holds (GET /charges/labels). */
   chargeLabels: Map<string, string>;
   onChargeChosen: (id: string, label: string) => void;
+  /** The reader may list the officers and investigators (reports.officer and reports.build). */
+  canPickPeople: boolean;
+  people: PeopleChoices;
   /** Problems of the filters, said under the section. */
   problems: string[];
 }
@@ -54,11 +75,13 @@ export function FilterList({
   canPickCharges,
   chargeLabels,
   onChargeChosen,
+  canPickPeople,
+  people,
   problems,
 }: FilterListProps) {
   const used = new Set(definition.filters.map((f) => f.field));
   const offered = source.fields.filter(
-    (f) => canUse(f, 'Filter') && !used.has(f.key) && addable(f, units, canPickCharges),
+    (f) => canUse(f, 'Filter') && !used.has(f.key) && addable(f, units, canPickCharges, canPickPeople),
   );
   const [adding, setAdding] = useState<string | undefined>(undefined);
   const chosen = adding && offered.some((f) => f.key === adding) ? adding : offered[0]?.key;
@@ -101,6 +124,8 @@ export function FilterList({
                   canPickCharges={canPickCharges}
                   chargeLabels={chargeLabels}
                   onChargeChosen={onChargeChosen}
+                  canPickPeople={canPickPeople}
+                  people={people}
                 />
               </li>
             );
@@ -126,12 +151,14 @@ export function FilterList({
 }
 
 /** A field this reader can choose values of here. */
-function addable(field: ReportField, units: Option[] | undefined, canPickCharges: boolean) {
+function addable(field: ReportField, units: Option[] | undefined, canPickCharges: boolean, canPickPeople: boolean) {
   switch (filterEditor(field)) {
     case 'units':
       return !!units && units.length > 0;
     case 'charges':
       return canPickCharges;
+    case 'people':
+      return canPickPeople;
     case 'kept':
       return false;
     default:
@@ -149,6 +176,8 @@ function FilterValues({
   canPickCharges,
   chargeLabels,
   onChargeChosen,
+  canPickPeople,
+  people,
 }: {
   field: ReportField | undefined;
   fieldKey: string;
@@ -159,6 +188,8 @@ function FilterValues({
   canPickCharges: boolean;
   chargeLabels: Map<string, string>;
   onChargeChosen: (id: string, label: string) => void;
+  canPickPeople: boolean;
+  people: PeopleChoices;
 }) {
   const label = field?.label ?? fieldKey;
   // A field the catalog no longer offers this reader: its values are kept as they are, or the filter removed.
@@ -207,7 +238,10 @@ function FilterValues({
           {values.length > 0 && (
             <ul className={styles.chips} aria-label={`${label}: chosen`}>
               {values.map((v) => {
-                const name = v === 'none' ? 'No charge' : (chargeLabels.get(v) ?? 'A charge chosen earlier');
+                const name =
+                  v === 'none'
+                    ? 'No charge'
+                    : (chargeLabels.get(canonicalValue(fieldKey, v)) ?? 'A charge chosen earlier');
                 return (
                   <li key={v} className={styles.chip}>
                     <span>{name}</span>
@@ -232,12 +266,23 @@ function FilterValues({
               isChosen={(id) => values.includes(id)}
               onChoose={(c) => {
                 if (values.includes(c.id)) return;
-                onChargeChosen(c.id, c.offenseName);
+                onChargeChosen(c.id, chargeName(c));
                 onChange([...values, c.id]);
               }}
             />
           )}
         </div>
+      );
+    case 'people':
+      return (
+        <PeopleValues
+          kind={fieldKey === 'investigator' ? 'investigator' : 'officer'}
+          legend={label}
+          values={values}
+          onChange={onChange}
+          canPickPeople={canPickPeople}
+          people={people}
+        />
       );
     case 'text':
       return (
@@ -315,6 +360,65 @@ function CourtValues({
       legend={legend}
       options={[...data.map((c) => ({ id: c.id, label: c.label ?? c.id })), { id: 'none', label: 'No court' }]}
       values={values}
+      onChange={onChange}
+    />
+  );
+}
+
+/**
+ * The officers or investigators on the records the reader may open, by name (D16, D17), with "Not recorded" or "No
+ * investigator assigned". A value the list no longer holds (an officer whose citations the reader can no longer open)
+ * stays ticked under a word of its own, so it can be unticked, never shown as an id.
+ */
+function PeopleValues({
+  kind,
+  legend,
+  values,
+  onChange,
+  canPickPeople,
+  people,
+}: {
+  kind: PeopleKind;
+  legend: string;
+  values: string[];
+  onChange: (values: string[]) => void;
+  canPickPeople: boolean;
+  people: PeopleChoices;
+}) {
+  const plural = kind === 'officer' ? 'officers' : 'investigators';
+  if (!canPickPeople)
+    return <Kept values={values} reason={`You may not list the ${plural}, so they cannot be changed here.`} />;
+  const listed = people[kind];
+  if (listed === 'error')
+    return <Kept values={values} reason={`The ${plural} could not be read, so they cannot be changed here.`} />;
+  if (listed === 'loading')
+    return (
+      <p role="status" className={styles.help}>
+        Loading the {plural}…
+      </p>
+    );
+  // Matched as the server spells a value, so a saved "badge:ab12" ticks the listed "badge:AB12" rather than standing
+  // beside it as one chosen earlier; any change writes the values in that spelling.
+  const chosen = [...new Set(values.map((v) => canonicalValue(kind, v)))];
+  const missing = chosen.filter((v) => v !== 'none' && !listed.some((o) => o.id === v));
+  const earlier = missing.map((id, i) => ({
+    id,
+    label: `${kind === 'officer' ? 'An officer' : 'An investigator'} chosen earlier${missing.length > 1 ? ` (${i + 1})` : ''}`,
+  }));
+  return (
+    <Checklist
+      legend={legend}
+      description={
+        kind === 'officer'
+          ? listed.length > 0
+            ? 'The officers on the citations you may open, by name.'
+            : 'No officer is recorded on a citation you may open.'
+          : listed.length > 0
+            ? 'The investigators of the cases you may open, by name.'
+            : 'No investigator holds a case you may open.'
+      }
+      options={[...listed, ...earlier, { id: 'none', label: noPerson[kind] }]}
+      values={chosen}
       onChange={onChange}
     />
   );

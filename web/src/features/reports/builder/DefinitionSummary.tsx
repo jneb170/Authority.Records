@@ -1,14 +1,15 @@
 // A custom report's definition in words, for a reader who runs it but does not build (a sharee with reports.run only,
 // whose catalog holds no builder sources) or who may not change it (a filter's values withheld from them, Review "PR 7",
 // item 14). Labels come from the reader's catalog where it has the field; otherwise the catalog key is shown as words.
-// A filter's values are named by their labels where the screen knows them, and counted where it does not, never
-// shown as ids.
+// A filter's values are named by their labels where the screen knows them (a charge's name for a holder of
+// charge.read, an officer's or investigator's for a holder of reports.officer and reports.build), and counted where it
+// does not, never shown as ids.
 import type { ReportMeasure } from '../api';
 import { groupingLabels } from '../reportSearch';
 import type { CodeGroup, ReportSource } from './api';
 import { outputLabels } from './DefinitionForm';
-import { fieldOf, periodColumns, type Definition } from './definition';
-import type { Option } from './FilterList';
+import { canonicalValue, chargeFields, fieldOf, peopleFields, periodColumns, type Definition } from './definition';
+import { noPerson, type Option, type PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
 
 /** "arrest-charges" → "Arrest charges". */
@@ -23,19 +24,36 @@ export function DefinitionSummary({
   measures,
   units,
   codeGroups,
+  chargeLabels,
+  people,
 }: {
   definition: Definition;
   source: ReportSource | undefined;
   measures: readonly ReportMeasure[];
   units: Option[] | undefined;
   codeGroups: CodeGroup[];
+  /** Charge names by id, where the reader may read them. */
+  chargeLabels?: Map<string, string>;
+  /** The officers and investigators by filter field, where the reader may list them and the list has been read. */
+  people?: PeopleChoices;
 }) {
   const label = (key: string) => fieldOf(source, key)?.label ?? keyWords(key);
   const measure = (key: string) => measures.find((m) => m.key === key)?.title ?? keyWords(key);
+  const labelOf = (field: string, k: string): string | undefined => {
+    if (chargeFields.has(field)) return k === 'none' ? 'No charge' : chargeLabels?.get(canonicalValue(field, k));
+    if (peopleFields.has(field)) {
+      const kind = field === 'investigator' ? 'investigator' : 'officer';
+      const listed = people?.[kind];
+      if (k === 'none') return noPerson[kind];
+      return Array.isArray(listed) ? listed.find((o) => o.id === canonicalValue(field, k))?.label : undefined;
+    }
+    return undefined;
+  };
   const values = (field: string, keys: string[]) => {
     const known = keys.map((k) => {
       const f = fieldOf(source, field);
       return (
+        labelOf(field, k) ??
         f?.values?.find((v) => v.key === k)?.label ??
         units?.find((u) => u.id === k)?.label ??
         codeGroups.find((g) => g.id === k)?.name ??
