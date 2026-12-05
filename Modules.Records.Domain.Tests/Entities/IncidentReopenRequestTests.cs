@@ -91,6 +91,19 @@ public sealed class IncidentReopenRequestTests
     }
 
     [Fact]
+    public void Someone_who_may_reopen_reports_reopens_instead_once_the_report_could_be_reopened()
+    {
+        var closed = Closed();
+        Assert.Equal("incident.reopen-request.can-reopen", Assert.Throws<DomainException>(
+            () => closed.RequestReopen(Ctx(Officer), [Officer], "Reason.", mayReopenReports: true)).Code);
+        Assert.Empty(closed.ReopenRequests);
+
+        // The report's own state is said first, as the review read says it: an open report is not reopened by anyone.
+        Assert.Equal("incident.reopen.not-closed", Assert.Throws<DomainException>(
+            () => Opened().RequestReopen(Ctx(Officer), [Officer], "Reason.", mayReopenReports: true)).Code);
+    }
+
+    [Fact]
     public void One_request_waits_at_a_time()
     {
         var incident = Closed();

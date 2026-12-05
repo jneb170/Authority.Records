@@ -28,6 +28,9 @@ namespace Shared.Infrastructure.Persistence;
 /// it is recorded as one of its writers.</item>
 /// <item>The acting user is recorded as a contributor to each report whose content the save changes: the
 /// contributors since the last approval are among the report's authors, who may not decide its review.</item>
+/// <item>A request to reopen a closed report (1.1 PR 8), its decline or its withdrawal is a step of the report's review,
+/// as a submission is: no change to what it says, so neither frozen as content nor an amendment of an approved report,
+/// and its actor becomes no author. An approval of the request is a reopen, a status change.</item>
 /// </list>
 /// Exempt: saves with no signed-in user (backfills, rebuilds, lock cleanup) and the saves listed in
 /// <see cref="ReviewFreezeExemptions"/>. Linking an arrest or citation counts as a touch (frozen while pending)
@@ -88,7 +91,8 @@ internal static class IncidentReviewFreeze
         incident.DomainEvents.All(e => e is IncidentExceptionalClearanceChangedDomainEvent || LockEvents.Contains(e.GetType()));
 
     /// <summary>
-    /// The save moves the report through its review (a submission, withdrawal, approval or return): the review's step, not
+    /// The save moves the report through its review (a submission, withdrawal, approval or return, or only a request to
+    /// reopen the closed report, its decline or withdrawal: <see cref="IsReopenRequestOnly"/>): the review's step, not
     /// a change to what the report says, so its actor becomes neither an author nor, for "My recent work", one who
     /// changed it (<see cref="UserRecordChangeRecorder"/>).
     /// </summary>

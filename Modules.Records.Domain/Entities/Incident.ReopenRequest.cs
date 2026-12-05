@@ -20,12 +20,16 @@ public sealed partial class Incident
 
     /// <summary>
     /// Asks for the closed report to be reopened. Only one of its writers asks (its creator or someone who changed it,
-    /// <paramref name="contributors"/> being everyone who ever did), and the handler first refuses someone who may reopen
-    /// reports, who reopens it instead. One request waits at a time. A request changes nothing the report says.
+    /// <paramref name="contributors"/> being everyone who ever did), and not someone who may reopen reports
+    /// (<paramref name="mayReopenReports"/>, the handler's answer from the user's permissions), who reopens it instead.
+    /// One request waits at a time. A request changes nothing the report says.
     /// </summary>
-    public IncidentReopenRequest RequestReopen(IModificationContext context, IReadOnlyCollection<Guid> contributors, string reason)
+    public IncidentReopenRequest RequestReopen(
+        IModificationContext context, IReadOnlyCollection<Guid> contributors, string reason, bool mayReopenReports = false)
     {
         EnsureReopenable();
+        if (mayReopenReports)
+            Refuse("incident.reopen-request.can-reopen", "You can reopen this report yourself. Reopen it with your reason.");
         if (PendingReopenRequest is not null)
             Refuse("incident.reopen-request.pending", "A request to reopen this report is already waiting for a decision.");
         if (!WritersOf(contributors).Contains(context.UserId))

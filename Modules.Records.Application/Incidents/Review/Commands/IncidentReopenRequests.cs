@@ -110,13 +110,11 @@ public sealed class RequestIncidentReopenHandler(
     private async Task<Guid> RunAsync(RequestIncidentReopenCommand request, bool save, CancellationToken cancellationToken)
     {
         var incident = await IncidentReviewSupport.LoadAsync(db, tenantProvider, request.IncidentId, cancellationToken);
-        // Someone who may reopen reports does: a request is for those who can't. Asked after the report is found, so
-        // another agency's report is still not found.
-        if (currentUser.HasPermission(Permissions.IncidentReopen))
-            throw new DomainException("incident.reopen-request.can-reopen", "You can reopen this report yourself. Reopen it with your reason.");
-
         var everyone = await IncidentReviewSupport.GetAllContributorsAsync(db, incident, cancellationToken);
-        var reopenRequest = incident.RequestReopen(modificationContext, everyone, request.Reason);
+        // Someone who may reopen reports does: a request is for those who can't. The aggregate refuses it after its own
+        // checks of the report (closed, not deleted), in the order the review read gives its reasons.
+        var reopenRequest = incident.RequestReopen(
+            modificationContext, everyone, request.Reason, mayReopenReports: currentUser.HasPermission(Permissions.IncidentReopen));
         if (!save)
             return reopenRequest.Id;
 
