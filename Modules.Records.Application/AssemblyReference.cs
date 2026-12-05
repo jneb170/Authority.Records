@@ -36,6 +36,8 @@ namespace Modules.Records.Application
             // session, Web or Api) and the tokenizer (the audit key ring); these defaults keep tests and background
             // work audited as System, with identifiers recorded only as "provided".
             services.TryAddScoped<Abstractions.Audit.IAuditWriter, Common.Audit.ScopedAuditWriter>();
+            // Roadmap 1.3, D22: opens of and refused attempts at restricted records get rows of their own.
+            services.TryAddScoped<Common.Audit.IRestrictedRecordAccessLog, Common.Audit.RestrictedRecordAccessLog>();
             services.TryAddScoped<Abstractions.Audit.IAuditOrigin>(_ => Abstractions.Audit.SystemAuditOrigin.Instance);
             services.TryAddSingleton<Abstractions.Audit.IAuditIdentifierTokenizer, Abstractions.Audit.NoAuditIdentifierTokenizer>();
             services.TryAddSingleton<Common.Audit.AuditReadCoalescer>(_ => new Common.Audit.AuditReadCoalescer());

@@ -6,5 +6,5 @@ using Modules.Records.Application.Abstractions;
 namespace Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 
 [RequiresPermission(Permissions.IncidentRead)]
-[Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(RecordNumber))]
+[Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(RecordNumber), OpensRecord = true)]
 public sealed record GetIncidentByRecordNumberQuery(long RecordNumber) : IRequest<IncidentDto?>;

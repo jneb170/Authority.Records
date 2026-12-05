@@ -328,6 +328,15 @@ internal static class AgencyScopeExtensions
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
+    /// The active agency's cases, those of deleted incidents included, read only to decide a protective check or to record
+    /// an access to a restricted record (D22): a case follows its incident's restrictions.
+    /// </summary>
+    public static IQueryable<Case> ReadToDecide(this IQueryable<Case> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>
     /// The jurisdiction's names (a shared index, D29), deleted ones included, read only to decide a protective check.
     /// <paramref name="access"/> is taken for symmetry and so a later restriction can narrow it.
     /// </summary>

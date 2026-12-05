@@ -213,9 +213,13 @@ involvements and NIBRS report states, so a new aggregate query is covered withou
 query is covered by calling `WhereVisibleTo` as before. Work for the system (event dispatch, the outbox, the rebuild,
 the seeder) runs inside `SystemAccess.Begin()`; never show a user anything read inside it. Default holders: Command
 and Supervisor (`restricted.juvenile` and `restricted.sensitive`), Records (`restricted.juvenile`); Admin holds
-neither, so an administrator sees a juvenile record only where they took part. Not built yet: Sensitive and Internal
-applied by a person, the access list, juvenile-only names, audit-viewer redaction, scopes, and an access row of its own
-for each open of a restricted record. When a new feature reads a record another record points at only to decide
+neither, so an administrator sees a juvenile record only where they took part. Every open of a restricted record (a view
+marked `OpensRecord`, a print, an export) writes a `RestrictedRecordOpened` row and fails without it, and every refused
+attempt writes `RestrictedRecordRefused` (D22, `IRestrictedRecordAccessLog`): a new view that answers with a whole incident,
+arrest, citation or case must be marked (`OpensRecordCoverageTests`). `RecordVisibilityCoverageTests` fails on a bare
+`IgnoreQueryFilters()` and on a restrictable read model read without `WhereVisibleTo`, unless listed with its reason. Not
+built yet: Sensitive and Internal applied by a person, the access list, juvenile-only names, audit-viewer redaction and
+scopes. When a new feature reads a record another record points at only to decide
 something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not
 say a hidden record exists, as the incident close check does.
 
