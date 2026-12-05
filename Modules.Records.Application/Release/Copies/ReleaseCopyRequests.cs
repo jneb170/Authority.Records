@@ -275,6 +275,10 @@ public sealed class CreateReleaseCopyHandler(
         var agencyId = RequestRules.RequireAgency(tenant);
         CopyRules.RequireIncidentRead(currentUser);
         var found = await RequestRules.FindAsync(db, request.RequestId, cancellationToken);
+        // An incident the caller cannot see is not found, whether or not the request names it: the request's view lists only
+        // the incidents the caller can see, so a different answer would tell them that it names a hidden one.
+        if (!await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access).AnyAsync(i => i.Id == request.IncidentId, cancellationToken))
+            throw new InvalidOperationException("Incident record not found.");
         if (found.RecordLinks.All(l => l.RecordType != ReleaseCopies.IncidentRecord || l.RecordId != request.IncidentId))
             throw new InvalidOperationException("The request does not name that incident. Add it to the request first.");
 

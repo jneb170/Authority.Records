@@ -30,11 +30,12 @@ public sealed record IssuedReleaseCopyDto(Guid Id, string OutputNumber, string S
 
 /// <summary>
 /// The stored file of an issued copy, exactly as it was issued (D21), audited as an export of the incident. The reader
-/// needs each permission the copy's included sections would need to read them in the record (D23). Null when there is
-/// none to read.
+/// needs each permission the copy's included sections would need to read them in the record (D23). A copy the caller
+/// cannot see, or one not issued, is not found (thrown, so the audit row says NotFound and names the copy asked for, as
+/// a refusal's does).
 /// </summary>
 [RequiresPermission(Permissions.ReleaseRead)]
-[Audited(AuditKind.Export)]
+[Audited(AuditKind.Export, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
 public sealed record GetReleaseCopyFileQuery(Guid Id) : IRequest<ReleaseCopyFileDto?>;
 
 public sealed record ReleaseCopyFileDto(
@@ -144,9 +145,8 @@ public sealed class GetReleaseCopyFileHandler(IApplicationDbContext db, ITenantP
         var copy = await CopyRules.Visible(db).AsNoTracking()
             .Where(c => c.Id == request.Id && c.Status == ReleaseCopies.Issued)
             .Select(c => new { c.Id, c.RequestId, c.Sequence, c.OutputId, c.RecordId })
-            .FirstOrDefaultAsync(cancellationToken);
-        if (copy is null)
-            return null;
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException(CopyRules.NotFound);
         var included = await db.ReleaseCopies.AsNoTracking().Where(c => c.Id == copy.Id)
             .SelectMany(c => c.Decisions).Where(d => d.Decision == ReleaseCopies.Included).Select(d => d.ElementKey)
             .ToListAsync(cancellationToken);
@@ -161,7 +161,7 @@ public sealed class GetReleaseCopyFileHandler(IApplicationDbContext db, ITenantP
             .Where(r => r.Id == copy.RequestId).Select(r => new { r.Year, r.Number }).FirstOrDefaultAsync(cancellationToken);
         var file = await db.ReleaseCopyFiles.AsNoTracking().FirstOrDefaultAsync(f => f.CopyId == copy.Id, cancellationToken);
         if (number is null || file is null)
-            return null;
+            throw new InvalidOperationException(CopyRules.NotFound);
         return new ReleaseCopyFileDto(copy.Id, copy.RecordId,
             $"{ReleaseRequests.FormatNumber(number.Year, number.Number)}-{copy.Sequence}.pdf", file.Content, file.Sha256);
     }

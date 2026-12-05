@@ -20,7 +20,8 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 /// <remarks>
 /// <para><b>Who.</b> <c>release.read</c> reads the log, its requests and the calendar; <c>release.write</c> logs and works
-/// requests; <c>release.prepare</c> starts, decides and discards copies; <c>release.issue</c> issues them. A copy is the
+/// requests; <c>release.prepare</c> starts, decides and discards copies; <c>release.issue</c> issues them. A request or
+/// copy is found only by holders of <c>release.read</c>, so every change needs it too (404 without it). A copy is the
 /// incident's content, so every read and write of one also needs <c>incident.read</c> and an incident the caller can see,
 /// and reading the stored file each read permission its included parts need. Recording a pseudonym and its duties needs
 /// <c>records.pseudonym</c> with <c>records.read</c> and <c>incident.read</c>; reading an incident's pseudonyms
@@ -86,7 +87,7 @@ public static class ReleaseApiEndpoints
                 + "left out removes every incident you can see (those you cannot are kept as they are). A corrected postmark, or "
                 + "received date for a request without one, works the dates out again; a new channel or time of day on the same "
                 + "date moves nothing. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency). "
-                + "A role that may change requests but not read them gets a 204.");
+                + "Changing a request needs release.read too: a request is found only by those who may read it.");
 
         requests.MapPost("/{id:guid}/steps", RecordStepAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record a dated step on the request; 200 with the request")
@@ -141,8 +142,8 @@ public static class ReleaseApiEndpoints
                 + "have read this text and withheld what the law requires\") and may withhold spans (start and length in the text "
                 + "as read, each with its reason). A protected element can only be withheld (422 release.protected). "
                 + "confirmations are Age (for a person key listed in requiredConfirmations) or Location. Elements not sent keep "
-                + "their decisions. expectedVersion is the version you read. Deciding makes you one of the copy's preparers. A "
-                + "role that may prepare but not read copies gets a 204.");
+                + "their decisions. expectedVersion is the version you read. Deciding makes you one of the copy's preparers. "
+                + "Preparing needs release.read too: a copy is found only by those who may read it.");
 
         copies.MapPost("/{id:guid}/issue", IssueAsync).Produces<IssuedReleaseCopyDto>()
             .WithSummary("Issue a decided copy: the PDF is drawn and stored as issued, and it cannot be recalled")
@@ -191,7 +192,7 @@ public static class ReleaseApiEndpoints
                 + "another role, or one the agency defined, is a 422. pseudonym is 1 to 100 characters and may not be "
                 + "or contain the person's recorded name, middle name or alias. basis is the law it rests on (Texas: "
                 + $"{List(VictimPseudonyms.For(StateProfile.Texas))}; elsewhere {VictimPseudonyms.StateLaw} with basisCitation). "
-                + "formReceivedOn is the day the form arrived. One pseudonym in force per person.");
+                + "formReceivedOn (required) is the day the form arrived. One pseudonym in force per person.");
 
         var pseudonyms = api.MapGroup("/pseudonyms").WithTags("Victim pseudonyms");
 
@@ -275,8 +276,9 @@ public static class ReleaseApiEndpoints
     }
 
     /// <summary>
-    /// A change to a request: 200 with the request read back (its dates and new version), 204 for a role that may change
-    /// requests but not read them. The route's request not found is the 404 <see cref="ApiProblems"/> gives it; a record
+    /// A change to a request: 200 with the request read back (its dates and new version). The 204 is the API's answer for a
+    /// change whose read-back is refused (<see cref="ApiRecordWrites.ReadBackAsync"/>); today a request is found only by
+    /// holders of <c>release.read</c>, so a change without it is a 404 and the read-back is not refused. The route's request not found is the 404 <see cref="ApiProblems"/> gives it; a record
     /// the body names that is not there (an incident, the user to assign) is a 422.
     /// </summary>
     private static async Task<IResult> RequestChangeAsync(Guid id, IBaseRequest command, ISender sender, CancellationToken ct)
@@ -313,7 +315,7 @@ public static class ReleaseApiEndpoints
             ? TypedResults.File(file.Content, Pdf, file.FileName)
             : ApiProblems.NotFound("issued copy");
 
-    /// <summary>A change to a copy: 200 with the workbench read back, 204 for a role that may prepare copies but not read them.</summary>
+    /// <summary>A change to a copy: 200 with the workbench read back (204 only if the read-back is refused, as for requests).</summary>
     private static async Task<IResult> CopyChangeAsync(Guid id, IBaseRequest command, ISender sender, CancellationToken ct)
     {
         await sender.Send(command, ct);
@@ -338,8 +340,11 @@ public static class ReleaseApiEndpoints
 
     private static async Task<IResult> RecordPseudonymAsync(Guid involvementId, RecordVictimPseudonymBody body, ISender sender, CancellationToken ct)
     {
+        // The command takes a date, so a missing one is named here rather than refused as a date before 2000.
+        if (body.FormReceivedOn is not { } formReceivedOn)
+            return ApiProblems.Invalid(nameof(RecordVictimPseudonymCommand.FormReceivedOn), "Give the day the form was received (formReceivedOn).");
         var id = await sender.Send(new RecordVictimPseudonymCommand(
-            involvementId, body.Pseudonym ?? string.Empty, body.Basis ?? string.Empty, body.BasisCitation, body.FormReceivedOn ?? default), ct);
+            involvementId, body.Pseudonym ?? string.Empty, body.Basis ?? string.Empty, body.BasisCitation, formReceivedOn), ct);
         return TypedResults.Created((string?)null, new CreatedItemResponse(id));
     }
 
@@ -398,11 +403,11 @@ public sealed record ReleaseCalendarParameters(DateOnly? From = null, DateOnly? 
 /// <param name="DueOn">A due date set by hand, never later than the law's.</param>
 public sealed record LogReleaseRequestBody(
     string? RequesterName,
-    string? RequesterOrganization,
-    string? RequesterContact,
     string? RequesterKind,
     string? ReceivedVia,
     string? Description,
+    string? RequesterOrganization = null,
+    string? RequesterContact = null,
     DateTimeOffset? ReceivedAt = null,
     DateOnly? PostmarkedOn = null,
     IReadOnlyList<Guid>? IncidentIds = null,
@@ -420,12 +425,12 @@ public sealed record LogReleaseRequestBody(
 /// <param name="ReceivedAt">When the request arrived, with its offset. Required.</param>
 public sealed record UpdateReleaseRequestBody(
     string? RequesterName,
-    string? RequesterOrganization,
-    string? RequesterContact,
     string? RequesterKind,
     string? ReceivedVia,
     string? Description,
     [property: JsonRequired] DateTimeOffset ReceivedAt,
+    string? RequesterOrganization = null,
+    string? RequesterContact = null,
     DateOnly? PostmarkedOn = null,
     IReadOnlyList<Guid>? IncidentIds = null,
     DateOnly? DueOn = null,
@@ -489,12 +494,12 @@ public sealed record DiscardReleaseCopyBody(string? Reason, Guid? ExpectedVersio
 /// <summary>The body of <c>POST /involvements/{involvementId}/pseudonym</c>.</summary>
 /// <param name="Basis">The law the pseudonym rests on, as the agency's state offers it.</param>
 /// <param name="BasisCitation">The law cited, for the StateLaw basis.</param>
-/// <param name="FormReceivedOn">The day the victim's form arrived.</param>
-public sealed record RecordVictimPseudonymBody(string? Pseudonym, string? Basis, string? BasisCitation = null, DateOnly? FormReceivedOn = null);
+/// <param name="FormReceivedOn">The day the victim's form arrived. Required.</param>
+public sealed record RecordVictimPseudonymBody(string? Pseudonym, string? Basis, DateOnly? FormReceivedOn, string? BasisCitation = null);
 
 /// <summary>The body of <c>POST /pseudonyms/{id}/withdraw</c>.</summary>
 public sealed record WithdrawVictimPseudonymBody(string? Reason, Guid? ExpectedVersion = null);
 
 /// <summary>The body of <c>POST /pseudonyms/{id}/duties</c>.</summary>
 /// <param name="OnDate">The day the duty was done. Required.</param>
-public sealed record RecordPseudonymDutyBody(string? Duty, DateOnly? OnDate = null, string? Note = null, Guid? ExpectedVersion = null);
+public sealed record RecordPseudonymDutyBody(string? Duty, DateOnly? OnDate, string? Note = null, Guid? ExpectedVersion = null);

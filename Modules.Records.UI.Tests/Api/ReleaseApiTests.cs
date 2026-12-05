@@ -15,8 +15,9 @@ namespace Modules.Records.UI.Tests.Api;
 /// victim's pseudonym and its duties; a basic information copy prepared by one clerk and issued by another, its stored PDF
 /// downloaded byte for byte with the pseudonym and none of the true name or the requester's details; and the refusals
 /// (401, 403 by role and for a switched-off module, 400 without the antiforgery token or a valid body, 404 outside the
-/// caller's agency, 409 concurrency, 422 with the domain's code, the juvenile refusal among them). Each step's audit row is
-/// checked, and none carries the requester's details.
+/// caller's agency, 409 concurrency, 422 with the domain's code, the juvenile refusal among them). The audit rows checked
+/// are the log's, the queue's, the workbench's, the issue's and the file's (succeeded, not found and refused, each naming
+/// the copy), and no row anywhere carries the requester's details.
 /// </summary>
 public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -89,6 +90,9 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         pseudonym = Assert.Single((await JsonAsync(await clerk.GetAsync($"/api/v1/incidents/{incident}/pseudonyms"))).EnumerateArray());
         Assert.DoesNotContain("ProsecutorNotified", pseudonym.GetProperty("outstandingDuties").EnumerateArray().Select(d => d.GetString()));
 
+        var noForm = await clerk.PostAsync($"/api/v1/involvements/{involvement}/pseudonym", new { pseudonym = "X.Y.", basis = "SexOffense" });
+        Assert.Contains("FormReceivedOn", (await Problem.ReadAsync(noForm, HttpStatusCode.BadRequest)).GetProperty("errors").EnumerateObject().Select(e => e.Name));
+
         // A basic information copy: 201 with its id and address; the workbench shows the pseudonym, never the true name.
         var copyResponse = await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies", new { incidentId = incident, kind = "BasicInformation" });
         var copyId = (await JsonAsync(copyResponse, HttpStatusCode.Created)).GetProperty("id").GetGuid();
@@ -114,8 +118,12 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         });
         Assert.Equal("release.protected", Problem.Code(await Problem.ReadAsync(included, HttpStatusCode.UnprocessableEntity)));
 
-        // The clerk decides the rest; the answer is the workbench read back, with nothing left undecided.
-        var decided = await DecideEverythingAsync(clerk, copyId, workbench);
+        // The clerk decides the rest, withholding the description under an exception that needs an Attorney General
+        // decision; the answer is the workbench read back, with nothing left undecided.
+        var decided = await DecideEverythingAsync(clerk, copyId, workbench, new Dictionary<string, object>
+        {
+            ["incident.description"] = new { key = "incident.description", decision = "Withheld", reasonCode = "TX-552.108(a)(1)", reviewed = false },
+        });
         Assert.Equal(0, decided.GetProperty("undecided").GetInt32());
         var version = decided.GetProperty("version").GetString();
 
@@ -133,7 +141,7 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.True(issued.GetProperty("withheld").GetInt32() > 0);
         var issueRow = Assert.Single(await host.AuditRowsForAsync(issuerAccount.UserId),
             r => r.RequestName == "IssueReleaseCopyCommand" && r.Outcome == AuditOutcomes.Succeeded);
-        Assert.Equal(AuditKind.Print.ToString(), issueRow.Category);
+        Assert.Equal((AuditKind.Print.ToString(), "ReleaseCopy", copyId), (issueRow.Category, issueRow.RecordType, issueRow.AggregateId));
         Assert.Equal(1, await host.RecordOutputCountAsync(agency, "IncidentRelease"));
 
         // The stored file, byte for byte as issued, to anyone who may read it: an attachment, never cached.
@@ -162,7 +170,7 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         }
         var download = Assert.Single(await host.AuditRowsForAsync(clerkAccount.UserId), r => r.RequestName == "GetReleaseCopyFileQuery");
         Assert.Equal((AuditOutcomes.Succeeded, AuditKind.Export.ToString()), (download.Outcome, download.Category));
-        Assert.Contains(await NamedAsync(download), s => s == ("Incident", incident));
+        Assert.Equal([("Incident", incident), ("ReleaseCopy", copyId)], (await NamedAsync(download)).Order());
 
         // An issued copy is not discarded; the request shows it issued, and closes released in part (it withheld something).
         var discard = await clerk.PostAsync($"/api/v1/release-copies/{copyId}/discard", new { reason = "Wrong report" });
@@ -173,15 +181,35 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Contains(request.GetProperty("entries").EnumerateArray(), e => e.GetProperty("kind").GetString() == "CopyIssued");
         var inFull = await clerk.PostAsync($"/api/v1/release-requests/{requestId}/close", new { disposition = "ReleasedInFull", summary = "Sent" });
         Assert.Equal("release.disposition.withheld", Problem.Code(await Problem.ReadAsync(inFull, HttpStatusCode.UnprocessableEntity)));
+
+        // D8: withholding under 552.108 needs an Attorney General decision, so the request says so and closes only once
+        // one is requested.
+        Assert.Contains("Attorney General", request.GetProperty("rulingNeeded").GetString());
+        var noRuling = await clerk.PostAsync($"/api/v1/release-requests/{requestId}/close", new { disposition = "ReleasedInPart", summary = "Sent" });
+        Assert.Equal("release.ruling.needed", Problem.Code(await Problem.ReadAsync(noRuling, HttpStatusCode.UnprocessableEntity)));
+        var ruling = await JsonAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/steps", new
+        {
+            kind = "RulingRequested", onDate = AgencyToday(), expectedVersion = request.GetProperty("version").GetString(),
+        }));
+        Assert.Equal(("RulingRequested", JsonValueKind.Null), (ruling.GetProperty("status").GetString(), ruling.GetProperty("rulingNeeded").ValueKind));
         var closed = await JsonAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/close", new
         {
-            disposition = "ReleasedInPart", summary = $"Basic information sent {Unique()}", expectedVersion = request.GetProperty("version").GetString(),
+            disposition = "ReleasedInPart", summary = $"Basic information sent {Unique()}", expectedVersion = ruling.GetProperty("version").GetString(),
         }));
         Assert.Equal(("Closed", "ReleasedInPart"), (closed.GetProperty("status").GetString(), closed.GetProperty("disposition").GetString()));
         var whileClosed = await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies", new { incidentId = incident, kind = "Report" });
         Assert.Equal("release.closed", Problem.Code(await Problem.ReadAsync(whileClosed, HttpStatusCode.UnprocessableEntity)));
         var reopened = await JsonAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/reopen", new { reason = "The requester asked again" }));
-        Assert.Equal("Open", reopened.GetProperty("status").GetString());
+        Assert.Equal("RulingRequested", reopened.GetProperty("status").GetString());
+
+        // A second copy starts from the issued one's decisions (D11).
+        var again = (await JsonAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies",
+            new { incidentId = incident, kind = "BasicInformation", fromCopyId = copyId }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var second = await JsonAsync(await clerk.GetAsync($"/api/v1/release-copies/{again}"));
+        Assert.Equal(2, second.GetProperty("sequence").GetInt32());
+        Assert.Equal("Included", Element(second, $"person.{involvement}.name").GetProperty("decision").GetString());
+        var description = Element(second, "incident.description");
+        Assert.Equal(("Withheld", "TX-552.108(a)(1)"), (description.GetProperty("decision").GetString(), description.GetProperty("reasonCode").GetString()));
 
         // The audit trail: the log a Change row of the request, the queue a List, the workbench a View naming the incident; and nowhere the
         // requester's name, contact or what they asked for.
@@ -227,6 +255,18 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(
             await clerk.PostAsync($"/api/v1/release-requests/{requestId}/assign", new { expectedVersion = cleared.GetProperty("version").GetString() }),
             HttpStatusCode.BadRequest)));
+
+        // The queue: statuses repeat, a due window filters, and pages are bounded.
+        var other = await LogAsync(clerk);
+        var both = await JsonAsync(await clerk.GetAsync("/api/v1/release-requests?status=Open&status=AwaitingClarification"));
+        Assert.Equal(new[] { other, requestId }.Order(), both.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()).Order());
+        Assert.Equal([other], (await JsonAsync(await clerk.GetAsync("/api/v1/release-requests?status=Open")))
+            .GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
+        Assert.Empty((await JsonAsync(await clerk.GetAsync("/api/v1/release-requests?due=Overdue"))).GetProperty("items").EnumerateArray());
+        var paged = await JsonAsync(await clerk.GetAsync("/api/v1/release-requests?pageSize=1&page=2"));
+        Assert.Equal((1, 2, 2), (paged.GetProperty("items").GetArrayLength(), paged.GetProperty("totalCount").GetInt32(), paged.GetProperty("pageNumber").GetInt32()));
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(await clerk.GetAsync("/api/v1/release-requests?pageSize=100000"), HttpStatusCode.BadRequest)));
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(await clerk.GetAsync("/api/v1/release-requests?due=Soonish"), HttpStatusCode.BadRequest)));
 
         // Texas's calendar (the agency's state by default): Thanksgiving and the day after are not business days.
         var calendar = await JsonAsync(await clerk.GetAsync("/api/v1/release/calendar?from=2026-11-23&to=2026-11-30"));
@@ -298,8 +338,10 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var agency = Guid.NewGuid();
         var otherAgency = Guid.NewGuid();
         var victimRole = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Victim", "Victim");
-        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var clerkAccount = await host.CreateUserAsync(RoleNames.Records, agency);
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var clerk = await host.SignedInAsync(clerkAccount);
+        using var officer = await host.SignedInAsync(officerAccount);
         using var command = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
@@ -367,7 +409,13 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         await Problem.ReadAsync(await outsider.PostAsync($"/api/v1/involvements/{involvement}/pseudonym",
             new { pseudonym = "G.H.", basis = "SexOffense", formReceivedOn = AgencyToday() }), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/pseudonyms/{Guid.NewGuid()}/withdraw", new { reason = "x" }), HttpStatusCode.NotFound);
-        Assert.Equal(HttpStatusCode.NotFound, (await clerk.GetAsync($"/api/v1/release-copies/{copyId}/file")).StatusCode); // not issued
+        // A copy not issued has no file: a 404, audited as not found and naming the copy asked for, as a refused download is.
+        Assert.Equal(HttpStatusCode.NotFound, (await clerk.GetAsync($"/api/v1/release-copies/{copyId}/file")).StatusCode);
+        var notIssued = Assert.Single(await host.AuditRowsForAsync(clerkAccount.UserId), r => r.RequestName == "GetReleaseCopyFileQuery");
+        Assert.Equal((AuditOutcomes.NotFound, "ReleaseCopy", copyId), (notIssued.Outcome, notIssued.RecordType, notIssued.AggregateId));
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync($"/api/v1/release-copies/{copyId}/file")).StatusCode);
+        var refusedDownload = Assert.Single(await host.AuditRowsForAsync(officerAccount.UserId), r => r.RequestName == "GetReleaseCopyFileQuery");
+        Assert.Equal((AuditOutcomes.Denied, "ReleaseCopy", copyId), (refusedDownload.Outcome, refusedDownload.RecordType, refusedDownload.AggregateId));
 
         // An incident the body names that the caller cannot see is a 422: the route's record is there (or, for a log, none).
         var foreignIncident = await CreateIncidentAsync(outsider);
@@ -379,6 +427,17 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
             new { incidentId = incident, kind = "Report", fromCopyId = Guid.NewGuid() }), HttpStatusCode.UnprocessableEntity);
 
         // A change over a newer version is a 409.
+        var stalePut = await clerk.PutAsync($"/api/v1/release-requests/{requestId}", new
+        {
+            requesterName = requester, requesterKind = "Public", receivedVia = "Email", description = "The report",
+            receivedAt = request.GetProperty("receivedAtUtc").GetDateTime(), incidentIds = new[] { incident }, expectedVersion = Guid.NewGuid(),
+        });
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(stalePut, HttpStatusCode.Conflict)));
+        var staleDecisions = await clerk.PutAsync($"/api/v1/release-copies/{copyId}/decisions", new
+        {
+            decisions = new[] { new { key = "incident.number", decision = "Included", reviewed = false } }, expectedVersion = Guid.NewGuid(),
+        });
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(staleDecisions, HttpStatusCode.Conflict)));
         var stale = await clerk.PostAsync($"/api/v1/release-requests/{requestId}/reopen", new { reason = "x", expectedVersion = Guid.NewGuid() });
         Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(stale, HttpStatusCode.Conflict)));
         var staleCopy = await clerk.PostAsync($"/api/v1/release-copies/{copyId}/discard", new { reason = "x", expectedVersion = Guid.NewGuid() });
@@ -390,6 +449,28 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     [Fact]
+    public async Task A_request_does_not_tell_a_clerk_that_it_names_an_incident_hidden_from_them()
+    {
+        var agency = Guid.NewGuid();
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var hidden = await CreateCompleteIncidentAsync(supervisor);
+        var requestId = await LogAsync(clerk, hidden);
+        // Sensitive, and the clerk (who holds no restricted.sensitive) took no part in it.
+        await host.RestrictRecordAsync(hidden, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: true);
+
+        var request = await JsonAsync(await clerk.GetAsync($"/api/v1/release-requests/{requestId}"));
+        Assert.Empty(request.GetProperty("incidentIds").EnumerateArray());
+
+        var named = await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies",
+            new { incidentId = hidden, kind = "Report" }), HttpStatusCode.UnprocessableEntity);
+        var unknown = await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies",
+            new { incidentId = Guid.NewGuid(), kind = "Report" }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(unknown.GetProperty("detail").GetString(), named.GetProperty("detail").GetString());
+        Assert.Equal(Problem.Code(unknown), Problem.Code(named));
+    }
+
+    [Fact]
     public async Task A_switched_off_module_refuses_its_routes_but_pseudonyms_stay()
     {
         var agency = Guid.NewGuid();
@@ -398,6 +479,9 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         var incident = await CreateCompleteIncidentAsync(clerk);
         var involvement = await PersonOnIncidentAsync(clerk, incident, victimRole, $"Offmodule{Unique()}", "1970-01-01");
+        var requestId = await LogAsync(clerk, incident);
+        var copyId = (await JsonAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies",
+            new { incidentId = incident, kind = "Report" }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
 
         Assert.Equal(HttpStatusCode.OK,
             (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Release}", new { enabled = false, expectedVersion = 0 })).StatusCode);
@@ -407,6 +491,10 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal("module-switched-off", Problem.Code(await Problem.ReadAsync(await clerk.PostAsync("/api/v1/release-requests", NewRequest()), HttpStatusCode.Forbidden)));
         Assert.Equal("module-switched-off", Problem.Code(await Problem.ReadAsync(
             await clerk.GetAsync("/api/v1/release/calendar?from=2026-11-23&to=2026-11-30"), HttpStatusCode.Forbidden)));
+        foreach (var path in new[] { $"/api/v1/release-requests/{requestId}", $"/api/v1/release-copies/{copyId}", $"/api/v1/release-copies/{copyId}/file" })
+            Assert.Equal("module-switched-off", Problem.Code(await Problem.ReadAsync(await clerk.GetAsync(path), HttpStatusCode.Forbidden)));
+        Assert.Equal("module-switched-off", Problem.Code(await Problem.ReadAsync(
+            await clerk.PostAsync($"/api/v1/release-copies/{copyId}/discard", new { reason = "x" }), HttpStatusCode.Forbidden)));
 
         // A pseudonym protects the victim whether or not the agency uses records release (D23).
         var pseudonymId = (await JsonAsync(await clerk.PostAsync($"/api/v1/involvements/{involvement}/pseudonym",
@@ -436,6 +524,20 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal(JsonValueKind.Null, request.GetProperty("copies").ValueKind);
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetAsync($"/api/v1/release-copies/{copyId}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetAsync($"/api/v1/incidents/{incident}/pseudonyms")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_role_that_may_write_requests_but_not_read_them_can_log_one_but_finds_none_to_change()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.ReleaseRead).ToList());
+        using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+
+        var requestId = await LogAsync(writer);
+        Assert.Equal(HttpStatusCode.Forbidden, (await writer.GetAsync($"/api/v1/release-requests/{requestId}")).StatusCode);
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await writer.PostAsync($"/api/v1/release-requests/{requestId}/assign", new { userId = (Guid?)null }), HttpStatusCode.NotFound)));
     }
 
     [Fact]
@@ -511,7 +613,8 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     /// Decides every element still waiting, as a clerk would: a protected element withheld, a location or age confirmed and
     /// included, free text read and included, anything else included. Answers the workbench read back.
     /// </summary>
-    private static async Task<JsonElement> DecideEverythingAsync(ApiClient client, Guid copyId, JsonElement workbench)
+    private static async Task<JsonElement> DecideEverythingAsync(
+        ApiClient client, Guid copyId, JsonElement workbench, IReadOnlyDictionary<string, object>? overrides = null)
     {
         var decisions = new List<object>();
         var confirmations = new List<object>();
@@ -520,6 +623,11 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
             if (element.GetProperty("decision").ValueKind != JsonValueKind.Null && !element.GetProperty("changedSinceDecided").GetBoolean())
                 continue;
             var key = element.GetProperty("key").GetString()!;
+            if (overrides?.GetValueOrDefault(key) is { } chosen)
+            {
+                decisions.Add(chosen);
+                continue;
+            }
             var protection = element.GetProperty("protection").GetString();
             Assert.NotEqual("Unreadable", protection);
             if (protection == "Withheld")
