@@ -1,0 +1,489 @@
+using System.Text.Json.Serialization;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Release.Copies;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Release.Requests;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// Records release over HTTP (roadmap 1.19 PR 4, <c>Documents/specs/1.19-records-release.md</c>, "API Changes"): the log of
+/// public information requests and its queue, each request's statutory steps, the release copies prepared under a request
+/// (the workbench, the clerk's decisions, issue and the stored PDF), the agency's records calendar, and the victim
+/// pseudonyms on an incident. Each endpoint sends one MediatR request and decides nothing: who may log, prepare, issue and
+/// read, the protections (juveniles, children, pseudonym victims), the separation of preparer and issuer, the Attorney
+/// General ruling rules, the dates and the audit are the requests'.
+/// </summary>
+/// <remarks>
+/// <para><b>Who.</b> <c>release.read</c> reads the log, its requests and the calendar; <c>release.write</c> logs and works
+/// requests; <c>release.prepare</c> starts, decides and discards copies; <c>release.issue</c> issues them. A copy is the
+/// incident's content, so every read and write of one also needs <c>incident.read</c> and an incident the caller can see,
+/// and reading the stored file each read permission its included parts need. Recording a pseudonym and its duties needs
+/// <c>records.pseudonym</c> with <c>records.read</c> and <c>incident.read</c>; reading an incident's pseudonyms
+/// <c>records.read</c> and <c>incident.read</c>. With the agency's <c>release</c> module switched off its routes answer 403
+/// <c>module-switched-off</c>; the pseudonym routes are the core <c>records</c> module's and keep working.</para>
+/// <para><b>Errors.</b> A request, copy, pseudonym, involvement or incident the route names that the caller cannot see is a
+/// 404. A record the body names that is not there (an incident a request names, the copy to start from, the user to
+/// assign) is a 422, so a client does not take the route's record for gone. A change sent with an older
+/// <c>expectedVersion</c> is a 409 <c>concurrency</c>. A refusal is a 422 with the domain's code: for a copy
+/// <c>release.juvenile</c> (a report concerning a juvenile offender is never released), <c>release.protected</c>,
+/// <c>release.review</c>, <c>release.confirmation-needed</c>, <c>release.unreadable</c>, <c>release.reason</c>,
+/// <c>release.note</c>, <c>release.spans</c>; at issue <c>release.undecided</c>, <c>release.changed</c>,
+/// <c>release.separation</c> (the preparer may not issue under the agency's default), <c>release.not-requested</c>,
+/// <c>release.copy.not-draft</c>; for a download <c>release.unconfirmed</c>; while the request is closed
+/// <c>release.closed</c>; when closing a request <c>release.ruling.needed</c> (withholding that needs an Attorney General
+/// decision with none requested) and <c>release.disposition.withheld</c> (released in full, though a copy withheld
+/// something).</para>
+/// <para><b>Contracts.</b> Every code (statuses, kinds, dispositions, reasons) is a string. The request bodies live here,
+/// not in <c>ApiContracts.cs</c>, as the other areas added since 1.18 keep theirs; each is named after the command it
+/// builds, with <c>Body</c>, because the area's own records are "requests". The requester's details travel only in the
+/// bodies of the log and the correction and in the request's read, never in a URL, and the audit trail omits them.</para>
+/// </remarks>
+public static class ReleaseApiEndpoints
+{
+    private const string Pdf = "application/pdf";
+    private const string GetRequestRouteName = "api.v1.release-requests.get";
+    private const string GetCopyRouteName = "api.v1.release-copies.get";
+
+    public static RouteGroupBuilder MapReleaseApi(this RouteGroupBuilder api)
+    {
+        var requests = api.MapGroup("/release-requests").WithTags("Records release");
+
+        requests.MapGet("/", ListAsync).Produces<PagedResult<ReleaseRequestListItemDto>>()
+            .WithSummary("The records request queue: one page of the agency's requests, the earliest date first")
+            .WithDescription($"Needs release.read. status may be given more than once ({List(ReleaseRequests.Statuses)}); left out, "
+                + $"every request not closed. due is {List(ReleaseDueWindows.Values)} (All, the default; Attention is overdue or "
+                + "due soon). assignedTo is a user id. Each item's nextDate is the earliest date still to be met (nextDateKind: Due, "
+                + "Decision, RequesterNotice, RulingSubmission, ProductionPromised or ClarificationWithdrawal), worked out on today's "
+                + "agency calendar and never later than the date stored; flag is Overdue, DueSoon or null. Requests with no date "
+                + "still to meet (a closed one) come last. Requester details are not in the list. "
+                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Audited as a List.");
+
+        requests.MapPost("/", LogAsync).Produces<LoggedReleaseRequest>(StatusCodes.Status201Created)
+            .WithSummary("Log a public information request; 201 with its id, number and due date")
+            .WithDescription($"Needs release.write. requesterKind is one of {List(ReleaseRequests.RequesterKinds)} (for the agency's "
+                + $"own reporting; it changes nothing about what is released); receivedVia one of {List(ReleaseRequests.ReceivedVia)}. receivedAt is when it arrived, with its offset (now when "
+                + "left out); its date in the agency's zone is the day the clock counts from. postmarkedOn is only for a mailed "
+                + "request whose receipt date cannot be established. incidentIds are incidents you can read; one you cannot is a "
+                + "422. dueOn is a date you set by hand, never later than the law's. The statutory dates are worked out from the "
+                + "agency's state and calendar and stored. The requester's details are omitted from the audit trail.");
+
+        requests.MapGet("/{id:guid}", GetAsync).WithName(GetRequestRouteName).Produces<ReleaseRequestDto>()
+            .WithSummary("One request with its dates, the provisions they come from, its steps and its copies")
+            .WithDescription("Needs release.read. Each date is the earlier of the one stored and the same date worked out on today's "
+                + "calendar. incidentIds and copies are null when your roles may not read incidents (never shown as none), and "
+                + "list only the incidents you can see. rulingNeeded carries the warning that an issued copy withholds information "
+                + "under an exception needing an Attorney General decision, until one is requested or a previous determination "
+                + "is recorded. Audited as a view of the request.");
+
+        requests.MapPut("/{id:guid}", UpdateAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Correct a request's requester, receipt, description, incidents and hand-set due date; 200 with the request")
+            .WithDescription("Needs release.write. Replaces every field it carries: a field left out is cleared, and incidentIds "
+                + "left out removes every incident you can see (those you cannot are kept as they are). A corrected postmark, or "
+                + "received date for a request without one, works the dates out again; a new channel or time of day on the same "
+                + "date moves nothing. expectedVersion is the version you read; a save over a newer one is a 409 (concurrency). "
+                + "A role that may change requests but not read them gets a 204.");
+
+        requests.MapPost("/{id:guid}/steps", RecordStepAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record a dated step on the request; 200 with the request")
+            .WithDescription($"Needs release.write. kind is {ReleaseRequests.ClarificationSent} (with method, one of "
+                + $"{List(ReleaseRequests.ClarificationMethods)} to the requester's address, and consequenceStated: whether the written "
+                + "request stated that it is withdrawn without an answer; both decide whether it can lapse for want of one), "
+                + $"{ReleaseRequests.ClarificationAnswered} (restartClock counts the deadlines again from the answer's date, with a "
+                + $"note saying why), {ReleaseRequests.RulingRequestedEntry}, or one the clerk records by hand: "
+                + $"{List(ReleaseRequests.ClerkEntryKinds)} ({ReleaseRequests.PreviousDetermination}'s note names it; "
+                + $"{ReleaseRequests.ProductionDateCertified}'s onDate is the date the information will be available). onDate is "
+                + "the step's date on the agency's calendar.");
+
+        requests.MapPost("/{id:guid}/close", CloseAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Close a request with its disposition and a summary of what was released; 200 with the request")
+            .WithDescription($"Needs release.write. disposition is one of {List(ReleaseRequests.Dispositions)}. Where the state's law has a ruling step, a request whose issued copies withhold under an "
+                + "exception needing an Attorney General decision closes only as Withdrawn until a ruling request or a previous "
+                + "determination is recorded, and Withheld needs one on record (422 release.ruling.needed); a request whose "
+                + "issued copies withheld anything is not ReleasedInFull (422 release.disposition.withheld).");
+
+        requests.MapPost("/{id:guid}/reopen", ReopenAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Reopen a closed request, with the reason; 200 with the request");
+
+        requests.MapPost("/{id:guid}/assign", AssignAsync).Produces<ReleaseRequestDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Assign the request to a user of the agency, or clear the assignment; 200 with the request")
+            .WithDescription("Needs release.write. userId is required: a user of your agency, or null to clear the assignment. A user "
+                + "who is not in the agency is a 422.");
+
+        requests.MapPost("/{id:guid}/copies", CreateCopyAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
+            .WithSummary("Start a release copy of an incident the request names; 201 with the copy's id")
+            .WithDescription($"Needs release.prepare and incident.read. kind is {ReleaseCopies.BasicInformation} (its basic elements "
+                + $"start included, except the complainant's name and the description) or {ReleaseCopies.Report} (every element "
+                + "undecided). fromCopyId starts from "
+                + "an issued copy of the same incident: what changed since starts undecided. An incident the request does not "
+                + "name, or one you cannot see, is a 422; a report concerning a juvenile in an offender role, arrested or cited, "
+                + "is a 422 release.juvenile and never released. Read the copy from GET /release-copies/{id}.");
+
+        var copies = api.MapGroup("/release-copies").WithTags("Records release");
+
+        copies.MapGet("/{id:guid}", GetCopyAsync).WithName(GetCopyRouteName).Produces<ReleaseCopyDto>()
+            .WithSummary("The workbench: a copy's elements as they stand today, each with its protection and the decision on it")
+            .WithDescription("Needs release.read and incident.read, on an incident you can see. The values are read with your "
+                + "permissions: an element the law withholds, or one you cannot read, has none (protection Withheld or "
+                + "Unreadable), and is decided by someone who can. Free text is the record's own, for review, with the spans the "
+                + "copy will withhold whatever you decide (mandatorySpans, and the pseudonym that replaces a victim's name): show "
+                + "it as the record, never as the copy. refusal is release.juvenile when no copy of the incident can be released. "
+                + "undecided counts what still blocks issue. Audited as a view of the copy naming the incident.");
+
+        copies.MapPut("/{id:guid}/decisions", DecideAsync).Produces<ReleaseCopyDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record decisions and confirmations on a draft copy; 200 with the copy")
+            .WithDescription("Needs release.prepare and incident.read. Each decision is Included or Withheld with a reasonCode "
+                + "(and a note where the reason needs one) for one element key; free text is included only with reviewed (\"I "
+                + "have read this text and withheld what the law requires\") and may withhold spans (start and length in the text "
+                + "as read, each with its reason). A protected element can only be withheld (422 release.protected). "
+                + "confirmations are Age (for a person key listed in requiredConfirmations) or Location. Elements not sent keep "
+                + "their decisions. expectedVersion is the version you read. Deciding makes you one of the copy's preparers. A "
+                + "role that may prepare but not read copies gets a 204.");
+
+        copies.MapPost("/{id:guid}/issue", IssueAsync).Produces<IssuedReleaseCopyDto>()
+            .WithSummary("Issue a decided copy: the PDF is drawn and stored as issued, and it cannot be recalled")
+            .WithDescription("Needs release.issue, incident.read and the read permission of every part the copy includes. "
+                + "expectedVersion is required: the version you read. The elements are built again with your permissions and "
+                + "the protections read again: 422 release.undecided, release.changed (decide again), release.unreadable, "
+                + "release.confirmation-needed or release.juvenile; under the agency's default separation the copy's preparers "
+                + "may not issue it (422 release.separation). The answer carries the output number, the SHA-256 of the stored "
+                + "file and the included and withheld counts; download the file from GET /release-copies/{id}/file. Audited "
+                + "as a Print of the copy, with an output log row naming the incident.");
+
+        copies.MapPost("/{id:guid}/discard", DiscardAsync).Produces<ReleaseCopyDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Discard a draft copy, with the reason; 200 with the copy")
+            .WithDescription("Needs release.prepare and incident.read. An issued copy is never discarded (422 "
+                + "release.copy.not-draft).");
+
+        copies.MapGet("/{id:guid}/file", GetFileAsync)
+            .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
+            .WithSummary("The stored PDF of an issued copy, byte for byte as it was issued")
+            .WithDescription("Needs release.read, incident.read and the read permission of each part the copy includes (people and "
+                + "narratives records.read, arrests arrest.read, offenses and charges charge.read, the location location.read). "
+                + "A copy not issued is a 404. 422 release.unconfirmed if its issue was never confirmed in the audit trail: issue "
+                + "it again to confirm it. Audited as an Export naming the incident and the copy.");
+
+        api.MapGet("/release/calendar", GetCalendarAsync).WithTags("Records release")
+            .Produces<IReadOnlyList<ReleaseNonBusinessDayDto>>()
+            .WithSummary("The agency's nonbusiness weekdays between two dates, with why each is one")
+            .WithDescription("Needs release.read. from and to are calendar dates, to on or after from, at most 400 days apart. "
+                + "Weekends are not listed. The state's statutory holidays where the system holds the state's law (Texas), and "
+                + "the days the agency observes or designates (its settings), each with why it is not a business day.");
+
+        api.MapGet("/incidents/{id:guid}/pseudonyms", GetPseudonymsAsync).WithTags("Victim pseudonyms")
+            .Produces<IReadOnlyList<VictimPseudonymDto>>()
+            .WithSummary("The victim pseudonyms in force on an incident's persons, with their outstanding duties")
+            .WithDescription("Needs records.read and incident.read. involvementId names the person on the incident; show the "
+                + "pseudonym beside the true name wherever that person appears on the incident and its linked arrests and "
+                + "citations, marked for use on anything that leaves the agency (spec D26). outstandingDuties are the duties "
+                + "the pseudonym's basis brings with no entry yet. An incident you cannot see is a 404. Audited as a view of "
+                + "the incident.");
+
+        api.MapPost("/involvements/{involvementId:guid}/pseudonym", RecordPseudonymAsync).WithTags("Victim pseudonyms")
+            .Produces<CreatedItemResponse>(StatusCodes.Status201Created)
+            .WithSummary("Record the pseudonym a victim chose for a person on an incident; 201 with its id")
+            .WithDescription("Needs records.pseudonym, records.read and incident.read. The person must be on an incident you can "
+                + $"read, in a role that is not an offender's ({List(VictimPseudonyms.NonOffenderRoles.Order(StringComparer.Ordinal))}); "
+                + "another role, or one the agency defined, is a 422. pseudonym is 1 to 100 characters and may not be "
+                + "or contain the person's recorded name, middle name or alias. basis is the law it rests on (Texas: "
+                + $"{List(VictimPseudonyms.For(StateProfile.Texas))}; elsewhere {VictimPseudonyms.StateLaw} with basisCitation). "
+                + "formReceivedOn is the day the form arrived. One pseudonym in force per person.");
+
+        var pseudonyms = api.MapGroup("/pseudonyms").WithTags("Victim pseudonyms");
+
+        pseudonyms.MapPost("/{id:guid}/withdraw", WithdrawPseudonymAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Withdraw a pseudonym recorded in error, with the reason (it is kept, marked withdrawn)")
+            .WithDescription("Needs records.pseudonym, records.read and incident.read. expectedVersion is the version you read.");
+
+        pseudonyms.MapPost("/{id:guid}/duties", RecordDutyAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record that a duty the pseudonym brings was done, and on which day")
+            .WithDescription($"Needs records.pseudonym, records.read and incident.read. duty is one of {List(VictimPseudonyms.Duties)}; "
+                + "the pseudonym's outstandingDuties say which its basis brings. expectedVersion is the version you read.");
+
+        return requests;
+    }
+
+    // ----- Requests -----------------------------------------------------------------------------------------------
+
+    private static Task<PagedResult<ReleaseRequestListItemDto>> ListAsync(
+        [AsParameters] ReleaseRequestListParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetReleaseRequestsQuery(
+            parameters.Status is { Length: > 0 } statuses ? statuses : null,
+            string.IsNullOrWhiteSpace(parameters.Due) ? ReleaseDueWindows.All : parameters.Due,
+            parameters.AssignedTo,
+            parameters.Page ?? 1,
+            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+
+    private static async Task<IResult> LogAsync(
+        LogReleaseRequestBody body, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
+    {
+        LoggedReleaseRequest logged;
+        try
+        {
+            logged = await sender.Send(body.ToCommand(), ct);
+        }
+        catch (InvalidOperationException ex) when (ApiProblems.ForReferencedRecord(ex) is { } referenced)
+        {
+            return referenced; // an incident the body names that the clerk cannot see
+        }
+        return TypedResults.Created(links.GetPathByName(http, GetRequestRouteName, new { id = logged.Id }), logged);
+    }
+
+    private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetReleaseRequestQuery(id), ct) is { } found ? TypedResults.Ok(found) : RequestNotFound();
+
+    private static Task<IResult> UpdateAsync(Guid id, UpdateReleaseRequestBody body, ISender sender, CancellationToken ct) =>
+        RequestChangeAsync(id, body.ToCommand(id), sender, ct);
+
+    private static Task<IResult> RecordStepAsync(Guid id, RecordReleaseRequestStepBody body, ISender sender, CancellationToken ct) =>
+        RequestChangeAsync(id, body.ToCommand(id), sender, ct);
+
+    private static Task<IResult> CloseAsync(Guid id, CloseReleaseRequestBody body, ISender sender, CancellationToken ct) =>
+        RequestChangeAsync(id, new CloseReleaseRequestCommand(id, body.ExpectedVersion, body.Disposition ?? string.Empty, body.Summary ?? string.Empty),
+            sender, ct);
+
+    private static Task<IResult> ReopenAsync(Guid id, ReopenReleaseRequestBody body, ISender sender, CancellationToken ct) =>
+        RequestChangeAsync(id, new ReopenReleaseRequestCommand(id, body.ExpectedVersion, body.Reason ?? string.Empty), sender, ct);
+
+    private static Task<IResult> AssignAsync(Guid id, AssignReleaseRequestBody body, ISender sender, CancellationToken ct) =>
+        RequestChangeAsync(id, new AssignReleaseRequestCommand(id, body.ExpectedVersion, body.UserId), sender, ct);
+
+    private static async Task<IResult> CreateCopyAsync(
+        Guid id, CreateReleaseCopyBody body, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
+    {
+        Guid copyId;
+        try
+        {
+            copyId = await sender.Send(new CreateReleaseCopyCommand(id, body.IncidentId ?? Guid.Empty, body.Kind ?? string.Empty, body.FromCopyId), ct);
+        }
+        catch (InvalidOperationException ex) when (ReferencedRecord(ex, "request") is { } referenced)
+        {
+            return referenced; // the incident or the copy to start from, named in the body
+        }
+        return TypedResults.Created(links.GetPathByName(http, GetCopyRouteName, new { id = copyId }), new CreatedItemResponse(copyId));
+    }
+
+    /// <summary>
+    /// A change to a request: 200 with the request read back (its dates and new version), 204 for a role that may change
+    /// requests but not read them. The route's request not found is the 404 <see cref="ApiProblems"/> gives it; a record
+    /// the body names that is not there (an incident, the user to assign) is a 422.
+    /// </summary>
+    private static async Task<IResult> RequestChangeAsync(Guid id, IBaseRequest command, ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            await sender.Send(command, ct);
+        }
+        catch (InvalidOperationException ex) when (ReferencedRecord(ex, "request") is { } referenced)
+        {
+            return referenced;
+        }
+        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetReleaseRequestQuery(id), ct)) is { } changed
+            ? TypedResults.Ok(changed)
+            : TypedResults.NoContent();
+    }
+
+    // ----- Copies -------------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> GetCopyAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetReleaseCopyQuery(id), ct) is { } copy ? TypedResults.Ok(copy) : CopyNotFound();
+
+    private static Task<IResult> DecideAsync(Guid id, SetReleaseCopyDecisionsBody body, ISender sender, CancellationToken ct) =>
+        CopyChangeAsync(id, new SetReleaseCopyDecisionsCommand(id, body.ExpectedVersion, body.Decisions!, body.Confirmations), sender, ct);
+
+    private static Task<IResult> DiscardAsync(Guid id, DiscardReleaseCopyBody body, ISender sender, CancellationToken ct) =>
+        CopyChangeAsync(id, new DiscardReleaseCopyCommand(id, body.ExpectedVersion, body.Reason ?? string.Empty), sender, ct);
+
+    private static async Task<IResult> IssueAsync(Guid id, IssueReleaseCopyBody body, ISender sender, CancellationToken ct) =>
+        TypedResults.Ok(await sender.Send(new IssueReleaseCopyCommand(id, body.ExpectedVersion), ct));
+
+    private static async Task<IResult> GetFileAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetReleaseCopyFileQuery(id), ct) is { } file
+            ? TypedResults.File(file.Content, Pdf, file.FileName)
+            : ApiProblems.NotFound("issued copy");
+
+    /// <summary>A change to a copy: 200 with the workbench read back, 204 for a role that may prepare copies but not read them.</summary>
+    private static async Task<IResult> CopyChangeAsync(Guid id, IBaseRequest command, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(command, ct);
+        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetReleaseCopyQuery(id), ct)) is { } changed
+            ? TypedResults.Ok(changed)
+            : TypedResults.NoContent();
+    }
+
+    // ----- Calendar and pseudonyms --------------------------------------------------------------------------------
+
+    private static async Task<IResult> GetCalendarAsync([AsParameters] ReleaseCalendarParameters parameters, ISender sender, CancellationToken ct)
+    {
+        if (parameters.From is not { } from)
+            return ApiProblems.Invalid(nameof(GetReleaseCalendarQuery.From), "Give the first date (from).");
+        if (parameters.To is not { } to)
+            return ApiProblems.Invalid(nameof(GetReleaseCalendarQuery.To), "Give the last date (to).");
+        return TypedResults.Ok(await sender.Send(new GetReleaseCalendarQuery(from, to), ct));
+    }
+
+    private static async Task<IResult> GetPseudonymsAsync(Guid id, ISender sender, CancellationToken ct) =>
+        TypedResults.Ok(await sender.Send(new GetIncidentPseudonymsQuery(id), ct));
+
+    private static async Task<IResult> RecordPseudonymAsync(Guid involvementId, RecordVictimPseudonymBody body, ISender sender, CancellationToken ct)
+    {
+        var id = await sender.Send(new RecordVictimPseudonymCommand(
+            involvementId, body.Pseudonym ?? string.Empty, body.Basis ?? string.Empty, body.BasisCitation, body.FormReceivedOn ?? default), ct);
+        return TypedResults.Created((string?)null, new CreatedItemResponse(id));
+    }
+
+    private static async Task<IResult> WithdrawPseudonymAsync(Guid id, WithdrawVictimPseudonymBody body, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new WithdrawVictimPseudonymCommand(id, body.ExpectedVersion, body.Reason ?? string.Empty), ct);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> RecordDutyAsync(Guid id, RecordPseudonymDutyBody body, ISender sender, CancellationToken ct)
+    {
+        await sender.Send(new RecordPseudonymDutyCommand(id, body.ExpectedVersion, body.Duty ?? string.Empty, body.OnDate ?? default, body.Note), ct);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// A record the body names that is not there: a 422, so a client does not take the route's record for gone. The
+    /// route's own record not found (<paramref name="routeRecord"/>) stays the 404 <see cref="ApiProblems"/> gives it.
+    /// </summary>
+    private static IResult? ReferencedRecord(InvalidOperationException exception, string routeRecord) =>
+        RequestExceptionClassifier.NotFoundRecordType(exception.Message) == routeRecord
+            ? null
+            : ApiProblems.ForReferencedRecord(exception);
+
+    private static string List(IEnumerable<string> values) => string.Join(", ", values);
+
+    // The handlers' own refusals say "Request record not found." and "Copy record not found.": the same words here.
+    private static IResult RequestNotFound() => ApiProblems.NotFound("request");
+
+    private static IResult CopyNotFound() => ApiProblems.NotFound("copy");
+}
+
+/// <summary>The request queue's filters and page as query string values. Every one is optional; none carries typed text.</summary>
+/// <param name="Status">Any of these statuses (Open, AwaitingClarification, RulingRequested, Closed); repeat the parameter for more than one. Left out: every status but Closed.</param>
+/// <param name="Due">All (the default), Overdue, DueSoon or Attention.</param>
+/// <param name="AssignedTo">Requests assigned to this user.</param>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record ReleaseRequestListParameters(
+    string[]? Status = null,
+    string? Due = null,
+    Guid? AssignedTo = null,
+    int? Page = null,
+    int? PageSize = null);
+
+/// <summary>The calendar's range: both dates are required.</summary>
+public sealed record ReleaseCalendarParameters(DateOnly? From = null, DateOnly? To = null);
+
+/// <summary>The body of <c>POST /release-requests</c>.</summary>
+/// <param name="ReceivedAt">When the request arrived, with its offset; now when left out.</param>
+/// <param name="PostmarkedOn">Only for a mailed request whose receipt date cannot be established.</param>
+/// <param name="IncidentIds">The incidents the request names, each one you can read.</param>
+/// <param name="DueOn">A due date set by hand, never later than the law's.</param>
+public sealed record LogReleaseRequestBody(
+    string? RequesterName,
+    string? RequesterOrganization,
+    string? RequesterContact,
+    string? RequesterKind,
+    string? ReceivedVia,
+    string? Description,
+    DateTimeOffset? ReceivedAt = null,
+    DateOnly? PostmarkedOn = null,
+    IReadOnlyList<Guid>? IncidentIds = null,
+    DateOnly? DueOn = null)
+{
+    public LogReleaseRequestCommand ToCommand() => new(
+        RequesterName ?? string.Empty, RequesterOrganization, RequesterContact, RequesterKind ?? string.Empty,
+        ReceivedVia ?? string.Empty, Description ?? string.Empty, ReceivedAt?.UtcDateTime, PostmarkedOn, IncidentIds, DueOn);
+}
+
+/// <summary>
+/// The body of <c>PUT /release-requests/{id}</c>: every field of the request (a field left out is cleared), and the
+/// version the correction began with.
+/// </summary>
+/// <param name="ReceivedAt">When the request arrived, with its offset. Required.</param>
+public sealed record UpdateReleaseRequestBody(
+    string? RequesterName,
+    string? RequesterOrganization,
+    string? RequesterContact,
+    string? RequesterKind,
+    string? ReceivedVia,
+    string? Description,
+    [property: JsonRequired] DateTimeOffset ReceivedAt,
+    DateOnly? PostmarkedOn = null,
+    IReadOnlyList<Guid>? IncidentIds = null,
+    DateOnly? DueOn = null,
+    Guid? ExpectedVersion = null)
+{
+    public UpdateReleaseRequestCommand ToCommand(Guid id) => new(
+        id, ExpectedVersion, RequesterName ?? string.Empty, RequesterOrganization, RequesterContact, RequesterKind ?? string.Empty,
+        ReceivedVia ?? string.Empty, Description ?? string.Empty, ReceivedAt.UtcDateTime, PostmarkedOn, IncidentIds, DueOn);
+}
+
+/// <summary>The body of <c>POST /release-requests/{id}/steps</c>.</summary>
+/// <param name="Kind">The step (see the route's description).</param>
+/// <param name="OnDate">The step's date on the agency's calendar.</param>
+/// <param name="RestartClock">A clarification answer only: the deadlines count again from its date (a note says why).</param>
+/// <param name="Method">A clarification sent only: how it was sent.</param>
+/// <param name="ConsequenceStated">A clarification sent only: it stated that the request is withdrawn without an answer.</param>
+public sealed record RecordReleaseRequestStepBody(
+    string? Kind,
+    DateOnly? OnDate = null,
+    string? Note = null,
+    bool RestartClock = false,
+    string? Method = null,
+    bool ConsequenceStated = false,
+    Guid? ExpectedVersion = null)
+{
+    public RecordReleaseRequestStepCommand ToCommand(Guid id) =>
+        new(id, ExpectedVersion, Kind ?? string.Empty, OnDate, Note, RestartClock, Method, ConsequenceStated);
+}
+
+/// <summary>The body of <c>POST /release-requests/{id}/close</c>.</summary>
+public sealed record CloseReleaseRequestBody(string? Disposition, string? Summary, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /release-requests/{id}/reopen</c>.</summary>
+public sealed record ReopenReleaseRequestBody(string? Reason, Guid? ExpectedVersion = null);
+
+/// <summary>
+/// The body of <c>POST /release-requests/{id}/assign</c>. <paramref name="UserId"/> must be sent (null clears the
+/// assignment), so a misspelt body is a 400 rather than an assignment cleared.
+/// </summary>
+public sealed record AssignReleaseRequestBody([property: JsonRequired] Guid? UserId, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /release-requests/{id}/copies</c>.</summary>
+/// <param name="Kind">BasicInformation or Report.</param>
+/// <param name="FromCopyId">An issued copy of the same incident to start from.</param>
+public sealed record CreateReleaseCopyBody(Guid? IncidentId, string? Kind, Guid? FromCopyId = null);
+
+/// <summary>The body of <c>PUT /release-copies/{id}/decisions</c>.</summary>
+/// <param name="Decisions">The decisions to record; elements not sent keep theirs.</param>
+/// <param name="Confirmations">Age or Location confirmations to record.</param>
+public sealed record SetReleaseCopyDecisionsBody(
+    IReadOnlyList<ReleaseDecisionEntry>? Decisions,
+    IReadOnlyList<ReleaseConfirmationEntry>? Confirmations = null,
+    Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /release-copies/{id}/issue</c>: the version of the copy as you read it (required).</summary>
+public sealed record IssueReleaseCopyBody(Guid? ExpectedVersion);
+
+/// <summary>The body of <c>POST /release-copies/{id}/discard</c>.</summary>
+public sealed record DiscardReleaseCopyBody(string? Reason, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /involvements/{involvementId}/pseudonym</c>.</summary>
+/// <param name="Basis">The law the pseudonym rests on, as the agency's state offers it.</param>
+/// <param name="BasisCitation">The law cited, for the StateLaw basis.</param>
+/// <param name="FormReceivedOn">The day the victim's form arrived.</param>
+public sealed record RecordVictimPseudonymBody(string? Pseudonym, string? Basis, string? BasisCitation = null, DateOnly? FormReceivedOn = null);
+
+/// <summary>The body of <c>POST /pseudonyms/{id}/withdraw</c>.</summary>
+public sealed record WithdrawVictimPseudonymBody(string? Reason, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /pseudonyms/{id}/duties</c>.</summary>
+public sealed record RecordPseudonymDutyBody(string? Duty, DateOnly? OnDate = null, string? Note = null, Guid? ExpectedVersion = null);
