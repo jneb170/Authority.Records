@@ -307,7 +307,8 @@ public sealed class ReleaseCopy : AggregateRoot, IMultiTenant, IAgencyOwned, ICo
                         throw new DomainException("release.spans", $"At most {ReleaseCopies.MaxSpansPerElement} withheld parts in one item.");
                     foreach (var span in clerkSpans)
                     {
-                        if (span.Start < 0 || span.Length < 1 || span.Start + span.Length > facts.TextLength)
+                        // Written so it cannot overflow: a start and length near int.MaxValue would wrap a sum negative.
+                        if (span.Start < 0 || span.Length < 1 || span.Length > facts.TextLength - span.Start)
                             throw new DomainException("release.spans", "A withheld part lies outside the text.");
                         if (ReleaseReasons.Find(state, span.ReasonCode) is not { IsSystem: false } spanReason)
                             throw new DomainException("release.reason", "Choose a reason for each withheld part.");

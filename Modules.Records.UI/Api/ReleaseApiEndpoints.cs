@@ -75,9 +75,9 @@ public static class ReleaseApiEndpoints
 
         requests.MapGet("/{id:guid}", GetAsync).WithName(GetRequestRouteName).Produces<ReleaseRequestDto>()
             .WithSummary("One request with its dates, the provisions they come from, its steps and its copies")
-            .WithDescription("Needs release.read. The law's dates (statutoryDueOn, productionDueOn, rulingSubmissionDueOn) and dueOn "
-                + "are each the earlier of the date stored and the same date worked out on today's calendar; the agency's target "
-                + "and the date set by hand are as stored. incidentIds and copies are null when your roles may not read incidents (never shown as none), and "
+            .WithDescription("Needs release.read. The law's dates (statutoryDueOn, productionDueOn, rulingSubmissionDueOn) are each "
+                + "the earlier of the date stored and the same date worked out on today's calendar; the agency's target and the "
+                + "date set by hand are as stored; dueOn is the earliest of them all. incidentIds and copies are null when your roles may not read incidents (never shown as none), and "
                 + "list only the incidents you can see. rulingNeeded carries the warning that an issued copy withholds information "
                 + "under an exception needing an Attorney General decision, until one is requested or a previous determination "
                 + "is recorded. Audited as a view of the request.");

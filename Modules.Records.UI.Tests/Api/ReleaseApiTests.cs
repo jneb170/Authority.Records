@@ -383,6 +383,18 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         }), HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(invalid));
         Assert.Equal(["Description", "RequesterKind", "RequesterName"], invalid.GetProperty("errors").EnumerateObject().Select(e => e.Name).Order());
+        var overflowing = await clerk.PutAsync($"/api/v1/release-copies/{copyId}/decisions", new
+        {
+            decisions = new[]
+            {
+                new
+                {
+                    key = "incident.description", decision = "Included", reviewed = true,
+                    spans = new[] { new { start = int.MaxValue, length = int.MaxValue, reasonCode = "Privacy" } },
+                },
+            },
+        });
+        Assert.Equal("release.spans", Problem.Code(await Problem.ReadAsync(overflowing, HttpStatusCode.UnprocessableEntity)));
         var noDecisions = await clerk.PutAsync($"/api/v1/release-copies/{copyId}/decisions", new { });
         Assert.Contains("Decisions", (await Problem.ReadAsync(noDecisions, HttpStatusCode.BadRequest)).GetProperty("errors").EnumerateObject().Select(e => e.Name));
         var noVersion = await clerk.PostAsync($"/api/v1/release-copies/{copyId}/issue", new { });
@@ -572,6 +584,62 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
 
         var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/release-requests", NewRequest()), HttpStatusCode.TooManyRequests);
         Assert.Equal("demo-limit", Problem.Code(problem));
+    }
+
+    [Fact]
+    public async Task A_user_with_no_name_is_never_named_by_e_mail()
+    {
+        var agency = Guid.NewGuid();
+        var clerkAccount = await host.CreateUserAsync(RoleNames.Records, agency);
+        await host.ClearUserNamesAsync(clerkAccount.UserId);
+        using var clerk = await host.SignedInAsync(clerkAccount);
+        var incident = await CreateCompleteIncidentAsync(clerk);
+        var requestId = await LogAsync(clerk, incident);
+        var assigned = await clerk.PostAsync($"/api/v1/release-requests/{requestId}/assign", new { userId = clerkAccount.UserId });
+        // A report copy: the reporting officer and each narrative's author are this clerk, who has no name set.
+        var copyId = (await JsonAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies",
+            new { incidentId = incident, kind = "Report" }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        var assignedText = await assigned.Content.ReadAsStringAsync();
+        var queueText = await (await clerk.GetAsync("/api/v1/release-requests")).Content.ReadAsStringAsync();
+        var workbenchText = await (await clerk.GetAsync($"/api/v1/release-copies/{copyId}")).Content.ReadAsStringAsync();
+        foreach (var text in new[] { assignedText, queueText, workbenchText })
+            Assert.DoesNotContain(clerkAccount.Email, text, StringComparison.OrdinalIgnoreCase);
+        var workbench = JsonDocument.Parse(workbenchText).RootElement;
+        Assert.Equal("Unknown", Element(workbench, "incident.officer").GetProperty("value").GetString());
+        var request = JsonDocument.Parse(assignedText).RootElement;
+        Assert.Equal(JsonValueKind.Null, request.GetProperty("assignedToName").ValueKind);
+        Assert.All(request.GetProperty("entries").EnumerateArray(), e => Assert.Equal(JsonValueKind.Null, e.GetProperty("byName").ValueKind));
+    }
+
+    [Fact]
+    public async Task A_demo_visitors_copies_and_pseudonyms_count_toward_the_demo_create_quota()
+    {
+        // A demo agency whose Supervisors may prepare copies, so a visitor can start one.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            [.. RolePermissions.For(RoleNames.Supervisor), Permissions.ReleasePrepare]);
+        var victimRole = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Victim", "Victim");
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var incident = await CreateCompleteIncidentAsync(clerk);
+        var involvement = await PersonOnIncidentAsync(clerk, incident, victimRole, $"Quota{Unique()}", "1980-01-01");
+        var requestId = await LogAsync(clerk, incident);
+        using var visitor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency, enrolMfa: false, demoVisitor: true));
+
+        // One copy and one pseudonym use up the visitor's quota of two.
+        Assert.Equal(2, ApiTestHost.DemoCreatesPerWindow);
+        await JsonAsync(await visitor.PostAsync($"/api/v1/release-requests/{requestId}/copies", new { incidentId = incident, kind = "Report" }),
+            HttpStatusCode.Created);
+        var pseudonymId = (await JsonAsync(await visitor.PostAsync($"/api/v1/involvements/{involvement}/pseudonym",
+            new { pseudonym = "Q.R.", basis = "FamilyViolence", formReceivedOn = AgencyToday() }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        foreach (var refused in new[]
+        {
+            await visitor.PostAsync($"/api/v1/release-requests/{requestId}/copies", new { incidentId = incident, kind = "Report" }),
+            await visitor.PostAsync($"/api/v1/release-requests/{requestId}/steps", new { kind = "Note", note = "x" }),
+            await visitor.PostAsync($"/api/v1/pseudonyms/{pseudonymId}/duties", new { duty = "ProsecutorNotified", onDate = AgencyToday() }),
+        })
+            Assert.Equal("demo-limit", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.TooManyRequests)));
     }
 
     [Fact]

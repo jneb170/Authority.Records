@@ -66,6 +66,11 @@ public sealed class ReleaseCopyTests
             copy.Decide([Include("incident.description")], [], Elements, Texas, Clerk, Now)).Code);
         Assert.Equal("release.spans", Assert.Throws<DomainException>(() =>
             copy.Decide([Include("incident.description", true, [new(35, 10, ReleaseReasons.Privacy)])], [], Elements, Texas, Clerk, Now)).Code);
+        // A start and length whose sum would overflow an int lie outside the text too.
+        Assert.Equal("release.spans", Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("incident.description", true, [new(int.MaxValue, int.MaxValue, ReleaseReasons.Privacy)])], [], Elements, Texas, Clerk, Now)).Code);
+        Assert.Equal("release.spans", Assert.Throws<DomainException>(() =>
+            copy.Decide([Include("incident.description", true, [new(1, int.MaxValue, ReleaseReasons.Privacy)])], [], Elements, Texas, Clerk, Now)).Code);
         Assert.Equal("release.reason", Assert.Throws<DomainException>(() =>
             copy.Decide([Include("incident.description", true, [new(1, 3, ReleaseReasons.TexasProtected)])], [], Elements, Texas, Clerk, Now)).Code);
 
