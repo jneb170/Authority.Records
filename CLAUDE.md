@@ -102,6 +102,16 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 - `Modules.Records.Application/AssemblyReference.cs`
 - `Modules.Records.Application/Common/Behaviors/ValidationBehavior.cs`
 
+## Conductor runs
+
+When the owner writes **"Run X/Y"**, for example "Run 3/5", it is a conductor run.
+- Up to two Opus sessions at once, Sonnet as needed, Fable queued.
+- New work for X hours, then finish what is running.
+- Nothing past Y hours without approval.
+- No deploy unless asked.
+
+The rules and modifiers are in `Documents/conductor-runs.md`.
+
 ## Suggesting next steps
 
 Whenever you suggest a next step (a roadmap item, a follow-up fix, a PR to start), name the model and effort to run it with, by the rules in the `next-steps` skill (`.claude/skills/next-steps/SKILL.md`): read it before you suggest one.
