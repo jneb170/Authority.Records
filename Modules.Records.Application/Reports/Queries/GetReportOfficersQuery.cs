@@ -76,6 +76,26 @@ internal static class ReportPeople
         await ReportFactsReadiness.EnsureReadableAsync(db, reader.AgencyId, cancellationToken);
         return reader;
     }
+
+    /// <summary>
+    /// The values in label order, no two read alike, so a choice never stands for another unseen: where labels are shared,
+    /// <paramref name="told"/> may say what tells the values apart (an officer on a name record, or by badge only), and
+    /// any still shared are numbered.
+    /// </summary>
+    public static IReadOnlyList<ReportOfficerDto> Distinguished(IEnumerable<ReportOfficerDto> values, Func<ReportOfficerDto, string?>? told = null)
+    {
+        static List<ReportOfficerDto> Sorted(IEnumerable<ReportOfficerDto> list) =>
+            list.OrderBy(v => v.Label, StringComparer.OrdinalIgnoreCase).ThenBy(v => v.Key, StringComparer.Ordinal).ToList();
+        static bool Shared(IReadOnlyList<ReportOfficerDto> list, ReportOfficerDto v) =>
+            list.Count(o => string.Equals(o.Label, v.Label, StringComparison.OrdinalIgnoreCase)) > 1;
+
+        var list = Sorted(values);
+        if (told is not null)
+            list = Sorted(list.Select(v => Shared(list, v) && told(v) is { } words ? v with { Label = $"{v.Label}, {words}" } : v));
+        var numbered = list.GroupBy(v => v.Label, StringComparer.OrdinalIgnoreCase)
+            .SelectMany(g => g.Count() == 1 ? [.. g] : g.Select((v, i) => v with { Label = $"{v.Label} ({i + 1})" }));
+        return Sorted(numbered);
+    }
 }
 
 public sealed class GetReportOfficersHandler(
@@ -109,7 +129,7 @@ public sealed class GetReportOfficersHandler(
 
         // Two fact keys that differ only by the separator ("badge:12|3", "badge:12/3") are one filter value: the latest
         // citation's label stands for it, so the newest come first into the grouping.
-        return latest
+        var officers = latest
             .OrderByDescending(l => l.RecordNumber)
             .Select(l => new ReportOfficerDto(
                 l.Key.Replace(BuilderEvaluation.KeySeparator, '/'),
@@ -122,10 +142,9 @@ public sealed class GetReportOfficersHandler(
                         : AuditSubject.ByNumber(AuditSubjects.Citation, l.RecordNumber),
             })
             .GroupBy(o => o.Key, StringComparer.Ordinal)
-            .Select(g => g.First())
-            .OrderBy(o => o.Label, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(o => o.Key, StringComparer.Ordinal)
-            .ToList();
+            .Select(g => g.First());
+        // One officer on a name record on some citations and by badge alone on others has two keys and the same label.
+        return ReportPeople.Distinguished(officers, o => o.Key.StartsWith("badge:", StringComparison.Ordinal) ? "by badge only" : "on a name record");
     }
 
     private static Guid? NameRecordOf(string key) =>
@@ -152,7 +171,6 @@ public sealed class GetReportInvestigatorsHandler(
 
     /// <summary>
     /// Each investigator of the cases the reader may open (D10, by the case list's rule), by name as a run labels them (D17).
-    /// Several former users are numbered, so no two choices read the same.
     /// </summary>
     public async Task<IReadOnlyList<ReportOfficerDto>> Handle(GetReportInvestigatorsQuery request, CancellationToken cancellationToken)
     {
@@ -166,17 +184,10 @@ public sealed class GetReportInvestigatorsHandler(
             return [];
 
         var names = await users.GetNamesInJurisdictionAsync(ids, reader.JurisdictionId, cancellationToken);
-        ReportOfficerDto Investigator(Guid id, string label) =>
-            new(id.ToString("D"), label) { Subject = AuditSubject.ById(AuditSubjects.User, id) };
-        var named = ids.Where(names.ContainsKey)
-            .Select(id => Investigator(id, names[id]))
-            .OrderBy(i => i.Label, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(i => i.Key, StringComparer.Ordinal);
-        var former = ids.Where(id => !names.ContainsKey(id)).Order().ToList();
-        return
-        [
-            .. named,
-            .. former.Select((id, i) => Investigator(id, former.Count == 1 ? FormerUser : $"{FormerUser} ({i + 1})")),
-        ];
+        // Two users of one name, or several former users, are numbered (ReportPeople.Distinguished).
+        return ReportPeople.Distinguished(ids.Select(id => new ReportOfficerDto(id.ToString("D"), names.GetValueOrDefault(id, FormerUser))
+        {
+            Subject = AuditSubject.ById(AuditSubjects.User, id),
+        }));
     }
 }

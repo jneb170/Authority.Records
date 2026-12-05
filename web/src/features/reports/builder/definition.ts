@@ -16,6 +16,8 @@ export const limits = {
   maxFilters: 12,
   maxFilterValues: 50,
   filterValueMaxLength: 60,
+  /** SavedReports.MaxFilterCharacters: the filter values together, counted as the audit row writes them. */
+  maxFilterCharacters: 1600,
   maxRowFields: 12,
   maxSharedUnits: 20,
 } as const;
@@ -234,6 +236,13 @@ export function definitionProblems(d: Definition, source: ReportSource | undefin
       section: 'filters',
       message: `The filters hold at most ${limits.maxFilterValues} values together.`,
     });
+  else if (
+    d.filters.reduce((n, f) => n + f.values.reduce((m, v) => m + writtenLength(v), 0), 0) > limits.maxFilterCharacters
+  )
+    problems.push({
+      section: 'filters',
+      message: 'The filters hold too many long values together (an officer counts about 40 characters): choose fewer.',
+    });
   return problems;
 }
 
@@ -298,6 +307,22 @@ export function filterEditor(field: Pick<ReportField, 'key' | 'values'>): Filter
   if (field.key === 'court') return 'courts';
   if (peopleFields.has(field.key)) return 'people';
   return 'text';
+}
+
+/**
+ * The characters a filter value takes in the audit row's criteria (SavedReports.WrittenLength): JSON written with the
+ * server's default encoder, which writes a character outside printable ASCII, and a quotation mark, apostrophe, <, >, &,
+ * + or backtick, as six (\u00F1), and a backslash as two.
+ */
+export function writtenLength(value: string): number {
+  let n = 0;
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c === 0x5c) n += 2;
+    else if (c < 0x20 || c > 0x7e || '"\'<>&+`'.includes(value[i] ?? '')) n += 6;
+    else n += 1;
+  }
+  return n;
 }
 
 /** Typed codes as a filter's values: split at commas, trimmed, duplicates dropped, NIBRS and level codes in capitals. */

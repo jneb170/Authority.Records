@@ -19,6 +19,7 @@ import {
   withFilter,
   withOutput,
   withoutFilter,
+  writtenLength,
 } from './definition';
 
 const source: ReportSource = {
@@ -195,6 +196,20 @@ describe('definition', () => {
     expect(filterEditor({ key: 'officer', values: null })).toBe('people');
     expect(filterEditor({ key: 'investigator', values: null })).toBe('people');
     expect(filterEditor({ key: 'zip', values: null })).toBe('text');
+  });
+
+  it('counts filter values as the audit row writes them, and says when they hold too many characters together', () => {
+    expect(writtenLength('badge:4471')).toBe(10);
+    expect(writtenLength("O'Fallon")).toBe(13);
+    expect(writtenLength('Peñasco')).toBe(12);
+    // An officer's name record key is 41 characters: 39 fit in the server's 1,600, 40 do not.
+    const officers = Array.from({ length: 40 }, (_, i) => `name:${String(i).padStart(36, '0')}`);
+    const tooMany = definitionProblems(withFilter(newDefinition(source), 'officer', officers), source);
+    expect(tooMany).toContainEqual(
+      expect.objectContaining({ section: 'filters', message: expect.stringContaining('too many long values') }),
+    );
+    const fits = definitionProblems(withFilter(newDefinition(source), 'officer', officers.slice(0, 39)), source);
+    expect(fits.filter((p) => p.section === 'filters')).toEqual([]);
   });
 
   it("lists the charge ids a definition's charge filters hold, once each and without none", () => {

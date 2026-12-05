@@ -215,7 +215,10 @@ function Builder({
   const canPickPeople = canBuild && hasPermission(user, Permissions.reportsOfficer);
   const filtersOn = (field: string) => !!definition?.filters.some((f) => f.field === field);
   const officersRead = useQuery({ ...reportOfficersQuery, enabled: canPickPeople && filtersOn('officer') });
-  const investigatorsRead = useQuery({ ...reportInvestigatorsQuery, enabled: canPickPeople && filtersOn('investigator') });
+  const investigatorsRead = useQuery({
+    ...reportInvestigatorsQuery,
+    enabled: canPickPeople && filtersOn('investigator'),
+  });
   const people = useMemo<PeopleChoices>(() => {
     const choices = (read: { isError: boolean; data: ReportPerson[] | undefined }): Option[] | 'loading' | 'error' =>
       read.isError ? 'error' : read.data ? read.data.map((o) => ({ id: o.key, label: o.label })) : 'loading';

@@ -48,9 +48,10 @@ public sealed class ReportOfficersTests : MasterIndexHarness
                 ("badge:9999", "QUINN HIDDEN (9999)"),
             ],
             officers.Select(o => (o.Key, o.Label)));
-        // D17: the cases' investigators by name; one no longer a named user in the jurisdiction as a run labels them.
+        // D17: the cases' investigators by name, one no longer a named user in the jurisdiction as a run labels them, all
+        // sorted by label as a run sorts its rows.
         Assert.Equal(
-            [(f.Hidden.ToString("D"), "Det. Hidden"), (f.Detective.ToString("D"), "Det. Rivera"), (f.Gone.ToString("D"), "A former user")],
+            [(f.Gone.ToString("D"), "A former user"), (f.Hidden.ToString("D"), "Det. Hidden"), (f.Detective.ToString("D"), "Det. Rivera")],
             investigators.Select(i => (i.Key, i.Label)));
         // Each value names a record on the audit row: an officer's name record, or for a badge alone the citation the label
         // is read from; an investigator's user. So the row names, and counts, every value listed.
@@ -58,8 +59,46 @@ public sealed class ReportOfficersTests : MasterIndexHarness
             [(AuditNames.Name, f.Rivera), (AuditNames.Citation, f.Smith), (AuditNames.Citation, f.Doe), (AuditNames.Citation, f.Restricted)],
             officers.Select(o => o.GetAuditSubject()).Select(s => (s.RecordType, s.RecordId!.Value)));
         Assert.Equal(
-            [(AuditNames.User, f.Hidden), (AuditNames.User, f.Detective), (AuditNames.User, f.Gone)],
+            [(AuditNames.User, f.Gone), (AuditNames.User, f.Hidden), (AuditNames.User, f.Detective)],
             investigators.Select(i => i.GetAuditSubject()).Select(s => (s.RecordType, s.RecordId!.Value)));
+    }
+
+    [Fact]
+    public async Task No_two_choices_read_alike()
+    {
+        var f = await FixtureAsync();
+        // Rivera also wrote a citation by badge alone: a second key with the same label. A second Det. Rivera, and a second
+        // former user, each hold a case.
+        var bySmith = await IssuedCitationAsync(await CreateNameAsync("CITED", "AGAIN", new DateTime(1992, 1, 1)), "CT-" + Guid.NewGuid().ToString("N")[..8]);
+        var twin = Guid.NewGuid();
+        UserNames[twin] = "Det. Rivera";
+        var i1 = await CreateIncidentAsync();
+        var i2 = await CreateIncidentAsync();
+        var k1 = await Send(new OpenCaseCommand(i1));
+        var k2 = await Send(new OpenCaseCommand(i2));
+        await using (var db = CreateDb())
+        {
+            var number = await db.Citations.Where(c => c.Id == bySmith).Select(c => c.RecordNumber).SingleAsync();
+            var incidents = await db.Incidents.Where(i => i.Id == i1 || i.Id == i2).ToDictionaryAsync(i => i.Id, i => i.RecordNumber);
+            // The saves projected their own facts; these rows stand in for them, as the fixture's do.
+            await db.CitationFacts.IgnoreQueryFilters().Where(c => c.CitationId == bySmith).ExecuteDeleteAsync();
+            await db.CaseFacts.IgnoreQueryFilters().Where(c => c.IncidentId == i1 || c.IncidentId == i2).ExecuteDeleteAsync();
+            db.CitationFacts.Add(Citation(bySmith, number, March3, "badge:77"));
+            db.CitationOfficerProfiles.Add(new CitationOfficerProfile(JurisdictionId, AgencyA, bySmith, null, null, "ANA RIVERA", null, "77", null));
+            db.CaseFacts.AddRange(Case(k1, i1, incidents[i1], March3, twin), Case(k2, i2, incidents[i2], March3, Guid.NewGuid()));
+            await db.SaveChangesAsync();
+        }
+        ActWith(Supervisor);
+
+        var officers = await Send(new GetReportOfficersQuery());
+        var investigators = await Send(new GetReportInvestigatorsQuery());
+
+        Assert.Contains(($"name:{f.Rivera:D}", "ANA RIVERA (77), on a name record"), officers.Select(o => (o.Key, o.Label)));
+        Assert.Contains(("badge:77", "ANA RIVERA (77), by badge only"), officers.Select(o => (o.Key, o.Label)));
+        Assert.Equal(
+            ["A former user (1)", "A former user (2)", "Det. Hidden", "Det. Rivera (1)", "Det. Rivera (2)"],
+            investigators.Select(i => i.Label));
+        Assert.Equal(officers.Count, officers.Select(o => o.Label).Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
 
     [Fact]
