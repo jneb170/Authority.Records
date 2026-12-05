@@ -61,11 +61,11 @@ internal sealed class ReportPrinter(
 
     /// <summary>
     /// The note a print carries when a victim's pseudonym replaced their name on it: the fixed line, then the agency's
-    /// notice (<see cref="ConfigurationKeys.PseudonymPrintNotice"/>). Null when nothing was substituted.
+    /// notice (<see cref="ConfigurationKeys.PseudonymPrintNotice"/>). Null when no pseudonym the printer may see was printed.
     /// </summary>
     public async Task<ReportNote?> PseudonymNoteAsync(PseudonymSubstitution pseudonyms, CancellationToken cancellationToken)
     {
-        if (!pseudonyms.Any)
+        if (!pseudonyms.ShowsPseudonym)
             return null;
         var settings = await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
         var notice = settings.Effective(ConfigurationKeys.PseudonymPrintNotice)?.Trim();

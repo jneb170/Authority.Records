@@ -13,7 +13,8 @@ namespace Modules.Records.Application.Printing;
 /// output that ties a person to an incident on which they have one, whatever role it lists them in (the incident's own
 /// persons, a linked arrest's or citation's person, a filing's defendant), prints the pseudonym in place of the name and
 /// withholds their date of birth, address and telephone number; its free text has their recorded names, aliases, phones
-/// and street line replaced (<see cref="PseudonymText"/>).
+/// and street line replaced (<see cref="PseudonymText"/>). The pseudonym itself is shown only to a caller who can see the
+/// incident it is recorded on, as the screens show it; anyone else gets <see cref="NameWithheld"/> and no notice.
 /// </summary>
 /// <remarks>
 /// A protective check must not get weaker because the caller can see less, so everything here is read through
@@ -37,8 +38,17 @@ internal sealed class PrintPseudonyms
         _survivorOf = survivorOf;
     }
 
-    /// <summary>A victim with a pseudonym in force: their pseudonym and what the record knows of their name, phone and street.</summary>
-    internal sealed record Victim(Guid Person, string Pseudonym, IReadOnlyList<ProtectedTerm> Terms);
+    /// <summary>
+    /// A victim with a pseudonym in force: what a row prints for their name (the pseudonym, or <see cref="NameWithheld"/>
+    /// when the caller cannot see the incident it is recorded on), and what the record knows of their name, phone and street.
+    /// </summary>
+    internal sealed record Victim(Guid Person, string NameCell, bool ShowsPseudonym, IReadOnlyList<ProtectedTerm> Terms);
+
+    /// <summary>
+    /// What replaces a pseudonym victim's name for a caller who cannot see the incident the pseudonym is recorded on: the
+    /// screens show the pseudonym only to readers of that incident (D26), so an output does not either.
+    /// </summary>
+    public const string NameWithheld = "Name withheld";
 
     /// <summary>No incident in the set has a pseudonym in force.</summary>
     public bool IsEmpty => _byIncident.Count == 0;
@@ -108,9 +118,14 @@ internal sealed class PrintPseudonyms
             }
         }
 
+        // The pseudonym itself is shown only on an output about an incident the caller can see, as the screens show it.
+        var visible = (await db.Incidents.AsNoTracking().WhereVisibleTo(access)
+            .Where(i => withPseudonyms.Contains(i.Id)).Select(i => i.Id).ToListAsync(cancellationToken)).ToHashSet();
+
         var byIncident = new Dictionary<Guid, Dictionary<Guid, Victim>>();
         foreach (var incident in pseudonyms.GroupBy(x => x.OwnerId))
         {
+            var shows = visible.Contains(incident.Key);
             var victims = new Dictionary<Guid, Victim>();
             foreach (var pseudonym in incident)
             {
@@ -118,22 +133,23 @@ internal sealed class PrintPseudonyms
                 var people = new HashSet<Guid> { Person(pseudonym.NameId) };
                 if (involvements.FirstOrDefault(x => x.Id == pseudonym.InvolvementId) is { } current)
                     people.Add(Person(current.NameId));
+                var replacement = shows ? pseudonym.Pseudonym : NameWithheld;
                 foreach (var person in people)
                 {
                     var terms = new List<ProtectedTerm>();
                     if (names.GetValueOrDefault(person) is { } name)
                     {
-                        AddName(terms, name.LastOrBusinessName, name.FirstName, name.MiddleName, pseudonym.Pseudonym);
+                        AddName(terms, name.LastOrBusinessName, name.FirstName, name.MiddleName, replacement);
                         foreach (var alias in name.Aliases)
-                            AddName(terms, alias.Last, alias.First, alias.Middle, pseudonym.Pseudonym);
+                            AddName(terms, alias.Last, alias.First, alias.Middle, replacement);
                         foreach (var phone in name.Phones)
                             AddPhone(terms, phone);
                     }
                     foreach (var other in mergedNames.Where(m => m.Person == person))
-                        AddName(terms, other.Last, other.First, other.Middle, pseudonym.Pseudonym);
+                        AddName(terms, other.Last, other.First, other.Middle, replacement);
                     foreach (var copy in involvements.Where(x => x.OwnerId == incident.Key && Person(x.NameId) == person))
                     {
-                        AddName(terms, copy.Last, copy.First, copy.Middle, pseudonym.Pseudonym);
+                        AddName(terms, copy.Last, copy.First, copy.Middle, replacement);
                         AddPhone(terms, copy.Phone);
                         // The street part of the address the report copied ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").
                         if (copy.Address?.Split(',')[0].Trim() is { Length: > 0 } street)
@@ -141,7 +157,7 @@ internal sealed class PrintPseudonyms
                     }
                     // Two pseudonyms in force for one person on one incident cannot happen (one per involvement, and the
                     // person's involvements are merged); the first stands.
-                    victims.TryAdd(person, new Victim(person, pseudonym.Pseudonym, terms));
+                    victims.TryAdd(person, new Victim(person, shows ? PseudonymSubstitution.Named(pseudonym.Pseudonym) : NameWithheld, shows, terms));
                 }
             }
             byIncident[incident.Key] = victims;
@@ -246,17 +262,23 @@ internal sealed class PseudonymSubstitution
     }
 
     /// <summary>What a row prints for a pseudonym victim's date of birth, address or telephone number.</summary>
-    public const string WithheldCell = "Withheld (pseudonym)";
+    public const string WithheldCell = "Withheld";
 
     /// <summary>A pseudonym as a row prints it in place of the name, marked so nobody takes it for the name.</summary>
     public static string Named(string pseudonym) => $"{pseudonym} (pseudonym)";
 
-    /// <summary>A victim on the output has a pseudonym in force, so the print carries the pseudonym notice.</summary>
-    public bool Any => _victims.Count > 0;
+    /// <summary>
+    /// A pseudonym the caller may see replaced a victim's name on the output, so a print carries the pseudonym notice. An
+    /// output whose only protected victims are on incidents hidden from the caller says nothing of a pseudonym.
+    /// </summary>
+    public bool ShowsPseudonym => _victims.Values.Any(v => v.ShowsPseudonym);
 
-    /// <summary>The pseudonym of the person <paramref name="nameId"/> names, resolved through merges; null when they have none here.</summary>
-    public string? PseudonymOf(Guid? nameId) =>
-        nameId is { } id && _victims.TryGetValue(_survivorOf.GetValueOrDefault(id, id), out var victim) ? victim.Pseudonym : null;
+    /// <summary>
+    /// What a row prints in place of the name of the person <paramref name="nameId"/> names, resolved through merges: their
+    /// pseudonym, marked, or <see cref="PrintPseudonyms.NameWithheld"/>; null when they have no pseudonym here.
+    /// </summary>
+    public string? NameCell(Guid? nameId) =>
+        nameId is { } id && _victims.TryGetValue(_survivorOf.GetValueOrDefault(id, id), out var victim) ? victim.NameCell : null;
 
     /// <summary>The text with the victims' names, phones and street lines replaced; null stays null.</summary>
     public string? Text(string? text) => text is null || _terms.Count == 0 ? text : PseudonymText.Substitute(text, (IReadOnlyCollection<ProtectedTerm>)_terms);

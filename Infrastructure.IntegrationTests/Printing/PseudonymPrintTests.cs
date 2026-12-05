@@ -200,6 +200,37 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_printer_who_cannot_see_the_incident_gets_the_name_withheld_but_not_the_pseudonym()
+    {
+        // A dual arrest: the victim is the arrested person on an arrest linked to the incident.
+        var report = await ReportAsync();
+        await PseudonymAsync(report);
+        await Send(new CreateArrestCommand(report.VictimNameId, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [report.RecordNumber], "AR-26-PSD4"));
+        Guid arrestId;
+        await using (var db = CreateDb())
+            arrestId = await db.Arrests.Where(a => a.NameId == report.VictimNameId).Select(a => a.Id).SingleAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Arrest", "Alma Pseudovictim was arrested."));
+
+        ActWith(new HashSet<string>(Permissions.Agency.Where(p => p != Permissions.IncidentRead)));
+        var printed = await Send(new PrintArrestReportCommand(arrestId));
+        var arrests = Text(await Send(new ExportArrestListCommand(new GetArrestsPageQuery())));
+
+        var text = Printed(printed);
+        Assert.DoesNotContain("Pseudovictim", text);
+        Assert.DoesNotContain("A.B.", text);
+        Assert.DoesNotContain("pseudonym", text, StringComparison.OrdinalIgnoreCase);
+        var person = printed.Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields).ToDictionary(f => f.Label, f => f.Value);
+        Assert.Equal(PrintPseudonyms.NameWithheld, person["Person"]);
+        Assert.Equal(PseudonymSubstitution.WithheldCell, person["Date of birth"]);
+        var narrative = Assert.IsType<ReportText>(Assert.Single(printed.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
+        Assert.Equal("[Name withheld] was arrested.", narrative.Body);
+        Assert.DoesNotContain(printed.Sections[0].Blocks, b => b is ReportNote);
+        Assert.Contains(PrintPseudonyms.NameWithheld, arrests);
+        Assert.DoesNotContain("A.B.", arrests);
+        Assert.DoesNotContain("Pseudovictim", arrests);
+    }
+
+    [Fact]
     public async Task The_case_print_replaces_the_victims_name_in_the_cases_summary()
     {
         var report = await ReportAsync("Stalking of Alma Pseudovictim.");

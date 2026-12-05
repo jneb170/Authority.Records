@@ -6,7 +6,8 @@ namespace Modules.Records.Domain.Common;
 /// <summary>
 /// Free text as an internal print or export gives it when a victim on the record has a pseudonym in force (roadmap 1.19
 /// PR 6, decision D26; Texas: Code Crim. Proc. arts. 58.103(d)(1), 58.153(c)(1), 58.253(c)(1)). Every whole-word,
-/// case-insensitive occurrence of the victim's recorded names, aliases and full name becomes the pseudonym in brackets,
+/// case-insensitive occurrence of the victim's recorded names, aliases and full name becomes the term's replacement (the
+/// pseudonym, or "Name withheld" where the caller may not see it) in brackets,
 /// and their recorded phone numbers and street line become <see cref="Withheld"/>, found as a release copy finds them
 /// (<see cref="ReleaseSpanFinder"/>). Nothing else in the text is touched: an internal copy keeps the identifiers a
 /// release copy withholds. It errs toward substituting (a suspect who shares the victim's first name is substituted too)
@@ -15,7 +16,7 @@ namespace Modules.Records.Domain.Common;
 public static class PseudonymText
 {
     /// <summary>What replaces a protected phone or street line, or a stretch where two victims' names overlap.</summary>
-    public const string Withheld = "[Withheld: victim pseudonym on file]";
+    public const string Withheld = "[Withheld]";
 
     public static string Substitute(string text, IReadOnlyCollection<ProtectedTerm> terms)
     {

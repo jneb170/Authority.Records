@@ -88,7 +88,7 @@ public sealed class PrintArrestReportHandler(
         // on this print, the arrested person's included, and in its narratives; read to decide.
         var incidentIds = (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [arrest.Id], cancellationToken))[arrest.Id];
         var pseudonyms = await p.PseudonymsAsync(incidentIds.Select(i => (Guid?)i), cancellationToken);
-        var personPseudonym = pseudonyms.PseudonymOf(arrest.NameId);
+        var personPseudonym = pseudonyms.NameCell(arrest.NameId);
 
         var person = arrest.AtTimeOfName;
         var age = PersonAge.On(person?.DateOfBirth, arrest.ArrestedAt.Date);
@@ -105,7 +105,7 @@ public sealed class PrintArrestReportHandler(
             location = $"{LocationAddressFormatter.StreetLine(loc)}, {loc.City}";
         var names = await p.NamesAsync([arrest.CreatedBy], cancellationToken);
         // The person as at the arrest: the name the arrest copied, not the name record as it reads today.
-        var personName = personPseudonym is { } chosen ? PseudonymSubstitution.Named(chosen) : ReportPrinter.PersonName(person, arrest.SuspectName);
+        var personName = personPseudonym ?? ReportPrinter.PersonName(person, arrest.SuspectName);
 
         var built = new List<ReportSection>
         {
@@ -138,7 +138,7 @@ public sealed class PrintArrestReportHandler(
             ReportBlock block = new ReportNote(primary is null ? "No photo." : "The photo could not be printed.");
             // A photo would show who the pseudonym stands for.
             if (personPseudonym is not null && primary is not null)
-                block = new ReportNote("Photo withheld: the person has a victim pseudonym on file.");
+                block = new ReportNote("Photo withheld.");
             else if (primary is not null && primary.FileSizeBytes <= MaxPhotoBytes
                 && await sender.Send(new GetMugshotContentQuery(primary.Id), cancellationToken) is { } content)
             {

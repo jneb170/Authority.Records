@@ -135,10 +135,10 @@ public sealed class PrintIncidentReportHandler(
                 var isJuvenile = p.IsJuvenile(x.AgeAtTime, x.EstimatedAgeLow, x.EstimatedAgeHigh);
                 juvenile |= isJuvenile;
                 var s = x.Snapshot;
-                if (pseudonyms.PseudonymOf(x.NameId) is { } pseudonym)
+                if (pseudonyms.NameCell(x.NameId) is { } pseudonym)
                     return (IReadOnlyList<string?>)[
                         $"{x.RoleLabel ?? "Person"} {x.SequenceNumber}",
-                        PseudonymSubstitution.Named(pseudonym) + (isJuvenile ? " (JUVENILE)" : ""),
+                        pseudonym + (isJuvenile ? " (JUVENILE)" : ""),
                         PseudonymSubstitution.WithheldCell, AgeText(x), s?.Sex, s?.Race, PseudonymSubstitution.WithheldCell,
                         PseudonymSubstitution.WithheldCell];
                 return (IReadOnlyList<string?>)[
@@ -169,10 +169,10 @@ public sealed class PrintIncidentReportHandler(
                                 [a.DateOfBirth, arresteeFacts.BirthOf(a.NameId)],
                                 [a.Date.Date, occurredDate, arresteeFacts.OccurredOnOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
-                        var pseudonym = pseudonyms.PseudonymOf(a.NameId);
+                        var pseudonym = pseudonyms.NameCell(a.NameId);
                         return (IReadOnlyList<string?>)[
                             a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee",
-                            (pseudonym is null ? a.DisplayName : PseudonymSubstitution.Named(pseudonym)) + (isJuvenile ? " (JUVENILE)" : ""),
+                            (pseudonym ?? a.DisplayName) + (isJuvenile ? " (JUVENILE)" : ""),
                             pseudonym is null ? ReportPrinter.Date(a.DateOfBirth) : PseudonymSubstitution.WithheldCell,
                             a.AgeAtTime?.ToString(System.Globalization.CultureInfo.InvariantCulture),
                             a.Sex, a.Race, $"{a.RecordType} {OrHash(a.RecordNum, a.RecordNumber)}, {ReportPrinter.Date(a.Date)}"];
@@ -264,9 +264,7 @@ public sealed class PrintIncidentReportHandler(
                             [a.ArrestedAt.Date, occurredDate, facts.OccurredOnOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
-                            (pseudonyms.PseudonymOf(a.NameId) is { } pseudonym
-                                ? PseudonymSubstitution.Named(pseudonym)
-                                : ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName)) + (isJuvenile ? " (JUVENILE)" : ""),
+                            (pseudonyms.NameCell(a.NameId) ?? ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName)) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(a.ArrestedAt, a.ArrestedAtZone, a.ArrestedAtTimeUnknown), a.Status];
                     }).ToList(), "No arrests linked."));
             }
@@ -285,9 +283,7 @@ public sealed class PrintIncidentReportHandler(
                             [c.AtTimeOfName?.DateOfBirth, facts.BirthOf(c.DefendantNameId)], [c.IssueDate.Date, occurredDate], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(c.CitationNum, c.RecordNumber),
-                            (pseudonyms.PseudonymOf(c.DefendantNameId) is { } pseudonym
-                                ? PseudonymSubstitution.Named(pseudonym)
-                                : ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName)) + (isJuvenile ? " (JUVENILE)" : ""),
+                            (pseudonyms.NameCell(c.DefendantNameId) ?? ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName)) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(c.IssueDate, c.IssuedAtZone, c.IssuedAtTimeUnknown), c.IsIssued ? "Issued" : "Pending"];
                     }).ToList(), "No citations linked."));
             }

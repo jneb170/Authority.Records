@@ -38,8 +38,8 @@ internal static class DailyActivityPseudonyms
         return report with
         {
             Arrests = report.Arrests?.Select(a =>
-                For(arrestIncidents, a.ArrestId).PseudonymOf(nameOf.GetValueOrDefault(a.ArrestId)) is { } pseudonym
-                    ? a with { Arrestee = PseudonymSubstitution.Named(pseudonym) }
+                For(arrestIncidents, a.ArrestId).NameCell(nameOf.GetValueOrDefault(a.ArrestId)) is { } name
+                    ? a with { Arrestee = name }
                     : a).ToList(),
             Citations = report.Citations?.Select(c => c with { Description = For(citationIncidents, c.CitationId).Text(c.Description)! }).ToList(),
         };
