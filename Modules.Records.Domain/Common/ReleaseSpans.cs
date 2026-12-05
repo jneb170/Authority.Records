@@ -53,12 +53,9 @@ public static class ReleaseSpanFinder
         var search = FoldApostrophes(text);
         var protectedCode = ReleaseReasons.ProtectedFor(state).Code;
         foreach (var term in protectedTerms.DistinctBy(t => (t.Text.Trim().ToUpperInvariant(), t.IsPhone, t.Replacement)))
-        {
-            var patterns = term.IsPhone ? PhonePatterns(term.Text) : NamePatterns(FoldApostrophes(term.Text));
-            foreach (var pattern in patterns)
+            foreach (var pattern in TermPatterns(term))
                 foreach (Match m in pattern.Matches(search))
                     found.Add(new ReleaseSpan(m.Index, m.Length, protectedCode, term.Replacement, Mandatory: true));
-        }
 
         foreach (var (identifier, kind) in identifiers.Where(i => !string.IsNullOrWhiteSpace(i.Value))
                      .DistinctBy(i => (i.Value.Trim().ToUpperInvariant(), i.Kind)))
@@ -130,7 +127,15 @@ public static class ReleaseSpanFinder
         return builder.ToString();
     }
 
-    private static string FoldApostrophes(string value) =>
+    /// <summary>
+    /// How a protected term is looked for: a name or street line as whole words, a phone by its digits. Match them against
+    /// the text with its apostrophes folded (<see cref="FoldApostrophes"/>), as <see cref="Find"/> does.
+    /// </summary>
+    public static IEnumerable<Regex> TermPatterns(ProtectedTerm term) =>
+        term.IsPhone ? PhonePatterns(term.Text) : NamePatterns(FoldApostrophes(term.Text));
+
+    /// <summary>Curly and modifier apostrophes as straight ones, character for character, so positions are unchanged.</summary>
+    public static string FoldApostrophes(string value) =>
         value.Replace('\u2019', '\'').Replace('\u2018', '\'').Replace('\u02BC', '\'').Replace('`', '\'');
 
     /// <summary>

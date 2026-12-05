@@ -46,6 +46,17 @@ public static class SettingsCatalog
     private static string Trim(string value) => value.Trim();
 
     /// <summary>
+    /// The pseudonym notice's default (roadmap 1.19 PR 6, D26): the state's pseudonym law where one is on file
+    /// (<see cref="StateProfile.VictimPseudonymLawName"/>), then a reminder not to put the victim's identity back. No
+    /// state's law is named for an agency outside it.
+    /// </summary>
+    public static string DefaultPseudonymPrintNotice(StateProfile state) =>
+        (state.VictimPseudonymLawName is { } law
+            ? $"Pseudonyms chosen under {law}. "
+            : "")
+        + "Do not add a victim's name, address or telephone number to anything made from this copy.";
+
+    /// <summary>
     /// The Texas default for <see cref="ConfigurationKeys.ReleaseRedactionNotice"/>: Gov't Code 552.130(c), 552.136(c) and
     /// 552.147(b) and 552.1175(f) let a body redact without a decision, 552.130(d), 552.136(d) and 552.1175(g) let the
     /// requester ask for one, and 552.130(e), 552.136(e) and 552.1175(h) require the Attorney General's form (read 2026-11-27).
@@ -924,6 +935,20 @@ public static class SettingsCatalog
             ResolveWith = (stored, _state) => stored is null || stored.Trim().Length > ConfigurationKeys.MaxPrintMarkingLength
                 ? ConfigurationKeys.DefaultPrintMarking
                 : stored.Trim(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.PseudonymPrintNotice,
+            Area = SettingAreas.PrintsAndExports,
+            Title = "Victim pseudonym notice",
+            Description = $"Printed on a report that shows a victim's pseudonym in place of their name, after \"{ConfigurationKeys.PseudonymPrintLine}\", " +
+                          $"which cannot be removed. At most {ConfigurationKeys.MaxPseudonymPrintNoticeLength} characters; set it blank to print only that line.",
+            Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxPseudonymPrintNoticeLength,
+            DefaultFor = DefaultPseudonymPrintNotice,
+            ToCanonical = Trim,
+            Check = v => v.Trim().Length <= ConfigurationKeys.MaxPseudonymPrintNoticeLength ? null
+                : $"PseudonymPrintNotice is at most {ConfigurationKeys.MaxPseudonymPrintNoticeLength} characters. Leave it blank to print only the fixed line.",
         },
         PrintSectionsSetting(ConfigurationKeys.IncidentPrintSectionsOff, "Incident report sections", PrintSections.Incident),
         PrintSectionsSetting(ConfigurationKeys.ArrestPrintSectionsOff, "Arrest report sections", PrintSections.Arrest),

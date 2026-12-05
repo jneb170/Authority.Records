@@ -82,16 +82,19 @@ public sealed class PrintCaseReportHandler(
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.CaseSections, PrintSections.CaseReport, Needs, notIncluded);
         var number = string.IsNullOrWhiteSpace(s.IncidentNum) ? $"#{s.IncidentRecordNumber}" : s.IncidentNum;
+        // Roadmap 1.19 PR 6 (D26): a victim's pseudonym in force on the case's incident replaces their name in the case's
+        // free text and on its filings; read to decide.
+        var pseudonyms = await p.PseudonymsAsync([s.IncidentId], cancellationToken);
 
         var built = new List<ReportSection>
         {
             new(PrintSections.Front, "Case", [
                 new ReportFields([
                     new("Incident", number),
-                    new("Summary", s.IncidentSummary),
+                    new("Summary", pseudonyms.Text(s.IncidentSummary)),
                     new("Status", CaseStatuses.Label(s.Status)),
                     new("Disposition", s.Disposition is null ? null : CaseDispositions.Label(s.Disposition)),
-                    new("Disposition reason", detail.DispositionReason),
+                    new("Disposition reason", pseudonyms.Text(detail.DispositionReason)),
                     new("Investigator", s.PrimaryInvestigatorName ?? "Unassigned"),
                     new("Unit", s.AssignedUnitName),
                     new("Opened", p.Time(s.OpenedAtUtc)),
@@ -102,7 +105,7 @@ public sealed class PrintCaseReportHandler(
                 new ReportTable(["When", "What", "Detail", "By"],
                     // Oldest first: the query's newest-first order (with its tie-breaker for events at one instant), reversed.
                     Enumerable.Reverse(detail.History).Select(h => (IReadOnlyList<string?>)[
-                        p.Time(h.OnUtc), h.Title, Join(h.Detail, h.Reason), h.ByName]).ToList(), "No history."),
+                        p.Time(h.OnUtc), h.Title, pseudonyms.Text(Join(h.Detail, h.Reason)), h.ByName]).ToList(), "No history."),
             ]),
         };
 
@@ -129,7 +132,7 @@ public sealed class PrintCaseReportHandler(
             built.Add(new ReportSection(PrintSections.Activities, "Activity log", [
                 new ReportTable(["Performed", "Activity", "Summary", "By"],
                     Enumerable.Reverse(detail.Activities).Select(a => (IReadOnlyList<string?>)[
-                        p.Time(a.PerformedOnUtc), a.TypeLabel + (a.IsStruck ? " (struck)" : ""), a.Summary, a.PerformedByName]).ToList(),
+                        p.Time(a.PerformedOnUtc), a.TypeLabel + (a.IsStruck ? " (struck)" : ""), pseudonyms.Text(a.Summary), a.PerformedByName]).ToList(),
                     "No activity logged."),
             ]));
 
@@ -139,7 +142,7 @@ public sealed class PrintCaseReportHandler(
                     // In the case page's order: open tasks by due date, then those done or cancelled.
                     detail.Tasks.Select(t => (IReadOnlyList<string?>)[
                         t.DueOn.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture), t.TypeLabel,
-                        t.Instructions, t.AssigneeName, t.Status + (t.IsOverdue ? " (overdue)" : "")]).ToList(), "No tasks."),
+                        pseudonyms.Text(t.Instructions), t.AssigneeName, t.Status + (t.IsOverdue ? " (overdue)" : "")]).ToList(), "No tasks."),
             ]));
 
         var juvenile = false;
@@ -159,12 +162,15 @@ public sealed class PrintCaseReportHandler(
                         f.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         // A defendant name withheld from a reader who cannot read names is "Not shown", as other
                         // prints say of a withheld value; the juvenile marking stays (1.7's rule).
-                        (f.DefendantName ?? "Not shown") + (IsJuvenile(f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
+                        (pseudonyms.PseudonymOf(f.DefendantNameId) is { } pseudonym ? PseudonymSubstitution.Named(pseudonym) : f.DefendantName ?? "Not shown")
+                            + (IsJuvenile(f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
                         f.StatusLabel, f.FiledAtUtc is { } filed ? p.Time(filed) : null,
                         f.DecidedAtUtc is { } decided ? Join(p.Time(decided), f.DeclineReasonLabel) : null]).ToList(), "No filings."),
             ]));
         }
 
+        if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
+            built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
         var printed = built.Select(x => x.Code).Where(c => c != PrintSections.Front).ToList();
         var reservation = await p.LogAsync(RecordOutputs.CaseReport, "Case", s.Id, s.IncidentRecordNumber,
             printed, request.Recipient, cancellationToken);

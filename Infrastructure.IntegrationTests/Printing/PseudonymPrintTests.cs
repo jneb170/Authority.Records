@@ -1,0 +1,270 @@
+using System.Text;
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Cases.Queries.GetCases;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Printing;
+using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Permissions = Modules.Records.Application.Abstractions.Permissions;
+
+namespace Infrastructure.IntegrationTests.Printing;
+
+/// <summary>
+/// Victim pseudonyms on the internal prints and exports (roadmap 1.19 PR 6, decision D26; Texas: Code Crim. Proc. arts.
+/// 58.103(d)(1), 58.153(c)(1), 58.253(c)(1)): every copy that leaves the system shows only the pseudonym, wherever it ties
+/// the victim to the incident, in every role, and in free text; the victim's date of birth, address and phone are
+/// withheld; a withdrawn pseudonym substitutes nothing; another incident's victim is untouched.
+/// </summary>
+public sealed class PseudonymPrintTests : MasterIndexHarness
+{
+    private static readonly DateTime Adult = new(1980, 6, 1);
+
+    public PseudonymPrintTests() => ActWith(new HashSet<string>(Permissions.Agency));
+
+    private sealed record Report(Guid IncidentId, long RecordNumber, Guid VictimInvolvement, Guid VictimNameId, Guid SuspectNameId);
+
+    /// <summary>An incident with a victim (Alma Pseudovictim, with a phone) and a suspect (Dale Suspectson).</summary>
+    private async Task<Report> ReportAsync(string? description = null)
+    {
+        var incidentId = await CreateIncidentAsync(number: $"26-PSD{Random.Shared.Next(10000, 99999)}");
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", Adult, phone: "512-555-0147");
+        var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, suspect,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        long recordNumber;
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            recordNumber = incident.RecordNumber;
+            if (description is not null)
+            {
+                db.Entry(incident).Property("Description").CurrentValue = description;
+                await db.SaveChangesAsync();
+            }
+        }
+        if (description is not null)
+            await Send(new RebuildReadModelsCommand()); // the incident's reads use its projection
+        return new Report(incidentId, recordNumber, involvement, victim, suspect);
+    }
+
+    private Task<Guid> PseudonymAsync(Report report, string pseudonym = "A.B.") =>
+        Send(new RecordVictimPseudonymCommand(report.VictimInvolvement, pseudonym, VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+
+    private static string Printed(RecordReport report) => string.Join("\n", RecordPrintFlowTests.AllText(report));
+
+    private static string Text(CsvExport export) => Encoding.UTF8.GetString(export.Content, 3, export.Content.Length - 3);
+
+    private static IReadOnlyList<string?> PersonRow(RecordReport report, string role) =>
+        Assert.IsType<ReportTable>(report.Sections.Single(s => s.Code == PrintSections.Persons).Blocks[0]).Rows
+            .Single(r => r[0]!.StartsWith(role, StringComparison.Ordinal));
+
+    [Fact]
+    public async Task The_incident_print_shows_the_pseudonym_in_place_of_the_victim_everywhere_and_the_true_name_nowhere()
+    {
+        var report = await ReportAsync("Alma Pseudovictim reported that a man followed her home. Call her at 512-555-0147.");
+        await PseudonymAsync(report);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Statement of Pseudovictim",
+            "Officers spoke to ALMA PSEUDOVICTIM at the scene. Pseudovictim said Dale Suspectson left on foot. Ms. Pseudovictim’s phone is (512) 555-0147."));
+
+        var printed = await Send(new PrintIncidentReportCommand(report.IncidentId));
+        var text = Printed(printed);
+
+        Assert.DoesNotContain("Pseudovictim", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Alma", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("555-0147", text);
+        var victim = PersonRow(printed, "Victim");
+        Assert.Equal("A.B. (pseudonym)", victim[1]);
+        // Date of birth, address and phone withheld; age (none here: the incident has no occurred date), sex and race stay.
+        Assert.Equal(PseudonymSubstitution.WithheldCell, victim[2]);
+        Assert.Equal(PseudonymSubstitution.WithheldCell, victim[6]);
+        Assert.Equal(PseudonymSubstitution.WithheldCell, victim[7]);
+        Assert.NotEqual(PseudonymSubstitution.WithheldCell, victim[3]);
+        // Everyone else is printed as before.
+        Assert.StartsWith("Suspectson, Dale", PersonRow(printed, "Suspect")[1]);
+        Assert.Contains("Dale Suspectson", text);
+
+        var narrative = Assert.IsType<ReportText>(Assert.Single(printed.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
+        Assert.Equal("Narrative: Statement of [A.B.]", narrative.Heading);
+        Assert.Equal($"Officers spoke to [A.B.] at the scene. [A.B.] said Dale Suspectson left on foot. Ms. [A.B.]’s phone is ({PseudonymText.Withheld}.", narrative.Body);
+        var description = printed.Sections[0].Blocks.OfType<ReportText>().Single();
+        Assert.Equal($"[A.B.] reported that a man followed her home. Call her at {PseudonymText.Withheld}.", description.Body);
+
+        // The notice, first on the front page: the fixed line, then the Texas default naming chapter 58.
+        var note = Assert.IsType<ReportNote>(printed.Sections[0].Blocks[0]);
+        Assert.StartsWith(ConfigurationKeys.PseudonymPrintLine, note.Text);
+        Assert.Contains("Code of Criminal Procedure chapter 58", note.Text);
+    }
+
+    [Fact]
+    public async Task A_print_with_no_pseudonym_in_force_names_the_victim_and_carries_no_notice()
+    {
+        var report = await ReportAsync();
+        var id = await PseudonymAsync(report);
+        await Send(new WithdrawVictimPseudonymCommand(id, null, "Recorded on the wrong person."));
+
+        var printed = await Send(new PrintIncidentReportCommand(report.IncidentId));
+
+        Assert.StartsWith("Pseudovictim, Alma", PersonRow(printed, "Victim")[1]);
+        Assert.DoesNotContain(printed.Sections[0].Blocks, b => b is ReportNote);
+        Assert.DoesNotContain(ConfigurationKeys.PseudonymPrintLine, Printed(printed));
+    }
+
+    [Fact]
+    public async Task A_pseudonym_on_one_incident_leaves_the_same_persons_other_incident_alone()
+    {
+        var report = await ReportAsync();
+        await PseudonymAsync(report);
+        var other = await CreateIncidentAsync(number: "26-PSDOTHER");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, other, report.VictimNameId,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+
+        var printed = await Send(new PrintIncidentReportCommand(other));
+
+        Assert.StartsWith("Pseudovictim, Alma", PersonRow(printed, "Witness")[1]);
+        Assert.DoesNotContain(ConfigurationKeys.PseudonymPrintLine, Printed(printed));
+    }
+
+    [Fact]
+    public async Task A_printer_who_cannot_read_names_still_gets_the_pseudonym()
+    {
+        var report = await ReportAsync();
+        await PseudonymAsync(report);
+
+        ActWith(new HashSet<string>(Permissions.Agency.Where(p => p != Permissions.NameRead)));
+        var printed = await Send(new PrintIncidentReportCommand(report.IncidentId));
+
+        Assert.DoesNotContain("Pseudovictim", Printed(printed));
+        Assert.Equal("A.B. (pseudonym)", PersonRow(printed, "Victim")[1]);
+    }
+
+    [Fact]
+    public async Task The_pseudonym_follows_the_victim_through_a_merge_onto_a_linked_arrest_and_the_retired_names_spelling()
+    {
+        var report = await ReportAsync();
+        await PseudonymAsync(report);
+        // The victim was also entered as "Alma Pseudo-Victim" and that record merged into the one on the report; the
+        // retired record is the person on a linked arrest (a dual arrest), and the arrest's narrative spells it that way.
+        var retired = await CreateNameAsync("Pseudo-Victim", "Alma", Adult);
+        await Send(new CreateArrestCommand(retired, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [report.RecordNumber], "AR-26-PSD1"));
+        Guid arrestId;
+        await using (var db = CreateDb())
+            arrestId = await db.Arrests.Where(a => a.NameId == retired).Select(a => a.Id).SingleAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Arrest", "Pseudo-Victim was arrested with Suspectson."));
+        await Send(new MergeNamesCommand(report.VictimNameId, retired, [], "Same person"));
+
+        var incidentPrint = Printed(await Send(new PrintIncidentReportCommand(report.IncidentId)));
+        var arrestPrint = await Send(new PrintArrestReportCommand(arrestId));
+
+        Assert.DoesNotContain("Pseudo", incidentPrint.Replace("pseudonym", "", StringComparison.OrdinalIgnoreCase), StringComparison.OrdinalIgnoreCase);
+        var person = arrestPrint.Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields).ToDictionary(f => f.Label, f => f.Value);
+        Assert.Equal("A.B. (pseudonym)", person["Person"]);
+        Assert.Equal(PseudonymSubstitution.WithheldCell, person["Date of birth"]);
+        var narrative = Assert.IsType<ReportText>(Assert.Single(arrestPrint.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
+        Assert.Equal("[A.B.] was arrested with Suspectson.", narrative.Body);
+        Assert.IsType<ReportNote>(arrestPrint.Sections[0].Blocks[0]);
+    }
+
+    [Fact]
+    public async Task The_arrest_print_replaces_the_victims_name_in_its_narrative_but_names_the_arrested_suspect()
+    {
+        var report = await ReportAsync();
+        await PseudonymAsync(report);
+        await Send(new CreateArrestCommand(report.SuspectNameId, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [report.RecordNumber], "AR-26-PSD2"));
+        Guid arrestId;
+        await using (var db = CreateDb())
+            arrestId = await db.Arrests.Where(a => a.NameId == report.SuspectNameId).Select(a => a.Id).SingleAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Arrest",
+            "Alma Pseudovictim identified the suspect."));
+
+        var printed = await Send(new PrintArrestReportCommand(arrestId));
+
+        var person = printed.Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields).Single(f => f.Label == "Person");
+        Assert.StartsWith("Suspectson, Dale", person.Value);
+        var narrative = Assert.IsType<ReportText>(Assert.Single(printed.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
+        Assert.Equal("[A.B.] identified the suspect.", narrative.Body);
+        Assert.DoesNotContain("Pseudovictim", Printed(printed));
+    }
+
+    [Fact]
+    public async Task The_case_print_replaces_the_victims_name_in_the_cases_summary()
+    {
+        var report = await ReportAsync("Stalking of Alma Pseudovictim.");
+        await PseudonymAsync(report);
+        await Send(new OpenCaseCommand(report.IncidentId));
+        await Send(new RebuildReadModelsCommand());
+
+        var printed = await Send(new PrintCaseReportCommand(IncidentRecordNumber: report.RecordNumber));
+
+        var summary = printed.Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields).Single(f => f.Label == "Summary");
+        Assert.Equal("Stalking of [A.B.].", summary.Value);
+        Assert.DoesNotContain("Pseudovictim", Printed(printed));
+        Assert.IsType<ReportNote>(printed.Sections[0].Blocks[0]);
+    }
+
+    [Fact]
+    public async Task The_incident_arrest_and_case_exports_give_the_pseudonym_not_the_name()
+    {
+        var report = await ReportAsync("Alma Pseudovictim was followed home.");
+        await PseudonymAsync(report);
+        // A dual arrest: the victim is the person on a linked arrest too.
+        await Send(new CreateArrestCommand(report.VictimNameId, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [report.RecordNumber], "AR-26-PSD3"));
+        await Send(new OpenCaseCommand(report.IncidentId));
+        await Send(new RebuildReadModelsCommand());
+        // Another incident, with the same words but no pseudonym, keeps them.
+        var plain = await ReportAsync("Alma Pseudovictim was followed home.");
+
+        var incidents = Text(await Send(new ExportIncidentListCommand(new GetIncidentsPageQuery())));
+        var arrests = Text(await Send(new ExportArrestListCommand(new GetArrestsPageQuery())));
+        var cases = Text(await Send(new ExportCaseListCommand(new GetCasesQuery(CaseQueue.Open))));
+
+        var line = incidents.Split("\r\n").Single(l => l.Contains(report.RecordNumber.ToString(), StringComparison.Ordinal) && l.Contains("26-PSD"));
+        Assert.Contains("[A.B.] was followed home.", line);
+        Assert.Contains(incidents.Split("\r\n"), l => l.Contains(plain.RecordNumber.ToString(), StringComparison.Ordinal) && l.Contains("Alma Pseudovictim"));
+        Assert.Contains("A.B. (pseudonym)", arrests);
+        Assert.DoesNotContain("Pseudovictim", arrests);
+        Assert.Contains("[A.B.] was followed home.", cases);
+        Assert.DoesNotContain("Pseudovictim", cases);
+    }
+
+    [Fact]
+    public async Task Outside_Texas_the_notice_names_no_Texas_law()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        var report = await ReportAsync();
+        await Send(new RecordVictimPseudonymCommand(report.VictimInvolvement, "A.B.", VictimPseudonyms.StateLaw, "Okla. Stat. tit. 21, § 142A-3",
+            new DateOnly(2026, 11, 20)));
+
+        var printed = await Send(new PrintIncidentReportCommand(report.IncidentId));
+
+        var note = Assert.IsType<ReportNote>(printed.Sections[0].Blocks[0]);
+        Assert.StartsWith(ConfigurationKeys.PseudonymPrintLine, note.Text);
+        Assert.DoesNotContain("Code of Criminal Procedure", note.Text);
+        Assert.Equal("A.B. (pseudonym)", PersonRow(printed, "Victim")[1]);
+    }
+
+    [Fact]
+    public async Task The_agencys_own_notice_follows_the_fixed_line()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.PseudonymPrintNotice, " Ask Records before sharing. "));
+        var report = await ReportAsync();
+        await PseudonymAsync(report);
+
+        var note = Assert.IsType<ReportNote>((await Send(new PrintIncidentReportCommand(report.IncidentId))).Sections[0].Blocks[0]);
+
+        Assert.Equal($"{ConfigurationKeys.PseudonymPrintLine} Ask Records before sharing.", note.Text);
+    }
+}

@@ -89,6 +89,9 @@ public sealed class PrintIncidentReportHandler(
         await p.LoadAsync(cancellationToken);
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.IncidentSections, PrintSections.Incident, Needs, notIncluded);
+        // Roadmap 1.19 PR 6 (D26): a victim's pseudonym in force replaces their name wherever this print ties them to the
+        // incident, in every role, and in the free text; read to decide, whatever the printer can read.
+        var pseudonyms = await p.PseudonymsAsync([incident.Id], cancellationToken);
 
         var built = new List<ReportSection>();
         var printed = new List<string>();
@@ -120,7 +123,7 @@ public sealed class PrintIncidentReportHandler(
                 new("Local number", incident.Details.LocalNum),
                 .. incident.VoidReason is { } reason ? [new ReportField("Voided", reason)] : Array.Empty<ReportField>(),
             ]),
-            new ReportText("Description", null, string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : incident.Details.Description),
+            new ReportText("Description", null, string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : pseudonyms.Text(incident.Details.Description)!),
         ]));
 
         if (sections.Contains(PrintSections.Persons))
@@ -132,6 +135,12 @@ public sealed class PrintIncidentReportHandler(
                 var isJuvenile = p.IsJuvenile(x.AgeAtTime, x.EstimatedAgeLow, x.EstimatedAgeHigh);
                 juvenile |= isJuvenile;
                 var s = x.Snapshot;
+                if (pseudonyms.PseudonymOf(x.NameId) is { } pseudonym)
+                    return (IReadOnlyList<string?>)[
+                        $"{x.RoleLabel ?? "Person"} {x.SequenceNumber}",
+                        PseudonymSubstitution.Named(pseudonym) + (isJuvenile ? " (JUVENILE)" : ""),
+                        PseudonymSubstitution.WithheldCell, AgeText(x), s?.Sex, s?.Race, PseudonymSubstitution.WithheldCell,
+                        PseudonymSubstitution.WithheldCell];
                 return (IReadOnlyList<string?>)[
                     $"{x.RoleLabel ?? "Person"} {x.SequenceNumber}",
                     // No record number for a printer who cannot read names (1.25 slice F), as the page shows it, nor
@@ -160,10 +169,12 @@ public sealed class PrintIncidentReportHandler(
                                 [a.DateOfBirth, arresteeFacts.BirthOf(a.NameId)],
                                 [a.Date.Date, occurredDate, arresteeFacts.OccurredOnOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
+                        var pseudonym = pseudonyms.PseudonymOf(a.NameId);
                         return (IReadOnlyList<string?>)[
                             a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee",
-                            a.DisplayName + (isJuvenile ? " (JUVENILE)" : ""),
-                            ReportPrinter.Date(a.DateOfBirth), a.AgeAtTime?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            (pseudonym is null ? a.DisplayName : PseudonymSubstitution.Named(pseudonym)) + (isJuvenile ? " (JUVENILE)" : ""),
+                            pseudonym is null ? ReportPrinter.Date(a.DateOfBirth) : PseudonymSubstitution.WithheldCell,
+                            a.AgeAtTime?.ToString(System.Globalization.CultureInfo.InvariantCulture),
                             a.Sex, a.Race, $"{a.RecordType} {OrHash(a.RecordNum, a.RecordNumber)}, {ReportPrinter.Date(a.Date)}"];
                     }).ToList()));
             }
@@ -228,9 +239,9 @@ public sealed class PrintIncidentReportHandler(
             var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             // In the narratives' display order, as on the incident page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
-                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {n.Title}",
+                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
                 $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}",
-                n.Content)).ToList();
+                pseudonyms.Text(n.Content)!)).ToList();
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
             printed.Add(PrintSections.Narratives);
         }
@@ -253,7 +264,9 @@ public sealed class PrintIncidentReportHandler(
                             [a.ArrestedAt.Date, occurredDate, facts.OccurredOnOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
-                            ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName) + (isJuvenile ? " (JUVENILE)" : ""),
+                            (pseudonyms.PseudonymOf(a.NameId) is { } pseudonym
+                                ? PseudonymSubstitution.Named(pseudonym)
+                                : ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName)) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(a.ArrestedAt, a.ArrestedAtZone, a.ArrestedAtTimeUnknown), a.Status];
                     }).ToList(), "No arrests linked."));
             }
@@ -272,7 +285,9 @@ public sealed class PrintIncidentReportHandler(
                             [c.AtTimeOfName?.DateOfBirth, facts.BirthOf(c.DefendantNameId)], [c.IssueDate.Date, occurredDate], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(c.CitationNum, c.RecordNumber),
-                            ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName) + (isJuvenile ? " (JUVENILE)" : ""),
+                            (pseudonyms.PseudonymOf(c.DefendantNameId) is { } pseudonym
+                                ? PseudonymSubstitution.Named(pseudonym)
+                                : ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName)) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(c.IssueDate, c.IssuedAtZone, c.IssuedAtTimeUnknown), c.IsIssued ? "Issued" : "Pending"];
                     }).ToList(), "No citations linked."));
             }
@@ -306,6 +321,8 @@ public sealed class PrintIncidentReportHandler(
             printed.Add(PrintSections.Case);
         }
 
+        if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
+            built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
         var reservation = await p.LogAsync(RecordOutputs.IncidentReport, "Incident", incident.Id, incident.RecordNumber,
             printed, request.Recipient, cancellationToken);
         var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);

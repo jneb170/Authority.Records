@@ -631,6 +631,19 @@ public static class ConfigurationKeys
     public const string ReleaseRedactionNotice = "ReleaseRedactionNotice";
 
     /// <summary>
+    /// The agency's notice printed on an internal print whose victim pseudonyms replaced the victims' names (roadmap 1.19
+    /// PR 6, D26). Its default names the state's pseudonym law where one is on file
+    /// (<see cref="StateProfile.VictimPseudonymLawName"/>). Up to <see cref="MaxPseudonymPrintNoticeLength"/> characters;
+    /// blank prints the fixed line alone (<see cref="PseudonymPrintLine"/>), which cannot be removed.
+    /// </summary>
+    public const string PseudonymPrintNotice = "PseudonymPrintNotice";
+
+    public const int MaxPseudonymPrintNoticeLength = 300;
+
+    /// <summary>The fixed line every print that substituted a pseudonym carries, before the agency's notice.</summary>
+    public const string PseudonymPrintLine = "Victim pseudonyms replace the victims' names on this copy; their dates of birth, addresses and telephone numbers are withheld.";
+
+    /// <summary>
     /// Who may confirm the scope of a court order (roadmap 1.20, decision D32): <c>AnotherUser</c> (default: not the
     /// person who declared the scope complete) or <c>SameUserMayConfirm</c>, for a records unit of one.
     /// </summary>

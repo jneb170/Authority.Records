@@ -7,6 +7,8 @@ using Modules.Records.Application.Printing.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
+using Modules.Records.Application.Configurations.Settings;
+
 namespace Modules.Records.Application.Printing.Reports;
 
 /// <summary>
@@ -45,6 +47,29 @@ internal sealed class ReportPrinter(
             .Select(c => c.Value)
             .FirstOrDefaultAsync(cancellationToken);
         _dateTimePattern = TimeDisplayFormats.DateTimePattern(timeDisplay);
+    }
+
+    /// <summary>
+    /// The victims with a pseudonym in force on <paramref name="incidentIds"/> (roadmap 1.19 PR 6, D26), read to decide
+    /// whatever the printer can read.
+    /// </summary>
+    public async Task<PseudonymSubstitution> PseudonymsAsync(IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
+    {
+        var ids = incidentIds.ToList();
+        return (await PrintPseudonyms.LoadAsync(db, ids, cancellationToken)).For(ids);
+    }
+
+    /// <summary>
+    /// The note a print carries when a victim's pseudonym replaced their name on it: the fixed line, then the agency's
+    /// notice (<see cref="ConfigurationKeys.PseudonymPrintNotice"/>). Null when nothing was substituted.
+    /// </summary>
+    public async Task<ReportNote?> PseudonymNoteAsync(PseudonymSubstitution pseudonyms, CancellationToken cancellationToken)
+    {
+        if (!pseudonyms.Any)
+            return null;
+        var settings = await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
+        var notice = settings.Effective(ConfigurationKeys.PseudonymPrintNotice)?.Trim();
+        return new ReportNote(string.IsNullOrEmpty(notice) ? ConfigurationKeys.PseudonymPrintLine : $"{ConfigurationKeys.PseudonymPrintLine} {notice}");
     }
 
     /// <summary>
