@@ -21,7 +21,13 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { caseCountsQuery } from '../cases/api';
 import { workWaiting } from './workWaiting';
-import { awaitingReviewQuery, returnedToMeQuery, type ReviewQueueItem } from './api';
+import {
+  awaitingArrestReviewQuery,
+  awaitingReviewQuery,
+  returnedToMeQuery,
+  type ArrestReviewQueueItem,
+  type ReviewQueueItem,
+} from './api';
 import { MyRecentWork } from './MyRecentWork';
 import styles from './home.module.css';
 
@@ -215,8 +221,9 @@ const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.record
 
 /**
  * The report review queues (roadmap 1.1), as the classic ReviewQueuesSection: reports awaiting this reviewer
- * (incident.approve) and reports returned to this author (incident.write), each only for a role its route admits. The
- * section shows only when one of them holds a report, or a read failed.
+ * (incident.approve), reports returned to this author (incident.write) and arrest reports awaiting this reviewer
+ * (arrest.approve, 1.1 PR 7), each only for a role its route admits. The section shows only when one of them holds a
+ * report, or a read failed.
  */
 function ReviewQueues({
   user,
@@ -231,12 +238,15 @@ function ReviewQueues({
   const author = hasPermission(user, Permissions.incidentWrite);
   const awaiting = useQuery({ ...awaitingReviewQuery, enabled: approver });
   const returned = useQuery({ ...returnedToMeQuery, enabled: author });
+  const arrestApprover = hasPermission(user, Permissions.arrestApprove);
+  const arrests = useQuery({ ...awaitingArrestReviewQuery, enabled: arrestApprover });
   const when = (utc: string | null | undefined) =>
     utc && timeZone ? formatInstant(utcInstant(utc), timeZone, clock ?? '24h') : '—';
   const awaitingItems = awaiting.data?.items ?? [];
   const returnedItems = returned.data?.items ?? [];
-  const error = awaiting.error ?? returned.error;
-  if (awaitingItems.length === 0 && returnedItems.length === 0 && !error) return null;
+  const arrestItems = arrests.data?.items ?? [];
+  const error = awaiting.error ?? returned.error ?? arrests.error;
+  if (awaitingItems.length === 0 && returnedItems.length === 0 && arrestItems.length === 0 && !error) return null;
 
   const awaitingColumns: DataColumn<ReviewQueueItem>[] = [
     { id: 'report', header: 'Report', isRowHeader: true, phone: 'title', cell: (i) => identifier(i) },
@@ -255,6 +265,17 @@ function ReviewQueues({
     { id: 'toFix', header: 'To fix', cell: (i) => i.returnComments || '—' },
     { id: 'returnedBy', header: 'Returned by', cell: (i) => i.returnedByName || '—' },
     { id: 'returned', header: 'Returned', cell: (i) => when(i.returnedAtUtc) },
+  ];
+  const arrestColumns: DataColumn<ArrestReviewQueueItem>[] = [
+    {
+      id: 'arrest',
+      header: 'Arrest',
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => i.arrestNum?.trim() || `#${i.recordNumber}`,
+    },
+    { id: 'submittedBy', header: 'Submitted by', cell: (i) => i.submittedByName || '—' },
+    { id: 'submitted', header: 'Submitted', cell: (i) => when(i.submittedAtUtc) },
   ];
   return (
     <section className={styles.section} aria-labelledby="home-review-title">
@@ -276,6 +297,20 @@ function ReviewQueues({
             rows={awaitingItems}
             rowKey={(i) => i.reviewId}
             rowHref={(i) => `/app/incidents/${i.incidentId}`}
+          />
+        </div>
+      )}
+      {arrestItems.length > 0 && (
+        <div className={styles.queue}>
+          <h3 className={styles.queueTitle}>
+            Arrest reports awaiting my review <span className={styles.badge}>{arrests.data?.totalCount}</span>
+          </h3>
+          <DataTable
+            label="Arrest reports awaiting my review"
+            columns={arrestColumns}
+            rows={arrestItems}
+            rowKey={(i) => i.reviewId}
+            rowHref={(i) => `/app/arrests/${i.arrestId}`}
           />
         </div>
       )}

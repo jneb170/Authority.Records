@@ -77,27 +77,47 @@ const catalogue: Record<ArrestActionId, Omit<ArrestAction, 'id'>> = {
 const action = (id: ArrestActionId): ArrestAction => ({ id, ...catalogue[id] });
 
 /**
+ * What the arrest report's review (roadmap 1.1 PR 7) says opening, closing and finalizing need, from the review read
+ * (`GET /arrests/{id}/review`): the aggregate's own OpenNeedsApproval and CloseNeedsApproval, which the open, close and
+ * finalize commands refuse by. Undefined until the review answers: the actions are then offered as before, and a
+ * refusal is shown as the server words it.
+ */
+export interface ArrestReviewGates {
+  /** Only an approval opens this draft (the agency reviews arrest reports): Submit, in the review panel, not Open. */
+  openNeedsApproval: boolean;
+  /** It waits for review, or must be approved first: neither Close nor Finalize yet. */
+  closeNeedsApproval: boolean;
+  /** A submission is waiting: nothing about the arrest changes, so no Open or Delete either. */
+  pending: boolean;
+}
+
+/**
  * The actions the record offers this user now. `editing`: this user is editing (the actions wait for Save or Release);
- * `heldByOther`: someone else holds a live lock (the server refuses every action; the lock banner says who).
+ * `heldByOther`: someone else holds a live lock (the server refuses every action; the lock banner says who); `review`:
+ * what the arrest's review needs first, where the agency reviews arrest reports.
  */
 export function arrestActions(
   arrest: Pick<Arrest, 'status' | 'isFinalized'>,
   user: CurrentUser,
   editing: boolean,
   heldByOther: boolean,
+  review?: ArrestReviewGates,
 ): ArrestAction[] {
   if (editing || heldByOther) return [];
   const may = (p: string) => hasPermission(user, p);
   const list: ArrestAction[] = [];
   const s = arrest.status;
+  const held = review?.pending === true;
+  const unapproved = review?.closeNeedsApproval === true;
   if (may(Permissions.arrestWrite)) {
-    if (s === 'Draft') list.push(action('open'));
-    if ((s === 'Open' || s === 'Closed') && !arrest.isFinalized) list.push(action('finalize'));
-    if (s === 'Open') list.push(action('close'));
+    if (s === 'Draft' && !held && !review?.openNeedsApproval) list.push(action('open'));
+    if ((s === 'Open' || s === 'Closed') && !arrest.isFinalized && !(s === 'Open' && unapproved))
+      list.push(action('finalize'));
+    if (s === 'Open' && !unapproved) list.push(action('close'));
     // Archive asks for a final arrest; a closed one that is not final is offered Finalize first.
     if (s === 'Closed' && arrest.isFinalized) list.push(action('archive'));
   }
-  if (s === 'Draft' && may(Permissions.arrestDelete)) list.push(action('delete'));
+  if (s === 'Draft' && !held && may(Permissions.arrestDelete)) list.push(action('delete'));
   return list;
 }
 

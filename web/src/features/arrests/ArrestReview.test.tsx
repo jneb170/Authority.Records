@@ -1,0 +1,155 @@
+// The arrest report's review panel (roadmap 1.1 PR 7): hidden where the agency doesn't review arrests; the steps the
+// review read allows, with Submit held while the arrest is being edited; the reason a step is withheld; the return
+// comments for those who may read them. The review read and the API are replaced.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import type { CurrentUser } from '../../auth/session';
+import type { ArrestReview } from './api';
+import { ArrestReviewPanel, arrestReviewSteps, arrestWithheldReason } from './ArrestReview';
+
+let review: ArrestReview;
+let permissions: string[] = ['arrest.read', 'arrest.write', 'arrest.approve'];
+const post = vi.fn();
+
+vi.mock('../../auth/session', async (original) => ({
+  ...(await original<typeof import('../../auth/session')>()),
+  useCurrentUser: () => ({ userId: 'me', permissions, roles: [] }) as unknown as CurrentUser,
+}));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  arrestReviewQuery: (id: string) => ({
+    queryKey: ['arrests', 'detail', id, 'review'],
+    queryFn: () => Promise.resolve(review),
+  }),
+}));
+vi.mock('../../api/client', async (original) => ({
+  ...(await original<typeof import('../../api/client')>()),
+  api: { POST: (...a: unknown[]) => post(...a) },
+  unwrap: async (f: () => Promise<unknown>) => {
+    await f();
+    return undefined;
+  },
+}));
+
+const baseReview = (actions: Record<string, boolean | string | null>, over: Partial<ArrestReview> = {}) =>
+  ({
+    arrestId: 'arr-1',
+    approvalRequired: true,
+    approvalMode: 'Supervisor',
+    amendmentMode: 'Audited',
+    reviewStatus: 'NotSubmitted',
+    reviewStatusLabel: 'Not submitted',
+    pendingReviewId: null,
+    approvalWasSelf: false,
+    history: [],
+    actions: {
+      canSubmit: false,
+      canApproveNow: false,
+      canApprove: false,
+      canReturn: false,
+      canWithdraw: false,
+      isAuthor: false,
+      openNeedsApproval: true,
+      closeNeedsApproval: false,
+      ...actions,
+    },
+    ...over,
+  }) as unknown as ArrestReview;
+
+function show(held = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ArrestReviewPanel arrest={{ id: 'arr-1' }} held={held} zone="America/Chicago" clock="24h" />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  post.mockReset().mockResolvedValue({});
+  permissions = ['arrest.read', 'arrest.write', 'arrest.approve'];
+});
+
+describe('the steps', () => {
+  it('offers what the review read allows, Submit only when nothing holds it', () => {
+    const r = baseReview({ canSubmit: true, canApproveNow: true });
+    expect(arrestReviewSteps(r, false)).toEqual(['approveNow', 'submit']);
+    expect(arrestReviewSteps(r, true)).toEqual([]);
+    expect(arrestReviewSteps(baseReview({ canApprove: true, canReturn: true, canWithdraw: true }), true)).toEqual([
+      'approve',
+      'return',
+      'withdraw',
+    ]);
+  });
+
+  it('names why a reviewer is not offered Approve, and nothing to someone who could never approve', () => {
+    const pending = baseReview(
+      { cannotApproveReason: 'You wrote or changed this arrest report, so someone else must approve it.' },
+      { reviewStatus: 'Pending' },
+    );
+    expect(arrestWithheldReason(pending, true, true)).toMatch(/someone else must approve/);
+    expect(arrestWithheldReason(pending, false, true)).toBeUndefined();
+  });
+});
+
+describe('the panel', () => {
+  it('is not shown where the agency does not review arrest reports and this one never was', async () => {
+    review = baseReview({}, { approvalRequired: false, reviewStatus: 'NotRequired' });
+    show();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('heading', { name: /Supervisor review/ })).not.toBeInTheDocument();
+  });
+
+  it('submits the arrest for review', async () => {
+    review = baseReview({ canSubmit: true });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit for review' }));
+    expect(post).toHaveBeenCalledWith('/api/v1/arrests/{id}/review/submit', {
+      params: { path: { id: 'arr-1' } },
+      body: { approveNow: false },
+    });
+    expect(await screen.findByText(/submitted for review/)).toBeInTheDocument();
+  });
+
+  it('holds Submit while the arrest is being edited, and says why', async () => {
+    review = baseReview({ canSubmit: true });
+    show(true);
+    expect(await screen.findByText(/Save and release the arrest/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit for review' })).not.toBeInTheDocument();
+  });
+
+  it('asks before approving, naming the pending submission, with a confirm button of its own', async () => {
+    review = baseReview(
+      { canApprove: true },
+      { reviewStatus: 'Pending', reviewStatusLabel: 'Waiting for review', pendingReviewId: 'rev-1' },
+    );
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm approval' }));
+    expect(post).toHaveBeenCalledWith('/api/v1/arrests/{id}/review/approve', {
+      params: { path: { id: 'arr-1' } },
+      body: { reviewId: 'rev-1', note: null },
+    });
+  });
+
+  it('shows the comments of the last return where the read gives them, and says they are hidden where it does not', async () => {
+    const returned = {
+      reviewId: 'rev-1',
+      outcome: 'Returned',
+      outcomeLabel: 'Returned',
+      submittedAtUtc: '2026-12-01T10:00:00Z',
+      decidedAtUtc: '2026-12-01T11:00:00Z',
+      decidedByName: 'Sgt. Diaz',
+      isSelfApproval: false,
+    };
+    review = baseReview({ canSubmit: true }, {
+      reviewStatus: 'Returned',
+      reviewStatusLabel: 'Returned',
+      history: [{ ...returned, comments: 'Add the charge.', commentsHidden: false }],
+    } as Partial<ArrestReview>);
+    show();
+    expect(await screen.findByText('Add the charge.', { selector: 'p span' })).toBeInTheDocument();
+  });
+});

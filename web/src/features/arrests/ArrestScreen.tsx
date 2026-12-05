@@ -62,6 +62,7 @@ import { IncidentLinks } from './IncidentLinks';
 import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
 import { ArrestActions } from './ArrestActions';
+import { ArrestReviewPanel } from './ArrestReview';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
@@ -941,6 +942,13 @@ function ArrestEditor({
             user={user}
             editing={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined}
             heldByOther={heldByOther}
+          />
+          {/* Supervisor review (roadmap 1.1 PR 7): shown only where the agency reviews arrest reports, or it was reviewed. */}
+          <ArrestReviewPanel
+            arrest={arrest}
+            held={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined || heldByOther}
+            zone={zone}
+            clock={clock}
           />
           {can.charges && (
             <ArrestCharges

@@ -1,0 +1,87 @@
+/* An arrest report's review on the arrest screen (roadmap 1.1 PR 7), as a supplement's on the case page (SupplementReview.module.css). */
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--font-size-200);
+}
+
+.status {
+  font-weight: 600;
+}
+
+.note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.comments {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.history table {
+  width: 100%;
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+  font-size: var(--font-size-200);
+}
+
+.history th,
+.history td {
+  padding: var(--space-1) var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.cellLabel {
+  display: none;
+}
+
+/* At phone width the rows stack, each value under its column's name, so nothing runs off the card. */
+@media (max-width: 40rem) {
+  .history thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .history tr,
+  .history td {
+    display: block;
+  }
+
+  .history tr {
+    padding: var(--space-1) 0;
+    border-top: var(--border-width) solid var(--color-border);
+  }
+
+  .history td {
+    padding: var(--space-1) 0;
+    border-top: 0;
+  }
+
+  .cellLabel {
+    display: inline;
+    font-weight: 600;
+  }
+}

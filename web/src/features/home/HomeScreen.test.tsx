@@ -10,6 +10,7 @@ let permissions: string[] = [];
 const asked: string[] = [];
 let awaiting: unknown[] = [];
 let returned: unknown[] = [];
+let arrestsAwaiting: unknown[] = [];
 let failAwaiting = false;
 let caseCounts: Record<string, number> = {};
 let recentWork: { drafts: unknown[]; draftCount: number; recent: unknown[] } = {
@@ -65,6 +66,13 @@ vi.mock('./api', async (original) => {
       queryFn: () => {
         asked.push('returned');
         return Promise.resolve(page(returned));
+      },
+    },
+    awaitingArrestReviewQuery: {
+      ...actual.awaitingArrestReviewQuery,
+      queryFn: () => {
+        asked.push('arrests-awaiting');
+        return Promise.resolve(page(arrestsAwaiting));
       },
     },
     myRecentWorkQuery: {
@@ -140,6 +148,7 @@ beforeEach(() => {
   asked.length = 0;
   awaiting = [];
   returned = [];
+  arrestsAwaiting = [];
   failAwaiting = false;
   caseCounts = {};
   recentWork = { drafts: [], draftCount: 0, recent: [] };
@@ -204,6 +213,41 @@ describe('the home page', () => {
 
     // In the agency's zone: 15:00 UTC is 09:00 in Chicago.
     expect(within(awaitingTable).getAllByText(/09:00/).length).toBeGreaterThan(0);
+  });
+
+  it('lists the arrest reports awaiting review only for a holder of arrest.approve (1.1 PR 7)', async () => {
+    arrestsAwaiting = [
+      {
+        reviewId: 'ar1',
+        arrestId: 'a1',
+        recordNumber: 20001,
+        arrestNum: 'AR-2026-000001',
+        submittedByName: 'D. Reyes',
+        submittedAtUtc: '2026-11-27T15:00:00Z',
+      },
+    ];
+    mount();
+    await waitFor(() => expect(asked).toContain('recent-work'));
+    expect(asked).not.toContain('arrests-awaiting');
+    expect(screen.queryByRole('grid', { name: 'Arrest reports awaiting my review' })).not.toBeInTheDocument();
+  });
+
+  it('shows the arrest reports awaiting a reviewer who may approve them, each linked to its arrest', async () => {
+    permissions = [...everything, 'arrest.approve'];
+    arrestsAwaiting = [
+      {
+        reviewId: 'ar1',
+        arrestId: 'a1',
+        recordNumber: 20001,
+        arrestNum: 'AR-2026-000001',
+        submittedByName: 'D. Reyes',
+        submittedAtUtc: '2026-11-27T15:00:00Z',
+      },
+    ];
+    mount();
+    const table = await screen.findByRole('grid', { name: 'Arrest reports awaiting my review' });
+    expect(within(table).getByText('AR-2026-000001')).toBeInTheDocument();
+    expect(within(table).getByText('D. Reyes')).toBeInTheDocument();
   });
 
   it('does not ask an author who may not approve for the reports awaiting review', async () => {
