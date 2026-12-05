@@ -315,15 +315,15 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         Assert.Equal(number, row.RecordNumber);
         Assert.Equal(["Sensitive"], Payload(row).GetProperty("Records")[0].GetProperty("Restrictions").EnumerateArray().Select(e => e.GetString()));
 
-        // A release clerk who does not qualify for the record still reads the copy (its visibility is release.read's), with
-        // the values they may not read left empty. The row records that open with no qualifying basis, so audit readers see
-        // it; whether it should read as refused is the owner's (spec, "As built (PR 4b, second part)").
+        // A release clerk who does not qualify for the record is told the copy is not found, and the refused row names the
+        // record the copy is drawn from.
         ActAs(Outsider, AgencyA);
         ActWith(new HashSet<string>(Permissions.Agency.Where(p => p is not (Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive))));
-        Assert.NotNull(await Send(new GetReleaseCopyQuery(copyId)));
-        var unqualified = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened), r => r.UserId == Outsider);
-        Assert.Equal(incidentId, unqualified.AggregateId);
-        Assert.Empty(Payload(unqualified).GetProperty("Records")[0].GetProperty("QualifiedBy").EnumerateArray());
+        Assert.Null(await Send(new GetReleaseCopyQuery(copyId)));
+        Assert.DoesNotContain(await RowsAsync(IRestrictedRecordAccessLog.Opened), r => r.UserId == Outsider);
+        var refused = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Refused));
+        Assert.Equal((Outsider, incidentId, (long?)number), (refused.UserId!.Value, refused.AggregateId, refused.RecordNumber));
+        Assert.Equal(nameof(GetReleaseCopyQuery), refused.RequestName);
     }
 
     [Fact]
