@@ -506,6 +506,75 @@ public sealed class AuditBehaviorTests
         Assert.Equal(AuditOutcomes.Failed, Assert.Single(_writer.Entries).Outcome);
     }
 
+    // --- Restricted records (1.3, D22) -------------------------------------------------------------------------
+
+    private AuditBehavior<TRequest, TResponse> Restricted<TRequest, TResponse>(IRestrictedRecordAccessLog log) where TRequest : notnull =>
+        new(_writer, new Origin(), new Tenant(Jurisdiction, Agency, User), new NoAuditIdentifierTokenizer(), _coalescer, null, log);
+
+    [Fact]
+    public async Task An_open_whose_restricted_access_row_cannot_be_written_fails_and_releases_what_it_read()
+    {
+        var log = new FakeRestrictedLog { FailOpen = true };
+        var opened = new OpenedThing();
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+            Restricted<OpenThing, OpenedThing?>(log).Handle(new OpenThing(Guid.NewGuid()), _ => Task.FromResult<OpenedThing?>(opened), default));
+
+        Assert.True(opened.Disposed);
+        Assert.Equal(AuditOutcomes.Failed, Assert.Single(_writer.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task An_open_answered_not_found_asks_whether_it_was_a_refused_attempt_at_a_restricted_record()
+    {
+        var log = new FakeRestrictedLog();
+        var id = Guid.NewGuid();
+
+        await Restricted<OpenThing, OpenedThing?>(log).Handle(new OpenThing(id), _ => Task.FromResult<OpenedThing?>(null), default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Restricted<OpenThing, OpenedThing?>(log)
+            .Handle(new OpenThing(id), _ => { RequestExceptionClassifierProbe.ThrowNotFound(); return Task.FromResult<OpenedThing?>(null); }, default));
+
+        Assert.Empty(log.Opened);
+        Assert.Equal(2, log.Refused.Count);
+        Assert.All(log.Refused, r => Assert.Equal([AuditSubject.ById(AuditSubjects.Incident, id)], r.Subjects));
+        Assert.All(log.Refused, r => Assert.Equal((Agency, User), (r.Attempt.AgencyId!.Value, r.Attempt.UserId!.Value)));
+    }
+
+    [Fact]
+    public async Task A_part_of_a_record_is_not_an_open_but_an_export_is_with_every_record_it_holds()
+    {
+        var log = new FakeRestrictedLog();
+        await Restricted<ViewThing, string?>(log).Handle(new ViewThing(10023), _ => Task.FromResult<string?>("a part"), default);
+        await Restricted<ViewThing, string?>(log).Handle(new ViewThing(10024), _ => Task.FromResult<string?>(null), default);
+        Assert.Empty(log.Opened);
+        Assert.Empty(log.Refused);
+
+        var held = new[] { AuditSubject.ById(AuditSubjects.Incident, Guid.NewGuid()), AuditSubject.ById(AuditSubjects.Arrest, Guid.NewGuid()) };
+        await Restricted<ExportThing, ExportFile>(log).Handle(new ExportThing(), _ => Task.FromResult(new ExportFile(held, [1, 2])), default);
+        Assert.Equal(held, Assert.Single(log.Opened).Subjects);
+    }
+
+    private sealed class FakeRestrictedLog : IRestrictedRecordAccessLog
+    {
+        public bool FailOpen { get; init; }
+        public List<(RestrictedAccessAttempt Attempt, IReadOnlyList<AuditSubject> Subjects)> Opened { get; } = [];
+        public List<(RestrictedAccessAttempt Attempt, IReadOnlyList<AuditSubject> Subjects)> Refused { get; } = [];
+
+        public Task RecordOpenedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> opened, CancellationToken cancellationToken)
+        {
+            if (FailOpen)
+                throw new AuditUnavailableException(new InvalidOperationException("The audit store is unavailable."));
+            Opened.Add((attempt, opened));
+            return Task.CompletedTask;
+        }
+
+        public Task RecordRefusedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> asked, CancellationToken cancellationToken)
+        {
+            Refused.Add((attempt, asked));
+            return Task.CompletedTask;
+        }
+    }
+
     // --- Reports (1.21, D30) ------------------------------------------------------------------------------------
 
     [Fact]
@@ -1039,4 +1108,13 @@ public sealed record ReportThing(int Counted, IReadOnlyList<Item> Items, bool Br
 internal static class RequestExceptionClassifierProbe
 {
     public static void ThrowNotFound() => throw new InvalidOperationException("Incident not found.");
+}
+
+[Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id), OpensRecord = true)]
+public sealed record OpenThing(Guid Id) : IRequest<OpenedThing?>;
+
+public sealed class OpenedThing : IDisposable
+{
+    public bool Disposed { get; private set; }
+    public void Dispose() => Disposed = true;
 }

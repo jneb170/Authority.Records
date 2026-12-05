@@ -1,0 +1,239 @@
+using System.Text.RegularExpressions;
+
+namespace Modules.Records.Application.Tests.Authorization;
+
+/// <summary>
+/// Roadmap 1.3, D18 and D36 (PR 4b): the two coverage tests of "Where it is enforced". Record restrictions are enforced in
+/// the queries: the Visibility filter on the aggregates, and <c>WhereVisibleTo</c> on their read models, which have no
+/// global filter. Two ways round them would go unseen in a review of one handler: a bare <c>IgnoreQueryFilters()</c>,
+/// which lifts the Jurisdiction, Agency, SoftDelete and Visibility filters at once, and a read of a restrictable read model
+/// (or a case's tasks, activity or filings) that never applies <c>WhereVisibleTo</c>. Each test scans the Application
+/// layer's source, where every handler lives, and fails on a use that is not on its allow-list with the count it holds,
+/// so a new use, or one more in a file already listed, is looked at and listed with its reason.
+/// </summary>
+/// <remarks>
+/// A source scan, not a compiler analysis: a use is "covered" when its statement applies the rule. A read whose rows are
+/// reached through a record the caller can already see (a case's tasks read by the id of a case the Visibility filter
+/// returned) is correct but is a separate statement, so it is listed. Projections (<c>DomainEventHandlers</c>) run in
+/// system mode (D19) and are left out by rule. Names (D15, the name index's juvenile-only rule) are PR 4c's.
+/// </remarks>
+public sealed class RecordVisibilityCoverageTests
+{
+    private static string ApplicationRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))
+            dir = dir.Parent;
+        return Path.Combine(dir?.FullName ?? throw new InvalidOperationException("Repository root not found."), "Modules.Records.Application");
+    }
+
+    private static readonly Regex Comments = new(@"//[^\n]*|/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
+
+    private static IEnumerable<(string Path, string Code)> Sources(Func<string, bool>? skip = null)
+    {
+        var root = ApplicationRoot();
+        foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+            if (relative.StartsWith("bin/", StringComparison.Ordinal) || relative.StartsWith("obj/", StringComparison.Ordinal))
+                continue;
+            if (skip?.Invoke(relative) == true)
+                continue;
+            yield return (relative, Comments.Replace(File.ReadAllText(file), string.Empty));
+        }
+    }
+
+    // ---- 1. A bare IgnoreQueryFilters() ----
+
+    /// <summary>
+    /// Every file in the Application layer with a bare <c>IgnoreQueryFilters()</c>, how many it holds, and why none of them
+    /// shows a user a restricted record. A query that must reach past one filter names it
+    /// (<c>IgnoreQueryFilters([QueryFilterNames.SoftDelete])</c>); a protective check uses <c>ReadToDecide</c>.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, int> BareIgnoreQueryFiltersAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        // The read-model rebuild: system mode (D19), every agency's rows by design.
+        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 1,
+        // The demo quota counts the user's own creates, deleted ones included; nothing is shown.
+        ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
+        // The lock columns of rows the caller's page already holds (property, vehicles, records by id): nothing else is read.
+        ["Common/Locks/RecordLockStateResolver.cs"] = 3,
+        // An output-log row the request itself prepared, confirmed by its id with the access row that records it.
+        ["Common/Audit/AuditWriters.cs"] = 1,
+        // The agency's roles, modules, units and assignments, read for the permission checks themselves.
+        ["Roles/AgencyRolePermissions.cs"] = 1,
+        ["ModuleAccess/AgencyModules.cs"] = 1,
+        ["Organization/UserOrganizationResolver.cs"] = 2,
+        // Charge catalog labels for charges on records the caller already read (the catalog is not a restrictable record).
+        ["Reports/Standard/StandardReportEvaluators.cs"] = 1,
+        ["Reports/Queries/GetDailyActivityQuery.cs"] = 1,
+        ["Reports/Builder/BuilderEvaluation.cs"] = 1,
+        // A projection's existence check on a link it is projecting (system mode).
+        ["ReadModels/RecordReadModelSync.cs"] = 1,
+        // An administrator's one-time conversion of the name index's descriptor codes (no restrictable record).
+        ["Picklists/Commands/ConvertLegacyDescriptorCodes/ConvertLegacyDescriptorCodesHandler.cs"] = 2,
+    };
+
+    private static readonly Regex BareIgnoreQueryFilters = new(@"\.IgnoreQueryFilters\(\s*\)", RegexOptions.Compiled);
+
+    [Fact]
+    public void No_handler_lifts_every_query_filter_with_a_bare_IgnoreQueryFilters_unless_listed()
+    {
+        var found = Sources(path => path.Contains("/DomainEventHandlers/", StringComparison.Ordinal))
+            .Select(s => (s.Path, Count: BareIgnoreQueryFilters.Matches(s.Code).Count))
+            .Where(s => s.Count > 0)
+            .ToDictionary(s => s.Path, s => s.Count, StringComparer.Ordinal);
+
+        var unexpected = found
+            .Where(f => !BareIgnoreQueryFiltersAllowed.TryGetValue(f.Key, out var allowed) || f.Value > allowed)
+            .Select(f => $"{f.Key} ({f.Value})")
+            .ToList();
+        Assert.True(unexpected.Count == 0,
+            "A bare IgnoreQueryFilters() lifts the Visibility filter (roadmap 1.3, D18) along with the jurisdiction, agency and "
+            + "deleted-record filters. Name the filter the query must reach past, use ReadToDecide for a protective check, or "
+            + "add the file to the allow-list with its reason: " + string.Join(", ", unexpected));
+
+        // A listed file that no longer needs its entry is taken off, so the list stays short and true.
+        var stale = BareIgnoreQueryFiltersAllowed
+            .Where(a => !found.TryGetValue(a.Key, out var count) || count < a.Value)
+            .Select(a => $"{a.Key} (listed {a.Value}, found {(found.TryGetValue(a.Key, out var c) ? c : 0)})")
+            .ToList();
+        Assert.True(stale.Count == 0, "Lower or remove these allow-list entries: " + string.Join(", ", stale));
+    }
+
+    // ---- 2. Read models read without WhereVisibleTo ----
+
+    /// <summary>
+    /// The sets that carry or hang off a restrictable record and have no global Visibility filter: the read models of
+    /// incidents, arrests, citations and cases, involvements, the incident-arrest and incident-citation links, and a case's
+    /// tasks, activity and filings (whose case is filtered, but which are read by case id).
+    /// </summary>
+    private static readonly string[] RestrictableSets =
+    [
+        "IncidentReadModels", "ArrestReadModels", "CitationReadModels", "CaseReadModels", "InvolvementReadModels",
+        "IncidentArrestLinkReadModels", "IncidentCitationLinkReadModels", "CaseTasks", "CaseActivities", "CaseFilings",
+    ];
+
+    /// <summary>A use of one of the sets; not the constants class of the same name (<c>Domain.Common.CaseFilings.Draft</c>).</summary>
+    private static readonly Regex SetUse = new(@"(?<!\bCommon)\.(" + string.Join('|', RestrictableSets) + @")\b", RegexOptions.Compiled);
+
+    private static readonly Regex Applies = new(@"\b(WhereVisibleTo|WhereRestrictionsAllow|WhereReadableDeletedOrNot)\s*\(", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Every file that reads one of <see cref="RestrictableSets"/> in a statement that does not apply the visibility rule,
+    /// how many such statements it holds, and why each is safe.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, int> UnfilteredReadsAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        // System mode (D19): the rebuild repopulates every projection.
+        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 19,
+        // The rule itself: WhereVisibleTo and WhereReadableDeletedOrNot are defined here.
+        ["Common/Extensions/AgencyScopeExtensions.cs"] = 3,
+        // The audit viewer resolves a record number to its rows' ids and names deleted incidents; audit readers see that an
+        // access row exists, whatever the record (D17), and its links to records go through WhereRestrictionsAllow.
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 5,
+        // Links read only after AgencyRecordAccess.CanAccessOwnerAsync found the incident visible; the linked arrests or
+        // citations are then read through WhereVisibleTo.
+        ["Arrests/Queries/GetArrestsByIncident/GetArrestsByIncidentHandler.cs"] = 1,
+        ["Citations/Queries/GetCitationsByIncident/GetCitationsByIncidentHandler.cs"] = 1,
+        // A case's tasks, activity and filings, read by the id of a case the handler or its caller read through the
+        // Visibility filter (Cases is filtered by its incident's restrictions), or of a filing reached through one.
+        ["Cases/CaseActivityClock.cs"] = 4,
+        ["Cases/CaseCommandSupport.cs"] = 1,
+        ["Cases/CaseDetailReader.cs"] = 2,
+        ["Cases/CaseTaskQueries.cs"] = 1,
+        ["Cases/Commands/AssignCase/AssignCaseCommand.cs"] = 1,
+        ["Cases/Commands/AssignCaseTask/AssignCaseTaskCommand.cs"] = 1,
+        ["Cases/Commands/CancelCaseTask/CancelCaseTaskCommand.cs"] = 1,
+        ["Cases/Commands/ChangeCaseTask/ChangeCaseTaskCommand.cs"] = 1,
+        ["Cases/Commands/CompleteCaseTask/CompleteCaseTaskCommand.cs"] = 2,
+        ["Cases/Commands/LogCaseActivity/LogCaseActivityCommand.cs"] = 1,
+        ["Cases/Commands/RecordFilingDecision/RecordFilingDecisionCommand.cs"] = 1,
+        ["Cases/Commands/ScreenOutCase/ScreenOutCaseCommand.cs"] = 1,
+        ["Cases/Commands/StartCaseFiling/StartCaseFilingCommand.cs"] = 3,
+        ["Cases/Commands/StrikeCaseActivity/StrikeCaseActivityCommand.cs"] = 1,
+        ["Cases/Filing/CaseDisclosableItems.cs"] = 1,
+        ["Cases/Filing/CaseFilingClock.cs"] = 2,
+        ["Cases/Filing/CaseFilingSupport.cs"] = 4,
+        ["Cases/Filing/FilingPacketBuilder.cs"] = 1,
+        ["Cases/Queries/GetCaseFilings/GetCaseFilingsQuery.cs"] = 1,
+        // The report facts are built in system mode from a case already read (roadmap 1.21); what a report shows is
+        // filtered when it runs (ReportFactVisibility).
+        ["Reports/Facts/ReportFactBuilder.cs"] = 1,
+        // Name merges move every link on every record, as D44 requires, and count what the reviewer is shown through
+        // NameMergeLinkView; a name's filings are shown only for incidents read through WhereVisibleTo.
+        ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 1,
+        ["Names/Merging/Commands/RelinkNameRecord/RelinkNameRecordHandler.cs"] = 1,
+        ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 1,
+        ["Names/Merging/NameMergeLinkView.cs"] = 1,
+        ["Names/Merging/Queries/GetNameLinks/GetNameLinksHandler.cs"] = 1,
+        // The merge preview counts links per agency the way NameMergeLinkView does (D35): through WhereRestrictionsAllow
+        // in a helper, and the record ids it reads come from rows filtered by it.
+        ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 5,
+    };
+
+    /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>
+    private static IEnumerable<string> UnfilteredStatements(string code)
+    {
+        foreach (Match match in SetUse.Matches(code))
+        {
+            var end = match.Index + match.Length;
+            for (var depth = 0; end < code.Length; end++)
+            {
+                var c = code[end];
+                if (c is '(' or '{' or '[') depth++;
+                else if (c is ')' or '}' or ']' && --depth < 0) break;
+                else if (c == ';' && depth == 0) break;
+            }
+
+            var start = match.Index;
+            for (var depth = 0; start > 0; start--)
+            {
+                var c = code[start];
+                if (c is ')' or '}' or ']') depth++;
+                else if (c is '(' or '{' or '[' && --depth < 0) break;
+                else if (c == ';' && depth == 0) break;
+            }
+
+            var statement = code[start..end];
+            if (!Applies.IsMatch(statement))
+                yield return statement;
+        }
+    }
+
+    [Fact]
+    public void Every_read_of_a_restrictable_read_model_applies_WhereVisibleTo_unless_listed()
+    {
+        var found = Sources(path => path.Contains("/DomainEventHandlers/", StringComparison.Ordinal))
+            .Select(s => (s.Path, Count: UnfilteredStatements(s.Code).Count()))
+            .Where(s => s.Count > 0)
+            .ToDictionary(s => s.Path, s => s.Count, StringComparer.Ordinal);
+
+        var unexpected = found
+            .Where(f => !UnfilteredReadsAllowed.TryGetValue(f.Key, out var allowed) || f.Value > allowed)
+            .Select(f => $"{f.Key} ({f.Value})")
+            .ToList();
+        Assert.True(unexpected.Count == 0,
+            "A read model has no global query filter, so a read of a restrictable one (incidents, arrests, citations, cases, "
+            + "involvements, their links, a case's tasks, activity or filings) must apply WhereVisibleTo(access) (roadmap 1.3, "
+            + "D18) or reach its rows through a record the caller can see. Apply it, or add the file to the allow-list with "
+            + "the reason it is safe: " + string.Join(", ", unexpected));
+
+        var stale = UnfilteredReadsAllowed
+            .Where(a => !found.TryGetValue(a.Key, out var count) || count < a.Value)
+            .Select(a => $"{a.Key} (listed {a.Value}, found {(found.TryGetValue(a.Key, out var c) ? c : 0)})")
+            .ToList();
+        Assert.True(stale.Count == 0, "Lower or remove these allow-list entries: " + string.Join(", ", stale));
+    }
+
+    [Fact]
+    public void The_scan_finds_an_unfiltered_read_and_passes_a_filtered_one()
+    {
+        // The test of the test: a rule that never fires proves nothing.
+        Assert.Single(UnfilteredStatements("var rows = await db.IncidentReadModels.AsNoTracking().Where(x => x.Id == id).ToListAsync();"));
+        Assert.Empty(UnfilteredStatements("var rows = await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(access).ToListAsync();"));
+        Assert.Empty(UnfilteredStatements("var draft = status == Domain.Common.CaseFilings.Draft;"));
+        Assert.Single(BareIgnoreQueryFilters.Matches("db.Incidents.IgnoreQueryFilters().Where(x => true)"));
+        Assert.Empty(BareIgnoreQueryFilters.Matches("db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete])"));
+    }
+}
