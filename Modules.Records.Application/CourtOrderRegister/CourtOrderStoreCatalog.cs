@@ -81,6 +81,9 @@ public static class CourtOrderStoreCatalog
         // ---- Part of an arrest ----
         new("ArrestNameSnapshots", CourtOrderStoreClass.PartOf, Arrests),
         new("ArrestChargeLinks", CourtOrderStoreClass.PartOf, Arrests),
+        // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
+        new("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments"),
+        new("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests),
 
         // ---- Part of a citation ----
         new("CitationNameSnapshots", CourtOrderStoreClass.PartOf, Citations),

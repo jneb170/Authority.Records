@@ -24,6 +24,13 @@ Modules.Records.Application.Arrests.Queries.GetArrestsByIncident.GetArrestsByInc
 Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction.GetArrestsByJurisdictionQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestsPage.GetArrestsPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest.GetIncidentsByArrestQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
+Modules.Records.Application.Arrests.Review.ApproveArrestReportCommand	Admin,Supervisor	arrests
+Modules.Records.Application.Arrests.Review.GetArrestReviewQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
+Modules.Records.Application.Arrests.Review.GetArrestsAwaitingReviewQuery	Admin,Supervisor	arrests
+Modules.Records.Application.Arrests.Review.GetArrestsReturnedToMeQuery	Admin,Investigator,Officer,Records,Supervisor	arrests
+Modules.Records.Application.Arrests.Review.ReturnArrestReportCommand	Admin,Supervisor	arrests
+Modules.Records.Application.Arrests.Review.SubmitArrestForReviewCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
+Modules.Records.Application.Arrests.Review.WithdrawArrestReviewCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Cases.Commands.ApproveCaseClosure.ApproveCaseClosureCommand	Admin,Supervisor	cases
 Modules.Records.Application.Cases.Commands.AssessCaseSolvability.AssessCaseSolvabilityCommand	Admin,Investigator,Officer,Supervisor	cases
 Modules.Records.Application.Cases.Commands.AssignCase.AssignCaseCommand	Admin,Supervisor	cases

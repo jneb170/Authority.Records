@@ -40,7 +40,9 @@ gives it the merge, release or sealing duties the permission model assigns to it
 **Permissions (fixed catalogue; which role holds each is per-agency data).** `Permissions`
 (`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
 `incident.read`/`write`/`delete`/`reopen`/`archive`/`void`/`approve`/`clear` (`approve`: approve or return a report
-submitted for review, roadmap 1.1; `clear`: the NIBRS exceptional clearance, roadmap 1.2), the same read, write and delete for
+submitted for review, roadmap 1.1; `clear`: the NIBRS exceptional clearance, roadmap 1.2), `arrest.approve` (the same for
+arrest reports, 1.1 PR 7, where the agency reviews them; granted by the `AddArrestReview` migration to every edited role
+holding `arrest.delete`, each grant audited), the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off
 any record (narratives, people on reports, mugshots, related records, dashboard and map),
 `records.print` and `records.export` for printing a record and exporting a list (1.7; each one is also
@@ -391,7 +393,8 @@ and audit them.
   case closure approval, the direct exceptional clearance by the case's own investigator
   (`CaseExceptionalClearanceFlowTests`), and incident reports (roadmap 1.1): `incident.approve`
   (Supervisor, Admin), authors are the creator, submitter and anyone who changed the report since
-  its last approval, and `ReportApprovalMode` = `SelfApproval` is the agency setting. Scope is
+  its last approval, and `ReportApprovalMode` = `SelfApproval` is the agency setting; arrest reports the same with
+  `arrest.approve` (Supervisor, Admin) where the agency reviews them (off by default). Scope is
   agency-wide through `IReportReviewerScope` until units exist; 1.3 replaces that registration.
 - Deactivated user and changed role take effect on a live circuit within the validation
   interval.

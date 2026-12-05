@@ -36,6 +36,7 @@ import {
   arrestKeys,
   arrestLockRoutes,
   arrestQuery,
+  arrestReviewQuery,
   unlessDeleted,
   clearArrestDeleted,
   displayNamesQuery,
@@ -62,6 +63,7 @@ import { IncidentLinks } from './IncidentLinks';
 import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
 import { ArrestActions } from './ArrestActions';
+import { ArrestReviewPanel } from './ArrestReview';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
@@ -326,7 +328,18 @@ function ArrestEditor({
   // required), which needs the name search (name.read).
   const mayWrite = hasPermission(user, Permissions.arrestWrite);
   const canChooseArrestee = hasPermission(user, Permissions.nameRead);
-  const canEdit = mayWrite && editableStatuses.includes(arrest.status) && (Boolean(arrest.nameId) || canChooseArrestee);
+  // An arrest report waiting for supervisor review (roadmap 1.1 PR 7) is frozen: the server refuses its lock
+  // (arrest.review.pending), so Modify is not offered. The same read as the review panel's (shared cache).
+  const { data: review } = useQuery({
+    ...arrestReviewQuery(arrest.id),
+    enabled: unlessDeleted(queryClient, arrest.id),
+  });
+  const awaitingReview = review?.reviewStatus === 'Pending';
+  const canEdit =
+    mayWrite &&
+    editableStatuses.includes(arrest.status) &&
+    !awaitingReview &&
+    (Boolean(arrest.nameId) || canChooseArrestee);
   // After a version conflict, editing starts again only from the newest version (Show the newest version).
   const mayModify = canEdit && blocked !== 'version-conflict';
   const heldByOther = arrest.isLocked && arrest.lockedByUserId !== user.userId;
@@ -746,6 +759,12 @@ function ArrestEditor({
           This arrest is {arrest.status.toLowerCase()}, so it can no longer be edited.
         </StatusMessage>
       )}
+      {mayWrite && editableStatuses.includes(arrest.status) && awaitingReview && (
+        <StatusMessage kind="info">
+          This arrest report is waiting for review, so it can&rsquo;t be edited until it is approved, returned or
+          withdrawn.
+        </StatusMessage>
+      )}
       {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && !links.arrestee && (
         <StatusMessage kind="warning">
           This arrest has no linked name, so it cannot be saved until one is chosen.{' '}
@@ -942,6 +961,13 @@ function ArrestEditor({
             editing={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined}
             heldByOther={heldByOther}
           />
+          {/* Supervisor review (roadmap 1.1 PR 7): shown only where the agency reviews arrest reports, or it was reviewed. */}
+          <ArrestReviewPanel
+            arrest={arrest}
+            held={editing || lock.mode === 'acquiring' || dirty || blocked !== undefined || heldByOther}
+            zone={zone}
+            clock={clock}
+          />
           {can.charges && (
             <ArrestCharges
               arrest={arrest}
@@ -977,7 +1003,8 @@ function ArrestEditor({
               </h2>
               <NarrativesSection
                 owner={arrestNarrativeOwner(arrest.id, user, queryClient, {
-                  mayChange: mayModify || hasEdited,
+                  // Not while it waits for review: Modify isn't offered then, so the card mustn't point to it.
+                  mayChange: (mayModify || hasEdited) && !awaitingReview,
                   isEditing: editing && editableStatuses.includes(arrest.status),
                   onActivity: lock.noteActivity,
                 })}

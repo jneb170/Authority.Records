@@ -9,7 +9,7 @@ using Modules.Records.Domain.DomainEvents;
 
 namespace Modules.Records.Domain.Entities
 {
-    public sealed class Arrest : LockableAggregateRoot<Arrest>, IMultiTenant, IUnitOwned
+    public sealed partial class Arrest : LockableAggregateRoot<Arrest>, IMultiTenant, IUnitOwned
     {
         public Guid JurisdictionId { get; private set; }
         public Guid AgencyId { get; private set; }
@@ -145,16 +145,36 @@ namespace Modules.Records.Domain.Entities
         // ----------------------------------------------------
         // Domain Behavior
         // ----------------------------------------------------
+        /// <summary>
+        /// Opens the arrest without review: the caller has checked that the agency does not review arrest reports now
+        /// (roadmap 1.1 PR 7). Where it does, the arrest is opened by <see cref="ApproveReport"/> instead. Never while a
+        /// review is pending.
+        /// </summary>
         public void Open(
             IModificationContext context,
             ILifecyclePolicy<Arrest> lifecyclePolicy)
-            => ChangeStatus(RecordStatus.Open, context, lifecyclePolicy);
+        {
+            EnsureNotAwaitingReview("opened");
+            var wasDraft = Status == RecordStatus.Draft;
+            ChangeStatus(RecordStatus.Open, context, lifecyclePolicy);
+            if (wasDraft)
+                ReviewStatus = ReviewStatuses.NotRequired;
+        }
 
+        /// <param name="approvalRequiredNow">
+        /// Whether the agency reviews arrest reports now (roadmap 1.1 PR 7). While it does, an open arrest that still
+        /// awaits approval (returned, or changed after approval where re-approval is required) can't close;
+        /// <paramref name="force"/> never skips this. An arrest waiting for review never closes.
+        /// </param>
         public void Close(
             IModificationContext context,
             ILifecyclePolicy<Arrest> lifecyclePolicy,
-            bool force = false)
-            => ChangeStatus(RecordStatus.Closed, context, lifecyclePolicy, force);
+            bool force = false,
+            bool approvalRequiredNow = false)
+        {
+            EnsureReviewAllows(approvalRequiredNow, "closed");
+            ChangeStatus(RecordStatus.Closed, context, lifecyclePolicy, force);
+        }
         /// <summary>
         /// Archives the arrest, once it is final (1.25 PR 6). An archived arrest cannot be finalized, and an incident
         /// closes only once its arrests are final, so archiving one that is not would leave its incidents unable to close.
@@ -177,11 +197,19 @@ namespace Modules.Records.Domain.Entities
         /// <summary>
         /// Makes the arrest final, and records it with <see cref="ArrestFinalizedDomainEvent"/> (roadmap 1.4 PR 4c). An
         /// arrest that is already final stays so, and raises nothing: nothing changed.
+        /// <para>
+        /// Finalizing is the officer's statement that the arrest record is complete, so its incidents may close; approval
+        /// (roadmap 1.1 PR 7) is a supervisor's that it is right. Where the agency reviews arrest reports
+        /// (<paramref name="approvalRequiredNow"/>), an open arrest is finalized only once approved, as it is closed; one
+        /// waiting for review never is. Approval does not finalize it.
+        /// </para>
         /// </summary>
-        public void Finalize()
+        public void Finalize(bool approvalRequiredNow = false)
         {
             if (IsFinalized)
                 return;
+
+            EnsureReviewAllows(approvalRequiredNow, "finalized");
 
             IsFinalized = true;
             AddDomainEvent(new ArrestFinalizedDomainEvent(Id, JurisdictionId, AgencyId));
@@ -400,8 +428,18 @@ namespace Modules.Records.Domain.Entities
             nameof(NibrsRace), nameof(NibrsEthnicity), nameof(NibrsResidentStatus), nameof(NibrsJuvenileDisposition),
         ];
 
+        /// <summary>
+        /// The review columns (roadmap 1.1 PR 7): a review step, or a change after approval sending the arrest back
+        /// (Amended), says nothing new about the arrest, so it does not move the content version a page edit was opened
+        /// on. A narrative added while the arrest is being edited would otherwise refuse the editor's own save.
+        /// </summary>
+        private static readonly HashSet<string> ReviewColumns =
+        [
+            nameof(ReviewStatus), nameof(ApprovedAtUtc), nameof(ApprovedByUserId), nameof(ApprovalWasSelf),
+        ];
+
         /// <inheritdoc />
-        public override bool IsSavedSeparately(string column) => NibrsArresteeColumns.Contains(column);
+        public override bool IsSavedSeparately(string column) => NibrsArresteeColumns.Contains(column) || ReviewColumns.Contains(column);
 
         // -------------------------------------------------------
         // Soft delete overrides
@@ -420,6 +458,9 @@ namespace Modules.Records.Domain.Entities
         {
             if (IsDeleted)
                 return;
+
+            // Withdrawn first (roadmap 1.1 PR 7), so a restored draft is never waiting for review.
+            EnsureNotAwaitingReview("deleted");
 
             if (Status != RecordStatus.Draft)
                 throw new DomainException(

@@ -160,6 +160,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
+    public DbSet<ArrestContributor> ArrestContributors => Set<ArrestContributor>();
 
     /// <inheritdoc />
     public IQueryable<UserRecordChange> UserRecordChanges => Set<UserRecordChange>();
@@ -396,6 +397,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
         var exemption = _reviewFreezeExemption;
         _reviewFreezeExemption = null;
         await IncidentReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
+        // Roadmap 1.1 PR 7: the same for arrest reports.
+        await ArrestReviewFreeze.ApplyAsync(this, TryGetCurrentUserId(), exemption, cancellationToken);
 
         var contentChanges = UpdateContentVersions();
         UpdateRowVersions();
@@ -1172,6 +1175,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<IncidentContributor>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // Who changed each arrest report (roadmap 1.1 PR 7): the same filters by hand, as for incidents.
+        modelBuilder.Entity<ArrestContributor>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<ArrestContributor>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // The records each user changed (roadmap 2.2): not an AggregateRoot either, so the same filters by hand. A row's

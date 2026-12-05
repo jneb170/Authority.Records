@@ -3,7 +3,7 @@
 // so and offers Undo. After a delete nothing about the arrest is read again (each read would answer 404: api.ts,
 // unlessDeleted); the list is.
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Archive, CheckCheck, FolderOpen, Lock, Trash2 } from 'lucide-react';
 import type { CurrentUser } from '../../auth/session';
@@ -11,7 +11,7 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { arrestKeys, markArrestDeleted, type Arrest } from './api';
+import { arrestKeys, arrestReviewQuery, markArrestDeleted, unlessDeleted, type Arrest } from './api';
 import { arrestActions, runArrestAction, type ArrestAction } from './lifecycle';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
@@ -32,7 +32,23 @@ export function ArrestActions({
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const actions = arrestActions(arrest, user, editing, heldByOther);
+  // The same read as the review panel's (shared cache): where the agency reviews arrest reports, Open, Close and Finalize
+  // wait for the approval the server would ask for (roadmap 1.1 PR 7).
+  const { data: review } = useQuery({
+    ...arrestReviewQuery(arrest.id),
+    enabled: unlessDeleted(queryClient, arrest.id),
+  });
+  const actions = arrestActions(
+    arrest,
+    user,
+    editing,
+    heldByOther,
+    review && {
+      openNeedsApproval: review.actions.openNeedsApproval,
+      closeNeedsApproval: review.actions.closeNeedsApproval,
+      pending: review.reviewStatus === 'Pending',
+    },
+  );
   const [asking, setAsking] = useState<ArrestAction>();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ done: string } | { problem: unknown; label: string }>();

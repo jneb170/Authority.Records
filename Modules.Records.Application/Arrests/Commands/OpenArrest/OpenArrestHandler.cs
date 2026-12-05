@@ -47,6 +47,20 @@ public sealed class OpenArrestHandler : IRequestHandler<OpenArrestCommand>, ITra
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(_dbContext, arrest.AgencyId, cancellationToken);
         RecordLockRules.EnsureNotBeingEditedByAnother(arrest, _tenantProvider.GetUserId(), lockTimeout, "arrest", "opened");
 
+        // Where the agency reviews arrest reports (roadmap 1.1 PR 7, off by default), a draft leaves Draft only when a
+        // reviewer approves it. The rule is here, in the handler every caller goes through.
+        if (arrest.Status == Domain.Common.RecordStatus.Draft)
+        {
+            var review = await Review.ArrestReviewSupport.GetPolicyAsync(_dbContext, arrest.AgencyId, cancellationToken);
+            // One already waiting for review is refused by the aggregate as pending, which says what to do instead.
+            if (arrest.OpenNeedsApproval(review.ApprovalRequired) && !arrest.IsAwaitingReview)
+            {
+                throw new Domain.Common.Exceptions.DomainException(
+                    "arrest.review.required",
+                    "This agency reviews arrest reports before they are opened. Submit the arrest for review.");
+            }
+        }
+
         arrest.Open(_modificationContext, _lifecyclePolicy);
 
         if (!save)

@@ -17,6 +17,7 @@ export const Permissions = {
   arrestRead: 'arrest.read',
   arrestWrite: 'arrest.write',
   arrestDelete: 'arrest.delete',
+  arrestApprove: 'arrest.approve',
   recordsWrite: 'records.write',
   recordsDelete: 'records.delete',
   recordsPrint: 'records.print',

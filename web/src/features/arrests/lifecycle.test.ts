@@ -30,3 +30,26 @@ describe('the arrest lifecycle actions', () => {
     expect(ids('Open', false, writer, false, true)).toEqual([]);
   });
 });
+
+describe('the arrest lifecycle actions where the agency reviews arrest reports (1.1 PR 7)', () => {
+  const gated = (status: string, review: Parameters<typeof arrestActions>[4], isFinalized = false) =>
+    arrestActions({ status, isFinalized }, writer, false, false, review).map((a) => a.id);
+  const none = { openNeedsApproval: false, closeNeedsApproval: false, pending: false };
+
+  it('offers Open only where no approval is needed, and nothing but Withdraw (in the review) while one waits', () => {
+    expect(gated('Draft', { ...none, openNeedsApproval: true })).toEqual(['delete']);
+    expect(gated('Draft', { ...none, openNeedsApproval: true, closeNeedsApproval: true, pending: true })).toEqual([]);
+    expect(gated('Draft', none)).toEqual(['open', 'delete']);
+  });
+
+  it('holds Finalize and Close until the open arrest is approved', () => {
+    expect(gated('Open', { ...none, closeNeedsApproval: true })).toEqual([]);
+    expect(gated('Open', none)).toEqual(['finalize', 'close']);
+    // A closed arrest not yet final is still offered Finalize: the server gates only an open one.
+    expect(gated('Closed', { ...none, closeNeedsApproval: true })).toEqual(['finalize']);
+  });
+
+  it('offers the actions as before until the review has been read', () => {
+    expect(gated('Draft', undefined)).toEqual(['open', 'delete']);
+  });
+});
