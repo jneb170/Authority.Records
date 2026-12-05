@@ -45,6 +45,9 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<IncidentReviewWithdrawnDomainEvent>,
     INotificationHandler<IncidentReviewApprovedDomainEvent>,
     INotificationHandler<IncidentReviewReturnedDomainEvent>,
+    INotificationHandler<IncidentReopenRequestedDomainEvent>,
+    INotificationHandler<IncidentReopenRequestDeclinedDomainEvent>,
+    INotificationHandler<IncidentReopenRequestWithdrawnDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Incident>>,
     INotificationHandler<LockReleasedDomainEvent<Incident>>,
     INotificationHandler<LockOverriddenDomainEvent<Incident>>,
@@ -176,6 +179,18 @@ public sealed class ReportFactsProjectionHandler(IApplicationDbContext db) :
 
     public Task Handle(IncidentReviewReturnedDomainEvent notification, CancellationToken cancellationToken)
         => IncidentAsync(notification.IncidentId, cancellationToken);
+
+    // A request to reopen the closed report (1.1 PR 8) changes nothing a row says, but it moves the incident's event
+    // counter, as a lock step does: only the incident's own rows are written again, with the revision. An approval comes
+    // with the reopen's status change, which rebuilds it.
+    public Task Handle(IncidentReopenRequestedDomainEvent notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildIncidentAsync(db, notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentReopenRequestDeclinedDomainEvent notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildIncidentAsync(db, notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentReopenRequestWithdrawnDomainEvent notification, CancellationToken cancellationToken)
+        => ReportFactBuilder.BuildIncidentAsync(db, notification.IncidentId, cancellationToken);
 
     // A lock step changes nothing a row says, but it moves the record's event counter: only the record's own rows are
     // written again, with the revision.

@@ -181,12 +181,17 @@ Modules.Records.Application.Incidents.Queries.GetIncidentsByJurisdiction.GetInci
 Modules.Records.Application.Incidents.Queries.GetIncidentsPage.GetDeletedIncidentsPageQuery	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.GetIncidentsPage.GetIncidentsPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Queries.SearchIncidents.SearchIncidentsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Commands.ApproveIncidentReopenRequestCommand	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.ApproveIncidentReportCommand	Admin,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Commands.DeclineIncidentReopenRequestCommand	Admin,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Commands.RequestIncidentReopenCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.ReturnIncidentReportCommand	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.StartIncidentAmendmentCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.SubmitIncidentForReviewCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Commands.WithdrawIncidentReopenRequestCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Commands.WithdrawIncidentReviewCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Queries.GetIncidentReviewQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	incidents
+Modules.Records.Application.Incidents.Review.Queries.GetReopenRequestsAwaitingDecisionQuery	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Queries.GetReportsAwaitingReviewQuery	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Queries.GetReportsReturnedToMeQuery	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Review.Supplements.ApproveSupplementCommand	Admin,Supervisor	incidents

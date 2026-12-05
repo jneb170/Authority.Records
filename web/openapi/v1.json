@@ -7379,10 +7379,16 @@
           "approve": {
             "$ref": "#/components/schemas/RecordActionDto"
           },
+          "approveReopenRequest": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
           "archive": {
             "$ref": "#/components/schemas/RecordActionDto"
           },
           "close": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "declineReopenRequest": {
             "$ref": "#/components/schemas/RecordActionDto"
           },
           "delete": {
@@ -7396,6 +7402,9 @@
             "$ref": "#/components/schemas/RecordActionDto"
           },
           "reopen": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "requestReopen": {
             "$ref": "#/components/schemas/RecordActionDto"
           },
           "restore": {
@@ -7412,6 +7421,9 @@
           },
           "withdraw": {
             "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "withdrawReopenRequest": {
+            "$ref": "#/components/schemas/RecordActionDto"
           }
         },
         "required": [
@@ -7426,7 +7438,11 @@
           "submit",
           "withdraw",
           "approve",
-          "return"
+          "return",
+          "requestReopen",
+          "withdrawReopenRequest",
+          "approveReopenRequest",
+          "declineReopenRequest"
         ],
         "type": "object"
       },
@@ -8343,6 +8359,81 @@
         ],
         "type": "object"
       },
+      "IncidentReopenRequestDto": {
+        "properties": {
+          "decidedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declineReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "declineReasonHidden": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "outcomeLabel": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "requestedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requestedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "requestedByUserId",
+          "requestedByName",
+          "requestedAtUtc",
+          "reason",
+          "outcome",
+          "outcomeLabel",
+          "decidedByUserId",
+          "decidedByName",
+          "decidedAtUtc",
+          "declineReason",
+          "declineReasonHidden"
+        ],
+        "type": "object"
+      },
       "IncidentReviewActionsDto": {
         "properties": {
           "canAmend": {
@@ -8354,6 +8445,15 @@
           "canApproveNow": {
             "type": "boolean"
           },
+          "canApproveReopenRequest": {
+            "type": "boolean"
+          },
+          "canDeclineReopenRequest": {
+            "type": "boolean"
+          },
+          "canRequestReopen": {
+            "type": "boolean"
+          },
           "canReturn": {
             "type": "boolean"
           },
@@ -8363,6 +8463,9 @@
           "canWithdraw": {
             "type": "boolean"
           },
+          "canWithdrawReopenRequest": {
+            "type": "boolean"
+          },
           "cannotAmendReason": {
             "type": [
               "null",
@@ -8370,6 +8473,24 @@
             ]
           },
           "cannotApproveReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotApproveReopenRequestReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotDeclineReopenRequestReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cannotRequestReopenReason": {
             "type": [
               "null",
               "string"
@@ -8414,7 +8535,14 @@
           "closeNeedsApproval",
           "modifyNeedsAmendment",
           "canAmend",
-          "cannotAmendReason"
+          "cannotAmendReason",
+          "canRequestReopen",
+          "cannotRequestReopenReason",
+          "canWithdrawReopenRequest",
+          "canApproveReopenRequest",
+          "cannotApproveReopenRequestReason",
+          "canDeclineReopenRequest",
+          "cannotDeclineReopenRequestReason"
         ],
         "type": "object"
       },
@@ -8474,12 +8602,25 @@
             "format": "uuid",
             "type": "string"
           },
+          "pendingReopenRequestId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "pendingReviewId": {
             "format": "uuid",
             "type": [
               "null",
               "string"
             ]
+          },
+          "reopenRequests": {
+            "items": {
+              "$ref": "#/components/schemas/IncidentReopenRequestDto"
+            },
+            "type": "array"
           },
           "reviewStatus": {
             "type": "string"
@@ -8503,7 +8644,9 @@
           "actions",
           "amendmentMode",
           "changedAfterApproval",
-          "amendments"
+          "amendments",
+          "pendingReopenRequestId",
+          "reopenRequests"
         ],
         "type": "object"
       },
@@ -14619,6 +14762,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfReopenRequestQueueItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReopenRequestQueueItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfReviewQueueItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -19592,6 +19776,87 @@
           }
         },
         "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ReopenRequestDecisionRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ReopenRequestQueueItemDto": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "occurredOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "requestedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requestedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "description",
+          "occurredOn",
+          "requestId",
+          "requestedByUserId",
+          "requestedByName",
+          "requestedAtUtc",
           "reason"
         ],
         "type": "object"
@@ -32226,6 +32491,45 @@
         ]
       }
     },
+    "/api/v1/incidents/reopen-requests/awaiting": {
+      "get": {
+        "description": "Needs incident.reopen. Leaves out your own requests.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfReopenRequestQueueItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Requests to reopen a closed report that you may decide, oldest first",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
     "/api/v1/incidents/reviews/awaiting": {
       "get": {
         "description": "Needs incident.approve. Leaves out reports you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.",
@@ -34371,6 +34675,185 @@
           }
         },
         "summary": "Reopen a closed incident, with the reason",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/reopen-request": {
+      "post": {
+        "description": "201 with the review read back, which lists the request (reopenRequests, pendingReopenRequestId). For one of the report's writers (its creator or someone who changed it) who may not reopen reports: a holder of incident.reopen is refused (422 incident.reopen-request.can-reopen) and reopens it with POST /reopen. One request waits at a time (incident.reopen-request.pending); only a closed report is asked for (incident.reopen.not-closed).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Ask for the closed report to be reopened, with the reason",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/reopen-request/approve": {
+      "post": {
+        "description": "Needs incident.reopen. Never by the requester (incident.reopen-request.own). The reopen's rules apply: a 409 while someone else is editing the report. Where incident reports need approval, the reopened report is approved again before it closes.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenRequestDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Approve the pending request requestId: the report is reopened with its reason",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/reopen-request/decline": {
+      "post": {
+        "description": "Needs incident.reopen. Never by the requester. The reason is shown only to the requester and to holders of incident.reopen.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenRequestDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Decline the pending request requestId, with the reason the requester is shown; the report stays closed",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/reopen-request/withdraw": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenRequestDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentReviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Withdraw the pending request requestId to reopen the report (its requester only)",
         "tags": [
           "Incidents"
         ]

@@ -45,7 +45,12 @@ public sealed record IncidentActionsDto(
     RecordActionDto Submit,
     RecordActionDto Withdraw,
     RecordActionDto Approve,
-    RecordActionDto Return);
+    RecordActionDto Return,
+    // Reopen on request (roadmap 1.1 PR 8), asked for the request waiting now if there is one.
+    RecordActionDto RequestReopen,
+    RecordActionDto WithdrawReopenRequest,
+    RecordActionDto ApproveReopenRequest,
+    RecordActionDto DeclineReopenRequest);
 
 public sealed class GetIncidentActionsQueryValidator : AbstractValidator<GetIncidentActionsQuery>
 {
@@ -80,7 +85,7 @@ public sealed class GetIncidentActionsHandler(
             var deleted = RecordActionDto.No(RecordActionDto.DeletedCode, "This incident is deleted. Restore it first.");
             return new IncidentActionsDto(id, deleted, deleted, deleted, deleted, deleted, deleted,
                 Restore: await Check(new RestoreIncidentCommand(id)),
-                deleted, deleted, deleted, deleted);
+                deleted, deleted, deleted, deleted, deleted, deleted, deleted, deleted);
         }
 
         // A command that would go through but leave the incident where it is (closing a closed report) is not one to
@@ -90,6 +95,7 @@ public sealed class GetIncidentActionsHandler(
 
         var status = incident.Status;
         var pendingReview = incident.PendingReview?.Id ?? Guid.Empty;
+        var pendingReopen = incident.PendingReopenRequest?.Id ?? Guid.Empty;
         return new IncidentActionsDto(
             id,
             Open: Unless(status == RecordStatus.Open, "already open", await Check(new OpenIncidentCommand(id))),
@@ -104,6 +110,11 @@ public sealed class GetIncidentActionsHandler(
                 services, currentUser, new SubmitIncidentForReviewCommand(id), cancellationToken),
             Withdraw: await Check(new WithdrawIncidentReviewCommand(id, pendingReview)),
             Approve: await Check(new ApproveIncidentReportCommand(id, pendingReview)),
-            Return: await Check(new ReturnIncidentReportCommand(id, pendingReview, TransitionChecks.PlaceholderReason)));
+            Return: await Check(new ReturnIncidentReportCommand(id, pendingReview, TransitionChecks.PlaceholderReason)),
+            RequestReopen: await TransitionChecks.CheckAsync<RequestIncidentReopenCommand, Guid>(
+                services, currentUser, new RequestIncidentReopenCommand(id, TransitionChecks.PlaceholderReason), cancellationToken),
+            WithdrawReopenRequest: await Check(new WithdrawIncidentReopenRequestCommand(id, pendingReopen)),
+            ApproveReopenRequest: await Check(new ApproveIncidentReopenRequestCommand(id, pendingReopen)),
+            DeclineReopenRequest: await Check(new DeclineIncidentReopenRequestCommand(id, pendingReopen, TransitionChecks.PlaceholderReason)));
     }
 }

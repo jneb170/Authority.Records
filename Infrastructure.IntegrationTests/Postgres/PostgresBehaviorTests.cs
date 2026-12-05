@@ -127,6 +127,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"IncidentNum\" <> ''::text)", predicates["IX_Incidents_JurisdictionId_AgencyId_IncidentNum"]);
         // At most one victim pseudonym in force per person on a report; withdrawn ones are kept beside it (roadmap 1.19).
         Assert.Equal("(\"WithdrawnAtUtc\" IS NULL)", predicates["IX_VictimPseudonyms_InvolvementId"]);
+        // At most one request to reopen a closed report waits at a time; decided ones are kept beside it (roadmap 1.1 PR 8).
+        Assert.Equal("((\"Outcome\")::text = 'Pending'::text)", predicates["IX_IncidentReopenRequests_IncidentId_Pending"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -138,6 +140,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"IsDeleted\" = false)",
             "(\"IncidentNum\" <> ''::text)",
             "(\"WithdrawnAtUtc\" IS NULL)",
+            "((\"Outcome\")::text = 'Pending'::text)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(
@@ -145,6 +148,33 @@ public sealed class PostgresBehaviorTests : IDisposable
             "These partial indexes have a predicate this test does not know: " + string.Join("; ", unknown) + ". " +
             "Add each to EachPartialIndex_CoversTheRowsItIsMeantTo with the rows it is meant to cover, " +
             "so its filter in the entity configuration is checked against its meaning.");
+    }
+
+    [PostgresFact]
+    public async Task AReport_HasAtMostOneReopenRequestWaiting()
+    {
+        // Two authors asking at the same moment both pass the aggregate's check; the index keeps one (roadmap 1.1 PR 8).
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = Database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = "26-000777", LocalNum = "", Description = "Test", CFSNum = "" },
+        });
+        await using (var app = Database.CreateAppContext())
+        {
+            app.Incidents.Add(incident);
+            await app.SaveChangesAsync();
+        }
+
+        await using var db = Database.CreateAppContext();
+        Task<int> Insert(string outcome) => db.Database.ExecuteSqlAsync(
+            $"INSERT INTO \"IncidentReopenRequests\" (\"Id\", \"IncidentId\", \"RequestedByUserId\", \"RequestedAtUtc\", \"Reason\", \"Outcome\") VALUES ({Guid.NewGuid()}, {incident.Id}, {Guid.NewGuid()}, {DateTime.UtcNow}, {"Reason."}, {outcome})");
+        await Insert(ReopenRequestOutcomes.Declined);
+        await Insert(ReopenRequestOutcomes.Pending);
+        await Insert(ReopenRequestOutcomes.Withdrawn);
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => Insert(ReopenRequestOutcomes.Pending));
+        Assert.Contains("IX_IncidentReopenRequests_IncidentId_Pending", error.Message);
     }
 
     [PostgresFact]

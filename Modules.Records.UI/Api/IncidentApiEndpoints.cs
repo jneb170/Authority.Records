@@ -131,6 +131,27 @@ public static class IncidentApiEndpoints
             .WithDescription("201 with the review read back, which lists the amendment; the caller then holds the lock as after POST /lock. "
                 + "Refused (422 incident.amendment.not-approved) on a report that is not approved, 409 while someone else holds the lock. "
                 + "Use it wherever the review's actions.modifyNeedsAmendment is set. Not yet enforced: a plain POST /lock on an approved report still works.");
+        // Reopen on request (1.1 PR 8): someone who wrote a closed report and may not reopen reports asks; a holder of
+        // incident.reopen approves (which reopens it with the request's reason) or declines. POST /reopen stays.
+        incidents.MapPost("/{id:guid}/reopen-request", RequestReopenAsync).Produces<IncidentReviewDto>(StatusCodes.Status201Created)
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Ask for the closed report to be reopened, with the reason")
+            .WithDescription("201 with the review read back, which lists the request (reopenRequests, pendingReopenRequestId). For one of the report's "
+                + "writers (its creator or someone who changed it) who may not reopen reports: a holder of incident.reopen is refused "
+                + "(422 incident.reopen-request.can-reopen) and reopens it with POST /reopen. One request waits at a time "
+                + "(incident.reopen-request.pending); only a closed report is asked for (incident.reopen.not-closed).");
+        incidents.MapPost("/{id:guid}/reopen-request/withdraw", WithdrawReopenRequestAsync).Produces<IncidentReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Withdraw the pending request requestId to reopen the report (its requester only)");
+        incidents.MapPost("/{id:guid}/reopen-request/approve", ApproveReopenRequestAsync).Produces<IncidentReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Approve the pending request requestId: the report is reopened with its reason")
+            .WithDescription("Needs incident.reopen. Never by the requester (incident.reopen-request.own). The reopen's rules apply: a 409 while someone "
+                + "else is editing the report. Where incident reports need approval, the reopened report is approved again before it closes.");
+        incidents.MapPost("/{id:guid}/reopen-request/decline", DeclineReopenRequestAsync).Produces<IncidentReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Decline the pending request requestId, with the reason the requester is shown; the report stays closed")
+            .WithDescription("Needs incident.reopen. Never by the requester. The reason is shown only to the requester and to holders of incident.reopen.");
+        incidents.MapGet("/reopen-requests/awaiting", ReopenRequestsAwaitingAsync).Produces<PagedResult<ReopenRequestQueueItemDto>>()
+            .WithSummary("Requests to reopen a closed report that you may decide, oldest first")
+            .WithDescription("Needs incident.reopen. Leaves out your own requests.");
         incidents.MapGet("/reviews/awaiting", AwaitingReviewAsync).Produces<PagedResult<ReviewQueueItemDto>>()
             .WithSummary("Reports waiting for review that you may decide, oldest first")
             .WithDescription("Needs incident.approve. Leaves out reports you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
@@ -317,6 +338,28 @@ public static class IncidentApiEndpoints
             ? TypedResults.Created($"/api/v1/incidents/{id}/review", ok.Value)
             : started;
     }
+
+    private static async Task<IResult> RequestReopenAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var asked = await ReviewChangeAsync(
+            c => sender.Send(new RequestIncidentReopenCommand(id, request.Reason ?? string.Empty), c), id, sender, users, user, ct);
+        // The request is a new item of the report's review: 201 at the review, with it read back.
+        return asked is Microsoft.AspNetCore.Http.HttpResults.Ok<IncidentReviewDto> ok
+            ? TypedResults.Created($"/api/v1/incidents/{id}/review", ok.Value)
+            : asked;
+    }
+
+    private static Task<IResult> WithdrawReopenRequestAsync(Guid id, ReopenRequestDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new WithdrawIncidentReopenRequestCommand(id, request.RequestId ?? Guid.Empty), c), id, sender, users, user, ct);
+
+    private static Task<IResult> ApproveReopenRequestAsync(Guid id, ReopenRequestDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new ApproveIncidentReopenRequestCommand(id, request.RequestId ?? Guid.Empty), c), id, sender, users, user, ct);
+
+    private static Task<IResult> DeclineReopenRequestAsync(Guid id, ReopenRequestDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new DeclineIncidentReopenRequestCommand(id, request.RequestId ?? Guid.Empty, request.Reason ?? string.Empty), c), id, sender, users, user, ct);
+
+    private static Task<PagedResult<ReopenRequestQueueItemDto>> ReopenRequestsAwaitingAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetReopenRequestsAwaitingDecisionQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
 
     private static Task<PagedResult<ReviewQueueItemDto>> AwaitingReviewAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetReportsAwaitingReviewQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);

@@ -1,5 +1,6 @@
 // The dialog a reviewer returns a submitted report or supplement with (roadmap 1.1): it asks what its author must fix.
-// Shared by the incident editor's review slot and the case page's supplement review, so both ask the same way.
+// Shared by the incident editor's review slot and the case page's supplement review, so both ask the same way, and by
+// the reopen request (1.1 PR 8), which asks for a reason the same way with its own wording and limit.
 import { useRef, useState, type FormEvent } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { ApiProblem, ProblemCodes } from '../api/problems';
@@ -11,10 +12,10 @@ import dialogStyles from './ConfirmDialog.module.css';
 /** The domain's limit on return comments (ReportReviewRules.MaxCommentsLength). */
 export const reviewCommentsMax = 2000;
 
-/** The validator's message for the comments (`Comments`), if that is what it refused. */
-function commentsError(problem: ApiProblem): string | undefined {
+/** The validator's message for the field (`Comments`, or the request's own name for it), if that is what it refused. */
+function fieldError(problem: ApiProblem, name: string): string | undefined {
   const errors = problem.problem.errors ?? {};
-  const key = Object.keys(errors).find((k) => k.toLowerCase() === 'comments');
+  const key = Object.keys(errors).find((k) => k.toLowerCase() === name.toLowerCase());
   return key ? errors[key]?.[0] : undefined;
 }
 
@@ -36,6 +37,17 @@ export interface ReturnReviewDialogProps {
    * throws only what the dialog keeps for another try: a validation error, or a failure to get an answer.
    */
   onConfirm: (comments: string) => Promise<void>;
+  /** The field's label. Default: "What must be fixed". */
+  fieldLabel?: string;
+  /** The request property the server names the field by in a validation error. Default: `comments`. */
+  fieldName?: string;
+  /** What an empty field is told. Default: "Say what the author must fix." */
+  requiredMessage?: string;
+  /** The longest text the server takes. Default: the return comments' limit. */
+  maxLength?: number;
+  /** The confirm button, and its label while sending. Default: "Return", "Returning…". */
+  confirmLabel?: string;
+  busyLabel?: string;
 }
 
 /**
@@ -51,6 +63,12 @@ export function ReturnReviewDialog({
   failureAction,
   onCancel,
   onConfirm,
+  fieldLabel = 'What must be fixed',
+  fieldName = 'comments',
+  requiredMessage = commentsRequired,
+  maxLength = reviewCommentsMax,
+  confirmLabel = 'Return',
+  busyLabel = 'Returning…',
 }: ReturnReviewDialogProps) {
   const [comments, setComments] = useState('');
   const [error, setError] = useState<string>();
@@ -63,9 +81,9 @@ export function ReturnReviewDialog({
     if (busy) return;
     const trimmed = comments.trim();
     const invalid = !trimmed
-      ? commentsRequired
-      : trimmed.length > reviewCommentsMax
-        ? `Must be ${reviewCommentsMax} characters or fewer.`
+      ? requiredMessage
+      : trimmed.length > maxLength
+        ? `Must be ${maxLength} characters or fewer.`
         : undefined;
     if (invalid) {
       setError(invalid);
@@ -77,7 +95,8 @@ export function ReturnReviewDialog({
     try {
       await onConfirm(trimmed);
     } catch (e) {
-      const onComments = e instanceof ApiProblem && e.code === ProblemCodes.validation ? commentsError(e) : undefined;
+      const onComments =
+        e instanceof ApiProblem && e.code === ProblemCodes.validation ? fieldError(e, fieldName) : undefined;
       if (onComments) {
         setError(onComments);
         field.current?.focus();
@@ -105,7 +124,7 @@ export function ReturnReviewDialog({
             <p className={dialogStyles.body}>{lead}</p>
             <TextField
               id={fieldId}
-              label="What must be fixed"
+              label={fieldLabel}
               isRequired
               multiline
               rows={4}
@@ -119,8 +138,8 @@ export function ReturnReviewDialog({
                 if (error) setError(undefined);
               }}
               error={error}
-              maxLength={reviewCommentsMax}
-              description={`Up to ${reviewCommentsMax} characters.`}
+              maxLength={maxLength}
+              description={`Up to ${maxLength} characters.`}
             />
             {failure !== undefined && <ProblemMessage error={failure} action={failureAction} />}
             <div className={dialogStyles.actions}>
@@ -128,7 +147,7 @@ export function ReturnReviewDialog({
                 Cancel
               </Button>
               <Button type="submit" variant="primary" isDisabled={busy}>
-                {busy ? 'Returning…' : 'Return'}
+                {busy ? busyLabel : confirmLabel}
               </Button>
             </div>
           </form>
