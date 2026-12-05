@@ -1,0 +1,99 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './test';
+import { signInAsVisitor, watchForErrors } from './helpers';
+
+// Records release (Documents/specs/1.19-records-release.md, "Testing Plan": log → basic information → issue by a second
+// user → download; a preparer refused). Visitors are Supervisors; the demo seed gives that role release.prepare and
+// release.issue (Modules.Records.UI/Demo/DemoRelease.cs), and the agency's default separation keeps a copy's preparer
+// from issuing it. The taproom report (26-004530) concerns adults only, so its copy can be released.
+
+async function chooseOption(page: Page, field: RegExp, option: string) {
+  await page.getByRole('button', { name: field }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
+
+test('log a request, prepare its basic information, be refused as its preparer, and issue it as a second visitor', async ({
+  page,
+  browser,
+}) => {
+  // The preparer's issue is refused on purpose (422 release.separation).
+  const noErrors = watchForErrors(page, [422]);
+  await signInAsVisitor(page);
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Records requests' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Records requests' })).toBeVisible();
+  // The seeded requests: both due soon.
+  await expect(page.locator('[role="row"][data-href]').first()).toContainText('Due soon');
+
+  // Log a request naming the taproom report. The requester's details travel in the body, never the address.
+  await page.getByRole('link', { name: /Log a request/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Log a request' })).toBeVisible();
+  await page.getByRole('textbox', { name: /^Requester/ }).fill('Quinn Example');
+  await chooseOption(page, /Kind of requester/, 'News media');
+  await chooseOption(page, /Received by/, 'E-mail');
+  await page.getByRole('textbox', { name: /^What was asked for/ }).fill('Basic information on the bar fight report.');
+  await page.getByRole('combobox', { name: /Incidents the request names/ }).fill('26-004530');
+  await page.getByRole('option', { name: /Incident 26-004530/ }).click();
+  await expect(page.getByRole('list', { name: 'Incidents named' })).toContainText('Incident 26-004530');
+  await page.getByRole('button', { name: 'Log the request' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^R-\d{4}-\d{6}$/ })).toBeVisible();
+  expect(page.url()).not.toContain('Quinn');
+  await expect(page.getByText("Gov't Code 552.301(b)")).toBeVisible();
+  const requestUrl = page.url();
+
+  // Prepare the basic information: everything starts included but the description, which needs the review.
+  await page.getByRole('button', { name: 'Prepare basic information' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Copy 1 of R-/ })).toBeVisible();
+  await expect(page.getByText(/This is the workbench, not the copy/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review and decide' }).click();
+  // A React Aria checkbox: Space on the box, as from the keyboard.
+  const reviewed = page.getByRole('checkbox', { name: /I have read this text/ });
+  await reviewed.focus();
+  await page.keyboard.press('Space');
+  await expect(reviewed).toBeChecked();
+  await page.getByRole('button', { name: 'Include, with the marked parts withheld' }).click();
+  await expect(page.getByText('Every item is decided.')).toBeVisible();
+
+  // The preparer may not issue it: the server refuses, and the screen says why in its words.
+  await page.getByRole('button', { name: 'Issue the copy…' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Issue the copy' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: /prepared/i })).toBeVisible();
+  const copyUrl = page.url();
+  noErrors();
+
+  // A second visitor, who did not prepare it, issues it and downloads the stored file.
+  const other = await (await browser.newContext()).newPage();
+  const otherErrors = watchForErrors(other);
+  await signInAsVisitor(other);
+  await other.goto(copyUrl);
+  await other.getByRole('button', { name: 'Issue the copy…' }).click();
+  await other.getByRole('alertdialog').getByRole('button', { name: 'Issue the copy' }).click();
+  await expect(other.getByRole('heading', { level: 2, name: 'Issued' })).toBeVisible();
+  await expect(other.getByText(/^P-\d{4}-\d{6}$/)).toBeVisible();
+  const download = other.waitForEvent('download');
+  await other.getByRole('button', { name: 'Download the issued copy (PDF)' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^R-\d{4}-\d{6}-1\.pdf$/);
+
+  // The request lists the copy as issued.
+  await other.goto(requestUrl);
+  await expect(other.getByRole('link', { name: 'Copy 1: Basic information' })).toBeVisible();
+  await expect(other.getByText('Release copy issued')).toBeVisible();
+  otherErrors();
+  await other.context().close();
+});
+
+test('the seeded copy shows the victim only by her pseudonym and the duty still owed', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/release');
+  // The news outlet's request (the second: the insurer's is due first) holds the copy the seeded clerk prepared.
+  await page.locator('[role="row"][data-href]').nth(1).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Pseudonym duties outstanding' })).toBeVisible();
+  await expect(page.getByText(/Prosecutor notified of the pseudonym/)).toBeVisible();
+  await page.getByRole('link', { name: 'Copy 1: Basic information' }).click();
+  await expect(page.getByText('Pseudonym on file').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Show the preview' }).click();
+  const preview = page.getByRole('article', { name: 'Preview of the public copy' });
+  await expect(preview).toContainText('[M.V.]');
+  await expect(preview).not.toContainText('Venn');
+  noErrors();
+});

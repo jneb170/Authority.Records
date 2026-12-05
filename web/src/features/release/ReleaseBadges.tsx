@@ -1,6 +1,16 @@
 // The release area's badges. Each says its state in words (and an icon); the colour only repeats it.
 import type { ReactNode } from 'react';
-import { AlertTriangle, Ban, CheckCircle2, Clock, EyeOff, HelpCircle, Lock, UserRoundX } from 'lucide-react';
+import {
+  AlertTriangle,
+  Ban,
+  CheckCircle2,
+  Clock,
+  EyeOff,
+  HelpCircle,
+  Lock,
+  ShieldCheck,
+  UserRoundX,
+} from 'lucide-react';
 import type { ReleaseCopyElement } from './api';
 import { isDecided } from './copyText';
 import { copyStatusLabel, flagLabel } from './labels';
@@ -56,15 +66,25 @@ export function ElementStateBadges({ element }: { element: ReleaseCopyElement })
       });
       break;
     case 'NeedsAgeConfirmation':
-    case 'NeedsLocationConfirmation':
-      if (!element.confirmed)
-        badges.push({
-          key: 'p',
-          className: styles.attention,
-          icon: <HelpCircle aria-hidden="true" />,
-          text: element.protection === 'NeedsAgeConfirmation' ? 'Age to confirm' : 'Location to confirm',
-        });
+    case 'NeedsLocationConfirmation': {
+      const what = element.protection === 'NeedsAgeConfirmation' ? 'Age' : 'Location';
+      badges.push(
+        element.confirmed
+          ? {
+              key: 'p',
+              className: styles.included,
+              icon: <ShieldCheck aria-hidden="true" />,
+              text: `${what} confirmed`,
+            }
+          : {
+              key: 'p',
+              className: styles.attention,
+              icon: <HelpCircle aria-hidden="true" />,
+              text: `${what} to confirm`,
+            },
+      );
       break;
+    }
   }
   if (element.protection !== 'Withheld') {
     if (element.changedSinceDecided)

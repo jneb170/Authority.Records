@@ -169,7 +169,8 @@ internal static class DemoRelease
             await sender.Send(new SaveIncidentPageCommand(
                 created.Id, details with { IncidentNum = created.IncidentNum },
                 LocationId: locationId,
-                OccurredOn: DateTime.UtcNow.AddDays(-9),
+                // An evening nine days ago, on the agency's clock.
+                OccurredOn: TimeZoneInfo.ConvertTimeToUtc(Today().AddDays(-9).ToDateTime(new TimeOnly(18, 40)), Zone),
                 ChargeIdsToAdd: stalking is { } chargeId ? [chargeId] : null));
 
             await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, created.Id, "Initial report",
