@@ -13,6 +13,7 @@ import { ChargePicker } from '../../../components/ChargePicker';
 import { CheckboxField, SelectField, TextField } from '../../../components/fields';
 import type { CodeGroup, ReportField, ReportSource } from './api';
 import {
+  canonicalValue,
   canUse,
   fieldOf,
   filterEditor,
@@ -40,7 +41,7 @@ export const noPerson = { officer: 'Not recorded', investigator: 'No investigato
 
 /** A charge as a report names it: the offense, with the statute citation in brackets (ChargeLabels.Named). */
 export const chargeName = (c: { offenseName: string; statuteCitation?: string | null }) =>
-  c.statuteCitation ? `${c.offenseName} (${c.statuteCitation})` : c.offenseName;
+  c.statuteCitation?.trim() ? `${c.offenseName} (${c.statuteCitation})` : c.offenseName;
 
 export interface FilterListProps {
   definition: Definition;
@@ -234,7 +235,10 @@ function FilterValues({
           {values.length > 0 && (
             <ul className={styles.chips} aria-label={`${label}: chosen`}>
               {values.map((v) => {
-                const name = v === 'none' ? 'No charge' : (chargeLabels.get(v) ?? 'A charge chosen earlier');
+                const name =
+                  v === 'none'
+                    ? 'No charge'
+                    : (chargeLabels.get(canonicalValue(fieldKey, v)) ?? 'A charge chosen earlier');
                 return (
                   <li key={v} className={styles.chip}>
                     <span>{name}</span>
@@ -390,7 +394,10 @@ function PeopleValues({
       </p>
     );
   const listed = people[kind];
-  const missing = values.filter((v) => v !== 'none' && !listed.some((o) => o.id === v));
+  // Matched as the server spells a value, so a saved "badge:ab12" ticks the listed "badge:AB12" rather than standing
+  // beside it as one chosen earlier; any change writes the values in that spelling.
+  const chosen = [...new Set(values.map((v) => canonicalValue(kind, v)))];
+  const missing = chosen.filter((v) => v !== 'none' && !listed.some((o) => o.id === v));
   const earlier = missing.map((id, i) => ({
     id,
     label: `${kind === 'officer' ? 'An officer' : 'An investigator'} chosen earlier${missing.length > 1 ? ` (${i + 1})` : ''}`,
@@ -408,7 +415,7 @@ function PeopleValues({
             : 'No investigator holds a case you may open.'
       }
       options={[...listed, ...earlier, { id: 'none', label: noPerson[kind] }]}
-      values={values}
+      values={chosen}
       onChange={onChange}
     />
   );

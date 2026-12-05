@@ -143,7 +143,11 @@ public sealed class ReportOfficersTests : MasterIndexHarness
 
         // Rivera's two citations (two typed names, one name record), Smith's, Doe's (a badge holding the key separator) and
         // the restricted one: each key finds its officer's citations.
-        Assert.Equal([2m, 1m, 1m, 1m], await Task.WhenAll(listed.Officers.Select(o => Citations(o.Key))));
+        // One at a time: every context shares the harness's one SQLite connection, which is not safe to use concurrently.
+        var counted = new List<decimal?>();
+        foreach (var officer in listed.Officers)
+            counted.Add(await Citations(officer.Key));
+        Assert.Equal([2m, 1m, 1m, 1m], counted);
 
         var detective = await Send(new RunReportDefinitionQuery(new ReportDefinition
         {

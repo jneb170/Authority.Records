@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportSource } from './api';
 import {
+  canonicalValue,
   chargeIdsOf,
   definitionProblems,
   fieldsOutside,
@@ -201,6 +202,15 @@ describe('definition', () => {
     d = withFilter(withFilter(d, 'most-serious-charge', ['c1', 'c3']), 'zip', ['75074']);
     expect(chargeIdsOf(d)).toEqual(['c1', 'c2', 'c3']);
     expect(chargeIdsOf(undefined)).toEqual([]);
+  });
+
+  it('spells a charge, officer or investigator value as the server does, so a saved spelling still matches', () => {
+    expect(canonicalValue('charge', 'AB-CD')).toBe('ab-cd');
+    expect(canonicalValue('investigator', ' AB-CD ')).toBe('ab-cd');
+    expect(canonicalValue('officer', 'name:AB-CD')).toBe('name:ab-cd');
+    expect(canonicalValue('officer', 'badge: ab12|3 ')).toBe('badge:AB12/3');
+    expect(canonicalValue('officer', 'none')).toBe('none');
+    expect(chargeIdsOf(withFilter(newDefinition(source), 'charge', ['C1', 'c1']))).toEqual(['c1']);
   });
 
   it('reads typed codes: split at commas, trimmed, once each, NIBRS and level codes in capitals', () => {

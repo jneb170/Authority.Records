@@ -8,7 +8,7 @@ import type { ReportMeasure } from '../api';
 import { groupingLabels } from '../reportSearch';
 import type { CodeGroup, ReportSource } from './api';
 import { outputLabels } from './DefinitionForm';
-import { chargeFields, fieldOf, peopleFields, periodColumns, type Definition } from './definition';
+import { canonicalValue, chargeFields, fieldOf, peopleFields, periodColumns, type Definition } from './definition';
 import { noPerson, type Option, type PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
 
@@ -40,10 +40,10 @@ export function DefinitionSummary({
   const label = (key: string) => fieldOf(source, key)?.label ?? keyWords(key);
   const measure = (key: string) => measures.find((m) => m.key === key)?.title ?? keyWords(key);
   const labelOf = (field: string, k: string): string | undefined => {
-    if (chargeFields.has(field)) return k === 'none' ? 'No charge' : chargeLabels?.get(k);
+    if (chargeFields.has(field)) return k === 'none' ? 'No charge' : chargeLabels?.get(canonicalValue(field, k));
     if (peopleFields.has(field)) {
       const kind = field === 'investigator' ? 'investigator' : 'officer';
-      return k === 'none' ? noPerson[kind] : people?.[kind].find((o) => o.id === k)?.label;
+      return k === 'none' ? noPerson[kind] : people?.[kind].find((o) => o.id === canonicalValue(field, k))?.label;
     }
     return undefined;
   };

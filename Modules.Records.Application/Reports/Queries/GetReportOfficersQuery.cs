@@ -122,7 +122,10 @@ public sealed class GetReportOfficersHandler(
         var citations = await visible.Where(f => numbers.Contains(f.RecordNumber)).Select(f => f.CitationId).ToListAsync(cancellationToken);
         var labels = await StandardReportEvaluators.OfficerLabelsAsync(db, citations, cancellationToken);
 
+        // Two fact keys that differ only by the separator ("badge:12|3", "badge:12/3") are one filter value: the latest
+        // citation's label stands for it, so the newest come first into the grouping.
         return latest
+            .OrderByDescending(l => l.RecordNumber)
             .Select(l => new ReportOfficerDto(
                 l.Key.Replace(BuilderEvaluation.KeySeparator, '/'),
                 labels.TryGetValue(l.Key, out var label) ? label : Unlabelled(l.Key)))
@@ -138,7 +141,7 @@ public sealed class GetReportOfficersHandler(
     /// the facts are being refreshed): the badge where the key is one, else a plain word, never the name record's id.
     /// </summary>
     private static string Unlabelled(string key) =>
-        key.StartsWith("badge:", StringComparison.Ordinal) ? $"Officer ({key[6..]})" : "Officer";
+        key.StartsWith("badge:", StringComparison.Ordinal) ? $"Officer ({key[6..].Replace(BuilderEvaluation.KeySeparator, '/')})" : "Officer";
 
     /// <summary>
     /// Each investigator of the cases the reader may open (D10, by the case list's rule), by name as a run labels them (D17).

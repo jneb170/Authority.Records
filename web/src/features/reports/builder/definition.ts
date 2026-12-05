@@ -323,11 +323,29 @@ export const withoutFilter = (d: Definition, field: string): Definition => ({
   filters: d.filters.filter((f) => f.field !== field),
 });
 
-/** The charge ids a definition's charge filters hold ("none" is not a charge). */
+/**
+ * A charge, officer or investigator value as the server spells it (BuilderRuns.Canonical) and as its lists key it: an id in
+ * lower case, a badge trimmed and in capitals with the key separator written as "/". A saved report keeps the spelling it
+ * was saved with (a client of the API may send "badge:ab12" or an id in capitals), so the screen matches by this.
+ */
+export function canonicalValue(field: string, value: string): string {
+  const text = value.trim();
+  if (text === 'none') return text;
+  if (chargeFields.has(field) || field === 'investigator') return text.toLowerCase();
+  if (field === 'officer') {
+    if (text.startsWith('name:')) return `name:${text.slice(5).toLowerCase()}`;
+    if (text.startsWith('badge:')) return `badge:${text.slice(6).trim().toUpperCase().replaceAll('|', '/')}`;
+  }
+  return value;
+}
+
+/** The charge ids a definition's charge filters hold ("none" is not a charge), as the server spells them. */
 export const chargeIdsOf = (d: Definition | undefined): string[] =>
   [
     ...new Set(
-      (d?.filters ?? []).filter((f) => chargeFields.has(f.field)).flatMap((f) => f.values.filter((v) => v !== 'none')),
+      (d?.filters ?? [])
+        .filter((f) => chargeFields.has(f.field))
+        .flatMap((f) => f.values.filter((v) => v !== 'none').map((v) => canonicalValue(f.field, v))),
     ),
   ].sort();
 
