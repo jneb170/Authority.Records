@@ -396,6 +396,10 @@ Modules.Records.Application.Release.Requests.LogReleaseRequestCommand	Admin,Reco
 Modules.Records.Application.Release.Requests.RecordReleaseRequestStepCommand	Admin,Records,Supervisor	release
 Modules.Records.Application.Release.Requests.ReopenReleaseRequestCommand	Admin,Records,Supervisor	release
 Modules.Records.Application.Release.Requests.UpdateReleaseRequestCommand	Admin,Records,Supervisor	release
+Modules.Records.Application.Restrictions.GetRecordRestrictionsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Restrictions.LiftRecordRestrictionCommand	Supervisor	restricted
+Modules.Records.Application.Restrictions.RestrictRecordCommand	Supervisor	restricted
+Modules.Records.Application.Restrictions.SetRecordAccessListCommand	Supervisor	restricted
 Modules.Records.Application.Reports.Outputs.ExportReportResultCommand	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Public.GetIssuedPublicOutputFileQuery	Command	reports
 Modules.Records.Application.Reports.Public.GetIssuedPublicOutputsQuery	Command	reports

@@ -174,6 +174,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <inheritdoc />
     public IQueryable<RecordAccessGrant> RecordAccessGrants => Set<RecordAccessGrant>();
 
+    /// <inheritdoc />
+    public DbSet<RecordRestriction> RecordRestrictionLedger => Set<RecordRestriction>();
+
+    /// <inheritdoc />
+    public DbSet<RecordAccessListEntry> RecordAccessListEntries => Set<RecordAccessListEntry>();
+
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
 
@@ -273,11 +279,26 @@ public class AppDbContext : DbContext, IApplicationDbContext
     }
 
     /// <summary>
+    /// True for a unique-key collision on the restriction tables: the race of two saves stamping the same row first.
+    /// </summary>
+    internal static bool IsRestrictionRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.Entries.Any(e => e.Entity is RestrictedRecord or RecordAccessGrant or RecordRestriction or RecordAccessListEntry);
+
+    private static bool IsUniqueViolation(Exception? inner) => inner switch
+    {
+        Npgsql.PostgresException pg => pg.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation,
+        // SQLITE_CONSTRAINT_UNIQUE and SQLITE_CONSTRAINT_PRIMARYKEY.
+        Microsoft.Data.Sqlite.SqliteException lite => lite.SqliteExtendedErrorCode is 2067 or 1555,
+        _ => false,
+    };
+
+    /// <summary>
     /// The current user's access to the agency's records. A context built without an access provider (design time,
     /// hand-built test contexts) sees every record type of the tenant's agency; the request guard still applies.
     /// </summary>
     public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
-        .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>());
+        .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>(), Set<RecordAccessListEntry>());
 
     // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
     //
@@ -293,6 +314,17 @@ public class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>The current user, whose grants let them see a restricted record; <see cref="Guid.Empty"/> takes part in nothing.</summary>
     public Guid VisibilityUserId => SystemAccess.IsActive || _recordAccess is null ? Guid.Empty : VisibilityAccess().UserId;
+
+    /// <summary>
+    /// The units whose place on a record's access list covers the current user (PR 4c); none in system mode or for a user
+    /// the filter lets through anyway, so the agency's structure is read only when it can decide something.
+    /// </summary>
+    public List<Guid> VisibilityUnitIds =>
+        SystemAccess.IsActive || _recordAccess is null || VisibilityAccess() is not { QualifiesForEveryRestriction: false } access
+            ? NoUnits
+            : [.. access.CoveringUnitIds];
+
+    private static readonly List<Guid> NoUnits = [];
 
     /// <summary>
     /// The current user's access, or, when it cannot be read (no user in scope, outside system mode), one that qualifies
@@ -500,6 +532,13 @@ public class AppDbContext : DbContext, IApplicationDbContext
             }
             if (ownTransaction is not null)
                 await ownTransaction.CommitAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsRestrictionRace(ex))
+        {
+            // Two saves wrote the same record's first restriction, the same grant or the same applied category at once
+            // (roadmap 1.3, PR 4c): nothing of this one was committed. A conflict to read again and retry, not a fault.
+            throw new DbUpdateConcurrencyException(
+                "Someone else changed who may see this record at the same moment. Read it again and retry.", ex);
         }
         finally
         {
@@ -1112,18 +1151,23 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// </summary>
     private void ApplyVisibilityFilters(ModelBuilder modelBuilder)
     {
+        // A unit on the record's access list covers the user when it is one of their units or above one (PR 4c).
         modelBuilder.Entity<Incident>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
-            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId));
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
         modelBuilder.Entity<Arrest>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
-            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId));
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
         modelBuilder.Entity<Citation>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
-            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId));
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
         modelBuilder.Entity<Case>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified) != 0)
-            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.IncidentId && g.UserId == VisibilityUserId));
+            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.IncidentId && g.UserId == VisibilityUserId)
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.IncidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
     }
 
     private void ApplyReportFactFilters<TFact>(ModelBuilder modelBuilder)

@@ -49,7 +49,9 @@ public sealed class RecordAccess
         DeletedRecordTypes deleted,
         RecordRestrictions qualifies = AllRestrictions,
         IQueryable<RestrictedRecord>? restrictedRecords = null,
-        IQueryable<RecordAccessGrant>? grants = null)
+        IQueryable<RecordAccessGrant>? grants = null,
+        Lazy<IReadOnlyList<Guid>>? coveringUnits = null,
+        IQueryable<RecordAccessListEntry>? accessLists = null)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -70,6 +72,8 @@ public sealed class RecordAccess
         Qualifies = qualifies;
         RestrictedRecords = restrictedRecords;
         Grants = grants;
+        _coveringUnits = coveringUnits ?? NoUnits;
+        AccessLists = accessLists;
     }
 
     private readonly DeletedRecordTypes _deleted;
@@ -78,9 +82,9 @@ public sealed class RecordAccess
         RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal;
 
     /// <summary>
-    /// The restriction categories the user sees without taking part in the record: <see cref="Permissions.RestrictedJuvenile"/>
-    /// and <see cref="Permissions.RestrictedSensitive"/>; Internal's permission comes with the category (PR 4c). Sealed is
-    /// never qualified for by a role (D11: inspection by court order, roadmap 1.20).
+    /// The restriction categories the user sees without taking part in the record: <see cref="Permissions.RestrictedJuvenile"/>,
+    /// <see cref="Permissions.RestrictedSensitive"/> and <see cref="Permissions.RestrictedInternal"/>. Sealed is never
+    /// qualified for by a role (D11: inspection by court order, roadmap 1.20).
     /// </summary>
     public RecordRestrictions Qualifies { get; }
 
@@ -90,9 +94,24 @@ public sealed class RecordAccess
     /// <summary>
     /// True when no restricted record is hidden from the user: they qualify for every category a role can qualify for,
     /// or the context has no restriction tables (design time, hand-built test contexts). Sealed records do not exist
-    /// before roadmap 1.20.
+    /// before roadmap 1.20, which must close this short-cut before it applies one (see <see cref="QualifiesForEveryRestriction"/>).
     /// </summary>
     public bool SeesEveryRestriction => RestrictedRecords is null || Grants is null || QualifiesForEveryRestriction;
+
+    /// <summary>
+    /// The units whose place on a record's access list lets the user see it (PR 4c): the units the user is assigned to
+    /// today and every unit above them, since a unit on the list covers its members and the units beneath it. Worked out
+    /// on first use only: a save's own steps take this snapshot inside their transaction, and the agency's structure is
+    /// read with a context of its own, which must not wait on that transaction for nothing.
+    /// </summary>
+    public IReadOnlyList<Guid> CoveringUnitIds => _coveringUnits.Value;
+
+    private readonly Lazy<IReadOnlyList<Guid>> _coveringUnits;
+
+    private static readonly Lazy<IReadOnlyList<Guid>> NoUnits = new(() => []);
+
+    /// <summary>The access-list entries of the context this snapshot was taken from; null for a context without them.</summary>
+    public IQueryable<RecordAccessListEntry>? AccessLists { get; }
 
     /// <summary>True when the user holds the permission for every category a role can qualify for (Sealed is 1.20's).</summary>
     public bool QualifiesForEveryRestriction => (UnqualifiedRestrictions & ~(int)RecordRestrictions.Sealed) == 0;
@@ -107,10 +126,11 @@ public sealed class RecordAccess
     /// This snapshot, checking restrictions against <paramref name="restrictedRecords"/> and <paramref name="grants"/>: the
     /// sets of the database context the queries run on, which must be the context that took the snapshot.
     /// </summary>
-    public RecordAccess WithRestrictionSources(IQueryable<RestrictedRecord> restrictedRecords, IQueryable<RecordAccessGrant> grants) =>
+    public RecordAccess WithRestrictionSources(
+        IQueryable<RestrictedRecord> restrictedRecords, IQueryable<RecordAccessGrant> grants, IQueryable<RecordAccessListEntry>? accessLists = null) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
-            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants);
+            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants, _coveringUnits, accessLists);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -168,7 +188,9 @@ public sealed class RecordAccess
     public bool CanSeeDeletedPropertyItems => (_deleted & DeletedRecordTypes.PropertyItems) != 0;
 
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
-    public static RecordAccess For(Guid agencyId, Guid userId, Func<string, bool> hasPermission)
+    /// <param name="coveringUnits">See <see cref="CoveringUnitIds"/>, asked for on first use; none when null or when it answers null.</param>
+    public static RecordAccess For(
+        Guid agencyId, Guid userId, Func<string, bool> hasPermission, Func<IReadOnlyCollection<Guid>?>? coveringUnits = null)
     {
         var incidents = hasPermission(Permissions.IncidentRead);
         var arrests = hasPermission(Permissions.ArrestRead);
@@ -189,6 +211,7 @@ public sealed class RecordAccess
         var qualifies = RecordRestrictions.None;
         if (hasPermission(Permissions.RestrictedJuvenile)) qualifies |= RecordRestrictions.Juvenile;
         if (hasPermission(Permissions.RestrictedSensitive)) qualifies |= RecordRestrictions.Sensitive;
+        if (hasPermission(Permissions.RestrictedInternal)) qualifies |= RecordRestrictions.Internal;
 
         return new RecordAccess(
             agencyId,
@@ -207,7 +230,8 @@ public sealed class RecordAccess
             hasPermission(Permissions.CourtOrderRead),
             hasPermission(Permissions.VehicleRead),
             deleted,
-            qualifies);
+            qualifies,
+            coveringUnits: coveringUnits is null ? null : new Lazy<IReadOnlyList<Guid>>(() => coveringUnits() is { } units ? [.. units] : []));
     }
 
     /// <summary>

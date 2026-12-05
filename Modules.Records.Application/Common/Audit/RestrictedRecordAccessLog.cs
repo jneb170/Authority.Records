@@ -261,6 +261,23 @@ public sealed class RestrictedRecordAccessLog(
             .GroupBy(g => g.RecordId)
             .ToDictionary(g => g.Key, g => g.Select(x => x.Reason).Distinct().OrderBy(r => r).ToList());
 
+        // A unit on the record's access list that covers the user qualifies them as a user on it does (PR 4c).
+        var units = access.CoveringUnitIds.ToList();
+        if (units.Count > 0)
+        {
+            foreach (var listed in await db.RecordAccessListEntries.AsNoTracking()
+                         .Where(l => l.AgencyId == agencyId && restrictedIds.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
+                         .Select(l => l.RecordId)
+                         .Distinct()
+                         .ToListAsync(cancellationToken))
+            {
+                if (!grants.TryGetValue(listed, out var reasons))
+                    grants[listed] = reasons = [];
+                if (!reasons.Contains(RecordAccessReason.AccessList))
+                    reasons.Add(RecordAccessReason.AccessList);
+            }
+        }
+
         var found = new List<Found>();
         foreach (var (subject, recordId, _, _) in resolved.DistinctBy(r => (r.Subject.RecordType, r.Subject.RecordId)))
         {
@@ -281,6 +298,7 @@ public sealed class RestrictedRecordAccessLog(
     {
         if (flags.HasFlag(RecordRestrictions.Juvenile)) yield return Abstractions.Permissions.RestrictedJuvenile;
         if (flags.HasFlag(RecordRestrictions.Sensitive)) yield return Abstractions.Permissions.RestrictedSensitive;
+        if (flags.HasFlag(RecordRestrictions.Internal)) yield return Abstractions.Permissions.RestrictedInternal;
     }
 
     private static readonly RecordRestrictions[] Categories =

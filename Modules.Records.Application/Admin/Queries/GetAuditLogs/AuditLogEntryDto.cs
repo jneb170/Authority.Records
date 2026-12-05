@@ -5,6 +5,8 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <param name="RecordDeleted">True when the audited record is deleted. The row itself stays (the audit trail is never
 /// filtered by deletion); its number and link are withheld from a reader who may not see the deleted record, who is
 /// shown "deleted record" instead.</param>
+/// <param name="RecordRestricted">True when the row is about a restricted record the reader may not see (roadmap 1.3,
+/// PR 4c): its time, user, record type, action and number are shown; its message, payload and link are withheld.</param>
 public sealed record AuditLogEntryDto(
     Guid Id,
     DateTime OccurredOnUtc,
@@ -21,4 +23,5 @@ public sealed record AuditLogEntryDto(
     string ActorDisplayName,
     string Message,
     string Payload,
-    bool RecordDeleted = false);
+    bool RecordDeleted = false,
+    bool RecordRestricted = false);

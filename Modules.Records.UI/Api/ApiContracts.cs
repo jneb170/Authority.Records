@@ -1097,3 +1097,13 @@ public sealed record FilingCaseNumberRequest(string? ProsecutorCaseNumber);
 /// <summary>Which packet to export (<c>ExportFilingPacketCommand</c>).</summary>
 /// <param name="DisclosureNumber">A disclosure already sent, exported as it was; left out on a draft, a preview of what filing would send.</param>
 public sealed record FilingPacketRequest(int? DisclosureNumber = null);
+
+/// <summary>Body of <c>POST /api/v1/records/{type}/{id}/restrictions</c> (roadmap 1.3, PR 4c).</summary>
+/// <param name="Category"><c>Sensitive</c> or <c>Internal</c>.</param>
+public sealed record RestrictRecordRequest(string? Category, string? Reason);
+
+/// <summary>Body of <c>POST /api/v1/records/{type}/{id}/restrictions/{category}/lift</c> (roadmap 1.3, PR 4c).</summary>
+public sealed record LiftRecordRestrictionRequest(string? Reason);
+
+/// <summary>Body of <c>PUT /api/v1/records/{type}/{id}/access-list</c> (roadmap 1.3, PR 4c): the whole list.</summary>
+public sealed record SetRecordAccessListRequest(IReadOnlyList<Guid>? UserIds, IReadOnlyList<Guid>? UnitIds);
