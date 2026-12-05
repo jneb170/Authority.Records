@@ -11,7 +11,7 @@
 // is named in `notIncluded`, and such a definition is neither edited nor copied. A save sends the version its edit
 // began from, and a newer one is refused (409) with the edits kept on screen.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Copy, Play, Save, Share2, Trash2 } from 'lucide-react';
 import { useAgencySettings } from '../../../api/agency';
@@ -34,10 +34,12 @@ import { utcInstant } from '../../../time/zonedTime';
 import { unitsQuery } from '../StandardReportScreen';
 import {
   builderKeys,
+  chargeLabelsQuery,
   codeGroupsQuery,
   createSavedReport,
   deleteSavedReport,
   exportBuilderReport,
+  reportOfficersQuery,
   savedReportQuery,
   shareSavedReport,
   updateSavedReport,
@@ -49,10 +51,12 @@ import { FiguresResult, RecordsResult } from './BuilderResult';
 import { DefinitionForm } from './DefinitionForm';
 import { DefinitionSummary } from './DefinitionSummary';
 import {
+  chargeIdsOf,
   definitionProblems,
   fieldsOutside,
   newDefinition,
   normalize,
+  peopleFields,
   rowsLabel,
   sameDefinition,
   toRequest,
@@ -60,6 +64,7 @@ import {
   type DefinitionSection,
 } from './definition';
 import { SaveDialog, ShareDialog } from './dialogs';
+import type { PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
 import reportStyles from '../reports.module.css';
 
@@ -188,7 +193,33 @@ function Builder({
   // the version its edit began with").
   const [baseVersion, setBaseVersion] = useState(saved?.version);
   const [report, setReport] = useState<SavedReport | undefined>(saved);
-  const [chargeLabels, setChargeLabels] = useState(new Map<string, string>());
+  const [chosenCharges, setChosenCharges] = useState(new Map<string, string>());
+  // A saved report's charge filter holds ids: their names are read (charge.read), the picker names the ones chosen here.
+  const canReadCharges = hasPermission(user, Permissions.chargeRead);
+  const unnamedCharges = useMemo(
+    () => chargeIdsOf(definition).filter((id) => !chosenCharges.has(id)),
+    [definition, chosenCharges],
+  );
+  const { data: chargeNames } = useQuery({
+    ...chargeLabelsQuery(unnamedCharges),
+    enabled: canReadCharges && unnamedCharges.length > 0,
+    placeholderData: keepPreviousData,
+  });
+  const chargeLabels = useMemo(
+    () => new Map([...Object.entries(chargeNames ?? {}), ...chosenCharges]),
+    [chargeNames, chosenCharges],
+  );
+  // The officers and investigators a filter may choose (reports.officer; spec Review "PR 8", item 4). The list is
+  // audited, so it is read only once a filter on them is shown.
+  const canPickPeople = canBuild && hasPermission(user, Permissions.reportsOfficer);
+  const wantsPeople = !!definition?.filters.some((f) => peopleFields.has(f.field));
+  const peopleRead = useQuery({ ...reportOfficersQuery, enabled: canPickPeople && wantsPeople });
+  const people = useMemo<PeopleChoices>(() => {
+    if (peopleRead.isError) return 'error';
+    if (!peopleRead.data) return 'loading';
+    const options = (list: { key: string; label: string }[]) => list.map((o) => ({ id: o.key, label: o.label }));
+    return { officer: options(peopleRead.data.officers), investigator: options(peopleRead.data.investigators) };
+  }, [peopleRead.isError, peopleRead.data]);
   const source = sources.find((s) => s.key === definition?.source);
   const withheld = (report ?? copyOf)?.notIncluded ?? [];
   // A definition read with withheld values cannot be sent back (a filter with no values is a 400): it is not edited.
@@ -554,7 +585,9 @@ function Builder({
             codeGroups={codeGroups}
             canPickCharges={hasPermission(user, Permissions.chargeRead)}
             chargeLabels={chargeLabels}
-            onChargeChosen={(id, label) => setChargeLabels((m) => new Map(m).set(id, label))}
+            onChargeChosen={(id, label) => setChosenCharges((m) => new Map(m).set(id, label))}
+            canPickPeople={canPickPeople}
+            people={people}
           />
         </>
       ) : (
@@ -564,6 +597,8 @@ function Builder({
           measures={measures}
           units={units}
           codeGroups={codeGroups}
+          chargeLabels={chargeLabels}
+          people={typeof people === 'object' ? people : undefined}
         />
       )}
 

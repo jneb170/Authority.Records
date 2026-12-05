@@ -2,7 +2,9 @@
 // saved report as itself until it is changed; what is missing is said before anything is sent, and a 400 beside its
 // section; a figure lists its records under the report; Save, Save as, Share and Delete only where the server would take
 // them (mayChange, mayUnshareOrDelete, reports.build); a definition with withheld values is shown, never edited or
-// copied; a stale save keeps the edits and offers the newest version.
+// copied; a stale save keeps the edits and offers the newest version. Officers and investigators are chosen from the
+// list of those on the records the reader may open, read only once a filter on them is shown (it is audited), and a
+// saved report's charges are named by their ids.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
@@ -42,6 +44,7 @@ const catalog: ReportCatalog = {
   standard: [],
   measures: [
     { key: 'incidents', title: 'Incidents', unit: 'Incident', kind: 'Count', atRunTime: false, howCounted: 'Counts.' },
+    { key: 'citations', title: 'Citations', unit: 'Citation', kind: 'Count', atRunTime: false, howCounted: 'Counts.' },
   ],
   sources: [
     {
@@ -76,8 +79,62 @@ const catalog: ReportCatalog = {
         },
       ],
     },
+    {
+      key: 'violations',
+      label: 'Violations',
+      grain: 'One row per issued citation and charge',
+      dateFields: [{ key: 'issue-date', label: 'Issue date', describes: 'the issue date' }],
+      measures: ['citations'],
+      fields: [
+        {
+          key: 'officer',
+          label: 'Officer on the citation (D16)',
+          uses: 'Dimension, Filter, Row',
+          publicSafe: false,
+          multiValued: false,
+          byNameOnly: true,
+          values: null,
+          valuesAre: 'Officer keys',
+        },
+        {
+          key: 'charge',
+          label: 'Charge',
+          uses: 'Dimension, Filter, Row',
+          publicSafe: false,
+          multiValued: false,
+          byNameOnly: false,
+          values: null,
+          valuesAre: 'Charge ids of the catalog',
+        },
+      ],
+    },
   ],
 };
+
+/** A saved report of violations filtered on two officers (one the list no longer holds) and a charge. */
+const byOfficer = (over: Partial<SavedReport> = {}) =>
+  savedReport({
+    name: 'Violations by officer',
+    definition: {
+      source: 'violations',
+      output: 'Table',
+      rows: [],
+      columns: null,
+      measures: ['citations'],
+      filters: [
+        { field: 'officer', values: ['name:n1', 'badge:GONE'] },
+        { field: 'charge', values: ['c1'] },
+      ],
+      rowFields: [],
+      dateField: 'issue-date',
+      sortBy: null,
+      sortDescending: false,
+    },
+    ...over,
+  });
+
+let officerReads = 0;
+const chargeLabelReads: string[][] = [];
 
 const result: ReportResult = {
   metadata: {
@@ -194,6 +251,28 @@ vi.mock('./api', async (original) => ({
     queryKey: ['reports', 'code-groups'],
     queryFn: () => Promise.resolve({ mine: [], sharedWithMe: [], others: [] }),
   },
+  reportOfficersQuery: {
+    queryKey: ['reports', 'officers'],
+    queryFn: () => {
+      officerReads++;
+      return Promise.resolve({
+        officers: [
+          { key: 'name:n1', label: 'ANA RIVERA (77)' },
+          { key: 'badge:4471', label: 'J. SMITH (4471)' },
+        ],
+        investigators: [],
+      });
+    },
+    staleTime: Infinity,
+  },
+  chargeLabelsQuery: (ids: readonly string[]) => ({
+    queryKey: ['charges', 'labels', ids],
+    queryFn: () => {
+      chargeLabelReads.push([...ids]);
+      return Promise.resolve(ids.includes('c1') ? { c1: 'THEFT (31.03)' } : {});
+    },
+    staleTime: Infinity,
+  }),
   builderRunQuery: (reference: BuilderReference, parameters: ReportParameters) => ({
     queryKey: ['reports', 'builder-run', reference, parameters],
     queryFn: () => {
@@ -294,7 +373,8 @@ beforeEach(() => {
   rowFailure = undefined;
   updateFailure = undefined;
   updatedDefinition = undefined;
-  for (const list of [runs, rowReads, cellReads, created, updated, shared, deleted]) list.length = 0;
+  for (const list of [runs, rowReads, cellReads, created, updated, shared, deleted, chargeLabelReads]) list.length = 0;
+  officerReads = 0;
   navigate.mockClear();
 });
 
@@ -632,4 +712,60 @@ it('starts a list again at its first page on Run', async () => {
   await vi.waitFor(() => expect(rowReads.at(-1)?.page).toBe(1));
   // Only the first page was read again, never the page the user had left.
   expect(rowReads.map((r) => r.page)).toEqual([1, 2, 1]);
+});
+
+it('chooses officers from those on the records the reader may open, keeping a saved one the list no longer holds', async () => {
+  permissions = ['reports.run', 'reports.build', 'reports.officer', 'charge.read'];
+  saved = byOfficer();
+  const user = userEvent.setup();
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Violations by officer' });
+  const officers = await screen.findByRole('group', { name: 'Officer on the citation (D16): values' });
+  expect(within(officers).getByRole('checkbox', { name: 'ANA RIVERA (77)' })).toBeChecked();
+  expect(within(officers).getByRole('checkbox', { name: 'J. SMITH (4471)' })).not.toBeChecked();
+  // An officer saved earlier whom the list no longer holds stays chosen, in words, never as a key.
+  expect(within(officers).getByRole('checkbox', { name: 'An officer chosen earlier' })).toBeChecked();
+  expect(within(officers).getByRole('checkbox', { name: 'Not recorded' })).not.toBeChecked();
+  expect(screen.queryByText(/badge:GONE|name:n1/)).toBeNull();
+  // The saved charge is named by its id, not "A charge chosen earlier".
+  expect(await screen.findByText('THEFT (31.03)')).toBeInTheDocument();
+  expect(screen.queryByText('A charge chosen earlier')).toBeNull();
+  expect(chargeLabelReads).toEqual([['c1']]);
+
+  await user.click(within(officers).getByRole('checkbox', { name: 'J. SMITH (4471)' }));
+  await user.click(within(officers).getByRole('checkbox', { name: 'An officer chosen earlier' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Save the report' });
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await vi.waitFor(() => expect(updated).toHaveLength(1));
+  expect(updated[0]?.definition.filters).toEqual([
+    { field: 'officer', values: ['name:n1', 'badge:4471'] },
+    { field: 'charge', values: ['c1'] },
+  ]);
+  expect(officerReads).toBe(1);
+});
+
+it('reads the officers only once a filter on them is shown, and only for reports.officer', async () => {
+  permissions = ['reports.run', 'reports.build', 'reports.officer'];
+  saved = byOfficer({ definition: { ...byOfficer().definition, filters: [] } });
+  const user = userEvent.setup();
+  const { container } = mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Violations by officer' });
+  await choose(user, /Add a filter on/, 'Officer on the citation (D16)');
+  expect(officerReads).toBe(0);
+  await user.click(screen.getByRole('button', { name: 'Add filter' }));
+  expect(await screen.findByRole('checkbox', { name: 'J. SMITH (4471)' })).toBeInTheDocument();
+  expect(officerReads).toBe(1);
+  expect((await axe(container)).violations).toEqual([]);
+});
+
+it('names the charges and officers of a report shown in words where the reader may read them', async () => {
+  permissions = ['reports.run', 'charge.read'];
+  saved = byOfficer({ isMine: false, ownerUserId: 'other', mayChange: false, mayUnshareOrDelete: false });
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Violations by officer' });
+  // Without reports.build the reader cannot list the officers: they are counted, never shown as keys.
+  expect(await screen.findByText('Charge: THEFT (31.03)')).toBeInTheDocument();
+  expect(screen.getByText('Officer on the citation (D16): 2 more values')).toBeInTheDocument();
+  expect(officerReads).toBe(0);
 });

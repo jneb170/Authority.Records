@@ -266,16 +266,20 @@ export const sameDefinition = (a: Definition, b: Definition) =>
  * - `codeGroups`: the code groups the reader may use (D26);
  * - `charges`: the charge catalogue's picker (charge.read);
  * - `courts`: the Court picklist;
+ * - `people`: officers and investigators, from the list of those on the records the reader may open (GET
+ *   /reports/officers, reports.officer and reports.build; spec Review "PR 8", item 4);
  * - `text`: typed codes, separated by commas (ZIP codes, cities, NIBRS and DPS codes, levels, numbers): each a code the
  *   audit row keeps, never typed text about a person (D24; ReportFieldDefinition.Accepts checks its shape);
- * - `kept`: officers and investigators, whose keys are ids this screen has no list of; a filter on them that a saved
- *   report holds is kept as it is, or removed.
+ * - `kept`: a field this reader's catalog no longer offers; a filter on it that a saved report holds is kept as it is,
+ *   or removed.
  */
-export type FilterEditor = 'values' | 'units' | 'codeGroups' | 'charges' | 'courts' | 'text' | 'kept';
+export type FilterEditor = 'values' | 'units' | 'codeGroups' | 'charges' | 'courts' | 'people' | 'text' | 'kept';
 
 const unitFields = new Set(['owning-unit', 'assigned-unit']);
-const chargeFields = new Set(['charge', 'most-serious-charge']);
-const keptFields = new Set(['officer', 'investigator']);
+/** The fields whose values are charge ids of the agency's catalogue. */
+export const chargeFields = new Set(['charge', 'most-serious-charge']);
+/** The fields whose values are officers (D16) and investigators (D17), listed by GET /reports/officers. */
+export const peopleFields = new Set(['officer', 'investigator']);
 /** Fields whose typed codes are written in capitals (NIBRS codes such as 13A, DPS level codes such as F1). */
 const upperFields = new Set([
   'offense-code',
@@ -292,7 +296,7 @@ export function filterEditor(field: Pick<ReportField, 'key' | 'values'>): Filter
   if (unitFields.has(field.key)) return 'units';
   if (chargeFields.has(field.key)) return 'charges';
   if (field.key === 'court') return 'courts';
-  if (keptFields.has(field.key)) return 'kept';
+  if (peopleFields.has(field.key)) return 'people';
   return 'text';
 }
 
@@ -318,6 +322,14 @@ export const withoutFilter = (d: Definition, field: string): Definition => ({
   ...d,
   filters: d.filters.filter((f) => f.field !== field),
 });
+
+/** The charge ids a definition's charge filters hold ("none" is not a charge). */
+export const chargeIdsOf = (d: Definition | undefined): string[] =>
+  [
+    ...new Set(
+      (d?.filters ?? []).filter((f) => chargeFields.has(f.field)).flatMap((f) => f.values.filter((v) => v !== 'none')),
+    ),
+  ].sort();
 
 /** "Offense by FBI category": what the rows of the result are, by the definition's dimension labels. */
 export function rowsLabel(d: Definition, source: ReportSource | undefined): string {

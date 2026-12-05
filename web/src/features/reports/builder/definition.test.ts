@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportSource } from './api';
 import {
+  chargeIdsOf,
   definitionProblems,
   fieldsOutside,
   filterEditor,
@@ -190,8 +191,16 @@ describe('definition', () => {
     expect(filterEditor({ key: 'code-group', values: null })).toBe('codeGroups');
     expect(filterEditor({ key: 'charge', values: null })).toBe('charges');
     expect(filterEditor({ key: 'court', values: null })).toBe('courts');
-    expect(filterEditor({ key: 'officer', values: null })).toBe('kept');
+    expect(filterEditor({ key: 'officer', values: null })).toBe('people');
+    expect(filterEditor({ key: 'investigator', values: null })).toBe('people');
     expect(filterEditor({ key: 'zip', values: null })).toBe('text');
+  });
+
+  it("lists the charge ids a definition's charge filters hold, once each and without none", () => {
+    let d = withFilter(newDefinition(source), 'charge', ['c2', 'none', 'c1']);
+    d = withFilter(withFilter(d, 'most-serious-charge', ['c1', 'c3']), 'zip', ['75074']);
+    expect(chargeIdsOf(d)).toEqual(['c1', 'c2', 'c3']);
+    expect(chargeIdsOf(undefined)).toEqual([]);
   });
 
   it('reads typed codes: split at commas, trimmed, once each, NIBRS and level codes in capitals', () => {
