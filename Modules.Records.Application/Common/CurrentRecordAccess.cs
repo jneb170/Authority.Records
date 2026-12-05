@@ -18,7 +18,7 @@ internal sealed class CurrentRecordAccess(IServiceProvider services) : IRecordAc
             var user = services.GetRequiredService<ICurrentUserContext>();
             var agencyId = AgencyId();
             var userId = UserId();
-            return RecordAccess.For(agencyId, userId, user.HasPermission, CoveringUnits(agencyId, userId));
+            return RecordAccess.For(agencyId, userId, user.HasPermission, () => CoveringUnits(agencyId, userId));
         }
     }
 

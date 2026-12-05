@@ -77,6 +77,7 @@ internal static class AuditLogQueryExecutor
         // is withheld from it too (D30), as from the rows that link.
         var deletedIncidentNumbers = await DeletedIncidentNumbersAsync(db, rows, seeDeleted: (linkAccess ?? db.Access).CanSeeDeletedIncidents,
             cancellationToken);
+        var restrictedRows = await RestrictedRowsAsync(db, rows, linkAccess ?? db.Access, cancellationToken);
 
         var items = rows
             .Select(x =>
@@ -91,13 +92,15 @@ internal static class AuditLogQueryExecutor
                     ? link!.Deleted && link.RecordNumber is null
                     : x.RecordType == IncidentRecordType && x.RecordNumber is { } number
                       && deletedIncidentNumbers.Contains((x.AgencyId ?? Guid.Empty, number));
+                // A restricted record the reader may not see (PR 4c): its number stays, its text, payload and link do not.
+                var restricted = !withheld && restrictedRows.Contains(x.Id);
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
                     x.Severity,
                     x.RecordType,
                     withheld ? null : linked ? link!.RecordNumber : x.RecordNumber,
-                    withheld || !linked ? null : link!.NavigationUrl,
+                    withheld || restricted || !linked ? null : link!.NavigationUrl,
                     x.ActionType,
                     AuditEventTypeFormatter.Format(x.EventType, x.RecordType),
                     x.JurisdictionId,
@@ -105,9 +108,10 @@ internal static class AuditLogQueryExecutor
                     x.AggregateVersion,
                     x.UserId,
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
-                    withheld ? WithheldMessage : x.Message,
-                    withheld ? string.Empty : x.Payload,
-                    withheld || (linked && link!.Deleted));
+                    withheld ? WithheldMessage : restricted ? RestrictedMessage : x.Message,
+                    withheld || restricted ? string.Empty : x.Payload,
+                    withheld || (linked && link!.Deleted),
+                    restricted);
             })
             .ToList();
 
@@ -196,12 +200,143 @@ internal static class AuditLogQueryExecutor
 
         var searchText = request.SearchText.Trim();
 
+        // A restricted record's text goes with it (roadmap 1.3, PR 4c, D39): for a reader who does not qualify for every
+        // restriction, a row's message and payload are searched only when its record is one they may see, so a match
+        // never tells them what a withheld row says. Rows about a record's parts (a case, a filing, a narrative, a person
+        // on it) are matched on their kind and action only, since their record is not on the row.
+        var reader = access ?? db.Access;
+        if (!reader.SeesEveryRestriction)
+        {
+            var textMatches = query.Where(x => x.Message.Contains(searchText) || x.Payload.Contains(searchText))
+                .Where(x => !PartTypes.Contains(x.RecordType))
+                .WhereRestrictionsAllow(reader, x => x.AggregateId)
+                .Select(x => x.Id);
+            return query.Where(x =>
+                x.EventType.Contains(searchText) ||
+                x.RecordType.Contains(searchText) ||
+                x.ActionType.Contains(searchText) ||
+                textMatches.Contains(x.Id));
+        }
+
         return query.Where(x =>
             x.Message.Contains(searchText) ||
             x.EventType.Contains(searchText) ||
             x.RecordType.Contains(searchText) ||
             x.ActionType.Contains(searchText) ||
             x.Payload.Contains(searchText));
+    }
+
+    /// <summary>Row types that are part of a restrictable record but name only themselves: their record is resolved.</summary>
+    private static readonly string[] PartTypes =
+        [AuditSubjects.Case, AuditSubjects.CaseFiling, AuditSubjects.Narrative, AuditSubjects.Involvement, AuditSubjects.Mugshot];
+
+    private static readonly string[] RestrictableTypes = [.. RestrictableRecordTypes.All];
+
+    /// <summary>The text shown instead of a row's own when its record is restricted and the reader does not qualify (PR 4c).</summary>
+    public const string RestrictedMessage = "The record is restricted. Its details are shown only to those who may see it.";
+
+    /// <summary>
+    /// The rows on the page about a restricted record the reader may not see (roadmap 1.3, PR 4c): an incident, arrest or
+    /// citation carrying a restriction they do not qualify for, on which they hold no grant and whose access list does
+    /// not cover them, or a part of one (a case, a filing, a narrative, a person on it, a photo). Such a row keeps its
+    /// time, user, record type, action and record number, so audit readers always see who did what to which record; its
+    /// message, payload and link are withheld. Decided past the reader's own read permissions (D36), and closed when the
+    /// record cannot be worked out (a row naming a record of an agency that is not the reader's by number only).
+    /// </summary>
+    private static async Task<HashSet<Guid>> RestrictedRowsAsync(
+        IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess access, CancellationToken cancellationToken)
+    {
+        var withheld = new HashSet<Guid>();
+        if (access.SeesEveryRestriction || rows.Count == 0)
+            return withheld;
+
+        // Each row's restrictable record, where it can be worked out; a row that names one it cannot is withheld.
+        var recordOf = new Dictionary<Guid, Guid>();
+        var byNumber = new List<AuditLogReadModel>();
+        var parts = new List<AuditLogReadModel>();
+        foreach (var row in rows)
+        {
+            if (RestrictableTypes.Contains(row.RecordType))
+            {
+                if (row.AggregateId != Guid.Empty)
+                    recordOf[row.Id] = row.AggregateId;
+                else if (row.RecordNumber is not null)
+                    byNumber.Add(row);
+            }
+            else if (PartTypes.Contains(row.RecordType) && row.AggregateId != Guid.Empty)
+                parts.Add(row);
+        }
+
+        foreach (var row in byNumber)
+        {
+            var number = row.RecordNumber!.Value;
+            Guid? id = row.AgencyId != access.AgencyId || access.AgencyId == Guid.Empty ? null : row.RecordType switch
+            {
+                RestrictableRecordTypes.Incident => await db.Incidents.ReadToDecide(access).Where(i => i.RecordNumber == number)
+                    .Select(i => (Guid?)i.Id).FirstOrDefaultAsync(cancellationToken),
+                RestrictableRecordTypes.Arrest => await db.Arrests.ReadToDecide(access).Where(a => a.RecordNumber == number)
+                    .Select(a => (Guid?)a.Id).FirstOrDefaultAsync(cancellationToken),
+                _ => await db.Citations.ReadToDecide(access).Where(c => c.RecordNumber == number)
+                    .Select(c => (Guid?)c.Id).FirstOrDefaultAsync(cancellationToken),
+            };
+            if (id is { } found)
+                recordOf[row.Id] = found;
+            else if (row.AgencyId is not null && row.AgencyId != access.AgencyId)
+                withheld.Add(row.Id); // another agency's record by number: cannot be decided here, so closed
+        }
+
+        foreach (var row in parts)
+        {
+            var partId = row.AggregateId;
+            Guid? owner = row.RecordType switch
+            {
+                AuditSubjects.Case => access.AgencyId == Guid.Empty ? null : await db.Cases.ReadToDecide(access)
+                    .Where(c => c.Id == partId).Select(c => (Guid?)c.IncidentId).FirstOrDefaultAsync(cancellationToken),
+                AuditSubjects.CaseFiling => await db.CaseFilings.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .Where(f => f.Id == partId).Select(f => (Guid?)f.IncidentId).FirstOrDefaultAsync(cancellationToken),
+                AuditSubjects.Narrative => await db.NarrativeLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .Where(l => l.NarrativeId == partId && RestrictableTypes.Contains(l.OwnerType))
+                    .Select(l => (Guid?)l.OwnerId).FirstOrDefaultAsync(cancellationToken),
+                AuditSubjects.Involvement => await db.NameInvolvements.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .Where(i => i.Id == partId && RestrictableTypes.Contains(i.OwnerType))
+                    .Select(i => (Guid?)i.OwnerId).FirstOrDefaultAsync(cancellationToken),
+                _ => await db.MugshotLinks.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .Where(l => l.Id == partId && RestrictableTypes.Contains(l.OwnerType))
+                    .Select(l => (Guid?)l.OwnerId).FirstOrDefaultAsync(cancellationToken),
+            };
+            if (owner is { } found)
+                recordOf[row.Id] = found;
+            else if (row.RecordType == AuditSubjects.Case && row.AgencyId is not null && row.AgencyId != access.AgencyId)
+                withheld.Add(row.Id);
+        }
+
+        var ids = recordOf.Values.Distinct().ToList();
+        if (ids.Count == 0)
+            return withheld;
+
+        var unqualified = access.UnqualifiedRestrictions;
+        var hidden = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+            .Where(r => ids.Contains(r.RecordId) && (r.Restrictions & unqualified) != 0)
+            .Select(r => r.RecordId)
+            .ToListAsync(cancellationToken);
+        if (hidden.Count > 0)
+        {
+            var userId = access.UserId;
+            var granted = await db.RecordAccessGrants.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                .Where(g => hidden.Contains(g.RecordId) && g.UserId == userId && userId != Guid.Empty)
+                .Select(g => g.RecordId)
+                .ToListAsync(cancellationToken);
+            var units = access.CoveringUnitIds.ToList();
+            var listed = units.Count == 0 ? [] : await db.RecordAccessListEntries.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                .Where(l => hidden.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
+                .Select(l => l.RecordId)
+                .ToListAsync(cancellationToken);
+            var seen = granted.Concat(listed).ToHashSet();
+            foreach (var (rowId, recordId) in recordOf)
+                if (hidden.Contains(recordId) && !seen.Contains(recordId))
+                    withheld.Add(rowId);
+        }
+        return withheld;
     }
 
     private static async Task<HashSet<Guid>> FindAggregateIdsByRecordNumberAsync(

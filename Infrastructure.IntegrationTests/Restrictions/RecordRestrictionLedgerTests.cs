@@ -3,6 +3,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Restrictions;
@@ -260,6 +261,45 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
         As(UserA, RoleNames.Officer);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Internal, "Author.")));
+    }
+
+    [Fact]
+    public async Task The_audit_viewer_withholds_the_text_of_rows_about_a_restricted_record_from_a_reader_who_may_not_see_it()
+    {
+        var incidentId = await IncidentAsync();
+        await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
+
+        async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(Guid user, string role, string? text = null)
+        {
+            As(user, role);
+            var result = await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: text, PageSize: 200)));
+            return result.Items.Where(r => r.AggregateId == incidentId).ToList();
+        }
+
+        // An administrator reads the audit trail but holds no restricted.sensitive: who did what to which record, and no more.
+        var admin = await RowsAsync(Guid.NewGuid(), RoleNames.Admin);
+        Assert.NotEmpty(admin);
+        Assert.All(admin, r =>
+        {
+            Assert.True(r.RecordRestricted);
+            Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, r.Message);
+            Assert.Equal(string.Empty, r.Payload);
+            Assert.Null(r.NavigationUrl);
+        });
+        Assert.Contains(admin, r => r.ActionType == "RecordRestrictionApplied" && r.RecordNumber is not null && r.UserId == Supervisor);
+        // Nor does a search for its words find it.
+        Assert.Empty(await RowsAsync(Guid.NewGuid(), RoleNames.Admin, "marked Sensitive"));
+
+        // Command qualifies, and reads the rows in full.
+        var command = await RowsAsync(Commander, RoleNames.Command);
+        Assert.All(command, r => Assert.False(r.RecordRestricted));
+        Assert.Contains(command, r => r.Message.Contains("marked Sensitive"));
+        Assert.NotEmpty(await RowsAsync(Commander, RoleNames.Command, "marked Sensitive"));
+
+        // Lifted, the rows read in full for the administrator too.
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Done."));
+        Assert.All(await RowsAsync(Guid.NewGuid(), RoleNames.Admin), r => Assert.False(r.RecordRestricted));
     }
 
     [Fact]

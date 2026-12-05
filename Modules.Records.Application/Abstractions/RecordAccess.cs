@@ -50,7 +50,7 @@ public sealed class RecordAccess
         RecordRestrictions qualifies = AllRestrictions,
         IQueryable<RestrictedRecord>? restrictedRecords = null,
         IQueryable<RecordAccessGrant>? grants = null,
-        IReadOnlyCollection<Guid>? coveringUnits = null,
+        Lazy<IReadOnlyList<Guid>>? coveringUnits = null,
         IQueryable<RecordAccessListEntry>? accessLists = null)
     {
         AgencyId = agencyId;
@@ -72,7 +72,7 @@ public sealed class RecordAccess
         Qualifies = qualifies;
         RestrictedRecords = restrictedRecords;
         Grants = grants;
-        CoveringUnitIds = coveringUnits is null ? [] : [.. coveringUnits];
+        _coveringUnits = coveringUnits ?? NoUnits;
         AccessLists = accessLists;
     }
 
@@ -100,9 +100,15 @@ public sealed class RecordAccess
 
     /// <summary>
     /// The units whose place on a record's access list lets the user see it (PR 4c): the units the user is assigned to
-    /// today and every unit above them, since a unit on the list covers its members and the units beneath it.
+    /// today and every unit above them, since a unit on the list covers its members and the units beneath it. Worked out
+    /// on first use only: a save's own steps take this snapshot inside their transaction, and the agency's structure is
+    /// read with a context of its own, which must not wait on that transaction for nothing.
     /// </summary>
-    public IReadOnlyList<Guid> CoveringUnitIds { get; }
+    public IReadOnlyList<Guid> CoveringUnitIds => _coveringUnits.Value;
+
+    private readonly Lazy<IReadOnlyList<Guid>> _coveringUnits;
+
+    private static readonly Lazy<IReadOnlyList<Guid>> NoUnits = new(() => []);
 
     /// <summary>The access-list entries of the context this snapshot was taken from; null for a context without them.</summary>
     public IQueryable<RecordAccessListEntry>? AccessLists { get; }
@@ -124,7 +130,7 @@ public sealed class RecordAccess
         IQueryable<RestrictedRecord> restrictedRecords, IQueryable<RecordAccessGrant> grants, IQueryable<RecordAccessListEntry>? accessLists = null) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
-            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants, CoveringUnitIds, accessLists);
+            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants, _coveringUnits, accessLists);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -182,8 +188,9 @@ public sealed class RecordAccess
     public bool CanSeeDeletedPropertyItems => (_deleted & DeletedRecordTypes.PropertyItems) != 0;
 
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
-    /// <param name="coveringUnits">See <see cref="CoveringUnitIds"/>; none when the user has no assignment today.</param>
-    public static RecordAccess For(Guid agencyId, Guid userId, Func<string, bool> hasPermission, IReadOnlyCollection<Guid>? coveringUnits = null)
+    /// <param name="coveringUnits">See <see cref="CoveringUnitIds"/>, asked for on first use; none when null or when it answers null.</param>
+    public static RecordAccess For(
+        Guid agencyId, Guid userId, Func<string, bool> hasPermission, Func<IReadOnlyCollection<Guid>?>? coveringUnits = null)
     {
         var incidents = hasPermission(Permissions.IncidentRead);
         var arrests = hasPermission(Permissions.ArrestRead);
@@ -224,7 +231,7 @@ public sealed class RecordAccess
             hasPermission(Permissions.VehicleRead),
             deleted,
             qualifies,
-            coveringUnits: coveringUnits);
+            coveringUnits: coveringUnits is null ? null : new Lazy<IReadOnlyList<Guid>>(() => coveringUnits() is { } units ? [.. units] : []));
     }
 
     /// <summary>

@@ -315,8 +315,14 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>The current user, whose grants let them see a restricted record; <see cref="Guid.Empty"/> takes part in nothing.</summary>
     public Guid VisibilityUserId => SystemAccess.IsActive || _recordAccess is null ? Guid.Empty : VisibilityAccess().UserId;
 
-    /// <summary>The units whose place on a record's access list covers the current user (PR 4c); none in system mode.</summary>
-    public List<Guid> VisibilityUnitIds => SystemAccess.IsActive || _recordAccess is null ? NoUnits : [.. VisibilityAccess().CoveringUnitIds];
+    /// <summary>
+    /// The units whose place on a record's access list covers the current user (PR 4c); none in system mode or for a user
+    /// the filter lets through anyway, so the agency's structure is read only when it can decide something.
+    /// </summary>
+    public List<Guid> VisibilityUnitIds =>
+        SystemAccess.IsActive || _recordAccess is null || VisibilityAccess() is not { QualifiesForEveryRestriction: false } access
+            ? NoUnits
+            : [.. access.CoveringUnitIds];
 
     private static readonly List<Guid> NoUnits = [];
 
