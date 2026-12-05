@@ -472,11 +472,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
             ActInRole(RoleNames.Command, command.Where(p => p != lacking).ToHashSet(StringComparer.Ordinal));
             Assert.Equal(lacking, (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetIssuedPublicOutputFileQuery(issued.Id)))).Permission);
         }
-        // Each refusal's audit row is Denied and names the output asked for.
+        // Each refusal's audit row is Denied and names the output asked for (the download above is the one that succeeded).
         await using (var db = CreateDb())
         {
             var refusals = await db.AuditLogReadModels.IgnoreQueryFilters()
-                .Where(a => a.RequestName == nameof(GetIssuedPublicOutputFileQuery))
+                .Where(a => a.RequestName == nameof(GetIssuedPublicOutputFileQuery)
+                    && a.Outcome != Modules.Records.Application.Abstractions.Audit.AuditOutcomes.Succeeded)
                 .ToListAsync();
             Assert.Equal(3, refusals.Count);
             Assert.All(refusals, r => Assert.Equal((Modules.Records.Application.Abstractions.Audit.AuditOutcomes.Denied, "PublicOutput", issued.Id),
