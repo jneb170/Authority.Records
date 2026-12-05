@@ -117,8 +117,17 @@ export function FreeTextReview({
       return;
     }
     const range = selection.getRangeAt(0);
-    const a = offsetIn(container, range.startContainer, range.startOffset);
-    const b = offsetIn(container, range.endContainer, range.endOffset);
+    // A selection that runs past either edge of the text (a triple-click, a drag from outside) is cut at the edge.
+    if (!range.intersectsNode(container)) {
+      setMessage('Select part of this text, then press the button.');
+      return;
+    }
+    const a = container.contains(range.startContainer)
+      ? offsetIn(container, range.startContainer, range.startOffset)
+      : 0;
+    const b = container.contains(range.endContainer)
+      ? offsetIn(container, range.endContainer, range.endOffset)
+      : text.length;
     if (a === undefined || b === undefined || b <= a) {
       setMessage('Select part of this text, then press the button.');
       return;

@@ -223,11 +223,42 @@ it('does not offer the issue while items are undecided', async () => {
   expect(screen.getByText(/3 items still wait for a decision/)).toBeInTheDocument();
 });
 
-it('explains a juvenile report’s refusal and offers no decision', async () => {
+it('explains a juvenile report’s refusal, offers no decision and shows no preview of it', async () => {
+  permissions = [...permissions, 'release.issue'];
   copy = testCopy({ refusal: 'release.juvenile' });
   mount();
   expect(await screen.findByRole('heading', { name: 'This report cannot be released' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Include' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Show the preview' })).toBeNull();
+  expect(screen.getByText(/This copy cannot be issued/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Issue the copy…' })).toBeDisabled();
+});
+
+it('holds the issue for an issuer who cannot read part of the report', async () => {
+  permissions = ['release.read', 'release.issue', 'incident.read'];
+  copy = testCopy({
+    undecided: 0,
+    sections: [
+      {
+        title: 'Persons',
+        elements: [
+          {
+            ...incidentNumber(),
+            key: 'persons',
+            label: 'Persons',
+            value: null,
+            protection: 'Unreadable',
+            decision: 'Included',
+          },
+        ],
+      },
+    ],
+  });
+  mount();
+  expect(await screen.findByRole('button', { name: 'Issue the copy…' })).toBeDisabled();
+  expect(
+    screen.getByText(/1 part is one you cannot read: someone who can read it must issue the copy/),
+  ).toBeInTheDocument();
 });
 
 it('offers the stored file of an issued copy', async () => {

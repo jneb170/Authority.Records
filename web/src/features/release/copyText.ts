@@ -78,16 +78,31 @@ export function mergeSpans(spans: readonly TextSpan[]): TextSpan[] {
 export const placeholderOf = (span: Pick<TextSpan, 'replacement' | 'citation'>) =>
   span.replacement !== null ? `[${span.replacement}]` : `[Withheld: ${span.citation}]`;
 
-/** The text as the copy prints it (ReleaseSpanFinder.Apply). Spans must be merged first; a span outside is dropped. */
-export function applySpans(text: string, merged: readonly TextSpan[]): string {
-  let out = '';
+/** A run of the copy's text: the record's own words, or a placeholder the copy prints in place of a withheld part. */
+export interface TextPart {
+  text: string;
+  placeholder: boolean;
+}
+
+/** The text as the copy prints it, in parts, so the screen can set the copy's own placeholders apart from the record's brackets. */
+export function applySpanParts(text: string, merged: readonly TextSpan[]): TextPart[] {
+  const parts: TextPart[] = [];
   let at = 0;
   for (const span of merged) {
     if (span.start < at || span.start + span.length > text.length) continue;
-    out += text.slice(at, span.start) + placeholderOf(span);
+    if (span.start > at) parts.push({ text: text.slice(at, span.start), placeholder: false });
+    parts.push({ text: placeholderOf(span), placeholder: true });
     at = span.start + span.length;
   }
-  return out + text.slice(at);
+  if (at < text.length) parts.push({ text: text.slice(at), placeholder: false });
+  return parts;
+}
+
+/** The text as the copy prints it (ReleaseSpanFinder.Apply). Spans must be merged first; a span outside is dropped. */
+export function applySpans(text: string, merged: readonly TextSpan[]): string {
+  return applySpanParts(text, merged)
+    .map((p) => p.text)
+    .join('');
 }
 
 /** A piece of the record's text for the review: plain text, or a run the copy withholds or replaces. */
@@ -127,9 +142,13 @@ export function findOccurrences(text: string, words: string): { start: number; l
 
 // ----- The preview ---------------------------------------------------------------------------------------------------
 
+/**
+ * A block of the preview. `placeholder` marks a value that is wholly the copy's own placeholder, and `parts` a text's
+ * runs, so the screen styles only what the copy puts in place of withheld matter, never the record's own brackets.
+ */
 export type PreviewBlock =
-  | { kind: 'field'; label: string; value: string; undecided?: boolean }
-  | { kind: 'text'; label: string; text: string; undecided?: boolean };
+  | { kind: 'field'; label: string; value: string; undecided?: boolean; placeholder?: boolean }
+  | { kind: 'text'; label: string; text: string; undecided?: boolean; placeholder?: boolean; parts?: TextPart[] };
 
 export interface PreviewSection {
   title: string;
@@ -171,12 +190,12 @@ export function composePreview(copy: ReleaseCopy): Preview {
       // Included, it is printed where it stands; withheld, it goes on the list like any other item (below).
       if (element.protection === 'Unreadable' && isDecided(element) && element.decision === 'Included') {
         anyIncluded = true;
-        blocks.push({ kind: 'field', label: element.label, value: '[A part you cannot read]' });
+        blocks.push({ kind: 'field', label: element.label, value: '[A part you cannot read]', placeholder: true });
         continue;
       }
       if (!isDecided(element)) {
         undecided++;
-        const block = { label: element.label, undecided: true };
+        const block = { label: element.label, undecided: true, placeholder: true };
         if (element.isFreeText) texts.push({ kind: 'text', text: '[Not decided yet]', ...block });
         else blocks.push({ kind: 'field', value: '[Not decided yet]', ...block });
         continue;
@@ -188,8 +207,9 @@ export function composePreview(copy: ReleaseCopy): Preview {
         }
         const citation = element.printedCitation ?? citationFor(copy.reasons, element.reasonCode ?? '');
         withheld.push({ label: element.label, citation });
-        if (element.isFreeText) texts.push({ kind: 'text', label: element.label, text: `[Withheld: ${citation}]` });
-        else blocks.push({ kind: 'field', label: element.label, value: `[Withheld: ${citation}]` });
+        if (element.isFreeText)
+          texts.push({ kind: 'text', label: element.label, text: `[Withheld: ${citation}]`, placeholder: true });
+        else blocks.push({ kind: 'field', label: element.label, value: `[Withheld: ${citation}]`, placeholder: true });
         continue;
       }
 
@@ -206,7 +226,8 @@ export function composePreview(copy: ReleaseCopy): Preview {
         }
         withheld.push({ label: `${element.label}, part`, citation: span.citation });
       }
-      texts.push({ kind: 'text', label: element.label, text: applySpans(element.value ?? '', mergeSpans(spans)) });
+      const parts = applySpanParts(element.value ?? '', mergeSpans(spans));
+      texts.push({ kind: 'text', label: element.label, text: parts.map((p) => p.text).join(''), parts });
     }
     // A section with nothing included is not printed (never "none", D17); its withheld items are on the list.
     if (anyIncluded || [...blocks, ...texts].some((b) => b.undecided))

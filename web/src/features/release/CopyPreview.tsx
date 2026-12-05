@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '../../components/Button';
 import type { ReleaseCopy } from './api';
-import { composePreview } from './copyText';
+import { composePreview, type TextPart } from './copyText';
 import styles from './release.module.css';
 
 export function CopyPreview({ copy }: { copy: ReleaseCopy }) {
@@ -47,7 +47,7 @@ export function CopyPreview({ copy }: { copy: ReleaseCopy }) {
                         <div key={b.label} className={styles.previewRow}>
                           <dt>{b.label}</dt>
                           <dd className={b.undecided ? styles.undecidedText : undefined}>
-                            {b.kind === 'field' && <PlaceholderText text={b.value} />}
+                            {b.kind === 'field' && <Printed text={b.value} placeholder={b.placeholder} />}
                           </dd>
                         </div>
                       ))}
@@ -59,7 +59,7 @@ export function CopyPreview({ copy }: { copy: ReleaseCopy }) {
                     <div key={b.label}>
                       <h4>{b.label}</h4>
                       <p className={`${styles.previewText} ${b.undecided ? styles.undecidedText : ''}`}>
-                        {b.kind === 'text' && <PlaceholderText text={b.text} />}
+                        {b.kind === 'text' && <Printed text={b.text} placeholder={b.placeholder} parts={b.parts} />}
                       </p>
                     </div>
                   ))}
@@ -84,18 +84,30 @@ export function CopyPreview({ copy }: { copy: ReleaseCopy }) {
   );
 }
 
-/** The copy's text with each bracketed placeholder ("[Withheld: …]", a pseudonym) set apart, as the PDF prints it. */
-function PlaceholderText({ text }: { text: string }) {
-  const parts = text.split(/(\[[^\]]*\])/);
+/**
+ * A value or text as the copy prints it, with only the copy's own placeholders set apart (a pseudonym in brackets,
+ * "[Withheld: …]"): brackets the record's own words hold stay plain text.
+ */
+function Printed({
+  text,
+  placeholder,
+  parts,
+}: {
+  text: string;
+  placeholder?: boolean | undefined;
+  parts?: TextPart[] | undefined;
+}) {
+  if (placeholder) return <span className={styles.placeholder}>{text}</span>;
+  if (!parts) return <>{text}</>;
   return (
     <>
-      {parts.map((part, i) =>
-        /^\[[^\]]*\]$/.test(part) ? (
+      {parts.map((p, i) =>
+        p.placeholder ? (
           <span key={i} className={styles.placeholder}>
-            {part}
+            {p.text}
           </span>
         ) : (
-          <span key={i}>{part}</span>
+          <span key={i}>{p.text}</span>
         ),
       )}
     </>

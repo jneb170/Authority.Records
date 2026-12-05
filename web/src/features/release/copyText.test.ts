@@ -114,6 +114,7 @@ describe('composePreview (ReleaseCopyReport.Compose)', () => {
       label: 'Location',
       value: '[Not decided yet]',
       undecided: true,
+      placeholder: true,
     });
   });
 
@@ -140,11 +141,20 @@ describe('composePreview (ReleaseCopyReport.Compose)', () => {
     };
     const preview = composePreview(copy);
     const text = at(preview.sections, 0).blocks.find((b) => b.label === 'Description');
-    expect(text).toEqual({
+    expect(text).toMatchObject({
       kind: 'text',
       label: 'Description',
       text: "[T.S.] reports [Withheld: Gov't Code 552.108(a)(1)] followed her home. Call [Withheld: Gov't Code 552.101].",
     });
+    // Only the copy's own placeholders are set apart: the record's words are plain.
+    expect(text?.kind === 'text' && text.parts).toEqual([
+      { text: '[T.S.]', placeholder: true },
+      { text: ' reports ', placeholder: false },
+      { text: "[Withheld: Gov't Code 552.108(a)(1)]", placeholder: true },
+      { text: ' followed her home. Call ', placeholder: false },
+      { text: "[Withheld: Gov't Code 552.101]", placeholder: true },
+      { text: '.', placeholder: false },
+    ]);
     expect(preview.withheld).toEqual([{ label: 'Description, part', citation: "Gov't Code 552.108(a)(1)" }]);
     expect(JSON.stringify(preview)).not.toContain('Sandoval');
     expect(JSON.stringify(preview)).not.toContain('555-0100');
@@ -224,9 +234,36 @@ describe('composePreview (ReleaseCopyReport.Compose)', () => {
     });
     const preview = composePreview(copy);
     expect(preview.sections).toEqual([
-      { title: 'Arrests', blocks: [{ kind: 'field', label: 'Arrests', value: '[A part you cannot read]' }] },
+      {
+        title: 'Arrests',
+        blocks: [{ kind: 'field', label: 'Arrests', value: '[A part you cannot read]', placeholder: true }],
+      },
     ]);
     expect(preview.withheld).toEqual([{ label: 'Narratives', citation: "Gov't Code 552.108(a)(1)" }]);
     expect(preview.undecided).toBe(0);
+  });
+
+  it('leaves brackets in the record’s own words plain', () => {
+    const copy = testCopy({
+      sections: [
+        {
+          title: 'Narratives',
+          elements: [
+            element({
+              key: 'narrative.n1',
+              label: 'Narrative 1',
+              isFreeText: true,
+              value: 'He said [unintelligible] and left.',
+              decision: 'Included',
+              reviewed: true,
+            }),
+          ],
+        },
+      ],
+    });
+    const block = composePreview(copy).sections[0]?.blocks[0];
+    expect(block?.kind === 'text' && block.parts).toEqual([
+      { text: 'He said [unintelligible] and left.', placeholder: false },
+    ]);
   });
 });

@@ -309,7 +309,8 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
           </section>
         ))}
 
-        {copy.status === 'Draft' && <CopyPreview copy={copy} />}
+        {/* No preview of a copy the law bars: it would look like a public copy of a report that cannot be released. */}
+        {copy.status === 'Draft' && !copy.refusal && <CopyPreview copy={copy} />}
       </div>
 
       <ConfirmDialog
@@ -408,6 +409,8 @@ function IssuePanel({
     .flatMap((s) => s.elements)
     .filter((e) => isDecided(e) && protectionNotRecorded(e, copy.protectedReasonCode)).length;
   const waiting = copy.undecided + protectionsOutstanding;
+  // A part the issuer cannot read is refused at issue even when someone who can read it decided it (release.unreadable).
+  const unreadable = copy.sections.flatMap((s) => s.elements).filter((e) => e.protection === 'Unreadable').length;
   if (copy.status === 'Discarded')
     return (
       <StatusMessage kind="info" title="This copy was discarded">
@@ -471,21 +474,30 @@ function IssuePanel({
         <Gavel aria-hidden="true" className={styles.titleIcon} />
         Issue
       </h2>
-      <p>
-        {waiting === 0
-          ? 'Every item is decided.'
-          : `${waiting} ${waiting === 1 ? 'item still waits' : 'items still wait'} for a decision.`}{' '}
-        {agesOutstanding > 0 &&
-          `${agesOutstanding} ${agesOutstanding === 1 ? "person's age is" : "people's ages are"} still to be confirmed. `}
-        Prepared by {preparedByText}. Unless the agency&apos;s release separation setting allows it, nobody who prepared
-        a copy may issue it: a second person reviews and issues, and the server refuses otherwise.
-      </p>
+      {copy.refusal ? (
+        <p>
+          This copy cannot be issued: the report concerns a juvenile in an offender role, arrested or cited, and is not
+          released. Discard it.
+        </p>
+      ) : (
+        <p>
+          {waiting === 0
+            ? 'Every item is decided.'
+            : `${waiting} ${waiting === 1 ? 'item still waits' : 'items still wait'} for a decision.`}{' '}
+          {unreadable > 0 &&
+            `${unreadable} ${unreadable === 1 ? 'part is one' : 'parts are ones'} you cannot read: someone who can read ${unreadable === 1 ? 'it' : 'them'} must issue the copy. `}
+          {agesOutstanding > 0 &&
+            `${agesOutstanding} ${agesOutstanding === 1 ? "person's age is" : "people's ages are"} still to be confirmed. `}
+          Prepared by {preparedByText}. Unless the agency&apos;s release separation setting allows it, nobody who
+          prepared a copy may issue it: a second person reviews and issues, and the server refuses otherwise.
+        </p>
+      )}
       {canIssue ? (
         <Button
           variant="primary"
           onPress={onIssue}
           isPending={isIssuing}
-          isDisabled={waiting > 0 || agesOutstanding > 0 || Boolean(copy.refusal)}
+          isDisabled={waiting > 0 || agesOutstanding > 0 || unreadable > 0 || Boolean(copy.refusal)}
         >
           <FileCheck2 aria-hidden="true" />
           Issue the copy…
