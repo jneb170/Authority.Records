@@ -18,7 +18,8 @@ namespace Shared.Infrastructure.Persistence.Migrations;
 /// white space, as the defaults seeded it ("Stolen", "Recovered").</item>
 /// </list>
 /// An item whose label was changed is taken as renamed for the agency's own use and left on. The value of an item is
-/// fixed, so a new label is the only change an agency can make to one, and the only sign of what it uses the item for:
+/// fixed, so a new label is the only change an agency can make that says what it uses the item for (its order and
+/// whether it is on say nothing of that):
 /// no record can tell, since the server refuses both values on every vehicle whatever the label, and no vehicle
 /// involvement existed before #490. A new label that still mentions the loss ("Stolen Vehicle") is left on too: it may
 /// mean something else ("Stolen Plates"), and a label cannot be read for its meaning. Such an item stays refused
