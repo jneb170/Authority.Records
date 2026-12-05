@@ -336,9 +336,8 @@ public sealed partial class RestrictedRecordSurfaceTests
     }
 
     [Theory]
-    [InlineData(Reader.Outsider, false, Skip = "LEAK: GetLockTakeoverNoticeHandler (Modules.Records.Application/Common/Locks/GetLockTakeoverNotice/GetLockTakeoverNoticeHandler.cs, "
-        + "Handle, the audit-row read at line 33) reads the record's audit rows by id with no visibility check, so a user whose lock was taken before the report became Juvenile "
-        + "is still told who took it, when and why (the reason is free text).")]
+    // A user whose lock was taken before the report became Juvenile is not told who took it, when or why (the reason is free text).
+    [InlineData(Reader.Outsider, false)]
     [InlineData(Reader.Author, true)]
     [InlineData(Reader.Contributor, true)]
     [InlineData(Reader.Holder, true)]

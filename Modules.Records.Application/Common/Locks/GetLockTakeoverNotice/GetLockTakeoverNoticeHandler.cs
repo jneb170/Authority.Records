@@ -2,6 +2,7 @@ using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
@@ -30,9 +31,12 @@ public sealed class GetLockTakeoverNoticeHandler(
         // The latest takeover of this user's lock, not just the latest takeover: when the lock was taken over
         // again since, from whoever took it from this user, this user still needs to hear who took it from them.
         // The previous holder is in the payload, so it is read here; a record is taken over only a few times.
+        // A restricted incident, arrest or citation the user may no longer see answers as one with no notice (roadmap 1.3,
+        // PR 4c): the notice says who took the lock and why, which is about the record. Other records carry no restrictions.
         var takeovers = await db.AuditLogReadModels
             .AsNoTracking()
             .Where(a => a.AggregateId == request.RecordId && a.ActionType == LockOverridden && a.UserId != null)
+            .WhereRestrictionsAllow(db.Access, a => a.AggregateId)
             .OrderByDescending(a => a.OccurredOnUtc)
             .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload })
             .ToListAsync(cancellationToken);
