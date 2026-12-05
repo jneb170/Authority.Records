@@ -225,7 +225,11 @@ covers its members and the units beneath); `restricted.internal` is Command's by
 its list without holding, by role, every category it carries (D37); a list exists only while a person's restriction is on
 the record. The audit viewers keep the
 time, user, type, action and number of a row about a restricted record the reader may not see, and withhold its text.
-Not built yet: the unit's default restriction, juvenile-only names, the protection-order mask, and scopes. When a new feature reads a record another record points at only to decide
+Since 4c's second part a change to a record's restrictions or list releases the lock of a holder who may no longer see
+it (`IUserRecordAccess` answers for a user other than the one signed in), every grant written or ended has its own audit
+row (`RecordAccessGranted`, `RecordAccessGrantEnded`), and a protection order whose restrained person was a juvenile
+withholds their date of birth and address from a reader without `restricted.juvenile` (the order itself stays).
+Not built yet: the unit's default restriction, juvenile-only names, the record stamped on each audit row, and scopes. When a new feature reads a record another record points at only to decide
 something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not
 say a hidden record exists, as the incident close check does.
 
