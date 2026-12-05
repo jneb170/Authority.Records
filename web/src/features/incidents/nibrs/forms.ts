@@ -403,10 +403,15 @@ export function toOffenderDetails(form: OffenderForm): OffenderDetails {
   };
 }
 
-/** Linking another person: the descriptors were the previous person's, so they are cleared and the save fills them. */
+/**
+ * Linking another person: the descriptors were the previous person's, so they are cleared and the save fills them. The
+ * previous person is the one linked now or, after Unlink, the one the form opened with, so unlinking and then linking
+ * someone else does not keep the first person's descriptors.
+ */
 export function withName<T extends PersonForm>(form: T, name: { id: string; label: string } | null): T {
   if (!name) return { ...form, nameId: null, nameLabel: null };
-  const changed = form.nameId !== null && form.nameId !== name.id;
+  const previous = form.nameId ?? form.openedNameId;
+  const changed = previous !== null && previous !== name.id;
   return changed
     ? { ...form, nameId: name.id, nameLabel: name.label, age: '', sex: '', race: '', ethnicity: '' }
     : { ...form, nameId: name.id, nameLabel: name.label };

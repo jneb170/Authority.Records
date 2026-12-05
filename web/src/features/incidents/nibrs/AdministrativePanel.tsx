@@ -3,12 +3,14 @@
 // arrestees), and the exceptional clearance (DE 4, DE 5) with its reason and the four conditions. Cargo theft follows
 // the segments' lock rules; the clearance takes no lock, needs incident.clear, and is offered only where the incident's
 // case allows it (the view's refusals, CaseClearance's rule), never on a voided, archived or deleted report.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { AgencySettings } from '../../../api/agency';
 import { ApiProblem } from '../../../api/problems';
 import { Button } from '../../../components/Button';
 import { CheckboxField, SelectField, TextField } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { StatusMessage } from '../../../components/StatusMessage';
+import { useContainHotkeys } from '../../../layout/containHotkeys';
 import { formatCalendarDate } from '../people';
 import type { NibrsAdministrative, NibrsCodeLists } from './api';
 import { CodeSelect, SaveProblem } from './NibrsFields';
@@ -31,6 +33,10 @@ export interface AdministrativePanelProps {
   setClearance: (code: string, date: string, conditionsConfirmed: boolean, reason: string) => Promise<void>;
   removeClearance: (reason: string) => Promise<void>;
   onActivity: () => void;
+  /** The report's hotkeys, kept out of the clearance form: Save there saves the clearance, Escape releases nothing. */
+  hotkeys?: AgencySettings['hotkeys'] | undefined;
+  /** Whether the clearance form holds input that is not saved: leaving asks first. */
+  onDraft?: (hasInput: boolean) => void;
 }
 
 type Form =
@@ -48,8 +54,14 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
   const [problem, setProblem] = useState<unknown>();
   const [cargoProblem, setCargoProblem] = useState<unknown>();
   const [saving, setSaving] = useState(false);
+  const [touched, setTouched] = useState(false);
   const lineRef = useRef<HTMLParagraphElement>(null);
   const rules = lists.rules;
+  const { onDraft } = props;
+  useEffect(() => {
+    onDraft?.(form !== undefined && touched);
+    return () => onDraft?.(false);
+  }, [form, touched, onDraft]);
 
   // DE 2A is asked only where the agency reports it, for the offenses it applies to, or to clear an answer left from an
   // offense since removed (the classic page's rule, from the view's flags).
@@ -65,6 +77,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
   const shown = (e: unknown) => !(editing && e instanceof ApiProblem && e.isLockConflict);
   const open = (next: Form) => {
     setProblem(undefined);
+    setTouched(false);
     setForm(next);
     focusWhenPresent(() =>
       document.querySelector<HTMLElement>(
@@ -74,6 +87,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
   };
   const close = () => {
     setForm(undefined);
+    setTouched(false);
     setProblem(undefined);
     focusWhenPresent(() => lineRef.current);
   };
@@ -86,6 +100,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
       else await props.removeClearance(form.reason);
       // The section says it is saved, and that message takes the focus.
       setForm(undefined);
+      setTouched(false);
     } catch (e) {
       if (shown(e)) setProblem(e);
     } finally {
@@ -94,6 +109,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
   };
   const change = (next: Partial<Form>) => {
     props.onActivity();
+    setTouched(true);
     setForm((f) => (f ? ({ ...f, ...next } as Form) : f));
   };
 
@@ -192,7 +208,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
       )}
 
       {form && (
-        <section id="nibrs-clearance-form" className={styles.subform} aria-labelledby="nibrs-clearance-title">
+        <ClearanceFrame hotkeys={props.hotkeys} onSave={() => void send()}>
           <h4 id="nibrs-clearance-title">
             {form.kind === 'remove'
               ? 'Remove the exceptional clearance'
@@ -271,8 +287,27 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
               Cancel
             </Button>
           </div>
-        </section>
+        </ClearanceFrame>
       )}
     </div>
+  );
+}
+
+/** The clearance form's frame: the report's hotkeys stay out of it, as they do in the segment editors. */
+function ClearanceFrame({
+  hotkeys,
+  onSave,
+  children,
+}: {
+  hotkeys: AgencySettings['hotkeys'] | undefined;
+  onSave: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  useContainHotkeys(ref, hotkeys, onSave);
+  return (
+    <section ref={ref} id="nibrs-clearance-form" className={styles.subform} aria-labelledby="nibrs-clearance-title">
+      {children}
+    </section>
   );
 }

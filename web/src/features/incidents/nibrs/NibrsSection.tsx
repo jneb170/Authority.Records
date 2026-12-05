@@ -109,11 +109,13 @@ export function NibrsSection({
   const [problem, setProblem] = useState<unknown>();
   const [removal, setRemoval] = useState<Removal>();
   const [busy, setBusy] = useState(false);
+  const [clearanceDraft, setClearanceDraft] = useState(false);
   const doneRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    onDraft?.(open !== undefined && dirty);
-  }, [open, dirty, onDraft]);
+    onDraft?.((open !== undefined && dirty) || clearanceDraft);
+    return () => onDraft?.(false);
+  }, [open, dirty, clearanceDraft, onDraft]);
   useEffect(() => {
     if (done) focusWhenPresent(() => doneRef.current);
   }, [done]);
@@ -155,11 +157,23 @@ export function NibrsSection({
     setDone(text);
   };
 
-  if (view.error) return <ProblemMessage error={view.error} action="Could not load the NIBRS report" />;
-  if (lists.error) return <ProblemMessage error={lists.error} action="Could not load the NIBRS code lists" />;
+  // A failed refetch keeps the data on screen, and with it an open editor and what was typed in it.
+  if (view.error && !view.data) return <ProblemMessage error={view.error} action="Could not load the NIBRS report" />;
+  if (lists.error && !lists.data)
+    return <ProblemMessage error={lists.error} action="Could not load the NIBRS code lists" />;
   if (!view.data || !lists.data) return <p aria-busy="true">Loading the NIBRS report…</p>;
   const nibrs = view.data;
   const codes = lists.data;
+  // An entry being edited that the view no longer holds (removed meanwhile) has no editor to show: close it, or the
+  // section would keep its other buttons hidden and the screen would keep asking before leaving.
+  if (open && open.key !== 'new') {
+    const entries: readonly { id: string }[] =
+      open.kind === 'offense' ? nibrs.offenses : open.kind === 'victim' ? nibrs.victims : nibrs.offenders;
+    if (!entries.some((e) => e.id === open.key)) {
+      setOpen(undefined);
+      setDirty(false);
+    }
+  }
   const hasUnknown = nibrs.offenders.some((o) => o.isUnknown);
   const editorProps = {
     nibrs,
@@ -379,6 +393,8 @@ export function NibrsSection({
             }
           }}
           onActivity={onActivity}
+          hotkeys={settings.hotkeys}
+          onDraft={setClearanceDraft}
         />
       </section>
 

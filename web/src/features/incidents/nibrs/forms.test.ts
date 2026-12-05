@@ -293,6 +293,9 @@ describe('people', () => {
     });
     expect(withName(f, { id: 'a', label: 'A' })).toMatchObject({ age: '30' });
     expect(withName(f, null)).toMatchObject({ nameId: null, age: '30' });
+    // Unlinking and then linking someone else clears the first person's descriptors too; relinking them keeps them.
+    expect(withName(withName(f, null), { id: 'b', label: 'B' })).toMatchObject({ nameId: 'b', age: '', sex: '' });
+    expect(withName(withName(f, null), { id: 'a', label: 'A' })).toMatchObject({ nameId: 'a', age: '30' });
     expect(toOffenderDetails({ ...f, id: undefined, age: ' ' })).toEqual({
       nameId: 'a',
       age: null,

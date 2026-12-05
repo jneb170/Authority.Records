@@ -59,7 +59,7 @@ test('the NIBRS segments are added from the charges, given a victim and an offen
 
   // The editor takes the lock on arrival (?edit=1): the segments change while the report is edited.
   await page.goto(`/app/incidents/${id}?edit=1`);
-  const nibrs = page.getByRole('region', { name: 'NIBRS' });
+  const nibrs = page.getByRole('region', { name: 'NIBRS', exact: true });
   await expect(nibrs.getByText(/The linked charges are reported as 120 Robbery/)).toBeVisible();
   await expect(nibrs.getByText('No Group A offense')).toBeVisible();
 
