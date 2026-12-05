@@ -80,8 +80,11 @@ export function FreeTextReview({
   onWithhold: () => void;
 }) {
   const text = element.value ?? '';
-  const [spans, setSpans] = useState<ReleaseSpanInput[]>(element.clerkSpans);
-  const [reviewed, setReviewed] = useState(element.reviewed);
+  // A text changed since it was decided starts over: its earlier parts were at offsets in the old text.
+  const [spans, setSpans] = useState<ReleaseSpanInput[]>(element.changedSinceDecided ? [] : element.clerkSpans);
+  // Never ticked on opening: each inclusion is confirmed by whoever reads the text now (D15), and a text that changed
+  // keeps its earlier "reviewed" on the server until it is decided again.
+  const [reviewed, setReviewed] = useState(false);
   // No default: the clerk chooses the exception for what they withhold.
   const [reason, setReason] = useState('');
   const [words, setWords] = useState('');
@@ -122,6 +125,11 @@ export function FreeTextReview({
 
   return (
     <div className={styles.reviewPanel}>
+      {element.changedSinceDecided && (
+        <p className={styles.refusal}>
+          This text changed since it was decided. Read it again: the parts withheld before are cleared.
+        </p>
+      )}
       <ul className={styles.legend} aria-label="Key">
         <li>
           <span className={styles.systemSpan}>struck, solid outline</span> withheld by the system (cannot be removed)

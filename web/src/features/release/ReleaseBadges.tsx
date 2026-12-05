@@ -48,6 +48,14 @@ export function ElementStateBadges({ element }: { element: ReleaseCopyElement })
   switch (element.protection) {
     case 'Withheld':
       badges.push({ key: 'p', className: styles.danger, icon: <Lock aria-hidden="true" />, text: 'Withheld by law' });
+      // Protected since the copy was decided: undecided until a save records the protection (ReleaseCopy.Recheck).
+      if (!isDecided(element))
+        badges.push({
+          key: 'd',
+          className: styles.attention,
+          icon: <AlertTriangle aria-hidden="true" />,
+          text: 'Not recorded yet',
+        });
       break;
     case 'Pseudonym':
       badges.push({

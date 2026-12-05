@@ -7,6 +7,7 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SelectField, TextField } from '../../components/fields';
 import type { ReleaseCopyElement, ReleaseReason, ReleaseSpanInput } from './api';
+import { isDecided } from './copyText';
 import { FreeTextReview, MarkedText } from './FreeTextReview';
 import { ElementStateBadges } from './ReleaseBadges';
 import styles from './release.module.css';
@@ -14,6 +15,11 @@ import styles from './release.module.css';
 export interface ElementActions {
   include: (element: ReleaseCopyElement, spans?: ReleaseSpanInput[], reviewed?: boolean, note?: string) => void;
   withhold: (element: ReleaseCopyElement, reasonCode: string, note: string | undefined) => void;
+  /**
+   * Records a protected element as withheld: one the law began to protect after the copy was decided has no decision
+   * stored until a save writes the protection's (ReleaseCopy.Recheck), and counts as undecided until then.
+   */
+  recordProtected: (element: ReleaseCopyElement) => void;
   confirm: (kind: 'Age' | 'Location', key: string) => void;
   recordPseudonym?: (involvementId: string, label: string) => void;
 }
@@ -27,6 +33,7 @@ export function CopyElementRow({
   canDecide,
   isSaving,
   actions,
+  isSuspect = false,
 }: {
   element: ReleaseCopyElement;
   reasons: readonly ReleaseReason[];
@@ -34,6 +41,8 @@ export function CopyElementRow({
   canDecide: boolean;
   isSaving: boolean;
   actions: ElementActions;
+  /** The person is on the report as a suspect: no pseudonym is offered (the server refuses an offender's role). */
+  isSuspect?: boolean;
 }) {
   const [withholding, setWithholding] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -42,7 +51,8 @@ export function CopyElementRow({
   const locked = p === 'Withheld' || p === 'Unreadable';
   const needsConfirmation = (p === 'NeedsAgeConfirmation' || p === 'NeedsLocationConfirmation') && !element.confirmed;
   const decide = canDecide && !locked;
-  const involvement = involvementOf(element.key);
+  const protectedPending = canDecide && p === 'Withheld' && !isDecided(element);
+  const involvement = isSuspect ? undefined : involvementOf(element.key);
   const confirmationKey = element.confirmationKey;
   const labelId = `element-${element.key}`;
 
@@ -66,9 +76,15 @@ export function CopyElementRow({
       <div className={styles.elementState}>
         <ElementStateBadges element={element} />
       </div>
-      {(decide || (canDecide && involvement && p !== 'Pseudonym' && actions.recordPseudonym)) && (
+      {(decide || protectedPending || (canDecide && involvement && p !== 'Pseudonym' && actions.recordPseudonym)) && (
         <div className={styles.elementDetail}>
           <div className={styles.actions}>
+            {protectedPending && (
+              <Button variant="primary" onPress={() => actions.recordProtected(element)} isDisabled={isSaving}>
+                <Ban aria-hidden="true" />
+                Record it as withheld
+              </Button>
+            )}
             {decide && needsConfirmation && element.confirmationKey && (
               <Button onPress={() => setConfirming(true)} isDisabled={isSaving}>
                 <ShieldCheck aria-hidden="true" />
@@ -175,12 +191,31 @@ function Value({ element, reasons }: { element: ReleaseCopyElement; reasons: rea
         </span>
       );
   }
-  if (element.isFreeText)
-    return element.value ? (
-      <MarkedText element={element} reasons={reasons} clerkSpans={element.clerkSpans} />
-    ) : (
-      <span className={styles.protectedValue}>No text.</span>
+  if (element.isFreeText) {
+    if (!element.value) return <span className={styles.protectedValue}>No text.</span>;
+    // A text the clerk withheld in full: said in words, and struck through, so it never reads as going out.
+    if (isDecided(element) && element.decision === 'Withheld')
+      return (
+        <>
+          <p className={styles.reasonText}>
+            The copy prints{' '}
+            <span className={styles.placeholder}>[Withheld: {element.printedCitation ?? element.reasonCode}]</span> in
+            place of all of this text.
+          </p>
+          <div className={styles.withheldText}>
+            <MarkedText element={element} reasons={reasons} clerkSpans={[]} />
+          </div>
+        </>
+      );
+    // A text changed since it was decided: the parts withheld before were at offsets in the old text.
+    return (
+      <MarkedText
+        element={element}
+        reasons={reasons}
+        clerkSpans={element.changedSinceDecided ? [] : element.clerkSpans}
+      />
     );
+  }
   return <span>{element.value}</span>;
 }
 

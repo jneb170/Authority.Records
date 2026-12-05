@@ -34,7 +34,7 @@ import {
   type ReleaseDecision,
   type ReleaseSpanInput,
 } from './api';
-import { CopyElementRow, type ElementActions } from './CopyElementRow';
+import { CopyElementRow, involvementOf, type ElementActions } from './CopyElementRow';
 import { CopyPreview } from './CopyPreview';
 import { PseudonymDialog } from './PseudonymDialog';
 import { CopyStatusBadge } from './ReleaseBadges';
@@ -136,10 +136,32 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
         decisions: [{ key: e.key, decision: 'Withheld', reasonCode, note: note ?? null, reviewed: false, spans: null }],
       }),
     confirm: (kind, key) => decide.mutate({ decisions: [], confirmations: [{ kind, key }] }),
+    // The server withholds a protected element under the protection's own reason whatever is sent (ReleaseCopy.Decide).
+    recordProtected: (e: ReleaseCopyElement) =>
+      decide.mutate({
+        decisions: [
+          {
+            key: e.key,
+            decision: 'Withheld',
+            reasonCode: copy.protectedReasonCode,
+            note: null,
+            reviewed: false,
+            spans: null,
+          },
+        ],
+      }),
     recordPseudonym: canPseudonym ? (involvementId, label) => setPseudonymFor({ involvementId, label }) : undefined,
   };
 
   const preparedByText = copy.preparedBy.length > 0 ? copy.preparedBy.join(', ') : 'nobody yet';
+  // People on the report as suspects (their role element, "person.{id}.role"): no pseudonym is offered for them.
+  const suspects = new Set(
+    copy.sections
+      .flatMap((s) => s.elements)
+      .filter((e) => e.value === 'Suspect')
+      .map((e) => /^person\.([0-9a-f-]{36})\.role$/i.exec(e.key)?.[1])
+      .filter((id): id is string => Boolean(id)),
+  );
 
   return (
     <>
@@ -255,6 +277,7 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
               {section.elements.map((e) => (
                 <CopyElementRow
                   key={e.key}
+                  isSuspect={suspects.has(involvementOf(e.key) ?? '')}
                   element={e}
                   reasons={copy.reasons}
                   canDecide={canDecide}
@@ -425,8 +448,8 @@ function IssuePanel({
         {copy.undecided === 0
           ? 'Every item is decided.'
           : `${copy.undecided} ${copy.undecided === 1 ? 'item still waits' : 'items still wait'} for a decision.`}{' '}
-        Prepared by {preparedByText}. Under the agency&apos;s default, nobody who prepared a copy may issue it: a second
-        person reviews and issues.
+        Prepared by {preparedByText}. Unless the agency&apos;s release separation setting allows it, nobody who prepared
+        a copy may issue it: a second person reviews and issues, and the server refuses otherwise.
       </p>
       {canIssue ? (
         <Button

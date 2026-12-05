@@ -236,3 +236,102 @@ it('offers the stored file of an issued copy', async () => {
   expect(await screen.findByRole('button', { name: 'Download the issued copy (PDF)' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Include' })).toBeNull();
 });
+
+it('opens a text changed since it was decided unticked and without its old parts', async () => {
+  const u = userEvent.setup();
+  const desc = testCopy().sections[0]?.elements[2];
+  if (!desc) throw new Error('No description in the fixture');
+  copy = testCopy({
+    sections: [
+      {
+        title: 'Offense report',
+        elements: [
+          {
+            ...desc,
+            decision: 'Included',
+            reviewed: true,
+            changedSinceDecided: true,
+            clerkSpans: [{ start: 24, length: 16, reasonCode: 'TX-552.108(a)(1)' }],
+          },
+        ],
+      },
+    ],
+  });
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  const description = row('Description');
+  expect(within(description).getByText('Changed: decide again')).toBeInTheDocument();
+  await u.click(within(description).getByRole('button', { name: 'Review and decide' }));
+  expect(within(description).getByText(/This text changed since it was decided/)).toBeInTheDocument();
+  expect(within(description).getByRole('checkbox', { name: /I have read this text/ })).not.toBeChecked();
+  expect(within(description).getByRole('button', { name: 'Include, with the marked parts withheld' })).toBeDisabled();
+  expect(within(description).queryByRole('list', { name: 'Parts you withhold' })).toBeNull();
+});
+
+it('records an item the law began to protect after it was decided, so it no longer waits', async () => {
+  const u = userEvent.setup();
+  copy = testCopy({
+    sections: [
+      {
+        title: 'Persons',
+        elements: [
+          {
+            ...incidentNumber(),
+            key: 'person.aaaa.dob',
+            label: 'Person 1, date of birth',
+            value: null,
+            protection: 'Withheld',
+            decision: 'Included',
+            changedSinceDecided: true,
+          },
+        ],
+      },
+    ],
+  });
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  const dob = row('Person 1, date of birth');
+  expect(within(dob).getByText('Not recorded yet')).toBeInTheDocument();
+  await u.click(within(dob).getByRole('button', { name: 'Record it as withheld' }));
+  expect(decideCopy).toHaveBeenCalledWith(copy.id, {
+    decisions: [
+      {
+        key: 'person.aaaa.dob',
+        decision: 'Withheld',
+        reasonCode: 'TX-PROTECTED',
+        note: null,
+        reviewed: false,
+        spans: null,
+      },
+    ],
+    expectedVersion: 'v1',
+  });
+});
+
+it('offers no pseudonym for a suspect', async () => {
+  const suspect = '44444444-4444-4444-8444-444444444444';
+  const victim = '55555555-5555-4555-8555-555555555555';
+  const name = (id: string, label: string) => ({
+    ...incidentNumber(),
+    key: `person.${id}.name`,
+    label,
+    value: 'A name',
+  });
+  copy = testCopy({
+    sections: [
+      {
+        title: 'Persons',
+        elements: [
+          { ...incidentNumber(), key: `person.${suspect}.role`, label: 'Person 1', value: 'Suspect' },
+          name(suspect, 'Person 1, name'),
+          { ...incidentNumber(), key: `person.${victim}.role`, label: 'Person 2', value: 'Victim' },
+          name(victim, 'Person 2, name'),
+        ],
+      },
+    ],
+  });
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  expect(within(row('Person 1, name')).queryByRole('button', { name: /Record a pseudonym/ })).toBeNull();
+  expect(within(row('Person 2, name')).getByRole('button', { name: /Record a pseudonym/ })).toBeInTheDocument();
+});

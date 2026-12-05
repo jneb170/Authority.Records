@@ -37,7 +37,8 @@ namespace Modules.Records.UI.Demo;
 /// break-in report, with no copy yet.</item>
 /// </list>
 /// Runs until the agency has the two seeded requests and the news outlet's has its copy; after that, nothing it seeded is
-/// touched again (a visitor's issue, an administrator's change to the role, stay). Each piece is found, or finished, before
+/// touched again (a visitor's issue, an administrator's change to the role, stay). While any of them is missing, a start
+/// also gives the Supervisor role its two permissions again. Each piece is found, or finished, before
 /// it is made, so a start that failed part way (the module switched off, say) is finished by a later one.
 /// </summary>
 internal static class DemoRelease

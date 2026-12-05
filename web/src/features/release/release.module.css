@@ -342,6 +342,11 @@
   outline: var(--border-width) solid var(--color-danger);
 }
 
+.withheldText {
+  opacity: 0.75;
+  text-decoration: line-through;
+}
+
 .clerkSpan {
   background: var(--color-warning-subtle);
   color: var(--color-text);
