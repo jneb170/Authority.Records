@@ -168,18 +168,24 @@ public static class ReportApiEndpoints
                 + "Rows; parameters are a run's. Each row names and links its record; a column that needs a permission you lack is left "
                 + $"out and named in notIncluded. pageSize is at most {ListPaging.MaxPageSize}. Audited as a List naming the records on the page.");
 
+        const string people = "Needs reports.run, reports.officer, reports.build and the source's reads (refused as report-needs-permission, "
+            + "naming the one you lack). Only the records you may open are read, so one known only from records restricted from you is not "
+            + "listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 "
+            + "report-facts-building until the agency's figures are first built. ";
         reports.MapGet("/officers", (ISender sender, CancellationToken ct) => sender.Send(new GetReportOfficersQuery(), ct))
-            .Produces<ReportOfficersDto>()
-            .WithSummary("The officers and investigators a custom report may filter on")
-            .WithDescription("Needs reports.run, reports.officer and reports.build (refused as report-needs-permission, naming the one you lack). "
-                + "officers lists the officers printed on the issued citations you may open (needs citation.read; empty without it): key "
-                + "is the officer filter's value (name: and a name record id, or badge: and the badge), label the officer as printed on "
-                + "the latest of those citations, with the badge. investigators lists the investigators of the cases you may open (needs "
-                + "incident.read and case.read; empty without them): key is the investigator filter's value (a user id), label the user's "
-                + "name. Only records you may open are read, so an officer whose citations are all restricted from you is not listed. "
-                + "Each list is sorted by label, never by a count. The value none (Not recorded, No investigator assigned) is not listed. "
-                + "503 report-facts-building until the agency's figures are first built. Audited as a List naming each officer's name "
-                + "record and each investigator.");
+            .Produces<IReadOnlyList<ReportOfficerDto>>()
+            .WithSummary("The officers a custom report's officer filter may choose")
+            .WithDescription("The officers printed on the issued citations you may open (the citations source: citation.read). key is the "
+                + "officer filter's value (name: and a name record id, or badge: and the badge), label the officer as printed on the latest "
+                + "of those citations, with the badge. " + people + "Audited as a List naming each officer's name record, or for one known "
+                + "only by a badge the citation the label is read from.");
+
+        reports.MapGet("/investigators", (ISender sender, CancellationToken ct) => sender.Send(new GetReportInvestigatorsQuery(), ct))
+            .Produces<IReadOnlyList<ReportOfficerDto>>()
+            .WithSummary("The investigators a custom report's investigator filter may choose")
+            .WithDescription("The investigators of the cases you may open (the cases source: incident.read and case.read). key is the "
+                + "investigator filter's value (a user id), label the user's name, or A former user. " + people
+                + "Audited as a List naming each investigator.");
 
         reports.MapGet("/saved", (ISender sender, CancellationToken ct) => sender.Send(new GetSavedReportsQuery(), ct))
             .Produces<SavedReportsDto>()

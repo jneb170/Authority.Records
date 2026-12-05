@@ -34,8 +34,8 @@ export function DefinitionSummary({
   codeGroups: CodeGroup[];
   /** Charge names by id, where the reader may read them. */
   chargeLabels?: Map<string, string>;
-  /** The officers and investigators by filter field, where the reader may list them. */
-  people?: Exclude<PeopleChoices, 'loading' | 'error'>;
+  /** The officers and investigators by filter field, where the reader may list them and the list has been read. */
+  people?: PeopleChoices;
 }) {
   const label = (key: string) => fieldOf(source, key)?.label ?? keyWords(key);
   const measure = (key: string) => measures.find((m) => m.key === key)?.title ?? keyWords(key);
@@ -43,7 +43,9 @@ export function DefinitionSummary({
     if (chargeFields.has(field)) return k === 'none' ? 'No charge' : chargeLabels?.get(canonicalValue(field, k));
     if (peopleFields.has(field)) {
       const kind = field === 'investigator' ? 'investigator' : 'officer';
-      return k === 'none' ? noPerson[kind] : people?.[kind].find((o) => o.id === canonicalValue(field, k))?.label;
+      const listed = people?.[kind];
+      if (k === 'none') return noPerson[kind];
+      return Array.isArray(listed) ? listed.find((o) => o.id === canonicalValue(field, k))?.label : undefined;
     }
     return undefined;
   };

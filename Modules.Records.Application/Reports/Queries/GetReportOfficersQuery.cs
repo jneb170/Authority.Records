@@ -11,105 +11,87 @@ using C = Modules.Records.Application.Reports.Builder.ReportFieldCatalog;
 namespace Modules.Records.Application.Reports.Queries;
 
 /// <summary>
-/// The officers and investigators a custom report may filter on (roadmap 1.28, spec Review "PR 8", item 4): the builder's
-/// officer filter (the officer printed on a citation, D16) and investigator filter (a case's investigator, D17) choose from
-/// this. It is scoped as the officer figures are:
-/// <list type="bullet">
-/// <item>it needs <see cref="Permissions.ReportsOfficer"/>, which every officer or investigator figure needs (D16, D17,
-/// D27), and <see cref="Permissions.ReportsBuild"/>, since only a definition being built takes a filter's values (D27);
-/// a reader without either is refused, naming it, and gets nothing;</item>
-/// <item>it lists only the keys of the records the reader may open (D10): the officers on the issued citations, and the
-/// investigators of the cases, that the reader's own runs would count. An officer whose only citations are restricted
-/// from the reader is not listed, so the list says no more than a run would;</item>
-/// <item>each list needs its source's read, as the catalog's fields do (D23): officers the citations source's, investigators
-/// the cases source's. A reader without it gets that list empty.</item>
-/// </list>
-/// Until 1.3's scopes, officer rows cover every officer in the agency for a holder (D29), and so does this list. Audited as
-/// a List naming each officer's name record and each investigator's user account (badge-only officers have no record).
+/// The officers a custom report's officer filter may choose (roadmap 1.28, spec Review "PR 8", item 4): the officers
+/// printed on the issued citations the reader may open (D16). Scoped as officer figures are (<see cref="ReportPeople"/>):
+/// <see cref="Permissions.ReportsOfficer"/>, <see cref="Permissions.ReportsBuild"/> and the citations source's read, each
+/// refused naming it; only the records the reader may open (D10). Audited as a List naming, for each officer, their name
+/// record, or for an officer known only by a badge the citation their label is read from.
 /// </summary>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.List)]
-public sealed record GetReportOfficersQuery : IRequest<ReportOfficersDto>;
+public sealed record GetReportOfficersQuery : IRequest<IReadOnlyList<ReportOfficerDto>>;
 
 /// <summary>
-/// The values the builder's officer and investigator filters may take, each sorted by its label and never by a count
-/// (D16). A filter's "Not recorded" or "No investigator assigned" (<c>none</c>) is not listed: every reader may choose it.
+/// The investigators a custom report's investigator filter may choose (roadmap 1.28, spec Review "PR 8", item 4): the
+/// investigators of the cases the reader may open (D17). Scoped as investigator figures are (<see cref="ReportPeople"/>):
+/// <see cref="Permissions.ReportsOfficer"/>, <see cref="Permissions.ReportsBuild"/> and the cases source's reads, each
+/// refused naming it; only the cases the reader may open (D10). Audited as a List naming each investigator's user.
 /// </summary>
-/// <param name="Officers">
-/// The officers printed on the issued citations the reader may open: <c>key</c> is the officer filter's value (<c>name:</c>
-/// and the officer's name record id, else <c>badge:</c> and the badge or identifier upper-cased), <c>label</c> the officer
-/// as printed on the latest of those citations, with the badge (D16).
-/// </param>
-/// <param name="Investigators">
-/// The investigators of the cases the reader may open: <c>key</c> is the investigator filter's value (the user id),
-/// <c>label</c> the user's name, or "A former user" for one no longer in the jurisdiction.
-/// </param>
-public sealed record ReportOfficersDto(IReadOnlyList<ReportOfficerDto> Officers, IReadOnlyList<ReportOfficerDto> Investigators)
-    : IAuditSubjects
-{
-    /// <summary>
-    /// Who the answer names, for its audit row (roadmap 1.4): each officer by their name record and each investigator by
-    /// their user account. An officer known only by a badge has no record to name.
-    /// </summary>
-    public IEnumerable<AuditSubject> GetAuditSubjects() =>
-        Officers.Select(o => o.Key.StartsWith(OfficerNamePrefix, StringComparison.Ordinal)
-                             && Guid.TryParseExact(o.Key[OfficerNamePrefix.Length..], "D", out var nameId)
-                ? AuditSubject.ById(AuditSubjects.Name, nameId)
-                : (AuditSubject?)null)
-            .OfType<AuditSubject>()
-            .Concat(Investigators.Select(i => Guid.TryParseExact(i.Key, "D", out var userId)
-                    ? AuditSubject.ById(AuditSubjects.User, userId)
-                    : (AuditSubject?)null)
-                .OfType<AuditSubject>());
+[RequiresPermission(Permissions.ReportsRun)]
+[Audited(AuditKind.List)]
+public sealed record GetReportInvestigatorsQuery : IRequest<IReadOnlyList<ReportOfficerDto>>;
 
-    private const string OfficerNamePrefix = "name:";
+/// <summary>
+/// One value of the officer or investigator filter, sorted by its label and never by a count (D16): <c>key</c> is the
+/// filter's value (an officer's <c>name:</c> and name record id, else <c>badge:</c> and the badge upper-cased; an
+/// investigator's user id) and <c>label</c> what a run labels it (the officer as printed on the latest of the reader's
+/// citations that carry the key, with the badge; the investigator's name, or "A former user"). The filter's <c>none</c>
+/// ("Not recorded", "No investigator assigned") is not listed: every reader may choose it.
+/// </summary>
+public sealed record ReportOfficerDto(string Key, string Label) : IAuditSubject
+{
+    /// <summary>The record its audit row names (roadmap 1.4); internal, so it is never serialized.</summary>
+    internal AuditSubject Subject { get; init; }
+
+    public AuditSubject GetAuditSubject() => Subject;
 }
 
-/// <summary>One value of the officer or investigator filter: the key a filter names, and the label a person reads.</summary>
-public sealed record ReportOfficerDto(string Key, string Label);
+/// <summary>
+/// What the two lists share. Each is read only as an officer or investigator figure may be (D16, D17, D27, D29):
+/// <list type="bullet">
+/// <item><see cref="Permissions.ReportsOfficer"/> first, since every such figure needs it, then
+/// <see cref="Permissions.ReportsBuild"/>, since only a definition being built takes a filter's values, then the source's
+/// reads and the field's, as the catalog offers the field (D23); a reader without one is refused, naming it
+/// (<c>report-needs-permission</c>, or <c>module-switched-off</c>), and gets nothing;</item>
+/// <item>only the keys on the records the reader may open, through the facts' semi-join on each type's visible set (D10):
+/// an officer or investigator known only from records restricted from the reader, or from another agency's, is not
+/// listed, so a list says no more than the reader's own runs would;</item>
+/// <item>agency-wide under that visibility, as officer rows are until 1.3's scopes (D29);</item>
+/// <item><c>report-facts-building</c> until the facts are first built: an empty list must never read as "none" (D34).</item>
+/// </list>
+/// </summary>
+internal static class ReportPeople
+{
+    public static async Task<BuilderReader> ReaderAsync(
+        IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext user, IAgencyModules modules, IUserOrganization organization,
+        string sourceKey, string fieldKey, CancellationToken cancellationToken)
+    {
+        var reader = await BuilderReader.CreateAsync(db, tenant, user, modules, organization, cancellationToken);
+        reader.Require(Permissions.ReportsOfficer);
+        reader.Require(Permissions.ReportsBuild);
+        var source = C.Find(sourceKey) ?? throw new InvalidOperationException($"The catalog has no source {sourceKey}.");
+        var field = source.Fields.Single(f => f.Key == fieldKey);
+        foreach (var permission in source.Needs.Concat(field.Needs).Distinct(StringComparer.Ordinal))
+            reader.Require(permission);
+        await ReportFactsReadiness.EnsureReadableAsync(db, reader.AgencyId, cancellationToken);
+        return reader;
+    }
+}
 
 public sealed class GetReportOfficersHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
     ICurrentUserContext user,
     IAgencyModules modules,
-    IUserOrganization organization,
-    IUserLookupService users) : IRequestHandler<GetReportOfficersQuery, ReportOfficersDto>
+    IUserOrganization organization) : IRequestHandler<GetReportOfficersQuery, IReadOnlyList<ReportOfficerDto>>
 {
-    /// <summary>The label of an investigator who is no longer a named user in the jurisdiction, as a run labels them.</summary>
-    public const string FormerUser = "A former user";
-
-    public async Task<ReportOfficersDto> Handle(GetReportOfficersQuery request, CancellationToken cancellationToken)
-    {
-        var reader = await BuilderReader.CreateAsync(db, tenant, user, modules, organization, cancellationToken);
-        // The restricted permission first: a reader without it is told so whatever else they hold.
-        reader.Require(Permissions.ReportsOfficer);
-        reader.Require(Permissions.ReportsBuild);
-        // As every report: an empty table must never read as "no officers" (D34).
-        await ReportFactsReadiness.EnsureReadableAsync(db, reader.AgencyId, cancellationToken);
-
-        var officers = Offered(reader, C.Citations, C.Officer)
-            ? await OfficersAsync(reader, cancellationToken)
-            : [];
-        var investigators = Offered(reader, C.Cases, C.Investigator)
-            ? await InvestigatorsAsync(reader, cancellationToken)
-            : [];
-        return new ReportOfficersDto(officers, investigators);
-    }
-
-    /// <summary>Whether the reader may use <paramref name="fieldKey"/> of <paramref name="sourceKey"/>, as the catalog offers it (D23).</summary>
-    private static bool Offered(BuilderReader reader, string sourceKey, string fieldKey) =>
-        C.Find(sourceKey) is { } source
-        && source.Fields.FirstOrDefault(f => f.Key == fieldKey) is { } field
-        && source.Needs.All(reader.Holds)
-        && field.Needs.All(reader.Holds);
-
     /// <summary>
     /// Each officer key on the issued citations the reader may open (D10), labelled as a run labels it (D16): the officer as
     /// printed on the latest of those citations that carries the key. The key is spelt as the builder's filter matches it.
     /// </summary>
-    private async Task<IReadOnlyList<ReportOfficerDto>> OfficersAsync(BuilderReader reader, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ReportOfficerDto>> Handle(GetReportOfficersQuery request, CancellationToken cancellationToken)
     {
+        var reader = await ReportPeople.ReaderAsync(db, tenant, user, modules, organization, C.Citations, C.Officer, cancellationToken);
         var visible = db.CitationFacts.AsNoTracking().WhereCitationVisibleTo(db, reader.Access).Where(f => f.OfficerKey != null);
         var latest = await visible
             .GroupBy(f => f.OfficerKey!)
@@ -119,8 +101,11 @@ public sealed class GetReportOfficersHandler(
             return [];
 
         var numbers = latest.Select(l => l.RecordNumber).Distinct().ToList();
-        var citations = await visible.Where(f => numbers.Contains(f.RecordNumber)).Select(f => f.CitationId).ToListAsync(cancellationToken);
-        var labels = await StandardReportEvaluators.OfficerLabelsAsync(db, citations, cancellationToken);
+        var citations = await visible.Where(f => numbers.Contains(f.RecordNumber))
+            .Select(f => new { f.RecordNumber, f.CitationId })
+            .ToListAsync(cancellationToken);
+        var citationOf = citations.GroupBy(c => c.RecordNumber).ToDictionary(g => g.Key, g => g.First().CitationId);
+        var labels = await StandardReportEvaluators.OfficerLabelsAsync(db, citations.Select(c => c.CitationId), cancellationToken);
 
         // Two fact keys that differ only by the separator ("badge:12|3", "badge:12/3") are one filter value: the latest
         // citation's label stands for it, so the newest come first into the grouping.
@@ -128,7 +113,14 @@ public sealed class GetReportOfficersHandler(
             .OrderByDescending(l => l.RecordNumber)
             .Select(l => new ReportOfficerDto(
                 l.Key.Replace(BuilderEvaluation.KeySeparator, '/'),
-                labels.TryGetValue(l.Key, out var label) ? label : Unlabelled(l.Key)))
+                labels.TryGetValue(l.Key, out var label) ? label : Unlabelled(l.Key))
+            {
+                Subject = NameRecordOf(l.Key) is { } nameId
+                    ? AuditSubject.ById(AuditSubjects.Name, nameId)
+                    : citationOf.TryGetValue(l.RecordNumber, out var citation)
+                        ? new AuditSubject(AuditSubjects.Citation, citation, l.RecordNumber)
+                        : AuditSubject.ByNumber(AuditSubjects.Citation, l.RecordNumber),
+            })
             .GroupBy(o => o.Key, StringComparer.Ordinal)
             .Select(g => g.First())
             .OrderBy(o => o.Label, StringComparer.OrdinalIgnoreCase)
@@ -136,19 +128,35 @@ public sealed class GetReportOfficersHandler(
             .ToList();
     }
 
+    private static Guid? NameRecordOf(string key) =>
+        key.StartsWith("name:", StringComparison.Ordinal) && Guid.TryParseExact(key[5..], "D", out var id) ? id : null;
+
     /// <summary>
     /// An officer key whose citation's profile no longer gives it (the officer was changed since the facts were written, and
     /// the facts are being refreshed): the badge where the key is one, else a plain word, never the name record's id.
     /// </summary>
     private static string Unlabelled(string key) =>
         key.StartsWith("badge:", StringComparison.Ordinal) ? $"Officer ({key[6..].Replace(BuilderEvaluation.KeySeparator, '/')})" : "Officer";
+}
+
+public sealed class GetReportInvestigatorsHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    ICurrentUserContext user,
+    IAgencyModules modules,
+    IUserOrganization organization,
+    IUserLookupService users) : IRequestHandler<GetReportInvestigatorsQuery, IReadOnlyList<ReportOfficerDto>>
+{
+    /// <summary>The label of an investigator who is no longer a named user in the jurisdiction, as a run labels them.</summary>
+    public const string FormerUser = "A former user";
 
     /// <summary>
     /// Each investigator of the cases the reader may open (D10, by the case list's rule), by name as a run labels them (D17).
     /// Several former users are numbered, so no two choices read the same.
     /// </summary>
-    private async Task<IReadOnlyList<ReportOfficerDto>> InvestigatorsAsync(BuilderReader reader, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ReportOfficerDto>> Handle(GetReportInvestigatorsQuery request, CancellationToken cancellationToken)
     {
+        var reader = await ReportPeople.ReaderAsync(db, tenant, user, modules, organization, C.Cases, C.Investigator, cancellationToken);
         var ids = await db.CaseFacts.AsNoTracking().WhereVisibleTo(db, reader.Access)
             .Where(f => f.InvestigatorUserId != null)
             .Select(f => f.InvestigatorUserId!.Value)
@@ -158,15 +166,17 @@ public sealed class GetReportOfficersHandler(
             return [];
 
         var names = await users.GetNamesInJurisdictionAsync(ids, reader.JurisdictionId, cancellationToken);
+        ReportOfficerDto Investigator(Guid id, string label) =>
+            new(id.ToString("D"), label) { Subject = AuditSubject.ById(AuditSubjects.User, id) };
         var named = ids.Where(names.ContainsKey)
-            .Select(id => new ReportOfficerDto(id.ToString("D"), names[id]))
+            .Select(id => Investigator(id, names[id]))
             .OrderBy(i => i.Label, StringComparer.OrdinalIgnoreCase)
             .ThenBy(i => i.Key, StringComparer.Ordinal);
         var former = ids.Where(id => !names.ContainsKey(id)).Order().ToList();
         return
         [
             .. named,
-            .. former.Select((id, i) => new ReportOfficerDto(id.ToString("D"), former.Count == 1 ? FormerUser : $"{FormerUser} ({i + 1})")),
+            .. former.Select((id, i) => Investigator(id, former.Count == 1 ? FormerUser : $"{FormerUser} ({i + 1})")),
         ];
     }
 }

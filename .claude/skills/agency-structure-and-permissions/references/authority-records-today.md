@@ -122,9 +122,10 @@ on `reports.run` alone. It runs under the reader's own permissions: a dimension 
 needs) is refused naming it, and a row-level column is left out and named. Reading a saved report withholds the
 values of a filter whose field the reader may not use (an officer's badge or name record, an investigator's user id,
 without `reports.officer`) and names it in `notIncluded`. The officers and investigators a builder filter may choose
-(`GET /reports/officers`, Q2) need `reports.officer` and `reports.build` beside `reports.run`, and list only those on the
-citations and cases the reader may open (D10), each list behind its source's reads; the read is audited as a List naming
-each officer's name record and each investigator. Sharing is the definition's only, never
+(`GET /reports/officers` and `/reports/investigators`, Q2) need `reports.officer`, `reports.build` and the source's reads
+beside `reports.run`, each refused naming it, and list only those on the citations and cases the reader may open (D10);
+each read is audited as a List naming every value (an officer's name record, or the citation a badge-only officer's label
+is read from; an investigator's user). Sharing is the definition's only, never
 results: private, with units (members of the listed units and those beneath them, by
 `IUserOrganization.UnitsAndAncestors`) or with the agency; `admin.config` may make any report private or delete it, and
 may not share one. A builder report's files (PR 7b) follow D32: its figures print on `records.print` and export on `records.export`, naming no record; its list of records needs `records.export` as a CSV or a PDF, names every record it holds, and withholds, whatever the exporter holds, every row of a juvenile-restricted record, of an arrestee or defendant under the adult age, and of a victim under the larger of that and the state's child victim age. Public outputs (PR 9, over HTTP

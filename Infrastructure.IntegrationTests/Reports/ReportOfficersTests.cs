@@ -36,7 +36,8 @@ public sealed class ReportOfficersTests : MasterIndexHarness
         var f = await FixtureAsync();
         ActWith(Supervisor);
 
-        var listed = await Send(new GetReportOfficersQuery());
+        var officers = await Send(new GetReportOfficersQuery());
+        var investigators = await Send(new GetReportInvestigatorsQuery());
 
         // D16: one key per officer, labelled as the latest of their citations prints them; sorted by label, never by count.
         Assert.Equal(
@@ -46,15 +47,19 @@ public sealed class ReportOfficersTests : MasterIndexHarness
                 ("badge:12/3", "PAT DOE (12|3)"),
                 ("badge:9999", "QUINN HIDDEN (9999)"),
             ],
-            listed.Officers.Select(o => (o.Key, o.Label)));
+            officers.Select(o => (o.Key, o.Label)));
         // D17: the cases' investigators by name; one no longer a named user in the jurisdiction as a run labels them.
         Assert.Equal(
             [(f.Hidden.ToString("D"), "Det. Hidden"), (f.Detective.ToString("D"), "Det. Rivera"), (f.Gone.ToString("D"), "A former user")],
-            listed.Investigators.Select(i => (i.Key, i.Label)));
-        // The audit row names each officer's name record and each investigator; a badge is no record.
+            investigators.Select(i => (i.Key, i.Label)));
+        // Each value names a record on the audit row: an officer's name record, or for a badge alone the citation the label
+        // is read from; an investigator's user. So the row names, and counts, every value listed.
         Assert.Equal(
-            [(AuditNames.Name, f.Rivera), (AuditNames.User, f.Hidden), (AuditNames.User, f.Detective), (AuditNames.User, f.Gone)],
-            listed.GetAuditSubjects().Select(s => (s.RecordType, s.RecordId!.Value)));
+            [(AuditNames.Name, f.Rivera), (AuditNames.Citation, f.Smith), (AuditNames.Citation, f.Doe), (AuditNames.Citation, f.Restricted)],
+            officers.Select(o => o.GetAuditSubject()).Select(s => (s.RecordType, s.RecordId!.Value)));
+        Assert.Equal(
+            [(AuditNames.User, f.Hidden), (AuditNames.User, f.Detective), (AuditNames.User, f.Gone)],
+            investigators.Select(i => i.GetAuditSubject()).Select(s => (s.RecordType, s.RecordId!.Value)));
     }
 
     [Fact]
@@ -64,34 +69,36 @@ public sealed class ReportOfficersTests : MasterIndexHarness
         // Without restricted.juvenile, the restricted citation and the restricted incident's case are not theirs to count (D10).
         ActWith(Without(Supervisor, Permissions.RestrictedJuvenile));
 
-        var listed = await Send(new GetReportOfficersQuery());
+        var officers = await Send(new GetReportOfficersQuery());
+        var investigators = await Send(new GetReportInvestigatorsQuery());
 
-        Assert.DoesNotContain(listed.Officers, o => o.Key == "badge:9999");
-        Assert.DoesNotContain(listed.Investigators, i => i.Key == f.Hidden.ToString("D"));
-        Assert.Equal(["badge:12/3", "badge:4471", $"name:{f.Rivera:D}"], listed.Officers.Select(o => o.Key).Order(StringComparer.Ordinal));
-        // The other agency's officer is never listed, whatever the reader holds.
-        Assert.DoesNotContain(listed.Officers, o => o.Key == "badge:5555");
+        Assert.Equal(["badge:12/3", "badge:4471", $"name:{f.Rivera:D}"], officers.Select(o => o.Key).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(investigators, i => i.Key == f.Hidden.ToString("D"));
+        Assert.Equal(2, investigators.Count);
     }
 
     [Fact]
-    public async Task Each_list_needs_its_sources_read_and_the_other_agency_reads_only_its_own()
+    public async Task Each_list_needs_its_sources_reads_and_the_other_agency_reads_only_its_own()
     {
-        var f = await FixtureAsync();
+        await FixtureAsync();
 
+        // Each list is refused, naming the read, as a run of its field is (D23, D25); the other list is unaffected.
         ActWith(Without(Supervisor, Permissions.CitationRead));
-        var noCitations = await Send(new GetReportOfficersQuery());
-        Assert.Empty(noCitations.Officers);
-        Assert.Equal(3, noCitations.Investigators.Count);
+        Assert.Equal(Permissions.CitationRead,
+            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportOfficersQuery()))).Permission);
+        Assert.Equal(3, (await Send(new GetReportInvestigatorsQuery())).Count);
 
         ActWith(Without(Supervisor, Permissions.CaseRead));
-        var noCases = await Send(new GetReportOfficersQuery());
-        Assert.Equal(4, noCases.Officers.Count);
-        Assert.Empty(noCases.Investigators);
+        Assert.Equal(Permissions.CaseRead,
+            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportInvestigatorsQuery()))).Permission);
+        Assert.Equal(4, (await Send(new GetReportOfficersQuery())).Count);
 
-        // The cases source needs the incidents' read too (D23).
+        // The cases source needs the incidents' read too.
         ActWith(Without(Supervisor, Permissions.IncidentRead));
-        Assert.Empty((await Send(new GetReportOfficersQuery())).Investigators);
+        Assert.Equal(Permissions.IncidentRead,
+            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportInvestigatorsQuery()))).Permission);
 
+        // The other agency's supervisor reads only its own officer, and no case of ours.
         ActAs(UserB, AgencyB);
         ActWith(Supervisor);
         await using (var db = CreateDb())
@@ -101,10 +108,8 @@ public sealed class ReportOfficersTests : MasterIndexHarness
             db.ReportFactsStates.Add(state);
             await db.SaveChangesAsync();
         }
-        var other = await Send(new GetReportOfficersQuery());
-        Assert.Equal([("badge:5555", "B OFFICER (5555)")], other.Officers.Select(o => (o.Key, o.Label)));
-        Assert.Empty(other.Investigators);
-        Assert.NotEqual(Guid.Empty, f.Rivera);
+        Assert.Equal([("badge:5555", "B OFFICER (5555)")], (await Send(new GetReportOfficersQuery())).Select(o => (o.Key, o.Label)));
+        Assert.Empty(await Send(new GetReportInvestigatorsQuery()));
     }
 
     [Fact]
@@ -116,18 +121,23 @@ public sealed class ReportOfficersTests : MasterIndexHarness
         foreach (var held in new[] { Officer, Analyst })
         {
             ActWith(held);
-            var refused = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportOfficersQuery()));
-            Assert.Equal(Permissions.ReportsOfficer, refused.Permission);
+            Assert.Equal(Permissions.ReportsOfficer,
+                (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportOfficersQuery()))).Permission);
+            Assert.Equal(Permissions.ReportsOfficer,
+                (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportInvestigatorsQuery()))).Permission);
         }
 
         // Only a definition being built takes a filter's values (D27).
         ActWith(Without(Supervisor, Permissions.ReportsBuild));
-        var builder = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportOfficersQuery()));
-        Assert.Equal(Permissions.ReportsBuild, builder.Permission);
+        Assert.Equal(Permissions.ReportsBuild,
+            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportOfficersQuery()))).Permission);
+        Assert.Equal(Permissions.ReportsBuild,
+            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetReportInvestigatorsQuery()))).Permission);
 
-        // reports.run is the request's own permission.
+        // reports.run is the requests' own permission.
         ActWith(Without(Supervisor, Permissions.ReportsRun));
         await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetReportOfficersQuery()));
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => Send(new GetReportInvestigatorsQuery()));
     }
 
     [Fact]
@@ -136,6 +146,7 @@ public sealed class ReportOfficersTests : MasterIndexHarness
         var f = await FixtureAsync();
         ActWith(Supervisor);
         var listed = await Send(new GetReportOfficersQuery());
+        var investigators = await Send(new GetReportInvestigatorsQuery());
 
         async Task<decimal?> Citations(string key) => (await Send(new RunReportDefinitionQuery(
             new ReportDefinition { Source = C.Citations, Measures = [M.Citations], Filters = [new ReportFilter(C.Officer, [key])] }, March)))
@@ -145,15 +156,19 @@ public sealed class ReportOfficersTests : MasterIndexHarness
         // the restricted one: each key finds its officer's citations.
         // One at a time: every context shares the harness's one SQLite connection, which is not safe to use concurrently.
         var counted = new List<decimal?>();
-        foreach (var officer in listed.Officers)
+        foreach (var officer in listed)
             counted.Add(await Citations(officer.Key));
         Assert.Equal([2m, 1m, 1m, 1m], counted);
 
-        var detective = await Send(new RunReportDefinitionQuery(new ReportDefinition
+        foreach (var investigator in investigators)
         {
-            Source = C.Cases, Measures = [M.CasesCounted], Filters = [new ReportFilter(C.Investigator, [f.Detective.ToString("D")])],
-        }, March));
-        Assert.Equal(1m, detective.Rows.Single().Cells.Single().Value);
+            var cases = await Send(new RunReportDefinitionQuery(new ReportDefinition
+            {
+                Source = C.Cases, Measures = [M.CasesCounted], Filters = [new ReportFilter(C.Investigator, [investigator.Key])],
+            }, March));
+            Assert.Equal(1m, cases.Rows.Single().Cells.Single().Value);
+        }
+        Assert.Contains(investigators, i => i.Key == f.Detective.ToString("D"));
     }
 
     [Fact]
@@ -162,6 +177,7 @@ public sealed class ReportOfficersTests : MasterIndexHarness
         await FixtureAsync(complete: false);
         ActWith(Supervisor);
         await Assert.ThrowsAsync<ReportFactsBuildingException>(() => Send(new GetReportOfficersQuery()));
+        await Assert.ThrowsAsync<ReportFactsBuildingException>(() => Send(new GetReportInvestigatorsQuery()));
     }
 
     // ---- The charge lookup by id ------------------------------------------------------------------------------------
@@ -202,9 +218,10 @@ public sealed class ReportOfficersTests : MasterIndexHarness
     {
         public const string Name = Modules.Records.Application.Abstractions.Audit.AuditSubjects.Name;
         public const string User = Modules.Records.Application.Abstractions.Audit.AuditSubjects.User;
+        public const string Citation = Modules.Records.Application.Abstractions.Audit.AuditSubjects.Citation;
     }
 
-    private sealed record Fixture(Guid Rivera, Guid Detective, Guid Gone, Guid Hidden);
+    private sealed record Fixture(Guid Rivera, Guid Detective, Guid Gone, Guid Hidden, Guid Smith, Guid Doe, Guid Restricted);
 
     /// <summary>
     /// <list type="bullet">
@@ -288,7 +305,7 @@ public sealed class ReportOfficersTests : MasterIndexHarness
             state.CompleteFirstFill(DateTime.UtcNow);
         db.ReportFactsStates.Add(state);
         await db.SaveChangesAsync();
-        return new Fixture(rivera, detective, gone, hidden);
+        return new Fixture(rivera, detective, gone, hidden, c3, c4, restricted);
     }
 
     private async Task<Guid> IssuedCitationAsync(Guid person, string number) => await IssuedCitationAsync(person, number, UserA, AgencyA);

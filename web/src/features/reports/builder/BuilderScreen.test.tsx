@@ -134,6 +134,7 @@ const byOfficer = (over: Partial<SavedReport> = {}) =>
   });
 
 let officerReads = 0;
+let investigatorReads = 0;
 const chargeLabelReads: string[][] = [];
 
 const result: ReportResult = {
@@ -255,13 +256,18 @@ vi.mock('./api', async (original) => ({
     queryKey: ['reports', 'officers'],
     queryFn: () => {
       officerReads++;
-      return Promise.resolve({
-        officers: [
-          { key: 'name:n1', label: 'ANA RIVERA (77)' },
-          { key: 'badge:4471', label: 'J. SMITH (4471)' },
-        ],
-        investigators: [],
-      });
+      return Promise.resolve([
+        { key: 'name:n1', label: 'ANA RIVERA (77)' },
+        { key: 'badge:4471', label: 'J. SMITH (4471)' },
+      ]);
+    },
+    staleTime: Infinity,
+  },
+  reportInvestigatorsQuery: {
+    queryKey: ['reports', 'investigators'],
+    queryFn: () => {
+      investigatorReads++;
+      return Promise.resolve([]);
     },
     staleTime: Infinity,
   },
@@ -375,6 +381,7 @@ beforeEach(() => {
   updatedDefinition = undefined;
   for (const list of [runs, rowReads, cellReads, created, updated, shared, deleted, chargeLabelReads]) list.length = 0;
   officerReads = 0;
+  investigatorReads = 0;
   navigate.mockClear();
 });
 
@@ -485,6 +492,8 @@ it('neither edits nor copies a definition whose values are withheld, and names w
   await screen.findByRole('heading', { name: 'Open incidents by status' });
   expect(screen.getByText('The values of the filter "Investigator": needs reports.officer')).toBeInTheDocument();
   expect(screen.getByText(/Investigator: values not shown to you/)).toBeInTheDocument();
+  // Without reports.officer the lists are never asked for: each read would be refused, and audited as refused.
+  expect(investigatorReads + officerReads).toBe(0);
   expect(screen.queryByRole('button', { name: 'Save as' })).toBeNull();
   // An administrator may make it private or delete it.
   expect(screen.getByRole('button', { name: 'Make private' })).toBeInTheDocument();
@@ -743,9 +752,11 @@ it('chooses officers from those on the records the reader may open, keeping a sa
     { field: 'charge', values: ['c1'] },
   ]);
   expect(officerReads).toBe(1);
+  // The investigators are another list, read only for an investigator filter.
+  expect(investigatorReads).toBe(0);
 });
 
-it('reads the officers only once a filter on them is shown, and only for reports.officer', async () => {
+it('reads the officers only once a filter on them is shown', async () => {
   permissions = ['reports.run', 'reports.build', 'reports.officer'];
   saved = byOfficer({ definition: { ...byOfficer().definition, filters: [] } });
   const user = userEvent.setup();

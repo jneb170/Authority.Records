@@ -39,8 +39,10 @@ import {
   createSavedReport,
   deleteSavedReport,
   exportBuilderReport,
+  reportInvestigatorsQuery,
   reportOfficersQuery,
   savedReportQuery,
+  type ReportPerson,
   shareSavedReport,
   updateSavedReport,
   type BuilderReference,
@@ -56,7 +58,6 @@ import {
   fieldsOutside,
   newDefinition,
   normalize,
-  peopleFields,
   rowsLabel,
   sameDefinition,
   toRequest,
@@ -64,7 +65,7 @@ import {
   type DefinitionSection,
 } from './definition';
 import { SaveDialog, ShareDialog } from './dialogs';
-import type { PeopleChoices } from './FilterList';
+import type { Option, PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
 import reportStyles from '../reports.module.css';
 
@@ -209,17 +210,20 @@ function Builder({
     () => new Map([...Object.entries(chargeNames ?? {}), ...chosenCharges]),
     [chargeNames, chosenCharges],
   );
-  // The officers and investigators a filter may choose (reports.officer; spec Review "PR 8", item 4). The list is
-  // audited, so it is read only once a filter on them is shown.
+  // The officers and investigators a filter may choose (reports.officer; spec Review "PR 8", item 4). Each list is
+  // audited as a List naming every value, so each is read only once a filter on it is shown.
   const canPickPeople = canBuild && hasPermission(user, Permissions.reportsOfficer);
-  const wantsPeople = !!definition?.filters.some((f) => peopleFields.has(f.field));
-  const peopleRead = useQuery({ ...reportOfficersQuery, enabled: canPickPeople && wantsPeople });
+  const filtersOn = (field: string) => !!definition?.filters.some((f) => f.field === field);
+  const officersRead = useQuery({ ...reportOfficersQuery, enabled: canPickPeople && filtersOn('officer') });
+  const investigatorsRead = useQuery({ ...reportInvestigatorsQuery, enabled: canPickPeople && filtersOn('investigator') });
   const people = useMemo<PeopleChoices>(() => {
-    if (peopleRead.isError) return 'error';
-    if (!peopleRead.data) return 'loading';
-    const options = (list: { key: string; label: string }[]) => list.map((o) => ({ id: o.key, label: o.label }));
-    return { officer: options(peopleRead.data.officers), investigator: options(peopleRead.data.investigators) };
-  }, [peopleRead.isError, peopleRead.data]);
+    const choices = (read: { isError: boolean; data: ReportPerson[] | undefined }): Option[] | 'loading' | 'error' =>
+      read.isError ? 'error' : read.data ? read.data.map((o) => ({ id: o.key, label: o.label })) : 'loading';
+    return {
+      officer: choices({ isError: officersRead.isError, data: officersRead.data }),
+      investigator: choices({ isError: investigatorsRead.isError, data: investigatorsRead.data }),
+    };
+  }, [officersRead.isError, officersRead.data, investigatorsRead.isError, investigatorsRead.data]);
   const source = sources.find((s) => s.key === definition?.source);
   const withheld = (report ?? copyOf)?.notIncluded ?? [];
   // A definition read with withheld values cannot be sent back (a filter with no values is a 400): it is not edited.
@@ -598,7 +602,7 @@ function Builder({
           units={units}
           codeGroups={codeGroups}
           chargeLabels={chargeLabels}
-          people={typeof people === 'object' ? people : undefined}
+          people={people}
         />
       )}
 

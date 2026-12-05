@@ -30,11 +30,14 @@ export interface Option {
   label: string;
 }
 
+/** Whose list: the officer filter's (GET /reports/officers) or the investigator filter's (GET /reports/investigators). */
+export type PeopleKind = 'officer' | 'investigator';
+
 /**
- * The officers and investigators the filters may choose, by filter field (GET /reports/officers), or where that read
- * stands: `loading` until it answers (it is read only once a filter on them is shown), `error` if it could not be.
+ * The officers and investigators the filters may choose, by filter field, or where each read stands: `loading` until it
+ * answers (each is read only once a filter on it is shown), `error` if it could not be.
  */
-export type PeopleChoices = Record<'officer' | 'investigator', Option[]> | 'loading' | 'error';
+export type PeopleChoices = Record<PeopleKind, Option[] | 'loading' | 'error'>;
 
 /** What a filter on officers or investigators says for a record with none, as a run labels it. */
 export const noPerson = { officer: 'Not recorded', investigator: 'No investigator assigned' } as const;
@@ -375,7 +378,7 @@ function PeopleValues({
   canPickPeople,
   people,
 }: {
-  kind: 'officer' | 'investigator';
+  kind: PeopleKind;
   legend: string;
   values: string[];
   onChange: (values: string[]) => void;
@@ -385,15 +388,15 @@ function PeopleValues({
   const plural = kind === 'officer' ? 'officers' : 'investigators';
   if (!canPickPeople)
     return <Kept values={values} reason={`You may not list the ${plural}, so they cannot be changed here.`} />;
-  if (people === 'error')
+  const listed = people[kind];
+  if (listed === 'error')
     return <Kept values={values} reason={`The ${plural} could not be read, so they cannot be changed here.`} />;
-  if (people === 'loading')
+  if (listed === 'loading')
     return (
       <p role="status" className={styles.help}>
         Loading the {plural}…
       </p>
     );
-  const listed = people[kind];
   // Matched as the server spells a value, so a saved "badge:ab12" ticks the listed "badge:AB12" rather than standing
   // beside it as one chosen earlier; any change writes the values in that spelling.
   const chosen = [...new Set(values.map((v) => canonicalValue(kind, v)))];
