@@ -26,6 +26,7 @@ public sealed class AuditRequestRule
             _subjectKey = requestType.GetProperty(key, BindingFlags.Public | BindingFlags.Instance);
 
         IsQuery = ReadsOnly(requestType);
+        OpensRecord = Kind is AuditKind.Print or AuditKind.Export || (Kind == AuditKind.View && attribute?.OpensRecord == true);
         IsCommand = NamespaceSegments(requestType).Contains("Commands") || requestType.Name.EndsWith("Command", StringComparison.Ordinal);
     }
 
@@ -72,6 +73,12 @@ public sealed class AuditRequestRule
     public AuditKind Kind { get; }
 
     public string? Subject { get; }
+
+    /// <summary>
+    /// True for a request that opens records as a whole: a view marked <see cref="AuditedAttribute.OpensRecord"/>, a print
+    /// or an export. Its opens of restricted records, and its refused attempts at them, get rows of their own (1.3, D22).
+    /// </summary>
+    public bool OpensRecord { get; }
 
     /// <summary>
     /// True for a query (<see cref="ReadsOnly"/>): how an <see cref="AuditKind.Admin"/> or <see cref="AuditKind.Report"/>

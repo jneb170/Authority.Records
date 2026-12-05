@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseById;
 /// it.
 /// </summary>
 [RequiresPermission(Permissions.CaseRead)]
-[Audited(AuditKind.View, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
+[Audited(AuditKind.View, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId), OpensRecord = true)]
 public sealed record GetCaseByIdQuery(Guid CaseId) : IRequest<CaseDetailDto?>;
 
 public sealed class GetCaseByIdHandler(
