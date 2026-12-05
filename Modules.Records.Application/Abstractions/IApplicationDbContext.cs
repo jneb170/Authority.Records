@@ -140,6 +140,16 @@ public interface IApplicationDbContext
     /// <summary>Who qualifies to see a restricted record through their part in it (roadmap 1.3). Written by the persistence layer.</summary>
     IQueryable<RecordAccessGrant> RecordAccessGrants { get; }
 
+    /// <summary>
+    /// The restrictions people applied and lifted (roadmap 1.3, PR 4c): the ledger. Written by the restriction requests;
+    /// the persistence layer adds the active ones to the record's flags in the same save. The default is for the
+    /// application tests' contexts, which have none.
+    /// </summary>
+    DbSet<RecordRestriction> RecordRestrictionLedger => throw new NotSupportedException("This context has no restriction ledger.");
+
+    /// <summary>Restricted records' access lists (roadmap 1.3, PR 4c): users and units who see the record.</summary>
+    DbSet<RecordAccessListEntry> RecordAccessListEntries => throw new NotSupportedException("This context has no access lists.");
+
     DbSet<PicklistItem> PicklistItems { get; }
     DbSet<PicklistSetting> PicklistSettings { get; }
 

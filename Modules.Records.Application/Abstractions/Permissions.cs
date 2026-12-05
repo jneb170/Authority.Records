@@ -186,8 +186,15 @@ public static class Permissions
     // Who qualifies through their part in a record (author, contributor, investigator, task assignee) is fixed in code.
     /// <summary>See juvenile records (Texas: Family Code 58.008): a subject was under the juvenile age at the conduct.</summary>
     public const string RestrictedJuvenile = "restricted.juvenile";
-    /// <summary>See records marked Sensitive by a person (PR 4c applies the mark).</summary>
+    /// <summary>See records marked Sensitive by a person.</summary>
     public const string RestrictedSensitive = "restricted.sensitive";
+    /// <summary>See records marked Internal by a person, or by their owning unit's default (internal affairs, for example).</summary>
+    public const string RestrictedInternal = "restricted.internal";
+    /// <summary>
+    /// Apply and lift Sensitive and Internal on a record one can see, with a reason, and edit its access list (PR 4c). Gives
+    /// no sight of a record of its own: the person applying is put on the access list of a record they could already see.
+    /// </summary>
+    public const string RecordRestrict = "record.restrict";
 
     // Cases (follow-up investigations)
     public const string CaseRead = "case.read";
@@ -261,7 +268,7 @@ public static class Permissions
         CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
         NibrsReport,
         ReportsRun, ReportsBuild, ReportsOfficer, ReportsPublic,
-        RestrictedJuvenile, RestrictedSensitive,
+        RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RecordRestrict,
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,

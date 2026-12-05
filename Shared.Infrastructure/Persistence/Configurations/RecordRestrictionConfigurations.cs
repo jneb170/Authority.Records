@@ -33,3 +33,42 @@ public sealed class RecordAccessGrantConfiguration : IEntityTypeConfiguration<Re
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
     }
 }
+
+/// <summary>The restrictions people applied and lifted (roadmap 1.3, PR 4c): the ledger, never deleted.</summary>
+public sealed class RecordRestrictionConfiguration : IEntityTypeConfiguration<RecordRestriction>
+{
+    public void Configure(EntityTypeBuilder<RecordRestriction> builder)
+    {
+        builder.ToTable("RecordRestrictionLedger");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RecordType).HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Reason).HasMaxLength(RecordRestriction.ReasonMaxLength).IsRequired();
+        builder.Property(x => x.LiftReason).HasMaxLength(RecordRestriction.ReasonMaxLength);
+        builder.Ignore(x => x.IsActive);
+        builder.Ignore(x => x.Flag);
+        builder.HasIndex(x => x.RecordId);
+        // One active entry per record and category: applying a category the record carries is refused, and two people
+        // applying it at once collide here and the second is told to read the record again.
+        builder.HasIndex(x => new { x.RecordId, x.Category }).IsUnique().HasFilter("\"LiftedAtUtc\" IS NULL");
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}
+
+/// <summary>Restricted records' access lists (roadmap 1.3, PR 4c): a user or a unit per row.</summary>
+public sealed class RecordAccessListEntryConfiguration : IEntityTypeConfiguration<RecordAccessListEntry>
+{
+    public void Configure(EntityTypeBuilder<RecordAccessListEntry> builder)
+    {
+        builder.ToTable("RecordAccessListEntries", t =>
+            t.HasCheckConstraint("CK_RecordAccessListEntries_UserOrUnit", "(\"UserId\" IS NULL) <> (\"UnitId\" IS NULL)"));
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RecordType).HasMaxLength(20).IsRequired();
+        // The visibility rule's EXISTS looks a unit up by record; the list is read whole by record. Each user and unit is
+        // on a list once, so two people changing it at once collide and the second is told to read it again.
+        builder.HasIndex(x => new { x.RecordId, x.UnitId }).IsUnique().HasFilter("\"UnitId\" IS NOT NULL");
+        builder.HasIndex(x => new { x.RecordId, x.UserId }).IsUnique().HasFilter("\"UserId\" IS NOT NULL");
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}

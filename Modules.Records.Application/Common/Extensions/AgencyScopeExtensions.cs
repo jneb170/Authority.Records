@@ -287,9 +287,14 @@ internal static class AgencyScopeExtensions
         var grants = access.Grants!;
         var unqualified = access.UnqualifiedRestrictions;
         var userId = access.UserId;
-        Expression<Func<Guid, bool>> allows = id =>
-            !restricted.Any(r => r.RecordId == id && (r.Restrictions & unqualified) != 0)
-            || grants.Any(g => g.RecordId == id && g.UserId == userId);
+        var units = access.CoveringUnitIds.ToList();
+        Expression<Func<Guid, bool>> allows = access.AccessLists is not { } lists || units.Count == 0
+            ? id => !restricted.Any(r => r.RecordId == id && (r.Restrictions & unqualified) != 0)
+                    || grants.Any(g => g.RecordId == id && g.UserId == userId)
+            // A unit on the record's access list covers the user (PR 4c), as in the Visibility filter.
+            : id => !restricted.Any(r => r.RecordId == id && (r.Restrictions & unqualified) != 0)
+                    || grants.Any(g => g.RecordId == id && g.UserId == userId)
+                    || lists.Any(l => l.RecordId == id && l.UnitId != null && units.Contains(l.UnitId.Value));
         var body = new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body);
         return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
     }

@@ -48,9 +48,15 @@ internal static class RecordRestrictionStamper
         /// <summary>Incidents, arrests and citations this save creates.</summary>
         public HashSet<Guid> Created { get; } = [];
 
+        /// <summary>Records whose access list changed (PR 4c): their access-list grants are set to the list.</summary>
+        public HashSet<Guid> AccessLists { get; } = [];
+
+        /// <summary>True for the rebuild and the backfill: every touched record's access-list grants are set to its list.</summary>
+        public bool EveryAccessList { get; set; }
+
         public bool Any =>
             Incidents.Count + Arrests.Count + Citations.Count + Names.Count + Narratives.Count
-            + CaseIncidents.Count + Agencies.Count + Contributed.Count > 0;
+            + CaseIncidents.Count + Agencies.Count + Contributed.Count + AccessLists.Count > 0;
 
         public void Add(string? ownerType, Guid ownerId, bool contributed)
         {
@@ -143,6 +149,14 @@ internal static class RecordRestrictionStamper
                 case CaseTask task:
                     touched.CaseIncidents.Add(task.IncidentId);
                     break;
+                // A person's restriction (the ledger) or the access list (PR 4c): the record's flags and its access-list grants.
+                case RecordRestriction restriction:
+                    touched.Add(restriction.RecordType, restriction.RecordId, contributed: false);
+                    break;
+                case RecordAccessListEntry listed:
+                    touched.Add(listed.RecordType, listed.RecordId, contributed: false);
+                    touched.AccessLists.Add(listed.RecordId);
+                    break;
                 case AgencyConfiguration setting when RecomputingKeys.Contains(setting.Key):
                     touched.Agencies.Add(setting.AgencyId);
                     break;
@@ -183,6 +197,8 @@ internal static class RecordRestrictionStamper
                 await grants.EnsureAsync(type, id, user, RecordAccessReason.Contributor, cancellationToken);
         }
         await grants.SyncCaseGrantsAsync(touched.CaseIncidents, touched.Arrests, touched.Citations, cancellationToken);
+        await SyncAccessListGrantsAsync(db,
+            touched.EveryAccessList ? [.. touched.Incidents, .. touched.Arrests, .. touched.Citations] : touched.AccessLists, now, cancellationToken);
 
         foreach (var change in changes)
             db.AuditLogReadModels.Add(AuditRow(change, userId, now));
@@ -214,7 +230,36 @@ internal static class RecordRestrictionStamper
         touched.Arrests.UnionWith(await arrests.Select(x => x.Id).ToListAsync(cancellationToken));
         touched.Citations.UnionWith(await citations.Select(x => x.Id).ToListAsync(cancellationToken));
         touched.CaseIncidents.UnionWith(touched.Incidents);
+        // The rebuild and the backfill set every record's access-list grants to its list; a setting's recompute leaves them.
+        touched.EveryAccessList = agencyIds is null;
         return touched;
+    }
+
+    /// <summary>
+    /// Sets the <see cref="RecordAccessReason.AccessList"/> grants of <paramref name="recordIds"/> to the users on their
+    /// access lists (PR 4c): a user added gets one, a user taken off loses it. Units on a list are read by the visibility
+    /// rule directly, since who a unit covers changes with assignments.
+    /// </summary>
+    private static async Task SyncAccessListGrantsAsync(AppDbContext db, IReadOnlyCollection<Guid> recordIds, DateTime now, CancellationToken cancellationToken)
+    {
+        if (recordIds.Count == 0)
+            return;
+        var ids = recordIds.ToList();
+        var listed = await db.Set<RecordAccessListEntry>().IgnoreQueryFilters().AsNoTracking()
+            .Where(e => ids.Contains(e.RecordId) && e.UserId != null)
+            .Select(e => new { e.JurisdictionId, e.AgencyId, e.RecordType, e.RecordId, UserId = e.UserId!.Value })
+            .ToListAsync(cancellationToken);
+        var grants = await db.Set<RecordAccessGrant>()
+            .Where(g => ids.Contains(g.RecordId) && g.Reason == RecordAccessReason.AccessList)
+            .ToListAsync(cancellationToken);
+
+        var wanted = listed.Select(e => (e.RecordId, e.UserId)).ToHashSet();
+        foreach (var grant in grants.Where(g => !wanted.Contains((g.RecordId, g.UserId))))
+            db.Set<RecordAccessGrant>().Remove(grant);
+        var held = grants.Select(g => (g.RecordId, g.UserId)).ToHashSet();
+        foreach (var entry in listed.Where(e => held.Add((e.RecordId, e.UserId))))
+            db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(
+                entry.JurisdictionId, entry.AgencyId, entry.RecordType, entry.RecordId, entry.UserId, RecordAccessReason.AccessList, now));
     }
 
     /// <summary>
@@ -386,12 +431,25 @@ internal static class RecordRestrictionStamper
         };
 
         var existing = await db.Set<RestrictedRecord>().Where(r => idList.Contains(r.RecordId)).ToDictionaryAsync(r => r.RecordId, cancellationToken);
+
+        // The categories people applied (PR 4c): the ledger's entries not lifted. Written by this save already, since the
+        // stamps run after its base save; read past the filters, as nobody may be signed in (the rebuild, the backfill).
+        var applied = new Dictionary<Guid, RecordRestrictions>();
+        foreach (var entry in await db.Set<RecordRestriction>().IgnoreQueryFilters().AsNoTracking()
+                     .Where(r => idList.Contains(r.RecordId) && r.LiftedAtUtc == null)
+                     .Select(r => new { r.RecordId, r.Category })
+                     .ToListAsync(cancellationToken))
+            applied[entry.RecordId] = applied.GetValueOrDefault(entry.RecordId) | (RecordRestrictions)entry.Category;
+
         var changes = new List<FlagChange>();
         foreach (var (id, facts) in juvenile)
         {
             existing.TryGetValue(id, out var row);
             var before = row?.Flags ?? RecordRestrictions.None;
-            var after = facts.IsJuvenile ? before | RecordRestrictions.Juvenile : before & ~RecordRestrictions.Juvenile;
+            // Juvenile computed, the ledger's categories, and Sealed as it stands (1.20's, never set here).
+            var after = (facts.IsJuvenile ? RecordRestrictions.Juvenile : RecordRestrictions.None)
+                        | applied.GetValueOrDefault(id)
+                        | (before & RecordRestrictions.Sealed);
             if (after == before)
                 continue;
 
@@ -401,7 +459,9 @@ internal static class RecordRestrictionStamper
                 db.Set<RestrictedRecord>().Remove(row);
             else
                 row.Set(after, now);
-            changes.Add(new FlagChange(recordType, id, facts.JurisdictionId, facts.AgencyId, facts.RecordNumber, facts.IsJuvenile));
+            // The Juvenile flag's own row; a person's restriction is audited by the request that applies or lifts it.
+            if (((before ^ after) & RecordRestrictions.Juvenile) != 0)
+                changes.Add(new FlagChange(recordType, id, facts.JurisdictionId, facts.AgencyId, facts.RecordNumber, facts.IsJuvenile));
         }
         return changes;
     }

@@ -64,15 +64,18 @@ public static class RolePermissions
             // administrators to see them adds the permission on its Roles page.
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
+                Permissions.RecordRestrict,
                 .. ReportBuilding]),
             // Command prepares and issues the outputs that leave the agency (1.21, D27 and the owner's ruling on open
             // question 2), since it already holds both restricted-record permissions they need.
             [RoleNames.Command] = Set([.. Reads, Permissions.AuditRead, Permissions.RecordsExport, Permissions.ReleaseRead,
                 Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive,
+                // Internal records (PR 4c): Command only by default, the narrowest role that oversees the whole agency.
+                Permissions.RestrictedInternal,
                 .. ReportBuilding, Permissions.ReportsOfficer, Permissions.ReportsPublic]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
-                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive,
+                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RecordRestrict,
                 .. ReportBuilding, Permissions.ReportsOfficer]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning]),
@@ -114,6 +117,7 @@ public static class RolePermissions
         // Records others may not see (roadmap 1.3, D16): juvenile, sensitive and internal records.
         Permissions.RestrictedJuvenile,
         Permissions.RestrictedSensitive,
+        Permissions.RestrictedInternal,
         // A duty kept apart from administration (roadmap 1.19): preparing a public copy is the records unit's work.
         Permissions.ReleasePrepare,
         // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.

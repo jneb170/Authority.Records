@@ -16,8 +16,19 @@ internal sealed class CurrentRecordAccess(IServiceProvider services) : IRecordAc
         get
         {
             var user = services.GetRequiredService<ICurrentUserContext>();
-            return RecordAccess.For(AgencyId(), UserId(), user.HasPermission);
+            var agencyId = AgencyId();
+            var userId = UserId();
+            return RecordAccess.For(agencyId, userId, user.HasPermission, CoveringUnits(agencyId, userId));
         }
+    }
+
+    // The units whose place on an access list covers the user (roadmap 1.3, PR 4c): theirs today and every unit above.
+    // Cached per agency by IUserOrganization; none without a user, an agency or the service (hand-built test hosts).
+    private IReadOnlyCollection<Guid>? CoveringUnits(Guid agencyId, Guid userId)
+    {
+        if (agencyId == Guid.Empty || userId == Guid.Empty || services.GetService<IUserOrganization>() is not { } organization)
+            return null;
+        return organization.For(agencyId, userId).UnitsAndAncestors;
     }
 
     private Guid UserId()
