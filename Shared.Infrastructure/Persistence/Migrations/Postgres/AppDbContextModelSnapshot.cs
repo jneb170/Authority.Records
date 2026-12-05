@@ -3041,6 +3041,15 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("ApprovalWasSelf")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("ArrestNum")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
@@ -3145,6 +3154,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
                     NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 10000L, null, null, null, null, null);
 
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("NotSubmitted");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -3168,6 +3184,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("RecordNumber")
                         .IsUnique();
+
+                    b.HasIndex("AgencyId", "ReviewStatus");
 
                     b.ToTable("Arrests");
                 });
@@ -3226,6 +3244,36 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsUnique();
 
                     b.ToTable("ArrestChargeLinks");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestContributor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ArrestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("LastChangedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArrestId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("ArrestContributors", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestNameSnapshot", b =>
@@ -9600,6 +9648,59 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .WithMany()
                         .HasForeignKey("PrimaryIncidentId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.ArrestReview", "Reviews", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("ArrestId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Comments")
+                                .HasMaxLength(2000)
+                                .HasColumnType("character varying(2000)");
+
+                            b1.Property<DateTime?>("DecidedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid?>("DecidedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<bool>("IsSelfApproval")
+                                .HasColumnType("boolean");
+
+                            b1.Property<string>("Outcome")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<DateTime>("SubmittedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid>("SubmittedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("ArrestId", "SubmittedAtUtc");
+
+                            b1.ToTable("ArrestReviews", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("ArrestId");
+                        });
+
+                    b.Navigation("Reviews");
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestContributor", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Arrest", null)
+                        .WithMany()
+                        .HasForeignKey("ArrestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.ArrestNameSnapshot", b =>

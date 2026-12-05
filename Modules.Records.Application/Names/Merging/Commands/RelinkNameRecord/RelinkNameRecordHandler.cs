@@ -74,6 +74,9 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var arrest = await _db.Arrests.FirstOrDefaultAsync(a => a.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
                 arrest.MoveNameLink(request.FromNameId, target.Id, null, reason, userId, lockTimeout);
+                // As a merge's move of the same link, and a person's on the arrest: allowed on an arrest waiting for
+                // review, and not a change to what it says (1.1 PR 7).
+                _db.ExemptNextSaveFromReviewFreeze(ReviewFreezeExemptions.NameMerge);
                 await _db.SaveChangesAsync(cancellationToken);
                 break;
 

@@ -41,6 +41,12 @@ public static class Permissions
     public const string ArrestWrite = "arrest.write";
     public const string ArrestDelete = "arrest.delete";
 
+    /// <summary>
+    /// Approve or return an arrest report submitted for supervisor review (roadmap 1.1 PR 7), where the agency reviews
+    /// arrest reports (off by default).
+    /// </summary>
+    public const string ArrestApprove = "arrest.approve";
+
     // Citations
     public const string CitationRead = "citation.read";
     public const string CitationWrite = "citation.write";
@@ -242,7 +248,7 @@ public static class Permissions
     public static readonly IReadOnlyList<string> All =
     [
         IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid, IncidentApprove, IncidentClear,
-        ArrestRead, ArrestWrite, ArrestDelete,
+        ArrestRead, ArrestWrite, ArrestDelete, ArrestApprove,
         CitationRead, CitationWrite, CitationDelete,
         NameRead, NameWrite, NameDelete, NameMerge,
         LocationRead, LocationWrite, LocationDelete,

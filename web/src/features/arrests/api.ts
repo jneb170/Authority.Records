@@ -12,6 +12,7 @@ export type NameSnapshot = components['schemas']['NameSnapshotDto'];
 export type NameSnapshotRequest = components['schemas']['NameSnapshotRequest'];
 export type RecordCharge = components['schemas']['RecordChargeDto'];
 export type ArrestIncidentLink = components['schemas']['IncidentArrestLinkDto'];
+export type ArrestReview = components['schemas']['ArrestReviewDto'];
 
 /** The list's filters, sort and page: in the URL (listSearch.ts), but `q` in the history entry's state (typedSearch.ts). */
 export interface ArrestListParams {
@@ -53,6 +54,8 @@ export const arrestKeys = {
   charges: (id: string) => ['arrests', 'detail', id, 'charges'] as const,
   incidents: (id: string) => ['arrests', 'detail', id, 'incidents'] as const,
   narratives: (id: string) => ['arrests', 'detail', id, 'narratives'] as const,
+  /** The arrest report's review (roadmap 1.1 PR 7): under the detail key, so every change to the arrest reads it again. */
+  review: (id: string) => ['arrests', 'detail', id, 'review'] as const,
   /** Set in this tab's cache once the arrest is deleted here (ArrestActions); never fetched. */
   deleted: (id: string) => ['arrests', 'deleted', id] as const,
 };
@@ -265,3 +268,48 @@ export const exportArrestList = (params: ArrestListParams) => () =>
 /** The arrest's report as a PDF with the agency's default sections (POST /arrests/{id}/report). */
 export const printArrestReport = (id: string) => () =>
   api.POST('/api/v1/arrests/{id}/report', { params: { path: { id } }, body: null, parseAs: 'blob' });
+
+/** The arrest report's supervisor review (GET /arrests/{id}/review, roadmap 1.1 PR 7; off unless the agency turns it on). */
+export const arrestReviewQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.review(id),
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/arrests/{id}/review', { signal, params: { path: { id } } })),
+    retry: false,
+  });
+
+export type ArrestReviewStep = 'submit' | 'approveNow' | 'approve' | 'return' | 'withdraw';
+
+/**
+ * Sends one review step; resolves to the review as it now stands, or undefined (204) for a role that may take the step
+ * but not read the arrest. Approve, return and withdraw name the pending submission, so a decision on one that has
+ * changed meanwhile is refused (`arrest.review.stale`).
+ */
+export function runArrestReviewStep(
+  id: string,
+  step: ArrestReviewStep,
+  reviewId?: string | null,
+  comments?: string,
+): Promise<ArrestReview | undefined> {
+  const params = { path: { id } };
+  switch (step) {
+    case 'submit':
+      return unwrap(() => api.POST('/api/v1/arrests/{id}/review/submit', { params, body: { approveNow: false } }));
+    case 'approveNow':
+      return unwrap(() => api.POST('/api/v1/arrests/{id}/review/submit', { params, body: { approveNow: true } }));
+    case 'approve':
+      return unwrap(() =>
+        api.POST('/api/v1/arrests/{id}/review/approve', { params, body: { reviewId: reviewId ?? null, note: null } }),
+      );
+    case 'return':
+      return unwrap(() =>
+        api.POST('/api/v1/arrests/{id}/review/return', {
+          params,
+          body: { reviewId: reviewId ?? null, comments: comments ?? '' },
+        }),
+      );
+    case 'withdraw':
+      return unwrap(() =>
+        api.POST('/api/v1/arrests/{id}/review/withdraw', { params, body: { reviewId: reviewId ?? null, note: null } }),
+      );
+  }
+}

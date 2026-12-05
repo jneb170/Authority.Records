@@ -61,4 +61,44 @@ public sealed class ReviewFreezeCoverageTests
         Assert.True(unexplained.Count == 0,
             "These types point at an incident but the review freeze neither covers nor exempts them: " + string.Join(", ", unexplained));
     }
+
+    /// <summary>Types that name an arrest but are not what the arrest report says (roadmap 1.1 PR 7), each with the reason.</summary>
+    private static readonly Dictionary<Type, string> NotArrestContent = new()
+    {
+        [typeof(ArrestReview)] = "the review history itself, changed only by the review transition",
+        [typeof(ArrestContributor)] = "written by the freeze, a record of who changed the arrest",
+        [typeof(CaseFiling)] = "part of the case, which names the arrests it files, not the arrest report",
+        [typeof(ProtectionOrder)] = "a court's order the agency received, its own record: naming a record it arose from never changes that record (roadmap 1.18)",
+        [typeof(VictimPseudonym)] = "a victim protection recorded on an incident (CCP ch. 58, roadmap 1.19), never on an arrest",
+        [typeof(WarrantService)] = "a warrant's service, its own record: naming the arrest that served it never changes the arrest (roadmap 1.16)",
+        [typeof(Modules.Records.Application.Reports.Facts.ArrestFact)] = "a report fact: a copy of the arrest, written by the fact builder, never by a user",
+        [typeof(Modules.Records.Application.Reports.Facts.ArrestChargeFact)] = "a report fact: a copy of the arrest's charges, written by the fact builder",
+    };
+
+    [Fact]
+    public void Every_type_that_points_at_an_arrest_is_covered_or_explained()
+    {
+        using var factory = new SqliteTestDbContextFactory(Guid.NewGuid());
+        using var db = factory.CreateContext();
+
+        var pointing = db.Model.GetEntityTypes()
+            .Where(t => !t.ClrType.Name.EndsWith("ReadModel", StringComparison.Ordinal))
+            .Where(t => t.ClrType != typeof(Arrest))
+            .Where(t => t.GetProperties().Any(p => p.Name is "ArrestId")
+                        || t.GetForeignKeys().Any(fk => fk.PrincipalEntityType.ClrType == typeof(Arrest))
+                        || (t.FindProperty("OwnerType") is not null && t.FindProperty("OwnerId") is not null))
+            .Select(t => t.ClrType)
+            .Distinct()
+            .ToList();
+
+        var unexplained = pointing
+            .Where(t => !ArrestReviewFreeze.CoveredChildTypes.Any(c => c.IsAssignableFrom(t)) && !NotArrestContent.ContainsKey(t))
+            .Select(t => t.Name)
+            .ToList();
+
+        // And no reason is kept for a type that no longer points at an arrest.
+        Assert.Empty(NotArrestContent.Keys.Where(t => !pointing.Contains(t)).Select(t => t.Name));
+        Assert.True(unexplained.Count == 0,
+            "These types point at an arrest but the arrest review freeze neither covers nor exempts them: " + string.Join(", ", unexplained));
+    }
 }

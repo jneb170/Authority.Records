@@ -671,6 +671,23 @@ internal static partial class AuditLogEntryFactory
         if (domainEvent is ArrestFinalizedDomainEvent)
             return new AuditLogMetadata("Information", "Arrest", "Finalized", "Arrest finalized.");
 
+        // Supervisor review of arrest reports (roadmap 1.1 PR 7): no comments or notes, as for incident reports.
+        switch (domainEvent)
+        {
+            case ArrestReviewSubmittedDomainEvent:
+                return new AuditLogMetadata("Information", "Arrest", "ReviewSubmitted", "Arrest report submitted for review.");
+            case ArrestReviewWithdrawnDomainEvent:
+                return new AuditLogMetadata("Information", "Arrest", "ReviewWithdrawn", "Arrest report's submission for review withdrawn.");
+            case ArrestReviewApprovedDomainEvent arrestApproved:
+                return new AuditLogMetadata(arrestApproved.IsSelfApproval ? "Warning" : "Information", "Arrest", "ReviewApproved",
+                    $"Arrest report {(arrestApproved.IsSelfApproval ? "self-approved" : "approved")}{(arrestApproved.OpenedReport ? " and opened" : string.Empty)}.");
+            case ArrestReviewReturnedDomainEvent:
+                return new AuditLogMetadata("Information", "Arrest", "ReviewReturned", "Arrest report returned to the author with comments.");
+            case ArrestAmendedDomainEvent:
+                return new AuditLogMetadata("Information", "Arrest", "Amended",
+                    "Changed after approval; it needs approval again before it is closed or finalized.");
+        }
+
         // NIBRS arrestee fields (roadmap 1.2): the data elements that changed, never their values, as
         // for the incident's victims and offenders. The link flag says whether the record clears the incident.
         switch (domainEvent)

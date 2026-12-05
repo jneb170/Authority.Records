@@ -123,6 +123,7 @@ public interface IApplicationDbContext
 
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
+    DbSet<ArrestContributor> ArrestContributors { get; }
 
     /// <summary>
     /// The records each user changed, and when they last did (roadmap 2.2), for their "My recent work". Written only by
@@ -194,8 +195,8 @@ public interface IApplicationDbContext
     void SetCommandTimeout(TimeSpan timeout) { }
 
     /// <summary>
-    /// Lets the next save change children of an incident that is waiting for review (roadmap 1.1), without
-    /// counting as a change to the report. Only for the exemptions listed in <see cref="ReviewFreezeExemptions"/>,
+    /// Lets the next save change children of an incident, or an arrest (1.1 PR 7), that is waiting for review
+    /// (roadmap 1.1), without counting as a change to the report. Only for the exemptions listed in <see cref="ReviewFreezeExemptions"/>,
     /// such as a name merge moving a report's links to the surviving record.
     /// </summary>
     void ExemptNextSaveFromReviewFreeze(string exemption) { }

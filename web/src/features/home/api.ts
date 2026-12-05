@@ -5,6 +5,7 @@ import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
 export type ReviewQueueItem = components['schemas']['ReviewQueueItemDto'];
+export type ArrestReviewQueueItem = components['schemas']['ArrestReviewQueueItemDto'];
 
 /** Rows a review queue shows on the home page, as the classic ReviewQueuesSection (its total is shown beside it). */
 export const queueRows = 10;
@@ -12,6 +13,7 @@ export const queueRows = 10;
 export const homeKeys = {
   awaiting: ['incidents', 'reviews', 'awaiting', 'home'] as const,
   returned: ['incidents', 'reviews', 'returned', 'home'] as const,
+  arrestsAwaiting: ['arrests', 'reviews', 'awaiting', 'home'] as const,
 };
 
 // Each queue is read again whenever the home page is shown (refetchOnMount 'always'): Back from a report just approved,
@@ -34,6 +36,20 @@ export const returnedToMeQuery = queryOptions({
   queryFn: ({ signal }) =>
     unwrap(() =>
       api.GET('/api/v1/incidents/reviews/returned', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
+    ),
+});
+
+/**
+ * Arrest reports waiting for review that this user may decide, oldest first (arrest.approve; roadmap 1.1 PR 7). Empty
+ * unless the agency reviews arrest reports. A returned arrest stays as it was (a draft, or open), so its author finds it
+ * under "My recent work" (their drafts, or the records they changed); the returned list is GET /arrests/reviews/returned.
+ */
+export const awaitingArrestReviewQuery = queryOptions({
+  queryKey: homeKeys.arrestsAwaiting,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) =>
+    unwrap(() =>
+      api.GET('/api/v1/arrests/reviews/awaiting', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
     ),
 });
 

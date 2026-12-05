@@ -428,7 +428,9 @@ public static class SettingsCatalog
             Description = "Which reports a reviewer must approve before they become part of the record. Where incident reports need " +
                           "approval, a report leaves Draft only when a reviewer approves it, and a reopened report is approved again " +
                           "before it closes. Where supplements need approval, a supplement is submitted on the case page and can't change while it " +
-                          "waits or once approved, and the report doesn't close while one waits. None turns review off. Arrest reports follow in a later release.",
+                          "waits or once approved, and the report doesn't close while one waits. Where arrest reports need approval (off by default), a " +
+                          "draft arrest is opened only by a reviewer's approval and an open one is closed or finalized only once approved; booking, " +
+                          "criminal-history reporting and taking the person before a magistrate never wait for it. None turns review off.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = Choices((ReportApprovalTypes.Incident, "Incident reports"),
                                     (ReportApprovalTypes.Supplement, "Supplements"),
@@ -451,7 +453,7 @@ public static class SettingsCatalog
             Title = "Who approves a report",
             Description = "Supervisor: someone who did not write or change the report approves or returns it. SelfApproval: a reviewer " +
                           "may approve a report they wrote, recorded as a self-approval, for an agency with nobody else to approve. " +
-                          "Who may review at all is the incident.approve permission, set per role on the Roles page.",
+                          "Who may review at all is the incident.approve permission (arrest.approve for arrest reports), set per role on the Roles page.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((ReportApprovalModes.Supervisor, "Someone who did not write the report"),
                                     (ReportApprovalModes.SelfApproval, "The author may approve their own report")),
@@ -480,7 +482,8 @@ public static class SettingsCatalog
             Title = "Changes after approval",
             Description = "Changing an approved report always asks why and records who changed it, when and why, with every change " +
                           "in the audit trail. Audited: the report stays approved. Require re-approval: the first change sends it " +
-                          "back for approval before it can close.",
+                          "back for approval before it can close. An approved arrest report is changed under its lock as before, with no reason " +
+                          "asked; Require re-approval sends an open arrest back for approval before it is closed or finalized.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((ReportAmendmentModes.Audited, "Keep it approved; the audit trail records the change"),
                                     (ReportAmendmentModes.RequiresReapproval, "Send it back for approval")),

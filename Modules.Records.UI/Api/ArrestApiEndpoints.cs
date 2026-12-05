@@ -18,6 +18,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
+using Modules.Records.Application.Arrests.Review;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
@@ -89,6 +90,31 @@ public static class ArrestApiEndpoints
             .WithDescription("Refused (422) when the agency's lifecycle rules are not met, as on the page; there is no override.");
         arrests.MapPost("/{id:guid}/archive", ArchiveAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Archive a closed arrest");
+
+        // Supervisor review of arrest reports (roadmap 1.1 PR 7, off by default). Each change answers with the review as it
+        // now stands, so a client has the new pendingReviewId and what the caller may do next.
+        arrests.MapGet("/{id:guid}/review", GetReviewAsync).Produces<ArrestReviewDto>()
+            .WithSummary("The arrest report's review: its state, history and what you may do now")
+            .WithDescription("approvalRequired says whether the agency reviews arrest reports (ReportApprovalRequired includes Arrest; off by default). "
+                + "Return comments and approval notes are given only to the report's authors, those who submitted it and holders of arrest.approve.");
+        arrests.MapPost("/{id:guid}/review/submit", SubmitForReviewAsync).Produces<ArrestReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Submit the arrest report for supervisor review")
+            .WithDescription("Refused (422 arrest.review.not-required) on a draft where the agency doesn't review arrest reports: open it instead. "
+                + "approveNow approves in the same action, only where the agency allows self-approval and only for someone who wrote the arrest. "
+                + "Nothing about the arrest changes until it is approved, returned or withdrawn (arrest.review.pending).");
+        arrests.MapPost("/{id:guid}/review/withdraw", WithdrawReviewAsync).Produces<ArrestReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Withdraw the pending submission (its creator or submitter only)");
+        arrests.MapPost("/{id:guid}/review/approve", ApproveReviewAsync).Produces<ArrestReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Approve the pending submission reviewId; a draft arrest is opened by it")
+            .WithDescription("Needs arrest.approve. Refused (422) for the arrest's authors unless the agency allows self-approval, and for a reviewId "
+                + "that is no longer the pending one (arrest.review.stale). It does not finalize the arrest.");
+        arrests.MapPost("/{id:guid}/review/return", ReturnReviewAsync).Produces<ArrestReviewDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Return the pending submission reviewId to its authors, with the comments they must address");
+        arrests.MapGet("/reviews/awaiting", AwaitingReviewAsync).Produces<PagedResult<ArrestReviewQueueItemDto>>()
+            .WithSummary("Arrest reports waiting for review that you may decide, oldest first")
+            .WithDescription("Needs arrest.approve. Leaves out arrests you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
+        arrests.MapGet("/reviews/returned", ReturnedToMeAsync).Produces<PagedResult<ArrestReviewQueueItemDto>>()
+            .WithSummary("Arrest reports returned to you (as creator or submitter of the returned round), newest return first, with the comments");
 
         arrests.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
             .WithSummary("The arrest's edit lock as it stands, without taking it")
@@ -217,6 +243,48 @@ public static class ArrestApiEndpoints
 
     private static Task<IResult> AcquireLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new AcquireArrestLockCommand(id), Locked(id, sender), sender, users, user, ct);
+
+    private static Task<ArrestReviewDto> GetReviewAsync(Guid id, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetArrestReviewQuery(id), ct);
+
+    private static Task<IResult> SubmitForReviewAsync(Guid id, SubmitForReviewRequest? request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new SubmitArrestForReviewCommand(id, request?.ApproveNow ?? false), c), id, sender, users, user, ct);
+
+    private static Task<IResult> WithdrawReviewAsync(Guid id, ReviewDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new WithdrawArrestReviewCommand(id, request.ReviewId ?? Guid.Empty), c), id, sender, users, user, ct);
+
+    private static Task<IResult> ApproveReviewAsync(Guid id, ReviewDecisionRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new ApproveArrestReportCommand(id, request.ReviewId ?? Guid.Empty, request.Note), c), id, sender, users, user, ct);
+
+    private static Task<IResult> ReturnReviewAsync(Guid id, ReturnReviewRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ReviewChangeAsync(c => sender.Send(new ReturnArrestReportCommand(id, request.ReviewId ?? Guid.Empty, request.Comments ?? string.Empty), c), id, sender, users, user, ct);
+
+    private static Task<PagedResult<ArrestReviewQueueItemDto>> AwaitingReviewAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetArrestsAwaitingReviewQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
+
+    private static Task<PagedResult<ArrestReviewQueueItemDto>> ReturnedToMeAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetArrestsReturnedToMeQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
+
+    /// <summary>
+    /// A review step, then the review read back (204 for a role that may take the step but not read the arrest). A lock
+    /// refusal (another user editing the arrest when it is submitted) is the lock conflict, as for any change.
+    /// </summary>
+    private static async Task<IResult> ReviewChangeAsync(
+        Func<CancellationToken, Task> send, Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        try
+        {
+            await send(ct);
+        }
+        catch (Modules.Records.Domain.Common.Exceptions.DomainException ex) when (ApiProblems.IsLockConflict(ex))
+        {
+            return await ApiRecordWrites.LockConflictAsync(ex, Locked(id, sender), sender, users, user, ct);
+        }
+
+        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetArrestReviewQuery(id), ct)) is { } review
+            ? TypedResults.Ok(review)
+            : TypedResults.NoContent();
+    }
 
     private static Task<IResult> RenewLockAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new RenewArrestLockCommand(id), Locked(id, sender), sender, users, user, ct);

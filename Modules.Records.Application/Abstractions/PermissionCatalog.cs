@@ -24,6 +24,7 @@ public static class PermissionCatalog
         new(Permissions.ArrestRead, "Arrests", "View arrests"),
         new(Permissions.ArrestWrite, "Arrests", "Create and edit arrests"),
         new(Permissions.ArrestDelete, "Arrests", "Delete and restore arrests"),
+        new(Permissions.ArrestApprove, "Arrests", "Approve or return arrest reports submitted for review"),
 
         new(Permissions.CitationRead, "Citations", "View citations"),
         new(Permissions.CitationWrite, "Citations", "Create, edit and issue citations"),
