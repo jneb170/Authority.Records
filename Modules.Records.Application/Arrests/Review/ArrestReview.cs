@@ -130,7 +130,9 @@ public sealed class SubmitArrestForReviewHandler(
         {
             throw new DomainException(
                 "arrest.review.self-approval",
-                "This agency doesn't let authors approve their own arrest reports. Submit it for someone else to review.");
+                policy.AllowsSelfApproval
+                    ? "You can't approve arrest reports. Submit it for someone else to review."
+                    : "This agency doesn't let authors approve their own arrest reports. Submit it for someone else to review.");
         }
 
         // A draft that needs no review is opened instead; an arrest already in the flow can always finish it.

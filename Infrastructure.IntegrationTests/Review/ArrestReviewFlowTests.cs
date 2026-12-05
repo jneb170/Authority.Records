@@ -213,6 +213,83 @@ public sealed partial class IncidentReviewFlowTests
         Assert.True((await StoredArrestAsync(arrest.Id)).IsFinalized);
     }
 
+    [Theory]
+    [InlineData("charge")]
+    [InlineData("person on the arrest")]
+    [InlineData("location on the arrest")]
+    [InlineData("photo")]
+    [InlineData("incident link")]
+    public async Task The_save_time_freeze_refuses_each_kind_of_write_kept_beside_a_pending_arrest(string child)
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsOfficer();
+        await Send(new SubmitArrestForReviewCommand(arrest.Id));
+
+        // Written straight to the context, as a handler that never loads the arrest would: only the freeze stands between.
+        await using var db = CreateDb();
+        switch (child)
+        {
+            case "charge":
+                db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, arrest.Id, Guid.NewGuid(), Officer));
+                break;
+            case "person on the arrest":
+                db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Arrest, arrest.Id,
+                    Guid.NewGuid(), Guid.NewGuid(), null, 1, Officer));
+                break;
+            case "location on the arrest":
+                db.LocationInvolvements.Add(new LocationInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Arrest, arrest.Id,
+                    Guid.NewGuid(), Guid.NewGuid(), null, 1, Officer));
+                break;
+            case "photo":
+                db.MugshotLinks.Add(new MugshotLink(JurisdictionId, Guid.NewGuid(), MugshotOwnerTypes.Arrest, arrest.Id, Officer, true, 1));
+                break;
+            case "incident link":
+                db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, Guid.NewGuid(), arrest.Id, Officer));
+                break;
+        }
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => db.SaveChangesAsync());
+        Assert.Equal("arrest.review.pending", ex.Code);
+    }
+
+    [Fact]
+    public async Task A_supervisor_who_added_a_charge_to_the_draft_is_an_author_who_may_not_approve_it()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+        var arrest = await CreateDraftArrestAsync(Officer);
+        var chargeId = await AddChargeAsync();
+        ActAsSergeant();
+        await using (var db = CreateDb())
+        {
+            db.ArrestChargeLinks.Add(new ArrestChargeLink(JurisdictionId, arrest.Id, chargeId, Sergeant));
+            await db.SaveChangesAsync();
+        }
+
+        ActAsOfficer();
+        var reviewId = await Send(new SubmitArrestForReviewCommand(arrest.Id));
+        ActAsSergeant();
+        Assert.Equal("arrest.review.self-approval",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new ApproveArrestReportCommand(arrest.Id, reviewId)))).Code);
+    }
+
+    [Fact]
+    public async Task An_open_arrest_the_previous_image_left_not_submitted_still_finalizes_and_closes_where_arrests_are_reviewed()
+    {
+        // Opened by the image before arrest review during the deploy: open, with the column's default NotSubmitted.
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsOfficer();
+        await Send(new OpenArrestCommand(arrest.Id));
+        await using (var db = CreateDb())
+            await db.Database.ExecuteSqlRawAsync("UPDATE Arrests SET ReviewStatus = 'NotSubmitted' WHERE Id = {0}", arrest.Id);
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+
+        Assert.False((await Send(new GetArrestReviewQuery(arrest.Id))).Actions.CloseNeedsApproval);
+        await Send(new FinalizeArrestCommand(arrest.Id));
+        await Send(new CloseArrestCommand(arrest.Id));
+        Assert.Equal(RecordStatus.Closed, (await StoredArrestAsync(arrest.Id)).Status);
+    }
+
     private async Task<Arrest> CreateDraftArrestAsync(Guid author)
     {
         ActAs(author, AgencyA, RoleNames.Officer);
