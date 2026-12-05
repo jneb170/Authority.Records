@@ -18834,6 +18834,10 @@
               "string"
             ]
           },
+          "hasRulingStep": {
+            "default": false,
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -18860,6 +18864,23 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "protectedLine": {
+            "default": "",
+            "type": "string"
+          },
+          "protectedReasonCode": {
+            "default": "",
+            "type": "string"
+          },
+          "pseudonymBases": {
+            "items": {
+              "$ref": "#/components/schemas/ReleasePseudonymBasisDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "reasons": {
             "items": {
@@ -18986,6 +19007,12 @@
             "type": "array"
           },
           "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "printedCitation": {
             "type": [
               "null",
               "string"
@@ -19152,14 +19179,45 @@
         ],
         "type": "object"
       },
+      "ReleaseIncidentRefDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNumber": {
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "incidentNumber"
+        ],
+        "type": "object"
+      },
       "ReleaseMandatorySpanDto": {
         "properties": {
           "length": {
             "format": "int32",
             "type": "integer"
           },
+          "printedCitation": {
+            "default": "",
+            "type": "string"
+          },
           "reasonCode": {
             "type": "string"
+          },
+          "reasonLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "replacement": {
             "type": [
@@ -19193,6 +19251,21 @@
         "required": [
           "date",
           "reason"
+        ],
+        "type": "object"
+      },
+      "ReleasePseudonymBasisDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
         ],
         "type": "object"
       },
@@ -19436,6 +19509,15 @@
             "items": {
               "format": "uuid",
               "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseIncidentRefDto"
             },
             "type": [
               "null",

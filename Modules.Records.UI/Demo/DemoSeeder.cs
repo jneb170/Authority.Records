@@ -92,6 +92,15 @@ public static class DemoSeeder
                 logger.LogWarning(ex, "Demo investigators could not be created; cases can still be assigned to the demo users.");
             }
 
+            try
+            {
+                await DemoRelease.EnsureClerkAsync(userMgr, roleMgr, authDb, jurisdiction.Id, agency.Id);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "The demo records clerk could not be created; the seeded records requests are left out.");
+            }
+
             // Sample data is best-effort and isolated from identity setup —
             // failures here must not block sign-in.
             try

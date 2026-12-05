@@ -289,6 +289,10 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
 
         var requestText = await (await clerk.GetAsync($"/api/v1/release-requests/{requestId}")).Content.ReadAsStringAsync();
         Assert.DoesNotContain("552.", requestText, StringComparison.Ordinal);
+        // The request names its incident with its numbers, for the request page (1.19 PR 5).
+        var named = Assert.Single((await JsonAsync(await clerk.GetAsync($"/api/v1/release-requests/{requestId}"))).GetProperty("incidents").EnumerateArray());
+        Assert.Equal(incident, named.GetProperty("id").GetGuid());
+        Assert.True(named.GetProperty("recordNumber").GetInt64() > 0);
         Assert.Empty((await JsonAsync(await clerk.GetAsync("/api/v1/release/calendar?from=2026-11-23&to=2026-11-30"))).EnumerateArray());
 
         var copyId = (await JsonAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies",
@@ -298,6 +302,12 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.NotEmpty(codes);
         Assert.DoesNotContain(codes, c => c.StartsWith("TX-", StringComparison.Ordinal));
         Assert.DoesNotContain(workbench.GetProperty("reasons").EnumerateArray(), r => r.GetProperty("printedCitation").GetString()!.Contains("Gov't Code"));
+        // What the screens read for the preview and the pseudonym form: no ruling step, the neutral protected line and code,
+        // and the state's own law as the only basis (1.19 PR 5).
+        Assert.False(workbench.GetProperty("hasRulingStep").GetBoolean());
+        Assert.Equal(("PROTECTED", "Information confidential by law was withheld."),
+            (workbench.GetProperty("protectedReasonCode").GetString(), workbench.GetProperty("protectedLine").GetString()));
+        Assert.Equal(["StateLaw"], workbench.GetProperty("pseudonymBases").EnumerateArray().Select(b => b.GetProperty("code").GetString()));
 
         // A pseudonym rests on the agency's own state law, with its citation.
         var victimRole = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Victim", "Victim");

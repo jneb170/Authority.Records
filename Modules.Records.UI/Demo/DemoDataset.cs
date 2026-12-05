@@ -189,6 +189,9 @@ internal static partial class DemoDataset
 
         if (await db.Names.IgnoreQueryFilters().AnyAsync(n => n.JurisdictionId == jurisdictionId))
         {
+            // Databases seeded before records release get its requests here (roadmap 1.19), before the cases, so the report
+            // it adds is opened with its case on the same start.
+            await DemoRelease.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Databases seeded before case management get their cases here.
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Databases seeded before citations had to carry a court, officer and appearance (issue #124).
@@ -227,6 +230,8 @@ internal static partial class DemoDataset
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoVehicles.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await seeder.FinishAsync();
+            // Records release (roadmap 1.19): a report of its own, approved, so it comes before the cases are opened.
+            await DemoRelease.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);

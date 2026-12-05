@@ -29,12 +29,21 @@ internal static class ReleaseCopyReport
     private static readonly string[] SectionOrder =
         [IncidentReleaseBuilder.OffenseReport, IncidentReleaseBuilder.Persons, IncidentReleaseBuilder.Arrests, IncidentReleaseBuilder.Narratives];
 
+    /// <summary>What the copy prints for a part withheld under <paramref name="code"/>: its citation, else the protected one.</summary>
+    public static string Cite(StateProfile state, string code) =>
+        ReleaseReasons.Find(state, code)?.PrintedCitation ?? ReleaseReasons.ProtectedFor(state).PrintedCitation;
+
+    /// <summary>The one line the copy prints when anything was withheld for a protected person (D17).</summary>
+    public static string ProtectedLine(StateProfile state) => state.HasPublicInformationAct
+        ? "Information confidential by law was withheld (Gov't Code 552.101)."
+        : "Information confidential by law was withheld.";
+
     /// <summary>Composes an issued copy. Every element must be decided: the issue command checks that first.</summary>
     public static Composed Compose(ReleaseBuild build, ReleaseCopy copy, StateProfile state, string? redactionNotice, ReportHeader header)
     {
         var decisions = copy.Decisions.ToDictionary(d => d.ElementKey);
         var protectedCode = ReleaseReasons.ProtectedFor(state).Code;
-        string Cite(string code) => ReleaseReasons.Find(state, code)?.PrintedCitation ?? ReleaseReasons.ProtectedFor(state).PrintedCitation;
+        string Cite(string code) => ReleaseCopyReport.Cite(state, code);
 
         var sections = new List<ReportSection>();
         var withheldList = new List<IReadOnlyList<string?>>();
@@ -106,9 +115,7 @@ internal static class ReleaseCopyReport
         // D17: what was withheld, by label and citation, the protected persons' as one line, then the agency's notice.
         var last = new List<ReportBlock>();
         if (protectedWithheld)
-            last.Add(new ReportNote(state.HasPublicInformationAct
-                ? "Information confidential by law was withheld (Gov't Code 552.101)."
-                : "Information confidential by law was withheld."));
+            last.Add(new ReportNote(ProtectedLine(state)));
         if (withheldList.Count > 0)
             last.Add(new ReportTable(["Withheld", "Under"], withheldList));
         if (last.Count == 0)

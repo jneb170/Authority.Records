@@ -154,6 +154,15 @@ const DEFAULT_PAGES = [
     { route: '/app/warrants/new' },
     { route: '/app/warrants/validation?within=0' },
     { route: '/app/nibrs/queue' },
+    // Records release (1.19 PR 5): the queue, logging, a request with its step dialog, and the workbench of the copy the
+    // seeded clerk prepared (DemoRelease.cs: the queue's second row is the news outlet's request, which holds it), with a
+    // free text under review and the preview open.
+    { route: '/app/release' },
+    { route: '/app/release/new' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1'], waitFor: 'h2:has-text("Dates")', as: 'records request' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'button:has-text("Record a step")'], waitFor: '[role="dialog"]', as: 'records request step' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")'], waitFor: 'h2:has-text("Issue")', as: 'release copy workbench' },
+    { route: '/app/release', clicks: ['[role="row"][data-href] >> nth=1', 'a:has-text("Copy 1")', 'button:has-text("Review and decide")', 'button:has-text("Show the preview")'], waitFor: 'text=Withheld from this copy', as: 'release copy review and preview' },
     // Reports (1.21 PR 6): the catalog, a report with comparisons, the clearance report's measures side by side, a
     // drill-down, the daily activity report, and the analytics page.
     { route: '/app/reports' },

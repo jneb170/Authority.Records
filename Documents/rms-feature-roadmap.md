@@ -220,7 +220,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.16 | Warrants (local file) | 1 | L | 4 | Built (`Documents/specs/1.16-warrants.md`): record, history, HTTP API, React screens, and where an officer meets the person (the name profile's section, the name list's marker, the arrest form's warning and service, the classic pages' line) |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Built (`Documents/specs/1.18-protection-orders.md`): order, parties, history, HTTP API and the React screens (#367) |
-| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | In progress (`Documents/specs/1.19-records-release.md`): request log, calendar, pseudonyms, release copies decided and issued, and the HTTP API built; React screens and pseudonyms in internal prints remain |
+| 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | In progress (`Documents/specs/1.19-records-release.md`): request log, calendar, pseudonyms, release copies decided and issued, the HTTP API and the React screens built, with demo data; pseudonyms in internal prints remain |
 | 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register is built; no order changes a record yet |
 | 1.21 | Standard reports and statistics | 1 | L | 4 | Specified with 1.28 (`Documents/specs/1.21-reports.md`); built: the permissions, module, `Report` audit kind and settings (PR 2), the fact projections and their worker (PR 3), the measure catalog, the internal standard reports with drill-down, daily activity and the analytics tiles and map over HTTP (PR 4), their prints and CSV files through 1.7 (PR 5), the React screens for the catalog, standard reports with drill-down, daily activity and the analytics page (PR 6), and the classic home page's counts, recent activity and activity map |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
@@ -775,7 +775,7 @@ persons' name records. See the `texas-arrest-to-court` skill.
 
 ### 1.19 Records release and redaction (Texas Public Information Act)
 
-Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint; release copies are decided (PR 3a, #358) and issued, drawn through the 1.7 pipeline (PR 3b, #372); the HTTP API is built (PR 4, #500); React screens and pseudonyms in prints to come · Depends on: builds on 1.7, #183; before go-live, 1.3
+Effort L · Value 5 · Status: specified in `Documents/specs/1.19-records-release.md`, building in the 2026-11 sprint; release copies are decided (PR 3a, #358) and issued, drawn through the 1.7 pipeline (PR 3b, #372); the HTTP API is built (PR 4, #500); the React screens and the demo's requests are built (PR 5); pseudonyms in prints to come · Depends on: builds on 1.7, #183; before go-live, 1.3
 
 **Why.** Records requests are rising fast (Albuquerque up 69% this year), and Texas law
 sets deadlines: an agency that wants to withhold must generally ask the Attorney General

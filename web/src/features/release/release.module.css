@@ -1,0 +1,539 @@
+/* The records release screens (roadmap 1.19). Tokens only (web/src/theme/tokens.css): the badges reuse the status pairs
+   and the boxes the StatusMessage pairs that web/src/theme/tokens.test.ts checks for contrast. Every state is said in
+   words first; the colour only repeats it. */
+.mono {
+  font-family: var(--font-mono);
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.note {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  align-items: end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.filterActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.listCard {
+  display: flex;
+  flex-direction: column;
+}
+
+.listCard > nav {
+  margin-top: var(--space-2);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.card {
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.cardTitle {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-500);
+}
+
+.subTitle {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-400);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.fact dt {
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--label-transform);
+  color: var(--color-text-muted);
+}
+
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.citation {
+  display: block;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list > li {
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-300);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.primaryLink:hover {
+  background: var(--color-accent-hover);
+}
+
+.primaryLink svg,
+.secondaryLink svg {
+  width: 1.125em;
+  height: 1.125em;
+}
+
+.titleIcon {
+  width: 1.1em;
+  height: 1.1em;
+  margin-inline-end: var(--space-2);
+  vertical-align: -0.15em;
+}
+
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+}
+
+/* ---- Badges: a request's flag, an element's state ---- */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  font-family: var(--status-font);
+  font-size: var(--font-size-100);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: var(--status-transform);
+  white-space: nowrap;
+}
+
+.badge svg {
+  width: 1em;
+  height: 1em;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* Overdue, a protected item, a refusal: the voided pair. */
+.danger {
+  background: var(--status-voided-bg);
+  color: var(--status-voided-fg);
+}
+
+/* Due soon, undecided, to confirm, changed: the draft pair. */
+.attention {
+  background: var(--status-draft-bg);
+  color: var(--status-draft-fg);
+}
+
+/* Included: the open pair. */
+.included {
+  background: var(--status-open-bg);
+  color: var(--status-open-fg);
+}
+
+/* Withheld by the clerk, discarded, closed: the archived pair. */
+.withheld {
+  background: var(--status-archived-bg);
+  color: var(--status-archived-fg);
+}
+
+/* A pseudonym, issued: the closed pair. */
+.pseudonym {
+  background: var(--status-closed-bg);
+  color: var(--status-closed-fg);
+}
+
+/* ---- The workbench ---- */
+
+.copyBanner {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-info);
+  border-radius: var(--radius-md);
+  background: var(--color-info-subtle);
+  color: var(--color-text);
+}
+
+.refusal {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-danger);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-subtle);
+  color: var(--color-text);
+}
+
+.refusal h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-400);
+}
+
+.elements {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.element {
+  display: grid;
+  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-4);
+  align-items: start;
+  padding: var(--space-3) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.element:last-child {
+  border-bottom: none;
+}
+
+.elementLabel {
+  margin: 0;
+  font-weight: 600;
+  font-size: var(--font-size-300);
+}
+
+.elementValue {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.elementState {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.elementDetail {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+
+.protectedValue {
+  font-style: italic;
+  color: var(--color-text-muted);
+}
+
+.reasonText {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+/* The record's own free text, for review: what the copy withholds is struck through and shaded, its replacement written
+   after it. Never the copy itself. */
+.recordText {
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.systemSpan {
+  background: var(--color-danger-subtle);
+  color: var(--color-text);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  outline: var(--border-width) solid var(--color-danger);
+}
+
+.withheldText {
+  opacity: 0.75;
+  text-decoration: line-through;
+}
+
+.clerkSpan {
+  background: var(--color-warning-subtle);
+  color: var(--color-text);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  outline: var(--border-width) dashed var(--color-warning);
+}
+
+.replacement {
+  margin-inline-start: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-strong);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-200);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-200);
+}
+
+.legend > li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.reviewPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.spanList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spanList > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The preview: the copy as the decisions would print it, framed as a document. */
+.preview {
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.preview h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-400);
+}
+
+.preview h3:first-child {
+  margin-top: 0;
+}
+
+.preview dl {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.preview dt {
+  font-weight: 600;
+}
+
+.preview dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.previewRow {
+  display: contents;
+}
+
+.preview h4 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--font-size-300);
+}
+
+.previewText {
+  margin: var(--space-2) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.placeholder {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-200);
+  background: var(--color-surface-sunken);
+  padding: 0 var(--space-1);
+}
+
+.undecidedText {
+  font-style: italic;
+  color: var(--color-text-muted);
+}
+
+.entries {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entries > li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.entries > li:last-child {
+  border-bottom: none;
+}
+
+.entryNote {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.copyRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.copyRow:last-child {
+  border-bottom: none;
+}
+
+@media (max-width: 40rem) {
+  .filters,
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card {
+    padding: var(--space-4);
+  }
+
+  .element {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .elementState {
+    align-items: flex-start;
+  }
+
+  .elementDetail {
+    grid-column: 1;
+  }
+
+  .entries > li,
+  .preview dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

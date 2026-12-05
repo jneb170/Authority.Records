@@ -144,6 +144,16 @@ arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `
 Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}`, `/locations/{n}`, plus
 `/relationships` on each; `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`.
 
+**Records release** (`Demo/DemoRelease.cs`, made up, run once per agency): `/app/release` holds two requests near
+their deadline, both assigned to the seeded records clerk Jordan Pell (an account with no password, like the
+investigators): an insurer's for the car break-in `26-004583` (no copy yet) and, second in the queue, a news outlet's for
+the basic information about a stalking report seeded for it (`CFS-26-019160`, the next incident number; its victim has
+the pseudonym "M.V." under CCP ch. 58 subch. D, with the prosecutor's notice outstanding, so the request lists it). That
+request holds a basic information copy the clerk decided in full, for a visitor to issue. The demo's Supervisor role, which
+visitors hold, has `release.prepare` and `release.issue`: a visitor can prepare a copy, but the agency's default separation
+refuses the issue of a copy they prepared (another visitor issues it). The stalking report is approved, so it has a case
+in "To screen" too.
+
 **Each "Explore the live demo" click creates a separate visitor account** ("Demo Visitor NNNN", Supervisor,
 claim `ar:demo-visitor`; see `Demo/DemoVisitorAccounts.cs`), so two `start()` calls are two different users
 and locking works between them. The create limit (30 per hour) is per visitor; all visitors together are
@@ -154,7 +164,8 @@ For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-de
 For repeated or multi-user runs (an e2e spec with `--repeat-each`, several lock tests) also lift the cap on new
 visitor accounts: `Demo__Visitors__MaxNewAccountsPerHour=0 DEMO_CREATE_LIMIT=1000 scripts/run-local-demo.sh --fresh`.
 The demo makes at most 120 visitor accounts an hour; past that, every sign-in shares one account, so two "users" are
-the same user and the lock tests fail.
+the same user and the lock tests fail. The script lifts the cap by itself when `CI` is set (the end-to-end job signs in
+more visitors than that), unless the variable is given.
 
 ## Lessons learned (cloud sessions)
 
