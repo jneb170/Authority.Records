@@ -84,7 +84,24 @@ public sealed class PublicOutputApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(issued.GetProperty("sha256").GetString(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
         Assert.Equal(bytes, await (await preparer.GetAsync($"/api/v1/reports/issued/{issuedId}/file")).Content.ReadAsByteArrayAsync());
         var download = Assert.Single(await host.AuditRowsForAsync(preparerAccount.UserId), r => r.RequestName == "GetIssuedPublicOutputFileQuery");
+        Assert.Equal((AuditOutcomes.Succeeded, AuditKind.Export.ToString()), (download.Outcome, download.Category));
         Assert.Equal([("Incident", incident), ("PublicOutput", issuedId)], (await NamedAsync(download)).Order());
+
+        // A refused download, and one of another agency's output, each name the output asked for: never a successful
+        // export of nothing. A Supervisor does not hold reports.public.
+        Assert.Equal(HttpStatusCode.Forbidden, (await supervisor.GetAsync($"/api/v1/reports/issued/{issuedId}/file")).StatusCode);
+        var refused = Assert.Single(await host.AuditRowsForAsync(writer.UserId), r => r.RequestName == "GetIssuedPublicOutputFileQuery");
+        Assert.Equal((AuditOutcomes.Denied, "PublicOutput", issuedId), (refused.Outcome, refused.RecordType, refused.AggregateId));
+        var outsiderAccount = await host.CreateUserAsync(RoleNames.Command, await NewAgencyAsync());
+        using (var outsider = await host.SignedInAsync(outsiderAccount))
+        {
+            var elsewhere = await Problem.ReadAsync(await outsider.GetAsync($"/api/v1/reports/issued/{issuedId}/file"), HttpStatusCode.NotFound);
+            Assert.Equal("not-found", Problem.Code(elsewhere));
+            Assert.DoesNotContain(issued.GetProperty("outputNumber").GetString()!, elsewhere.GetRawText());
+        }
+        var notFound = Assert.Single(await host.AuditRowsForAsync(outsiderAccount.UserId), r => r.RequestName == "GetIssuedPublicOutputFileQuery");
+        Assert.Equal((AuditOutcomes.NotFound, AuditKind.Export.ToString()), (notFound.Outcome, notFound.Category));
+        Assert.Equal([("PublicOutput", issuedId)], await NamedAsync(notFound));
         var list = await JsonAsync(await issuer.GetAsync("/api/v1/reports/issued"));
         Assert.Contains(list.EnumerateArray(), i => i.GetProperty("id").GetGuid() == issuedId);
 
@@ -128,7 +145,8 @@ public sealed class PublicOutputApiTests(ApiTestHost host) : IClassFixture<ApiTe
     {
         var agency = await NewAgencyAsync();
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
-        using var command = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, agency));
+        var commandAccount = await host.CreateUserAsync(RoleNames.Command, agency);
+        using var command = await host.SignedInAsync(commandAccount);
         await host.BuildReportFactsAsync();
 
         using var anonymous = host.NewClient();
@@ -155,7 +173,12 @@ public sealed class PublicOutputApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(Permissions.RestrictedSensitive, needs.GetProperty("permission").GetString());
 
         Assert.Equal(HttpStatusCode.NotFound, (await command.GetAsync($"/api/v1/reports/public-outputs/prepared/{Guid.NewGuid()}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await command.GetAsync($"/api/v1/reports/issued/{Guid.NewGuid()}/file")).StatusCode);
+        // An issued output that does not exist: a 404, audited as not found and naming the id asked for.
+        var unknown = Guid.NewGuid();
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(await command.GetAsync($"/api/v1/reports/issued/{unknown}/file"),
+            HttpStatusCode.NotFound)));
+        var missing = Assert.Single(await host.AuditRowsForAsync(commandAccount.UserId), r => r.RequestName == "GetIssuedPublicOutputFileQuery");
+        Assert.Equal((AuditOutcomes.NotFound, "PublicOutput", unknown), (missing.Outcome, missing.RecordType, missing.AggregateId));
         await Problem.ReadAsync(await command.PostAsync($"/api/v1/reports/public-outputs/prepared/{Guid.NewGuid()}/issue",
             new { expectedVersion = Guid.NewGuid() }), HttpStatusCode.NotFound);
     }

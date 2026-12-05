@@ -41704,7 +41704,7 @@
     },
     "/api/v1/reports/issued/{id}/file": {
       "get": {
-        "description": "Needs reports.public and the read permission of each type the output holds (a blotter: incidents, arrests and locations; a table: what it counts), as a release copy does. Audited as an Export naming the records the blotter holds (none for statistics). 422 public-output.unconfirmed if its issue was never confirmed in the audit trail: issue it again to confirm it.",
+        "description": "Needs reports.public and the read permission of each type the output holds (a blotter: incidents, arrests and locations; a table: what it counts), as a release copy does. An output that does not exist is a 404. 422 public-output.unconfirmed if its issue was never confirmed in the audit trail: issue it again to confirm it. Audited as an Export naming the output and the records the blotter holds (none for statistics); a refused or missing download names the output asked for.",
         "parameters": [
           {
             "in": "path",

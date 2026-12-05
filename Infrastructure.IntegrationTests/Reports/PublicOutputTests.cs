@@ -454,7 +454,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
 
         // The stored file is what left: the public marking, the full row, the reduced row with no number, and no name.
         var file = await Send(new GetIssuedPublicOutputFileQuery(issued.Id));
-        var text = Encoding.UTF8.GetString(file!.Content);
+        var text = Encoding.UTF8.GetString(file.Content);
         Assert.Contains("Issued for the public.", text);
         Assert.Contains("26-800001", text);
         Assert.Contains("1200 block of Main", text);
@@ -473,8 +473,17 @@ public sealed class PublicOutputTests : MasterIndexHarness
             Assert.Equal(lacking, (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetIssuedPublicOutputFileQuery(issued.Id)))).Permission);
         }
         ActInRole(RoleNames.Command, command.Where(p => p is not (Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive)).ToHashSet(StringComparer.Ordinal));
-        Assert.Equal(file.Content, (await Send(new GetIssuedPublicOutputFileQuery(issued.Id)))!.Content);
+        Assert.Equal(file.Content, (await Send(new GetIssuedPublicOutputFileQuery(issued.Id))).Content);
         ActInRole(RoleNames.Command);
+
+        // Another agency's output is not found, as one that does not exist (thrown, so the audit row says NotFound and names it,
+        // PublicOutputApiTests): never an answer of nothing.
+        ActAs(UserB, AgencyB);
+        Assert.Equal("Issued output not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetIssuedPublicOutputFileQuery(issued.Id)))).Message);
+        Assert.Equal("Issued output not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetIssuedPublicOutputFileQuery(Guid.NewGuid())))).Message);
+        ActAs(UserB, AgencyA);
 
         // Issued once: a correction is a new prepare and issue, which replaces it and says so.
         Assert.Equal("public-output.issued",
@@ -489,9 +498,9 @@ public sealed class PublicOutputTests : MasterIndexHarness
         ActInRole(RoleNames.Command);
         var correction = await Send(new IssuePublicOutputCommand(again.Id, Guid.Parse(again.Version)));
         Assert.Equal(issued.Id, correction.ReplacesId);
-        Assert.Contains($"Replaces output {issued.OutputNumber}", Encoding.UTF8.GetString((await Send(new GetIssuedPublicOutputFileQuery(correction.Id)))!.Content));
+        Assert.Contains($"Replaces output {issued.OutputNumber}", Encoding.UTF8.GetString((await Send(new GetIssuedPublicOutputFileQuery(correction.Id))).Content));
         // The first file never changes.
-        Assert.Equal(file.Content, (await Send(new GetIssuedPublicOutputFileQuery(issued.Id)))!.Content);
+        Assert.Equal(file.Content, (await Send(new GetIssuedPublicOutputFileQuery(issued.Id))).Content);
         Assert.Equal(2, (await Send(new GetIssuedPublicOutputsQuery())).Count);
     }
 
@@ -516,6 +525,14 @@ public sealed class PublicOutputTests : MasterIndexHarness
             version = await db.PreparedPublicOutputs.Where(p => p.Id == prepared.Id).Select(p => p.ContentVersion).SingleAsync();
         }
         Assert.Equal("public-output.unconfirmed", (await Assert.ThrowsAsync<DomainException>(() => Send(new GetIssuedPublicOutputFileQuery(issued.Id)))).Code);
+        // The refused download's audit row names the output asked for.
+        await using (var db = CreateDb())
+        {
+            var refusal = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .SingleAsync(a => a.RequestName == nameof(GetIssuedPublicOutputFileQuery));
+            Assert.Equal((Modules.Records.Application.Abstractions.Audit.AuditOutcomes.Rejected, "PublicOutput", issued.Id),
+                (refusal.Outcome, refusal.RecordType, refusal.AggregateId));
+        }
 
         // Confirming it hands it over, so it takes what issuing takes: someone without the restricted permissions is refused.
         var command = RolePermissions.For(RoleNames.Command);
