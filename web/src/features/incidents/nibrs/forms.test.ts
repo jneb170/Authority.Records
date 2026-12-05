@@ -13,6 +13,7 @@ import {
   personSummary,
   premisesNumber,
   relatableOffenders,
+  relationshipsFull,
   setSlot,
   slotCount,
   slotOptions,
@@ -260,13 +261,20 @@ describe('a victim', () => {
     });
   });
 
-  it('is related only to numbered offenders, never to 00, and to no more than the rules allow', () => {
+  it('is related to any numbered offender, never to 00, and to no more of them than the rules allow', () => {
     const many = emptyNibrs({
       offenders: [offender(0, true), ...Array.from({ length: 12 }, (_, i) => offender(i + 1))],
     });
-    const related = relatableOffenders(many, lists);
-    expect(related).toHaveLength(10);
-    expect(related.every((o) => !o.isUnknown)).toBe(true);
+    const related = relatableOffenders(many);
+    expect(related.map((o) => o.sequenceNumber)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
+
+    const victim: VictimForm = { ...newVictimForm(many, lists), type: 'I', offenseCodes: [] };
+    const ten = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 3, 'ST']));
+    expect(relationshipsFull({ ...victim, relationships: ten }, lists)).toBe(true);
+    expect(relationshipsFull({ ...victim, relationships: { ...ten, 3: '' } }, lists)).toBe(false);
+    // A relationship to offender 12 is sent like any other.
+    const sent = toVictimDetails({ ...victim, relationships: { 12: 'AQ' } }, many, lists).relationships;
+    expect(sent).toEqual([{ offenderSequenceNumber: 12, code: 'AQ' }]);
   });
 
   it('is edited from what the view holds, and keeps the name it opened with', () => {

@@ -26,9 +26,12 @@ async function draftWithRobbery(page: Page): Promise<string> {
   const charges = (await ok(await page.request.get('/api/v1/charges?q=robbery'))) as {
     id: string;
     ucrCode?: string | null;
-    nibrsCandidateCodes?: string[] | null;
+    /** The NIBRS codes a DPS-mapped charge can be reported as, comma-separated; none for a catalog row of one code. */
+    nibrsCandidateCodes?: string | null;
   }[];
-  const robbery = charges.find((c) => c.ucrCode === '120' && (c.nibrsCandidateCodes ?? ['120']).length <= 1);
+  const robbery = charges.find(
+    (c) => c.ucrCode === '120' && (c.nibrsCandidateCodes ?? '120').split(',').every((code) => code.trim() === '120'),
+  );
   expect(robbery, 'a charge that maps to 120 alone').toBeTruthy();
   const created = (await ok(
     await page.request.post('/api/v1/incidents', {

@@ -17,6 +17,7 @@ import {
   offenseLabel,
   premisesNumber,
   relatableOffenders,
+  relationshipsFull,
   setSlot,
   slotCount,
   slotOptions,
@@ -104,7 +105,8 @@ function EditorFrame({
       {children}
       {!canSave && (
         <p className={styles.muted}>
-          The report is not being edited by you now. Press Modify to save this; what you typed stays here.
+          The report is not being edited by you now, so this cannot be saved. What you typed stays here: where Modify is
+          offered, press it to save this.
         </p>
       )}
       {canSave && blocked && <p className={styles.muted}>{blocked}</p>}
@@ -335,7 +337,8 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
   const { form, update, problem, setProblem, saving, save } = useEditor(props);
   const id = form.id ? `nibrs-victim-${form.id}` : 'nibrs-victim-new';
   const f = victimFields(form, lists);
-  const offenders = relatableOffenders(nibrs, lists);
+  const offenders = relatableOffenders(nibrs);
+  const full = relationshipsFull(form, lists);
   return (
     <EditorFrame
       id={id}
@@ -468,6 +471,12 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
           <legend>
             Relationship to each offender (DE 35){f.requiresRelationships ? '' : ', optional for these offenses'}
           </legend>
+          {full && offenders.length > lists.rules.maxRelationships && (
+            <p className={styles.muted}>
+              A victim is related to at most {lists.rules.maxRelationships} offenders. Set one to "Not set" to relate
+              another.
+            </p>
+          )}
           <div className={styles.fieldGrid}>
             {offenders.map((o) => (
               <CodeSelect
@@ -475,6 +484,7 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
                 id={`${id}-relationship-${o.sequenceNumber}`}
                 label={`Offender ${o.sequenceLabel}${o.nameDisplay ? ` (${o.nameDisplay})` : ''}`}
                 list={lists.relationship}
+                keep={full && !form.relationships[o.sequenceNumber] ? () => false : undefined}
                 value={form.relationships[o.sequenceNumber] ?? ''}
                 onChange={(code) =>
                   update((v) => ({ ...v, relationships: { ...v.relationships, [o.sequenceNumber]: code } }))

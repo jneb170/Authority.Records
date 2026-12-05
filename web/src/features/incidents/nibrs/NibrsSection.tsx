@@ -382,7 +382,7 @@ export function NibrsSection({
         }
       />
 
-      <section className={styles.block} aria-labelledby="nibrs-administrative">
+      <section className={styles.block} aria-label="NIBRS administrative segment">
         <h3
           id="nibrs-administrative"
           tabIndex={-1}
@@ -458,7 +458,13 @@ export function NibrsSection({
           void run(
             () => send(id, r.id),
             () => `Removed ${r.label}.`,
-          ).then(() => focusAfterDialog(() => document.getElementById(`nibrs-${r.kind}s`)));
+          ).then(() =>
+            // The dialog gives the focus back to the Remove button, which may be gone: the outcome takes it, or the
+            // block's heading where nothing is shown (a lock refusal is the banner's).
+            focusAfterDialog(
+              () => problemRef.current ?? doneRef.current ?? document.getElementById(`nibrs-${r.kind}s`),
+            ),
+          );
         }}
       >
         {removal?.note ? `${removal.note} ` : ''}This is saved at once.
@@ -581,7 +587,7 @@ function OffensesBlock({
 }: BlockProps<NibrsOffenseItem, OffenseForm>) {
   const adding = open?.kind === 'offense' && open.key === 'new' ? open : undefined;
   return (
-    <section className={styles.block} aria-labelledby="nibrs-offenses">
+    <section className={styles.block} aria-label="NIBRS offenses">
       <BlockHead id="nibrs-offenses" title="Offenses">
         {canWrite && nibrs.offenses.length < codes.rules.maxOffenses && (
           <Button onPress={onAdd} isDisabled={busy}>
@@ -680,7 +686,7 @@ function VictimsBlock({
   const offenderLabel = (seq: number) =>
     nibrs.offenders.find((o) => o.sequenceNumber === seq)?.sequenceLabel ?? String(seq);
   return (
-    <section className={styles.block} aria-labelledby="nibrs-victims">
+    <section className={styles.block} aria-label="NIBRS victims">
       <BlockHead id="nibrs-victims" title="Victims">
         {canWrite && nibrs.offenses.length > 0 && nibrs.victims.length < codes.rules.maxVictims && (
           <Button onPress={onAdd} isDisabled={busy}>
@@ -771,7 +777,7 @@ function OffendersBlock({
 }: BlockProps<NibrsOffenderItem, OffenderForm> & { hasUnknown: boolean; onUnknown: () => void }) {
   const adding = open?.kind === 'offender' && open.key === 'new' ? open : undefined;
   return (
-    <section className={styles.block} aria-labelledby="nibrs-offenders">
+    <section className={styles.block} aria-label="NIBRS offenders">
       <BlockHead id="nibrs-offenders" title="Offenders">
         {canWrite && nibrs.offenders.length === 0 && (
           <Button onPress={onUnknown} isDisabled={busy}>

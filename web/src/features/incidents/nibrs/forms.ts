@@ -351,17 +351,18 @@ export function victimTypeOptions(
     .map((c) => ({ id: c.code, label: c.meaning }));
 }
 
-/** The numbered offenders a victim is related to (DE 34): not 00, at most as many as the rules allow. */
-export const relatableOffenders = (nibrs: IncidentNibrs, lists: NibrsCodeLists) =>
-  nibrs.offenders
-    .filter((o) => !o.isUnknown)
-    .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
-    .slice(0, lists.rules.maxRelationships);
+/** The offenders a victim can be related to (DE 34): every numbered one, never 00. */
+export const relatableOffenders = (nibrs: IncidentNibrs) =>
+  nibrs.offenders.filter((o) => !o.isUnknown).sort((a, b) => a.sequenceNumber - b.sequenceNumber);
+
+/** Whether the victim is related to as many offenders as the rules allow: another needs one cleared first. */
+export const relationshipsFull = (form: VictimForm, lists: NibrsCodeLists) =>
+  Object.values(form.relationships).filter(Boolean).length >= lists.rules.maxRelationships;
 
 /** The victim's details as the save takes them: what its type and offenses do not use is cleared. */
 export function toVictimDetails(form: VictimForm, nibrs: IncidentNibrs, lists: NibrsCodeLists): VictimDetails {
   const f = victimFields(form, lists);
-  const related = new Set(relatableOffenders(nibrs, lists).map((o) => o.sequenceNumber));
+  const related = new Set(relatableOffenders(nibrs).map((o) => o.sequenceNumber));
   const value = (s: string) => s.trim() || null;
   return {
     victimType: form.type,

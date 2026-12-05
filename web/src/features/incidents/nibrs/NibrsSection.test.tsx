@@ -313,6 +313,31 @@ describe('editing', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Yes' }));
     expect(calls.setCargoTheft).toHaveBeenCalledWith('inc-1', true);
   });
+
+  it('does not ask about cargo theft where no offense uses it, or where the agency does not report it', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const { unmount } = show({ editing: true });
+    await screen.findByRole('heading', { name: '13A Aggravated Assault' });
+    expect(screen.queryByRole('button', { name: /Cargo theft/ })).not.toBeInTheDocument();
+    unmount();
+
+    view = emptyNibrs({
+      offenses: [assault()],
+      administrative: { ...emptyNibrs().administrative, usesCargoTheft: true, reportsCargoTheft: false },
+    });
+    show({ editing: true });
+    await screen.findByRole('heading', { name: '13A Aggravated Assault' });
+    expect(screen.queryByRole('button', { name: /Cargo theft/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cargo theft/)).not.toBeInTheDocument();
+  });
+
+  it("names its blocks apart from the report's own Offenses card", async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    show();
+    for (const name of ['NIBRS offenses', 'NIBRS victims', 'NIBRS offenders', 'NIBRS administrative segment'])
+      expect(await screen.findByRole('region', { name })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Offenses' })).not.toBeInTheDocument();
+  });
 });
 
 describe('the exceptional clearance', () => {
@@ -436,7 +461,7 @@ describe('an open editor', () => {
       setEditing(false);
       expect(within(editor).getByRole('button', { name: /Location type/ })).toHaveTextContent('Hotel/Motel/Etc.');
       expect(within(editor).getByRole('button', { name: 'Save' })).toBeDisabled();
-      expect(within(editor).getByText(/Press Modify to save this/)).toBeInTheDocument();
+      expect(within(editor).getByText(/where Modify is offered, press it to save this/)).toBeInTheDocument();
       const field = within(editor).getAllByRole('checkbox')[0] as HTMLElement;
       fireEvent.keyDown(field, { key: 's', ctrlKey: true });
       fireEvent.keyDown(field, { key: 'Escape' });
@@ -500,6 +525,19 @@ describe('an open editor', () => {
 });
 
 describe('a refusal', () => {
+  it('of a removal takes the focus from the closed dialog', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    calls.removeOffense.mockRejectedValue(forbidden());
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Remove 13A Aggravated Assault/ }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+    const message = await screen.findByText(/You may not change this report/);
+    await waitFor(() => expect(document.activeElement?.contains(message)).toBe(true));
+    // Two frames later the dialog's focus return has run; the refusal keeps the focus.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(document.activeElement?.contains(message)).toBe(true);
+  });
+
   it('is shown, and takes the focus', async () => {
     view = emptyNibrs({ offenses: [assault()] });
     calls.addUnknownOffender.mockRejectedValue(forbidden());
