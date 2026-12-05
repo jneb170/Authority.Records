@@ -353,6 +353,51 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task The_officers_a_report_may_filter_on_are_listed_to_a_holder_audited_and_refused_to_anyone_else()
+    {
+        var agency = await NewAgencyAsync();
+        var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var supervisor = await host.SignedInAsync(supervisorAccount);
+        using var officer = await host.SignedInAsync(officerAccount);
+        var officerName = await CreatePersonAsync(officer);
+        await IssuedCitationAsync(officer, agency, officerName, "Ofc. Rivera", "77");
+        await IssuedCitationAsync(officer, agency, null, "J. Smith", " 4471 ");
+        await host.BuildReportFactsAsync();
+
+        // A holder of reports.officer and reports.build: the officers on the citations they may open, by name (D16).
+        var listed = await JsonAsync(await supervisor.GetAsync("/api/v1/reports/officers"));
+        Assert.Equal(
+            [("badge:4471", "J. Smith (4471)"), ($"name:{officerName:D}", "Ofc. Rivera (77)")],
+            listed.GetProperty("officers").EnumerateArray().Select(o => (o.GetProperty("key").GetString(), o.GetProperty("label").GetString())));
+        Assert.Empty(listed.GetProperty("investigators").EnumerateArray());
+        // Audited as a List naming the officer's name record; a badge names no record.
+        var row = Assert.Single(await host.AuditRowsForAsync(supervisorAccount.UserId), r => r.RequestName == "GetReportOfficersQuery");
+        Assert.Equal((AuditKind.List.ToString(), AuditOutcomes.Succeeded), (row.Category, row.Outcome));
+        Assert.Equal([(AuditSubjects.Name, officerName)], await NamedAsync(row));
+
+        // Each key is a value the officer filter takes.
+        foreach (var key in new[] { "badge:4471", $"name:{officerName:D}" })
+        {
+            var run = await JsonAsync(await supervisor.PostAsync("/api/v1/reports/run", new
+            {
+                definition = new { source = "citations", measures = new[] { "citations" }, filters = new[] { new { field = "officer", values = new[] { key } } } },
+                parameters = new { from = "2026-11-01", to = "2026-11-30" },
+            }));
+            Assert.Equal(1m, run.GetProperty("rows")[0].GetProperty("cells")[0].GetProperty("value").GetDecimal());
+        }
+
+        // The officer holds neither reports.officer nor reports.build: refused, naming the first, with nothing listed, and audited.
+        var refused = await Problem.ReadAsync(await officer.GetAsync("/api/v1/reports/officers"), HttpStatusCode.Forbidden);
+        Assert.Equal("report-needs-permission", Problem.Code(refused));
+        Assert.Equal(Permissions.ReportsOfficer, refused.GetProperty("permission").GetString());
+        Assert.False(refused.TryGetProperty("officers", out _));
+        var denied = Assert.Single(await host.AuditRowsForAsync(officerAccount.UserId), r => r.RequestName == "GetReportOfficersQuery");
+        Assert.NotEqual(AuditOutcomes.Succeeded, denied.Outcome);
+        Assert.Empty(await NamedAsync(denied));
+    }
+
+    [Fact]
     public async Task The_routes_are_in_the_openapi_document()
     {
         using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, await NewAgencyAsync()));
@@ -361,7 +406,8 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
                  {
                      "/api/v1/reports/run", "/api/v1/reports/rows", "/api/v1/reports/saved", "/api/v1/reports/saved/{id}",
                      "/api/v1/reports/saved/{id}/run", "/api/v1/reports/saved/{id}/sharing", "/api/v1/reports/code-groups",
-                     "/api/v1/reports/code-groups/{id}", "/api/v1/reports/code-groups/{id}/sharing",
+                     "/api/v1/reports/code-groups/{id}", "/api/v1/reports/code-groups/{id}/sharing", "/api/v1/reports/officers",
+                     "/api/v1/charges/labels",
                  })
             Assert.True(paths.TryGetProperty(path, out _), path);
     }
@@ -373,6 +419,45 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
         if (listed.Count > 0)
             return listed.Select(s => (s.RecordType, s.RecordId!.Value)).ToList();
         return row.AggregateId == Guid.Empty ? [] : [(row.RecordType, row.AggregateId)];
+    }
+
+    /// <summary>A citation issued through the API, printing the officer given (a name record, or a badge alone).</summary>
+    private async Task IssuedCitationAsync(ApiClient client, Guid agency, Guid? officerNameId, string officerName, string badge)
+    {
+        var court = await host.AddPicklistItemAsync(agency, PicklistTypes.Court, $"MC{Guid.NewGuid():N}"[..8], "Municipal Court");
+        var source = await host.AddPicklistItemAsync(agency, PicklistTypes.ViolationSourceType, $"ST{Guid.NewGuid():N}"[..8], "State Statute");
+        var location = await CreateLocationAsync(client);
+        var locationNumber = (await JsonAsync(await client.GetAsync($"/api/v1/locations/{location}"))).GetProperty("recordNumber").GetInt64();
+        long? officerNumber = officerNameId is { } nameId
+            ? (await JsonAsync(await client.GetAsync($"/api/v1/names/{nameId}"))).GetProperty("recordNumber").GetInt64()
+            : null;
+        var created = await JsonAsync(await client.PostAsync("/api/v1/citations", new
+        {
+            description = "Speeding", issueDate = "2026-11-20T14:30:00", entryTimeZoneId = "America/Chicago",
+        }), HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+        await JsonAsync(await client.PutAsync($"/api/v1/citations/{id}", new
+        {
+            description = "Speeding, 45 in a 30",
+            issueDate = "2026-11-20T14:30:00",
+            entryTimeZoneId = "America/Chicago",
+            courtId = court,
+            citationNum = created.GetProperty("citationNum").GetString(),
+            locationId = location,
+            atTimeOfName = new
+            {
+                nameType = "Person", lastOrBusinessName = "Okafor", firstName = "Ada",
+                primaryAddress = new { locationId = location, locationRecordNumber = locationNumber, address = "1 Main St, Plano" },
+            },
+            officerProfile = new { sourceNameId = officerNameId, sourceNameRecordNumber = officerNumber, officerName, badgeOrIdentifier = badge },
+            offenseDetails = new
+            {
+                violationSourceTypeId = source, violationSection = "TRC 545.351",
+                courtAppearanceDateTime = "2026-12-15T09:00:00", courtAppearanceLocationId = location,
+            },
+        }));
+        Assert.True((await JsonAsync(await client.PostAsync($"/api/v1/citations/{id}/issue"))).GetProperty("isIssued").GetBoolean());
     }
 
     private async Task<Guid> NewAgencyAsync()

@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Charges.Queries.GetChargeLabels;
 using Modules.Records.Application.Charges.Queries.GetChargesInEffect;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.DTOs;
@@ -13,7 +14,8 @@ namespace Modules.Records.UI.Api;
 /// The lookups the record forms need: the agency's picklists and its charge catalog. Each serves what the forms'
 /// pickers get, not what the admin pages browse: active items only, and only charges under the agency's own state's
 /// law (the state gate is the query handler's, so no request can widen it). A record that holds an item since made
-/// inactive still shows its label, through <c>/picklist-items</c>, as the record pages show it.
+/// inactive still shows its label, through <c>/picklist-items</c>, as the record pages show it; a saved report's charge
+/// filter names its charges, whatever became of them since, through <c>/charges/labels</c>.
 /// </summary>
 public static class LookupApiEndpoints
 {
@@ -48,6 +50,14 @@ public static class LookupApiEndpoints
                 "list the agency imported counts as in effect before that list's date. Charges outside the agency's " +
                 "catalog are left out.");
 
+        lookups.MapGet("/charges/labels", GetChargeLabelsAsync)
+            .WithSummary("The names of the charges with these ids, as an id-to-name map, as a report names them")
+            .WithDescription(
+                "Repeat ids for each charge (?ids=...&ids=...), 1 to 100 of them. Needs charge.read. A name is the offense, with the " +
+                "statute citation in brackets where the charge has one. Inactive charges, rows a later state list closed and rows " +
+                "of another state's law are named too, so a saved report's charge filter reads as chosen; charges outside the " +
+                "agency's catalog are left out.");
+
         return lookups;
     }
 
@@ -60,6 +70,10 @@ public static class LookupApiEndpoints
     /// <param name="ids">The picklist item ids, repeated.</param>
     private static Task<Dictionary<Guid, string>> GetPicklistItemLabelsAsync(Guid[]? ids, ISender sender, CancellationToken ct) =>
         sender.Send(new GetPicklistItemsByIdsQuery(ids ?? []), ct);
+
+    /// <param name="ids">The charge ids, repeated.</param>
+    private static Task<Dictionary<Guid, string>> GetChargeLabelsAsync(Guid[]? ids, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetChargeLabelsQuery(ids ?? []), ct);
 
     /// <param name="on">The offense date, in the agency's calendar.</param>
     /// <param name="ids">The charge ids, repeated.</param>

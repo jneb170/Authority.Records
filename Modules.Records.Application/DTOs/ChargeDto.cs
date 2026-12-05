@@ -53,6 +53,13 @@ public sealed record ChargeDto(
 
 public static class ChargeLabels
 {
+    /// <summary>
+    /// A charge as a report names it (roadmap 1.21, its charge rows and the builder's charge filter): the offense, with the
+    /// statute citation in brackets where the row has one ("Theft (31.03)").
+    /// </summary>
+    public static string Named(string offenseName, string? statuteCitation) =>
+        string.IsNullOrWhiteSpace(statuteCitation) ? offenseName : $"{offenseName} ({statuteCitation})";
+
     public static string Level(OffenseLevel? level, string chargeLevel, string? stateClass) =>
         level?.Label()
         ?? (string.IsNullOrWhiteSpace(stateClass) ? chargeLevel : $"{chargeLevel}, {stateClass}");
