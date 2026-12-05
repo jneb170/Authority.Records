@@ -24,8 +24,16 @@ public sealed partial class Incident
     private static readonly HashSet<string> NibrsAdministrativeColumns =
         [nameof(CargoTheft), nameof(ExceptionalClearance), nameof(ExceptionalClearanceDate), nameof(TexasFamilyViolenceOverride)];
 
+    /// <summary>
+    /// The review columns (roadmap 1.1): a review step, or a change in an amendment sending the report back for approval
+    /// (Amended), says nothing new about the report, so it does not move the content version an edit began from. A NIBRS
+    /// answer saved on its own in the middle of an amendment would otherwise refuse the editor's own details save.
+    /// </summary>
+    private static readonly HashSet<string> ReviewColumns =
+        [nameof(ReviewStatus), nameof(ApprovedAtUtc), nameof(ApprovedByUserId), nameof(ApprovalWasSelf)];
+
     /// <inheritdoc />
-    public override bool IsSavedSeparately(string column) => NibrsAdministrativeColumns.Contains(column);
+    public override bool IsSavedSeparately(string column) => NibrsAdministrativeColumns.Contains(column) || ReviewColumns.Contains(column);
 
     /// <summary>DE 2A: whether the incident involved a cargo theft. Null until answered.</summary>
     public bool? CargoTheft { get; private set; }
