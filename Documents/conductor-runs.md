@@ -1,0 +1,54 @@
+# Conductor runs: the shorthand
+
+The owner starts a conductor run with one line, for example **"Run 3/5"**. This file says what that line
+means, so no session needs it explained again. `CLAUDE.md` points here.
+
+## Run X/Y
+
+The conductor works through the current plan's queue (today `Documents/core-wrapup-2026-12.md`), one PR
+per child session, under these rules:
+
+1. **Sessions.** It runs at most **two Opus sessions at once**, and as many below-Opus (Sonnet)
+   sessions as the queue has work for. Each item's model and effort come from the plan and the
+   `next-steps` skill. **Fable** items are queued, not run.
+2. **For X hours** from the start, it starts new work whenever a slot frees.
+3. **From X hours** it starts nothing new. Running sessions finish their PR to green, and each is told
+   to push a draft with a "Resume here" note at the top of its PR body if it can't be green by the
+   hard stop.
+4. **At Y hours (the hard stop):**
+   - it merges what is green;
+   - any session still running pushes its draft and is stopped;
+   - it reports to the owner what merged, what is parked, the decisions waiting, and what's next.
+
+   Nothing runs past Y hours without the owner's approval.
+5. **Always:**
+   - merge one PR at a time, only when it is green on a head holding `master` (or when the newer
+     `master` commits share no files with it);
+   - leave declined review threads for the owner;
+   - no deploy unless the owner asks;
+   - the Nightly run stays off.
+
+   The "Rules for every brief" in `Documents/demo-prep-2026-12.md` apply to every child.
+
+The hours count from when the owner gives the line, or from the end of anything they asked to finish
+first, such as a deploy. A scheduled check every two hours, plus one at X and one at Y, keeps the run
+going when the conductor's own session is idle.
+
+## Modifiers
+
+Add them after the line, separated by commas.
+
+| Modifier | Meaning |
+|---|---|
+| `Opus N` | at most N Opus sessions at once, instead of 2 |
+| `Sonnet only` | no Opus sessions; Opus items wait |
+| `Fable ok` | Fable items may run, counted as Opus |
+| `deploy at end` | at the hard stop, deploy `master` once everything is merged |
+| `reset at end` | after that deploy, reset the demo data |
+| `queue: …` | run these items first, for example `queue: 1.3, 1.19 PR 6` |
+| `no merge` | leave green PRs for the owner to merge |
+
+**Examples:**
+- **"Run 3/5"**: new work for 3 hours, then finish; nothing past 5 hours.
+- **"Run 2/4, Opus 1, deploy at end"**: one Opus session at a time; deploy when done.
+- **"Run 0/2"**: start nothing new; finish what is running within 2 hours.
