@@ -116,12 +116,14 @@ public sealed partial class RequestAuditCoverageTests
         Assert.NotNull(NullableExportProblem(typeof(SampleNullableExportQuery)));
         Assert.NotNull(NullableExportProblem(typeof(SampleNullableValueExportQuery)));
         Assert.Null(NullableExportProblem(typeof(SampleExportQuery)));
+        Assert.NotNull(NullableExportProblem(typeof(SampleUnhandledExportQuery)));
     }
 
     /// <summary>
     /// The pipeline records an export that answered as Succeeded, naming what its response names, so an export that answers
     /// null for a record it did not find would be a successful export of nothing (#500, and 1.21's issued file). It throws
-    /// not found instead ("Copy record not found."), so its row says NotFound and names the record asked for.
+    /// not found instead ("Copy record not found."), so its row says NotFound and names the record asked for. Read from the
+    /// handler's declared answer: a handler that hides a null behind <c>!</c> is not caught.
     /// </summary>
     private static string? NullableExportProblem(Type request)
     {
@@ -136,9 +138,10 @@ public sealed partial class RequestAuditCoverageTests
             // Through the interface map, so a handler that implements Handle explicitly is read too.
             .Select(t => t.GetInterfaceMap(handlerInterface).TargetMethods.Single())
             .SingleOrDefault();
+        if (Nullable.GetUnderlyingType(response) is null && handle is null)
+            return $"{request.Name} is an Export with no handler beside it, so whether it may answer null cannot be checked.";
         var mayBeNull = Nullable.GetUnderlyingType(response) is not null
-            || (handle is not null
-                && new NullabilityInfoContext().Create(handle.ReturnParameter).GenericTypeArguments is [var answer]
+            || (new NullabilityInfoContext().Create(handle!.ReturnParameter).GenericTypeArguments is [var answer]
                 && answer.ReadState == NullabilityState.Nullable);
         return mayBeNull
             ? $"{request.Name} is an Export that may answer null, which the audit trail records as a successful export of " +
@@ -484,3 +487,6 @@ public sealed class SampleNullableExportHandler : IRequestHandler<SampleNullable
 
 [Audited(AuditKind.Export)]
 public sealed record SampleNullableValueExportQuery : IRequest<int?>;
+
+[Audited(AuditKind.Export, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
+public sealed record SampleUnhandledExportQuery(Guid Id) : IRequest<SampleExportFile>;

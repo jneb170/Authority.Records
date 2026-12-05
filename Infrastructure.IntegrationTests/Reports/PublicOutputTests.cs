@@ -472,6 +472,16 @@ public sealed class PublicOutputTests : MasterIndexHarness
             ActInRole(RoleNames.Command, command.Where(p => p != lacking).ToHashSet(StringComparer.Ordinal));
             Assert.Equal(lacking, (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetIssuedPublicOutputFileQuery(issued.Id)))).Permission);
         }
+        // Each refusal's audit row is Denied and names the output asked for.
+        await using (var db = CreateDb())
+        {
+            var refusals = await db.AuditLogReadModels.IgnoreQueryFilters()
+                .Where(a => a.RequestName == nameof(GetIssuedPublicOutputFileQuery))
+                .ToListAsync();
+            Assert.Equal(3, refusals.Count);
+            Assert.All(refusals, r => Assert.Equal((Modules.Records.Application.Abstractions.Audit.AuditOutcomes.Denied, "PublicOutput", issued.Id),
+                (r.Outcome, r.RecordType, r.AggregateId)));
+        }
         ActInRole(RoleNames.Command, command.Where(p => p is not (Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive)).ToHashSet(StringComparer.Ordinal));
         Assert.Equal(file.Content, (await Send(new GetIssuedPublicOutputFileQuery(issued.Id))).Content);
         ActInRole(RoleNames.Command);
@@ -552,7 +562,13 @@ public sealed class PublicOutputTests : MasterIndexHarness
             Assert.Equal(RecordOutputs.Completed, (await db.RecordOutputs.SingleAsync(o => o.Kind == RecordOutputs.Release)).Outcome);
             Assert.Equal(1, await db.IssuedPublicOutputFiles.CountAsync());
         }
-        Assert.NotNull(await Send(new GetIssuedPublicOutputFileQuery(issued.Id)));
+        Assert.Equal(issued.Sha256, IssuedPublicOutputFile.HashOf((await Send(new GetIssuedPublicOutputFileQuery(issued.Id))).Content));
+
+        // A stored file that is gone is never handed out as anything else: the output is not found, as a 1.19 copy's is.
+        await using (var db = CreateDb())
+            await db.IssuedPublicOutputFiles.IgnoreQueryFilters().Where(f => f.IssuedOutputId == issued.Id).ExecuteDeleteAsync();
+        Assert.Equal("Issued output not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetIssuedPublicOutputFileQuery(issued.Id)))).Message);
     }
 
     [Fact]
