@@ -217,9 +217,12 @@ neither, so an administrator sees a juvenile record only where they took part. E
 marked `OpensRecord`, a print, an export) writes a `RestrictedRecordOpened` row and fails without it, and every refused
 attempt writes `RestrictedRecordRefused` (D22, `IRestrictedRecordAccessLog`): a new view that answers with a whole incident,
 arrest, citation or case must be marked (`OpensRecordCoverageTests`). `RecordVisibilityCoverageTests` fails on a bare
-`IgnoreQueryFilters()` and on a restrictable read model read without `WhereVisibleTo`, unless listed with its reason. Not
-built yet: Sensitive and Internal applied by a person, the access list, juvenile-only names, audit-viewer redaction and
-scopes. When a new feature reads a record another record points at only to decide
+`IgnoreQueryFilters()` and on a restrictable read model read without `WhereVisibleTo`, unless listed with its reason.
+Since 4c's first part a holder of `record.restrict` (Admin, Supervisor) marks a record they can see Sensitive or
+Internal, with a reason, through the ledger (`RecordRestriction`), and sets its access list of users and units (a unit
+covers its members and the units beneath); `restricted.internal` is Command's by default. The audit viewers keep the
+time, user, type, action and number of a row about a restricted record the reader may not see, and withhold its text.
+Not built yet: the unit's default restriction, juvenile-only names, the protection-order mask, and scopes. When a new feature reads a record another record points at only to decide
 something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not
 say a hidden record exists, as the incident close check does.
 
@@ -297,7 +300,7 @@ take a database context. Tamper evidence, retention and audit search are later s
 | Roles cannot be created, renamed or retired, and role assignments are not per agency or dated | An agency can retune the default roles but not add a "Reserve officer"; a multi-agency user has the same roles everywhere |
 | No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
 | No organisation structure | No routing of approvals, no unit queues |
-| No record-level restriction | Juvenile, sensitive and internal records are visible to every user in the agency |
+| No scoped restriction | Restrictions hold agency-wide: `restricted.*` is not yet limited to a unit (PR 5) |
 | Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No tamper evidence or retention for the audit trail yet (1.4 PR 5) | Every request, refusal, sign-in and account change is recorded (1.4 PR 3 to 4c), but an altered or deleted row is not detected, and access rows have no stated retention |
