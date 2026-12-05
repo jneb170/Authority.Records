@@ -120,7 +120,7 @@ internal static class ExportShapes
         RecordOutputs.ArrestList, "Arrest", "arrests",
         ["Record", "Arrest number", "Suspect", "Arrested", "Status"],
         a => [Num(a.RecordNumber), OrHash(a.ArrestNum, a.RecordNumber),
-              ps.For(a.Id).NameCell(a.NameId) ?? a.SuspectName,
+              ps.For(a.Id).NameCell(a.NameId, a.SuspectName) ?? a.SuspectName,
               c.Value.Date(a.ArrestedAt), a.Status],
         a => new ExportedRecord("Arrest", a.Id, a.RecordNumber),
         // Juvenile status follows the age at the conduct, not at the arrest (Texas Family Code 51.02(2)): test the

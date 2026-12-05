@@ -105,7 +105,7 @@ public sealed class PrintCaseReportHandler(
                 new ReportTable(["When", "What", "Detail", "By"],
                     // Oldest first: the query's newest-first order (with its tie-breaker for events at one instant), reversed.
                     Enumerable.Reverse(detail.History).Select(h => (IReadOnlyList<string?>)[
-                        p.Time(h.OnUtc), h.Title, pseudonyms.Text(Join(h.Detail, h.Reason)), h.ByName]).ToList(), "No history."),
+                        p.Time(h.OnUtc), pseudonyms.Text(h.Title), pseudonyms.Text(Join(h.Detail, h.Reason)), h.ByName]).ToList(), "No history."),
             ]),
         };
 
@@ -162,7 +162,7 @@ public sealed class PrintCaseReportHandler(
                         f.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         // A defendant name withheld from a reader who cannot read names is "Not shown", as other
                         // prints say of a withheld value; the juvenile marking stays (1.7's rule).
-                        (pseudonyms.NameCell(f.DefendantNameId) ?? f.DefendantName ?? "Not shown")
+                        (pseudonyms.NameCell(f.DefendantNameId, f.DefendantName) ?? f.DefendantName ?? "Not shown")
                             + (IsJuvenile(f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
                         f.StatusLabel, f.FiledAtUtc is { } filed ? p.Time(filed) : null,
                         f.DecidedAtUtc is { } decided ? Join(p.Time(decided), f.DeclineReasonLabel) : null]).ToList(), "No filings."),

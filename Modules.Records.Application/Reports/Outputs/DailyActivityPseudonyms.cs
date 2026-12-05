@@ -8,8 +8,9 @@ namespace Modules.Records.Application.Reports.Outputs;
 
 /// <summary>
 /// The daily activity report as its files give it (roadmap 1.19 PR 6, D26): an arrestee with a victim pseudonym in force
-/// on an incident their arrest is linked to is named by the pseudonym, and a citation's description has the names of the
-/// victims with a pseudonym on its linked incidents replaced (<see cref="PrintPseudonyms"/>). Read to decide, whatever the
+/// on an incident their arrest is linked to is named by the pseudonym, a citation's description has the names of the
+/// victims with a pseudonym on its linked incidents replaced, and an incident's address that is such a victim's is
+/// withheld (<see cref="PrintPseudonyms"/>). Read to decide, whatever the
 /// reader can see; the screen's own read is unchanged (internal screens show the true name, D26).
 /// </summary>
 internal static class DailyActivityPseudonyms
@@ -18,12 +19,14 @@ internal static class DailyActivityPseudonyms
     {
         var arrests = report.Arrests ?? [];
         var citations = report.Citations ?? [];
-        if (arrests.Count == 0 && citations.Count == 0)
+        var incidents = report.Incidents ?? [];
+        if (arrests.Count == 0 && citations.Count == 0 && incidents.Count == 0)
             return report;
         var arrestIncidents = await PrintPseudonyms.IncidentsOfArrestsAsync(db, arrests.Select(a => a.ArrestId), cancellationToken);
         var citationIncidents = await PrintPseudonyms.IncidentsOfCitationsAsync(db, citations.Select(c => c.CitationId), cancellationToken);
         var pseudonyms = await PrintPseudonyms.LoadAsync(db,
-            arrestIncidents.Values.Concat(citationIncidents.Values).SelectMany(x => x).Select(x => (Guid?)x), cancellationToken);
+            arrestIncidents.Values.Concat(citationIncidents.Values).SelectMany(x => x).Concat(incidents.Select(i => i.IncidentId))
+                .Select(x => (Guid?)x), cancellationToken);
         if (pseudonyms.IsEmpty)
             return report;
 
@@ -37,8 +40,10 @@ internal static class DailyActivityPseudonyms
 
         return report with
         {
+            Incidents = report.Incidents?.Select(i =>
+                pseudonyms.For(i.IncidentId).IsVictimAddress(null, i.Address) ? i with { Address = PseudonymSubstitution.WithheldCell } : i).ToList(),
             Arrests = report.Arrests?.Select(a =>
-                For(arrestIncidents, a.ArrestId).NameCell(nameOf.GetValueOrDefault(a.ArrestId)) is { } name
+                For(arrestIncidents, a.ArrestId).NameCell(nameOf.GetValueOrDefault(a.ArrestId), a.Arrestee) is { } name
                     ? a with { Arrestee = name }
                     : a).ToList(),
             Citations = report.Citations?.Select(c => c with { Description = For(citationIncidents, c.CitationId).Text(c.Description)! }).ToList(),

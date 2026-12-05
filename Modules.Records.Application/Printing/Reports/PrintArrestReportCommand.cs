@@ -88,7 +88,7 @@ public sealed class PrintArrestReportHandler(
         // on this print, the arrested person's included, and in its narratives; read to decide.
         var incidentIds = (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [arrest.Id], cancellationToken))[arrest.Id];
         var pseudonyms = await p.PseudonymsAsync(incidentIds.Select(i => (Guid?)i), cancellationToken);
-        var personPseudonym = pseudonyms.NameCell(arrest.NameId);
+        var personPseudonym = pseudonyms.NameCell(arrest.NameId, ReportPrinter.PersonName(arrest.AtTimeOfName, arrest.SuspectName));
 
         var person = arrest.AtTimeOfName;
         var age = PersonAge.On(person?.DateOfBirth, arrest.ArrestedAt.Date);
@@ -115,7 +115,8 @@ public sealed class PrintArrestReportHandler(
                     new("Record", arrest.RecordNumber.ToString(CultureInfo.InvariantCulture)),
                     new("Status", arrest.Status),
                     new("Arrested", p.WallClock(arrest.ArrestedAt, arrest.ArrestedAtZone, arrest.ArrestedAtTimeUnknown)),
-                    new("Location", location ?? (arrest.LocationId is null ? "Not recorded" : "Not shown")),
+                    new("Location", pseudonyms.IsVictimAddress(arrest.LocationId, location) ? PseudonymSubstitution.WithheldCell
+                        : location ?? (arrest.LocationId is null ? "Not recorded" : "Not shown")),
                     new("Entered by", names.GetValueOrDefault(arrest.CreatedBy, "Unknown")),
                     new("Primary incident", arrest.PrimaryIncidentNum),
                 ]),
@@ -126,7 +127,7 @@ public sealed class PrintArrestReportHandler(
                     new("Height", person?.HeightInches is { } h ? $"{h / 12}' {h % 12}\"" : null),
                     new("Weight", person?.WeightLbs is { } w ? $"{w} lb" : null),
                     new("Place of birth", person?.PlaceOfBirth),
-                    new("Phone", personPseudonym is null ? person?.PrimaryPhone : PseudonymSubstitution.WithheldCell),
+                    new("Phone", personPseudonym is null && !pseudonyms.IsVictimPhone(person?.PrimaryPhone) ? person?.PrimaryPhone : PseudonymSubstitution.WithheldCell),
                 ]),
             ]),
         };

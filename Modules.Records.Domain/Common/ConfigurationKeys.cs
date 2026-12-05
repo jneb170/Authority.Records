@@ -641,7 +641,7 @@ public static class ConfigurationKeys
     public const int MaxPseudonymPrintNoticeLength = 300;
 
     /// <summary>The fixed line every print that substituted a pseudonym carries, before the agency's notice.</summary>
-    public const string PseudonymPrintLine = "Victim pseudonyms replace the victims' names on this copy; their dates of birth, addresses and telephone numbers are withheld.";
+    public const string PseudonymPrintLine = "Victim pseudonyms replace the victims' names on this copy, and the date of birth, address and telephone number recorded for each of those victims are withheld.";
 
     /// <summary>
     /// Who may confirm the scope of a court order (roadmap 1.20, decision D32): <c>AnotherUser</c> (default: not the
