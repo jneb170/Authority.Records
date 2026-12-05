@@ -59,8 +59,9 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
         // The order's own view withholds a restrained address that is a protected person's (D11), or a juvenile's from a
         // reader who may not see juvenile records (roadmap 1.3), so an edit made from it sends none: that keeps the stored
         // address, never clears it. Replacing it with another address still works.
+        var maskedBefore = ProtectionOrderPresenter.MasksJuvenile(order, _db.Access);
         var input = request.Details.RestrainedAddress is null
-                    && (order.RestrainedAddressIsProtected() || ProtectionOrderPresenter.MasksJuvenile(order, _db.Access))
+                    && (order.RestrainedAddressIsProtected() || maskedBefore)
             ? request.Details with { RestrainedAddress = order.GetRestrainedAddress() }
             : request.Details;
         var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, input, order, cancellationToken);
@@ -79,6 +80,10 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
         if (order.ShowsWithheldSince(withheld))
             throw Domain.Entities.ProtectionOrder.Invalid(ProtectionOrderRules.WithheldAddressShownMessage);
         order.SetRestrainedPersonIsJuvenile(await ProtectionOrderRules.RestrainedPersonIsJuvenileAsync(_db, agency, order, cancellationToken));
+        // Nor does a correction lift the juvenile mask for the reader it applies to (another restrained person, a later issue
+        // date): the address kept above, and the date of birth, would then show. Someone who may see juvenile records makes it.
+        if (maskedBefore && !ProtectionOrderPresenter.MasksJuvenile(order, _db.Access))
+            throw Domain.Entities.ProtectionOrder.Invalid(ProtectionOrderRules.JuvenileMaskLiftedMessage);
         await _db.SaveChangesAsync(cancellationToken);
 
         return ProtectionOrderRules.Advisories(order, agency.RuleFor(typeValue));

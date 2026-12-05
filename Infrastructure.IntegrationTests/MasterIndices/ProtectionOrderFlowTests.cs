@@ -465,6 +465,24 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
             Parties = read.Parties.Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId)).ToList(),
             Places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
         }, read.Version));
+
+        // A correction that would lift the mask for them (an adult as the restrained person, or an issue date by which the
+        // juvenile is an adult) is refused, and nothing is saved.
+        var adult = await CreateNameAsync("Roe", "Elder", dob: new DateTime(1970, 1, 1));
+        read = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        var swapped = await DetailsAsync(adult, victim) with
+        {
+            RestrainedAddress = null,
+            Parties = read.Parties.Where(p => p.Role != ProtectionOrderPartyRole.Restrained)
+                .Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId))
+                .Append(new ProtectionOrderPartyInput(null, ProtectionOrderPartyRole.Restrained, adult))
+                .ToList(),
+            Places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
+        };
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateProtectionOrderCommand(created.Id, swapped, read.Version)));
+        Assert.Equal(ProtectionOrderRules.JuvenileMaskLiftedMessage, refused.Message);
+        Assert.True((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.RestrainedJuvenileDetailsWithheld);
+
         ActWith(RecordsClerk);
         var after = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
         Assert.Equal("County Court at Law No. 2", after.IssuingCourtName);

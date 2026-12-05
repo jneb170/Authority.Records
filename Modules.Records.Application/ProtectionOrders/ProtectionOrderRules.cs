@@ -27,6 +27,14 @@ internal static class ProtectionOrderRules
         "This correction removes a protected person whose address is on the order (the restrained person's address, or "
         + "a place of service), so every reader would then see it. Keep them on the order until their address is "
         + "recorded for the person who replaces them, or merge their duplicate name records instead.";
+
+    /// <summary>
+    /// The refusal of a correction by a reader the juvenile mask applies to that would lift it (roadmap 1.3, PR 4c): another
+    /// restrained person, or an issue date by which the restrained person is an adult, would show them the details withheld.
+    /// </summary>
+    public const string JuvenileMaskLiftedMessage =
+        "This correction would no longer treat the restrained person as a juvenile on the order, and so would show you "
+        + "details withheld from you. Ask someone who may see juvenile records to make it.";
     private const string ForbiddenMessage = "You don't have permission to do this.";
 
     /// <summary>
