@@ -41,8 +41,8 @@ export interface ReviewSlotProps {
   incident: Incident;
   /**
    * Why submitting waits: the user is editing, taking the lock, or has unsaved values handed over (`editing`); the lock
-   * lapsed or was lost with the edit still on screen (`lapsed`); or someone else holds the record (`heldByOther`).
-   * Undefined when nothing holds it back.
+   * lapsed or was lost with the edit still on screen (`lapsed`); someone else holds the record (`heldByOther`); or a
+   * person, property or NIBRS form on the screen holds unsaved input (`adding`). Undefined when nothing holds it back.
    */
   hold?: SubmitHold;
   zone?: string;
@@ -264,7 +264,7 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
           {hold === 'heldByOther'
             ? 'Someone else is editing this report. It can be submitted for review once they release it.'
             : hold === 'adding'
-              ? 'Finish adding the person or property on screen, or cancel it, before submitting this report for review.'
+              ? 'Save or cancel the person, property or NIBRS entry open on screen before submitting this report for review.'
               : hold === 'lapsed'
                 ? 'Modify again to save your changes, or show the newest version, before submitting it for review.'
                 : 'Save and release the report to submit it for review.'}

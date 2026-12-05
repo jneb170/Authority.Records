@@ -122,7 +122,7 @@ test('in the editor an offense is added and removed with the save, and Escape in
   await expect(page.getByText('You are editing')).toBeVisible();
 
   // The section, not the list: a report with no offenses shows a sentence instead of an empty list.
-  const offenses = page.getByRole('region', { name: 'Offenses' });
+  const offenses = page.getByRole('region', { name: 'Offenses', exact: true });
   await expect(offenses.getByText('Loading the offenses…')).toHaveCount(0);
   const before = await offenses.getByRole('listitem').count();
   const box = page.getByRole('combobox', { name: 'Add an offense' });

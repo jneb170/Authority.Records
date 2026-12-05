@@ -1,0 +1,136 @@
+// The incident's NIBRS report over /api/v1 (Modules.Records.UI/Api/NibrsApiEndpoints.cs, roadmap 1.2): the view with its
+// segments, administrative answers and the check's findings (GET /incidents/{id}/nibrs), the offense, victim and
+// offender writes, cargo theft, and the exceptional clearance; and the code lists and field rules the editors follow
+// (GET /nibrs/code-lists, 1.2 PR 6c), so the screen holds no NIBRS code or rule of its own. The segment writes follow
+// the incident's lock (free on a draft nobody holds, the caller's lock afterwards); the clearance takes none.
+import { queryOptions } from '@tanstack/react-query';
+import { api, unwrap } from '../../../api/client';
+import type { components } from '../../../api/schema.gen';
+import { incidentKeys } from '../api';
+
+export type IncidentNibrs = components['schemas']['IncidentNibrsDto'];
+export type NibrsAdministrative = components['schemas']['IncidentNibrsAdministrativeDto'];
+export type NibrsOffense = components['schemas']['IncidentOffenseDto'];
+export type NibrsVictim = components['schemas']['IncidentVictimDto'];
+export type NibrsOffender = components['schemas']['IncidentOffenderDto'];
+export type NibrsFinding = components['schemas']['NibrsFinding'];
+export type OffenseDetails = components['schemas']['IncidentOffenseDetails'];
+export type VictimDetails = components['schemas']['IncidentVictimDetails'];
+export type OffenderDetails = components['schemas']['IncidentOffenderDetails'];
+export type NibrsCodeLists = components['schemas']['NibrsCodeListsDto'];
+export type NibrsCodeList = components['schemas']['NibrsCodeListDto'];
+export type OffenseFields = components['schemas']['NibrsOffenseFieldsDto'];
+export type SegmentRules = components['schemas']['NibrsSegmentRulesDto'];
+
+export const nibrsKey = (incidentId: string) => [...incidentKeys.detail(incidentId), 'nibrs'] as const;
+
+export const incidentNibrsQuery = (incidentId: string) =>
+  queryOptions({
+    queryKey: nibrsKey(incidentId),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/incidents/{id}/nibrs', { signal, params: { path: { id: incidentId } } })),
+  });
+
+/**
+ * The FBI's code lists and the field rules (national; the Texas part follows the agency's state). They change only with
+ * a release, so they are read once a session: the cache is cleared on every sign-in, sign-out and change of user.
+ */
+export const nibrsCodeListsQuery = () =>
+  queryOptions({
+    queryKey: ['nibrs-code-lists'] as const,
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/nibrs/code-lists', { signal })),
+    staleTime: Infinity,
+  });
+
+const path = (id: string) => ({ params: { path: { id } } });
+
+export const addOffense = (incidentId: string, offenseCode: string, details: OffenseDetails) =>
+  unwrap(() =>
+    api.POST('/api/v1/incidents/{id}/nibrs/offenses', { ...path(incidentId), body: { offenseCode, details } }),
+  );
+
+export const updateOffense = (incidentId: string, offenseId: string, offenseCode: string, details: OffenseDetails) =>
+  unwrap(() =>
+    api.PUT('/api/v1/incidents/{id}/nibrs/offenses/{offenseId}', {
+      params: { path: { id: incidentId, offenseId } },
+      body: { offenseCode, details },
+    }),
+  );
+
+export const removeOffense = (incidentId: string, offenseId: string) =>
+  unwrap(() =>
+    api.DELETE('/api/v1/incidents/{id}/nibrs/offenses/{offenseId}', {
+      params: { path: { id: incidentId, offenseId } },
+    }),
+  );
+
+/** Adds an offense for each linked charge that maps to one Group A code not reported yet; answers the codes added. */
+export const addOffensesFromCharges = (incidentId: string) =>
+  unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/offenses/from-charges', path(incidentId)));
+
+export const addVictim = (incidentId: string, details: VictimDetails) =>
+  unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/victims', { ...path(incidentId), body: details }));
+
+/** `openedNameId`: the name the form opened with, so a link someone moved meanwhile is refused, not put back. */
+export const updateVictim = (
+  incidentId: string,
+  victimId: string,
+  details: VictimDetails,
+  openedNameId: string | null,
+) =>
+  unwrap(() =>
+    api.PUT('/api/v1/incidents/{id}/nibrs/victims/{victimId}', {
+      params: { path: { id: incidentId, victimId } },
+      body: { details, openedNameId },
+    }),
+  );
+
+export const removeVictim = (incidentId: string, victimId: string) =>
+  unwrap(() =>
+    api.DELETE('/api/v1/incidents/{id}/nibrs/victims/{victimId}', { params: { path: { id: incidentId, victimId } } }),
+  );
+
+export const addOffender = (incidentId: string, details: OffenderDetails) =>
+  unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/offenders', { ...path(incidentId), body: details }));
+
+/** Records that nothing is known about the offenders: the single offender 00. */
+export const addUnknownOffender = (incidentId: string) =>
+  unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/offenders/unknown', path(incidentId)));
+
+export const updateOffender = (
+  incidentId: string,
+  offenderId: string,
+  details: OffenderDetails,
+  openedNameId: string | null,
+) =>
+  unwrap(() =>
+    api.PUT('/api/v1/incidents/{id}/nibrs/offenders/{offenderId}', {
+      params: { path: { id: incidentId, offenderId } },
+      body: { details, openedNameId },
+    }),
+  );
+
+export const removeOffender = (incidentId: string, offenderId: string) =>
+  unwrap(() =>
+    api.DELETE('/api/v1/incidents/{id}/nibrs/offenders/{offenderId}', {
+      params: { path: { id: incidentId, offenderId } },
+    }),
+  );
+
+/** DE 2A: true, false, or null to clear the answer. */
+export const setCargoTheft = (incidentId: string, cargoTheft: boolean | null) =>
+  unwrap(() => api.PUT('/api/v1/incidents/{id}/nibrs/cargo-theft', { ...path(incidentId), body: { cargoTheft } }));
+
+export interface ClearanceRequest {
+  code: string;
+  /** The agency's date, yyyy-mm-dd. */
+  date: string;
+  conditionsConfirmed: boolean;
+  reason: string;
+}
+
+export const setClearance = (incidentId: string, body: ClearanceRequest) =>
+  unwrap(() => api.PUT('/api/v1/incidents/{id}/nibrs/clearance', { ...path(incidentId), body }));
+
+export const removeClearance = (incidentId: string, reason: string) =>
+  unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/clearance/removal', { ...path(incidentId), body: { reason } }));

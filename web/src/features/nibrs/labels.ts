@@ -1,5 +1,6 @@
-// How the work queue names what the API returns, and where each row opens. The React incident, arrest and citation
-// pages have no NIBRS section yet (Documents/specs/web-incidents.md, PR 6), so a row opens its record's classic page,
+// How the work queue names what the API returns, and where each row opens. The React incident's NIBRS section
+// (Documents/specs/web-incidents.md, PR 6) does not record the state's answer yet, and the React arrest and citation
+// pages have no NIBRS section, so a row opens its record's classic page,
 // addressed by record number and named as its breadcrumb names it ("Incident #10005"). The link names the section that
 // shows the report's status and records the state's acceptance or deletion (id "nibrs-section" in
 // IncidentNibrsSection.razor and ArrestNibrsSection.razor), as the case page's link does. The arrest and citation pages
