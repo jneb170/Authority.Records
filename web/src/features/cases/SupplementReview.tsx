@@ -77,9 +77,20 @@ export interface SupplementReviewPanelProps {
   narrative: Pick<Narrative, 'id' | 'title'>;
   zone: string;
   clock: string;
+  /**
+   * A narrative's editor is open on the page: Submit waits until it closes, as on the classic page
+   * (SupplementReviewActions' `Editing`), so a supplement is not frozen while its writer is still changing the report.
+   */
+  editing?: boolean;
 }
 
-export function SupplementReviewPanel({ incidentId, narrative, zone, clock }: SupplementReviewPanelProps) {
+export function SupplementReviewPanel({
+  incidentId,
+  narrative,
+  zone,
+  clock,
+  editing = false,
+}: SupplementReviewPanelProps) {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
   const query = supplementReviewQuery(incidentId, narrative.id);
@@ -99,7 +110,7 @@ export function SupplementReviewPanel({ incidentId, narrative, zone, clock }: Su
   }
   if (review.reviewStatus === 'NotRequired' && review.history.length === 0) return null;
 
-  const steps = supplementSteps(review);
+  const steps = supplementSteps(review).filter((step) => !(editing && step === 'submit'));
   const why = supplementWithheldReason(
     review,
     hasPermission(user, Permissions.incidentApprove),
@@ -180,6 +191,11 @@ export function SupplementReviewPanel({ incidentId, narrative, zone, clock }: Su
               <strong>To fix:</strong> <span className={styles.comments}>{lastReturn.comments}</span>
             </>
           )}
+        </p>
+      )}
+      {editing && review.actions.canSubmit && (
+        <p className={styles.note}>
+          Save or cancel the narrative being edited before submitting this supplement for review.
         </p>
       )}
       {why && <p className={styles.note}>{why}</p>}

@@ -96,7 +96,7 @@ const pendingReview = (a: Partial<SupplementReview['actions']> = {}) =>
     actions: actions(a),
   });
 
-function show() {
+function show(editing = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -105,6 +105,7 @@ function show() {
         narrative={{ id: 'n-1', title: 'Follow-up supplement' }}
         zone="America/Chicago"
         clock="24h"
+        editing={editing}
       />
     </QueryClientProvider>,
   );
@@ -163,6 +164,15 @@ describe('the panel', () => {
     expect(await screen.findByText(/Supplement submitted for review/)).toBeInTheDocument();
     expect(sent[0]?.url).toBe('/api/v1/incidents/{id}/supplements/{narrativeId}/review/submit');
     expect(sent[0]?.init.params).toEqual({ path: { id: 'inc-1', narrativeId: 'n-1' } });
+  });
+
+  it('offers no Submit while a narrative is being edited on the page, as the classic page', async () => {
+    review = make({ actions: actions({ canSubmit: true, canWithdraw: true }) });
+    show(true);
+    const group = await screen.findByRole('group', { name: 'Review actions for Follow-up supplement' });
+    expect(within(group).queryByRole('button', { name: 'Submit supplement for review' })).not.toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Withdraw submission' })).toBeInTheDocument();
+    expect(screen.getByText(/Save or cancel the narrative being edited/)).toBeInTheDocument();
   });
 
   it('approves the pending submission after a question, naming it', async () => {

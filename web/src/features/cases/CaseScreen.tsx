@@ -106,13 +106,14 @@ function CaseView({
   const narrativeOwner = {
     ...supplementOwner(detail, user, incident.data?.status, () => afterCaseChange(queryClient, s.id, true)),
     // Each supplement the agency reviews carries its review: its state, the steps this user may take, its history.
-    renderReview: (n: Narrative) =>
+    renderReview: (n: Narrative, editing: boolean) =>
       showsSupplementReview(n) ? (
         <SupplementReviewPanel
           incidentId={s.incidentId}
           narrative={n}
           zone={settings.timeZoneId}
           clock={settings.timeDisplayFormat}
+          editing={editing}
         />
       ) : null,
   };

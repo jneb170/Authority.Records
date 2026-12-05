@@ -137,10 +137,10 @@ export interface NarrativeOwner {
   /** What the add form's title starts as: "Follow-up supplement" on the case page. Left out, empty. */
   defaultTitle?: string;
   /**
-   * What the owner shows under a narrative while it is not being edited: the case page's supplement review. Left out,
-   * nothing.
+   * What the owner shows under a narrative while it is not being edited: the case page's supplement review. `editing`
+   * says another narrative's editor is open, so a step that freezes text (Submit) can wait for it. Left out, nothing.
    */
-  renderReview?: (narrative: Narrative) => ReactNode;
+  renderReview?: (narrative: Narrative, editing: boolean) => ReactNode;
 }
 
 export interface NarrativesSectionProps {
@@ -236,6 +236,7 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
                   canDelete={isEditing && mayDelete && editingId === undefined && !reviewHoldsText(n)}
                   owner={owner}
                   heldByOther={n.isLocked && n.lockedByUserId !== user.userId}
+                  editing={editingId !== undefined}
                   onEdit={() => setEditing(n)}
                   takeFocus={focusRow === n.id}
                   onFocusTaken={() => setFocusRow(undefined)}
@@ -267,6 +268,7 @@ function NarrativeView({
   canEdit,
   canDelete,
   heldByOther,
+  editing,
   owner,
   onEdit,
   takeFocus,
@@ -280,6 +282,8 @@ function NarrativeView({
   canDelete: boolean;
   /** The list's last word on the narrative's lock, which can be stale (an expired lock stays marked until the sweep). */
   heldByOther: boolean;
+  /** A narrative's editor is open in the section. */
+  editing: boolean;
   owner: NarrativeOwner;
   onEdit: () => void;
   /** The editor of this narrative just closed: its Edit button (or its heading) takes the focus back. */
@@ -324,7 +328,7 @@ function NarrativeView({
         </p>
       </header>
       <p className={styles.narrativeText}>{narrative.content || '(no text)'}</p>
-      {owner.renderReview?.(narrative)}
+      {owner.renderReview?.(narrative, editing)}
       {problem !== undefined && (
         <ProblemMessage
           error={problem}
