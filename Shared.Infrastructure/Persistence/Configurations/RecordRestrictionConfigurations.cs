@@ -45,6 +45,9 @@ public sealed class RecordRestrictionConfiguration : IEntityTypeConfiguration<Re
         builder.Property(x => x.RecordType).HasMaxLength(20).IsRequired();
         builder.Property(x => x.Reason).HasMaxLength(RecordRestriction.ReasonMaxLength).IsRequired();
         builder.Property(x => x.LiftReason).HasMaxLength(RecordRestriction.ReasonMaxLength);
+        // Two people lifting the same entry at once: the second update finds it lifted and is a conflict (409), so the
+        // ledger keeps who lifted it first and why.
+        builder.Property(x => x.LiftedAtUtc).IsConcurrencyToken();
         builder.Ignore(x => x.IsActive);
         builder.Ignore(x => x.Flag);
         builder.HasIndex(x => x.RecordId);

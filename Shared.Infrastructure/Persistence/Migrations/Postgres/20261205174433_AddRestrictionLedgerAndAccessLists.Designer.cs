@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261205165725_AddRestrictionLedgerAndAccessLists")]
+    [Migration("20261205174433_AddRestrictionLedgerAndAccessLists")]
     partial class AddRestrictionLedgerAndAccessLists
     {
         /// <inheritdoc />
@@ -8262,6 +8262,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(500)");
 
                     b.Property<DateTime?>("LiftedAtUtc")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("LiftedBy")

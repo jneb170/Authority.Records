@@ -43,6 +43,9 @@ public sealed class RecordRestrictionApiTests(ApiTestHost host) : IClassFixture<
         Assert.True(view.GetProperty("canRestrict").GetBoolean());
 
         var supervisorId = view.GetProperty("users")[0].GetProperty("userId").GetGuid();
+        // The whole list is sent: a missing array is refused, not read as "nobody".
+        await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/records/incidents/{incidentId}/access-list",
+            new { userIds = new[] { supervisorId } }), HttpStatusCode.BadRequest);
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync($"/api/v1/records/incidents/{incidentId}/access-list",
             new { userIds = new[] { supervisorId, outsiderAccount.UserId }, unitIds = Array.Empty<Guid>() })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await outsider.GetAsync($"/api/v1/incidents/{incidentId}")).StatusCode);

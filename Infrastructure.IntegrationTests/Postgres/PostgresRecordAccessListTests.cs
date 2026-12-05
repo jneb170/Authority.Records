@@ -54,12 +54,14 @@ public sealed class PostgresRecordAccessListTests : IDisposable
         });
         app.Incidents.Add(incident);
         await app.SaveChangesAsync();
-        app.Set<RestrictedRecord>().Add(new RestrictedRecord(
-            incident.Id, Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive, DateTime.UtcNow));
+        // Marked through the ledger, as a person marks it: the stamper works out the flags in the save, under its lock.
+        app.Set<RecordRestriction>().Add(RecordRestriction.Apply(Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident,
+            incident.Id, RecordRestrictions.Sensitive, "Under review.", Guid.NewGuid(), DateTime.UtcNow));
         if (unitListed)
             app.Set<RecordAccessListEntry>().Add(RecordAccessListEntry.ForUnit(
                 Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident, incident.Id, Unit, Guid.NewGuid(), DateTime.UtcNow));
         await app.SaveChangesAsync();
+        Assert.Equal(RecordRestrictions.Sensitive, (await app.Set<RestrictedRecord>().SingleAsync(r => r.RecordId == incident.Id)).Flags);
         return incident.Id;
     }
 

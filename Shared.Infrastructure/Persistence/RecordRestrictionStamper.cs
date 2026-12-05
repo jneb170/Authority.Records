@@ -745,10 +745,22 @@ internal static class RecordRestrictionStamper
                     continue;
 
                 var hidden = restrictedBefore.TryGetValue(id, out var restrictions) && (restrictions & unqualified) != 0;
-                if (!hidden || _known.Any(g => g.RecordId == id && g.UserId == userId))
+                if (!hidden || _known.Any(g => g.RecordId == id && g.UserId == userId) || await CoveredByListedUnitAsync(id, actor, cancellationToken))
                     seen.Add(id);
             }
             return seen;
+        }
+
+        /// <summary>
+        /// True when a unit on the record's access list covers the user (PR 4c): they saw it through the list, as the
+        /// visibility rule lets them. Asked only for a record hidden from them otherwise, so the agency's structure is read
+        /// only then.
+        /// </summary>
+        private async Task<bool> CoveredByListedUnitAsync(Guid recordId, RecordAccess actor, CancellationToken cancellationToken)
+        {
+            var units = actor.CoveringUnitIds.ToList();
+            return units.Count > 0 && await db.Set<RecordAccessListEntry>().AsNoTracking()
+                .AnyAsync(l => l.RecordId == recordId && l.UnitId != null && units.Contains(l.UnitId.Value), cancellationToken);
         }
 
         public async Task AddAuthorsAsync(Touched touched, CancellationToken cancellationToken)

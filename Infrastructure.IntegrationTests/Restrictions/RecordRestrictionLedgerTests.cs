@@ -203,6 +203,39 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_user_who_sees_a_record_through_a_unit_on_its_list_and_works_on_it_keeps_it_as_a_contributor()
+    {
+        var incidentId = await IncidentAsync();
+        Guid unit;
+        await using (var db = CreateDb())
+        {
+            var squad = OrgUnit.Create(JurisdictionId, AgencyA, "Fraud", "FRD", OrgUnitKind.Unit, null, null);
+            db.OrgUnits.Add(squad);
+            await db.SaveChangesAsync();
+            unit = squad.Id;
+        }
+        UserAgencies[Supervisor] = AgencyA;
+        await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Supervisor], [unit]));
+
+        var worker = Guid.NewGuid();
+        _organization.Covering[worker] = [unit];
+        Assert.True(await SeesAsync(incidentId, worker, RoleNames.Officer));
+        As(worker, RoleNames.Officer);
+        var nameId = await CreateNameAsync("CONTACT", "LEE" + Guid.NewGuid().ToString("N")[..6], DateTime.UtcNow.Date.AddYears(-50));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+
+        await using (var db = CreateDb())
+            Assert.True(await db.RecordAccessGrants.AnyAsync(g => g.RecordId == incidentId && g.UserId == worker && g.Reason == RecordAccessReason.Contributor));
+        // The unit leaves the list; the work they did keeps the record theirs.
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Supervisor], []));
+        Assert.True(await SeesAsync(incidentId, worker, RoleNames.Officer));
+    }
+
+    [Fact]
     public async Task An_access_list_takes_only_the_agencys_own_users_and_active_units()
     {
         var incidentId = await IncidentAsync();

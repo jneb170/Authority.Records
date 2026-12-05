@@ -46,7 +46,9 @@ public static class RestrictionApiEndpoints
 
         records.MapPut("/access-list", async (string type, Guid id, SetRecordAccessListRequest body, ISender sender, CancellationToken ct) =>
             {
-                await sender.Send(new SetRecordAccessListCommand(RecordType(type), id, body.UserIds ?? [], body.UnitIds ?? []), ct);
+                // The whole list: a missing array is refused (400), never read as "nobody", which would empty that half.
+                await sender.Send(new SetRecordAccessListCommand(RecordType(type), id,
+                    body.UserIds ?? throw Missing("userIds"), body.UnitIds ?? throw Missing("unitIds")), ct);
                 return TypedResults.NoContent();
             })
             .Produces(StatusCodes.Status204NoContent)
@@ -56,6 +58,9 @@ public static class RestrictionApiEndpoints
 
         return records;
     }
+
+    private static FluentValidation.ValidationException Missing(string field) =>
+        new([new FluentValidation.Results.ValidationFailure(field, $"Give {field}, an empty list for none.")]);
 
     // The route's record type, plural or singular; anything else is passed on for the validator to refuse.
     private static string RecordType(string type) => type.ToLowerInvariant() switch
