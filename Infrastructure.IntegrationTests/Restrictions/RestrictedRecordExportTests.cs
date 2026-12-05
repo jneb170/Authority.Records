@@ -87,6 +87,14 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
 
     private static bool Holds(CsvExport export, Guid id) => export.Records.Any(r => r.Id == id);
 
+    private async Task<List<Modules.Records.Application.ReadModels.AuditLogReadModel>> OpenedRowsAsync()
+    {
+        await using var db = CreateDb();
+        return await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.EventType == Modules.Records.Application.Common.Audit.IRestrictedRecordAccessLog.Opened)
+            .ToListAsync();
+    }
+
     /// <summary>
     /// Sensitive: a supervisor holds <c>restricted.sensitive</c>. Internal: no role holds <c>restricted.internal</c> before
     /// PR 4c, so only those who took part export it. Sealed (1.20) is never applied before 1.20.
@@ -114,7 +122,11 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
             Assert.Equal(0, incidents.WithheldCount + arrests.WithheldCount + citations.WithheldCount + cases.WithheldCount);
         }
 
-        // A supervisor: every one of them if they qualify for the category, as on the lists; none if not.
+        // Nothing restricted was exported, so nothing was opened (D22).
+        Assert.Empty(await OpenedRowsAsync());
+
+        // A supervisor: every one of them if they qualify for the category, as on the lists; none if not. Each export that
+        // holds one writes its open row (D22), naming it.
         ActAs(Holder, AgencyA);
         ActWith(Exporting(RoleNames.Supervisor));
         var all = await ExportAllAsync();
@@ -122,6 +134,15 @@ public sealed class RestrictedRecordExportTests : MasterIndexHarness
         Assert.Equal(supervisorQualifies, Holds(all.Arrests, records.ArrestId));
         Assert.Equal(supervisorQualifies, Holds(all.Citations, records.CitationId));
         Assert.Equal(supervisorQualifies, Holds(all.Cases, records.CaseId));
+        var opened = await OpenedRowsAsync();
+        Assert.Equal(supervisorQualifies ? 4 : 0, opened.Count);
+        if (supervisorQualifies)
+        {
+            Assert.Contains(opened, r => r.RequestName == nameof(ExportIncidentListCommand) && r.AggregateId == records.IncidentId);
+            Assert.Contains(opened, r => r.RequestName == nameof(ExportArrestListCommand) && r.AggregateId == records.ArrestId);
+            Assert.Contains(opened, r => r.RequestName == nameof(ExportCitationListCommand) && r.AggregateId == records.CitationId);
+            Assert.Contains(opened, r => r.RequestName == nameof(ExportCaseListCommand) && r.AggregateId == records.CaseId);
+        }
 
         // The officer who wrote them took part in each of them, and exports them.
         ActAs(UserA, AgencyA);

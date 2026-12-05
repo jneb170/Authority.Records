@@ -7,6 +7,10 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
+using Modules.Records.Application.Citations.Queries.GetCitationByRecordNumber;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
@@ -234,6 +238,37 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_citation_restricted_by_a_person_is_recorded_when_refused_and_when_opened()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        var number = await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), []));
+        Guid citationId;
+        await using (var db = CreateDb())
+        {
+            citationId = await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == number).Select(c => c.Id).SingleAsync();
+            db.Set<Modules.Records.Domain.Entities.RestrictedRecord>().Add(new Modules.Records.Domain.Entities.RestrictedRecord(
+                citationId, JurisdictionId, AgencyA, RestrictableRecordTypes.Citation, RecordRestrictions.Sensitive, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(Outsider, AgencyA);
+        Assert.Null(await Send(new GetCitationByIdQuery(citationId)));
+        Assert.Null(await Send(new GetCitationByRecordNumberQuery(number)));
+        ActAs(Holder, AgencyA);
+        ActWith(Supervisor);
+        Assert.NotNull(await Send(new GetCitationByRecordNumberQuery(number)));
+
+        var refused = await RowsAsync(IRestrictedRecordAccessLog.Refused);
+        Assert.Equal(2, refused.Count);
+        Assert.All(refused, r => Assert.Equal((AuditSubjects.Citation, citationId, (long?)number), (r.RecordType, r.AggregateId, r.RecordNumber)));
+        var opened = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened));
+        var record = Payload(opened).GetProperty("Records")[0];
+        Assert.Equal(["Sensitive"], record.GetProperty("Restrictions").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal([Permissions.RestrictedSensitive], record.GetProperty("QualifiedBy").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
     public async Task A_print_of_a_restricted_record_is_an_open_and_a_refused_print_is_a_refused_attempt()
     {
         var (incidentId, number) = await IncidentWithSuspectAsync(14);
@@ -279,6 +314,16 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         Assert.Equal(incidentId, row.AggregateId);
         Assert.Equal(number, row.RecordNumber);
         Assert.Equal(["Sensitive"], Payload(row).GetProperty("Records")[0].GetProperty("Restrictions").EnumerateArray().Select(e => e.GetString()));
+
+        // A release clerk who does not qualify for the record still reads the copy (its visibility is release.read's), with
+        // the values they may not read left empty. The row records that open with no qualifying basis, so audit readers see
+        // it; whether it should read as refused is the owner's (spec, "As built (PR 4b, second part)").
+        ActAs(Outsider, AgencyA);
+        ActWith(new HashSet<string>(Permissions.Agency.Where(p => p is not (Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive))));
+        Assert.NotNull(await Send(new GetReleaseCopyQuery(copyId)));
+        var unqualified = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened), r => r.UserId == Outsider);
+        Assert.Equal(incidentId, unqualified.AggregateId);
+        Assert.Empty(Payload(unqualified).GetProperty("Records")[0].GetProperty("QualifiedBy").EnumerateArray());
     }
 
     [Fact]

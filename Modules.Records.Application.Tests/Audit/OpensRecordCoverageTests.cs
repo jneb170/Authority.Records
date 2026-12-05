@@ -91,7 +91,7 @@ public sealed class OpensRecordCoverageTests
             var audited = request.GetCustomAttribute<AuditedAttribute>(inherit: false);
             if (audited?.Kind is not (AuditKind.Print or AuditKind.Export))
                 continue;
-            var named = (audited.Subject is { } subject && RestrictedRecordAccessLog.Candidates.Contains(subject))
+            var named = (audited.Subject is { } subject && audited.SubjectKey is not null && RestrictedRecordAccessLog.Candidates.Contains(subject))
                 || typeof(IAuditSubjectSource).IsAssignableFrom(request)
                 || (ResponseType(request) is { } response && typeof(IAuditSubjects).IsAssignableFrom(response));
             if (!named && !OpenNoRestrictableRecord.ContainsKey(request.Name))
