@@ -179,6 +179,8 @@ internal static class RecordRestrictionStamper
         var now = DateTime.UtcNow;
         await ExpandAsync(db, touched, cancellationToken);
 
+        await LockRecordsAsync(db, [.. touched.Incidents, .. touched.Arrests, .. touched.Citations], cancellationToken);
+
         var changes = new List<FlagChange>();
         changes.AddRange(await StampAsync(db, RestrictableRecordTypes.Incident, touched.Incidents, now, cancellationToken));
         changes.AddRange(await StampAsync(db, RestrictableRecordTypes.Arrest, touched.Arrests, now, cancellationToken));
@@ -468,6 +470,27 @@ internal static class RecordRestrictionStamper
     }
 
     private sealed record RecordFacts(Guid JurisdictionId, Guid AgencyId, long? RecordNumber, bool IsJuvenile);
+
+    /// <summary>The first key of the stamper's advisory locks; other locks in this database use other numbers.</summary>
+    private const int StampLockSpace = 0x13C4;
+
+    /// <summary>
+    /// Takes, for the rest of the save's transaction, a lock per record whose flags this save recomputes (PostgreSQL only;
+    /// SQLite, the tests' database, writes one transaction at a time). Each save reads the ledger and the flags row only
+    /// once it holds the lock, so two saves that change one record's restrictions at once (one lifting Sensitive while
+    /// another applies Internal, or a Juvenile recompute beside either) are stamped one after the other, and the second
+    /// reads what the first committed: neither overwrites the other with flags worked out from a ledger that misses its
+    /// change. Taken in key order, so two saves over the same records cannot each wait for the other.
+    /// </summary>
+    private static async Task LockRecordsAsync(AppDbContext db, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
+    {
+        if (recordIds.Count == 0 || !db.Database.IsNpgsql())
+            return;
+        var keys = recordIds.Select(id => id.GetHashCode()).Distinct().Order().ToArray();
+        await db.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock({0}, k) FROM (SELECT k FROM unnest({1}) AS k ORDER BY k) AS ordered",
+            [StampLockSpace, keys], cancellationToken);
+    }
 
     /// <summary>The bits the stamper decides: Juvenile from the record, Sensitive and Internal from the ledger.</summary>
     private const RecordRestrictions Decided = RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal;

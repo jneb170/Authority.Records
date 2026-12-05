@@ -201,21 +201,25 @@ internal static class AuditLogQueryExecutor
         var searchText = request.SearchText.Trim();
 
         // A restricted record's text goes with it (roadmap 1.3, PR 4c, D39): for a reader who does not qualify for every
-        // restriction, a row's message and payload are searched only when its record is one they may see, so a match
-        // never tells them what a withheld row says. Rows about a record's parts (a case, a filing, a narrative, a person
-        // on it) are matched on their kind and action only, since their record is not on the row.
+        // restriction, a row's message and payload are matched only once the row is found not to be about a record they may
+        // not see (RestrictedRowsAsync, the rule the page itself applies), so a match never tells them what a withheld row
+        // says. The check runs on the newest SearchCheckLimit rows whose text matches; older ones are found by their kind
+        // and action only, and the reader narrows the dates to reach them.
         var reader = access ?? db.Access;
         if (!reader.SeesEveryRestriction)
         {
-            var textMatches = query.Where(x => x.Message.Contains(searchText) || x.Payload.Contains(searchText))
-                .Where(x => !PartTypes.Contains(x.RecordType))
-                .WhereRestrictionsAllow(reader, x => x.AggregateId)
-                .Select(x => x.Id);
+            var candidates = await query
+                .Where(x => x.Message.Contains(searchText) || x.Payload.Contains(searchText))
+                .OrderByDescending(x => x.OccurredOnUtc)
+                .Take(SearchCheckLimit)
+                .ToListAsync(cancellationToken);
+            var withheld = await RestrictedRowsAsync(db, candidates, reader, cancellationToken);
+            var allowed = candidates.Where(c => !withheld.Contains(c.Id)).Select(c => c.Id).ToList();
             return query.Where(x =>
                 x.EventType.Contains(searchText) ||
                 x.RecordType.Contains(searchText) ||
                 x.ActionType.Contains(searchText) ||
-                textMatches.Contains(x.Id));
+                allowed.Contains(x.Id));
         }
 
         return query.Where(x =>
@@ -225,6 +229,14 @@ internal static class AuditLogQueryExecutor
             x.ActionType.Contains(searchText) ||
             x.Payload.Contains(searchText));
     }
+
+    /// <summary>How many rows whose text matches a search are checked for a reader who does not qualify for every restriction.</summary>
+    internal const int SearchCheckLimit = 500;
+
+    /// <summary>A record id written in a row's payload (an owner, a subject, an incident), in any letter case.</summary>
+    private static readonly System.Text.RegularExpressions.Regex PayloadId = new(
+        "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>Row types that are part of a restrictable record but name only themselves: their record is resolved.</summary>
     private static readonly string[] PartTypes =
@@ -250,17 +262,34 @@ internal static class AuditLogQueryExecutor
         if (access.SeesEveryRestriction || rows.Count == 0)
             return withheld;
 
-        // Each row's restrictable record, where it can be worked out; a row that names one it cannot is withheld.
-        var recordOf = new Dictionary<Guid, Guid>();
+        // Each row's restrictable records, where they can be worked out; a row that names one it cannot is withheld. A row
+        // can name its record in several places: as its subject, through a part of it, or by id in its payload (a person
+        // linked to it, a print or a release copy of it, a case task's incident), so every id in the payload is a candidate
+        // too, and the row is withheld when any of them is a record the reader may not see.
+        var recordOf = new Dictionary<Guid, HashSet<Guid>>();
+        void Candidate(Guid rowId, Guid recordId)
+        {
+            if (recordId == Guid.Empty)
+                return;
+            if (!recordOf.TryGetValue(rowId, out var set))
+                recordOf[rowId] = set = [];
+            set.Add(recordId);
+        }
+        foreach (var row in rows)
+        {
+            Candidate(row.Id, row.AggregateId);
+            if (!string.IsNullOrEmpty(row.Payload))
+                foreach (System.Text.RegularExpressions.Match m in PayloadId.Matches(row.Payload))
+                    if (Guid.TryParse(m.Value, out var id))
+                        Candidate(row.Id, id);
+        }
         var byNumber = new List<AuditLogReadModel>();
         var parts = new List<AuditLogReadModel>();
         foreach (var row in rows)
         {
             if (RestrictableTypes.Contains(row.RecordType))
             {
-                if (row.AggregateId != Guid.Empty)
-                    recordOf[row.Id] = row.AggregateId;
-                else if (row.RecordNumber is not null)
+                if (row.AggregateId == Guid.Empty && row.RecordNumber is not null)
                     byNumber.Add(row);
             }
             else if (PartTypes.Contains(row.RecordType) && row.AggregateId != Guid.Empty)
@@ -280,7 +309,7 @@ internal static class AuditLogQueryExecutor
                     .Select(c => (Guid?)c.Id).FirstOrDefaultAsync(cancellationToken),
             };
             if (id is { } found)
-                recordOf[row.Id] = found;
+                Candidate(row.Id, found);
             else if (row.AgencyId is not null && row.AgencyId != access.AgencyId)
                 withheld.Add(row.Id); // another agency's record by number: cannot be decided here, so closed
         }
@@ -305,12 +334,13 @@ internal static class AuditLogQueryExecutor
                     .Select(l => (Guid?)l.OwnerId).FirstOrDefaultAsync(cancellationToken),
             };
             if (owner is { } found)
-                recordOf[row.Id] = found;
+                Candidate(row.Id, found);
             else if (row.RecordType == AuditSubjects.Case && row.AgencyId is not null && row.AgencyId != access.AgencyId)
                 withheld.Add(row.Id);
+            // A case's task, activity or filing row is typed Case with its own id; its incident is in its payload (above).
         }
 
-        var ids = recordOf.Values.Distinct().ToList();
+        var ids = recordOf.Values.SelectMany(v => v).Distinct().ToList();
         if (ids.Count == 0)
             return withheld;
 
@@ -332,8 +362,8 @@ internal static class AuditLogQueryExecutor
                 .Select(l => l.RecordId)
                 .ToListAsync(cancellationToken);
             var seen = granted.Concat(listed).ToHashSet();
-            foreach (var (rowId, recordId) in recordOf)
-                if (hidden.Contains(recordId) && !seen.Contains(recordId))
+            foreach (var (rowId, recordIds) in recordOf)
+                if (recordIds.Any(id => hidden.Contains(id) && !seen.Contains(id)))
                     withheld.Add(rowId);
         }
         return withheld;

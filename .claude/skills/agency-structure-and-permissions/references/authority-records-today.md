@@ -218,7 +218,7 @@ marked `OpensRecord`, a print, an export) writes a `RestrictedRecordOpened` row 
 attempt writes `RestrictedRecordRefused` (D22, `IRestrictedRecordAccessLog`): a new view that answers with a whole incident,
 arrest, citation or case must be marked (`OpensRecordCoverageTests`). `RecordVisibilityCoverageTests` fails on a bare
 `IgnoreQueryFilters()` and on a restrictable read model read without `WhereVisibleTo`, unless listed with its reason.
-Since 4c's first part a holder of `record.restrict` (Admin, Supervisor) marks a record they can see Sensitive or
+Since 4c's first part a holder of `record.restrict` (Supervisor by default) marks a record they can see Sensitive or
 Internal, with a reason, through the ledger (`RecordRestriction`), and sets its access list of users and units (a unit
 covers its members and the units beneath); `restricted.internal` is Command's by default. The audit viewers keep the
 time, user, type, action and number of a row about a restricted record the reader may not see, and withhold its text.

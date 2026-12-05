@@ -14,8 +14,11 @@ namespace Modules.Records.Application.Restrictions;
 
 // Restrictions applied by a person and the access list (roadmap 1.3, PR 4c). Every request acts on an incident, arrest
 // or citation of the active agency that its user can see now: a record they cannot see is answered as one that does not
-// exist, whatever its restrictions (D17). None of them gives sight of a record: the person who applies Sensitive or
-// Internal is put on the access list of a record they could already see, so it stays visible to them.
+// exist, whatever its restrictions (D17). None of them lets anyone see more than its user may, as nobody gives a role a
+// permission they do not hold (D37): lifting a category needs that category's permission, and an access list is set only
+// by a user who holds the permission for every category the record carries, not one who sees it through their part in
+// it. A list exists only while a person's restriction is on the record: it is refused on a record without one, and lifting
+// the last one ends it, so no entry waits on a record for a restriction to come (a Juvenile one, say).
 
 /// <summary>A category a person may apply, as the requests carry it: <c>Sensitive</c> or <c>Internal</c>.</summary>
 public static class RestrictionCategories
@@ -76,7 +79,10 @@ public sealed record GetRecordRestrictionsQuery(string RecordType, Guid RecordId
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(RecordType), RecordId)];
 }
 
-/// <summary>Applies Sensitive or Internal to a record the user can see, with a reason; the user goes on its access list.</summary>
+/// <summary>
+/// Applies Sensitive or Internal to a record the user can see, with a reason; the user goes on its access list, so they must
+/// hold the permission for every category the record carries already.
+/// </summary>
 [RequiresPermission(Permissions.RecordRestrict)]
 [Audited(AuditKind.Change)]
 public sealed record RestrictRecordCommand(string RecordType, Guid RecordId, string Category, string Reason) : IRequest, IAuditSubjectSource
@@ -84,7 +90,10 @@ public sealed record RestrictRecordCommand(string RecordType, Guid RecordId, str
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(RecordType), RecordId)];
 }
 
-/// <summary>Lifts Sensitive or Internal from a record the user can see, with a reason. The ledger keeps the entry.</summary>
+/// <summary>
+/// Lifts Sensitive or Internal from a record the user can see, with a reason; the user must hold the category's permission.
+/// The ledger keeps the entry. Lifting the last one a person applied ends the record's access list.
+/// </summary>
 [RequiresPermission(Permissions.RecordRestrict)]
 [Audited(AuditKind.Change)]
 public sealed record LiftRecordRestrictionCommand(string RecordType, Guid RecordId, string Category, string Reason) : IRequest, IAuditSubjectSource
@@ -95,7 +104,8 @@ public sealed record LiftRecordRestrictionCommand(string RecordType, Guid Record
 /// <summary>
 /// Replaces a record's access list with <paramref name="UserIds"/> (users of the active agency) and
 /// <paramref name="UnitIds"/> (its active units). A user on the list sees the record whatever its restrictions; a unit
-/// covers those assigned to it or to a unit beneath it, on the day they look.
+/// covers those assigned to it or to a unit beneath it, on the day they look. Only on a record marked Sensitive or Internal,
+/// and only by a user who holds the permission for every category it carries.
 /// </summary>
 [RequiresPermission(Permissions.RecordRestrict)]
 [Audited(AuditKind.Change)]
@@ -203,6 +213,27 @@ internal static class RestrictableRecords
             Payload = System.Text.Json.JsonSerializer.Serialize(payload),
         }, userDisplayName: null);
 
+    public const string NotQualifiedCode = "record.restriction.not-qualified";
+    public const string NoListCode = "record.access-list.not-restricted";
+
+    /// <summary>The record's flags as stored now (Juvenile computed, the ledger's categories, Sealed).</summary>
+    public static async Task<RecordRestrictions> FlagsAsync(IApplicationDbContext db, Guid recordId, CancellationToken cancellationToken) =>
+        (RecordRestrictions)(await db.RestrictedRecords
+            .Where(r => r.RecordId == recordId)
+            .Select(r => (int?)r.Restrictions)
+            .FirstOrDefaultAsync(cancellationToken) ?? 0);
+
+    /// <summary>
+    /// Refuses unless the user holds the permission for every category in <paramref name="categories"/> (D37: nobody gives
+    /// what they do not hold). A part in the record (author, contributor, a place on its list) does not count.
+    /// </summary>
+    public static void RequireQualifies(RecordAccess access, RecordRestrictions categories, string what)
+    {
+        if (((int)categories & access.UnqualifiedRestrictions) != 0)
+            throw new UnauthorizedAccessException(
+                $"You can {what} only for a record whose restrictions you hold the permissions for ({string.Join(", ", RestrictionCategories.Names(categories))}).");
+    }
+
     public static Guid RequireUser(ITenantProvider tenant)
     {
         var userId = tenant.GetUserId();
@@ -227,10 +258,7 @@ public sealed class GetRecordRestrictionsHandler(
             return null;
         }
 
-        var flags = (RecordRestrictions)(await db.RestrictedRecords.AsNoTracking()
-            .Where(r => r.RecordId == record.Id)
-            .Select(r => (int?)r.Restrictions)
-            .FirstOrDefaultAsync(cancellationToken) ?? 0);
+        var flags = await RestrictableRecords.FlagsAsync(db, record.Id, cancellationToken);
         var ledger = await db.RecordRestrictionLedger.AsNoTracking()
             .Where(r => r.RecordId == record.Id && r.AgencyId == record.AgencyId)
             .OrderBy(r => r.AppliedAtUtc)
@@ -277,6 +305,11 @@ public sealed class RestrictRecordHandler(IApplicationDbContext db, ITenantProvi
         var category = RestrictionCategories.Parse(request.Category)!.Value;
         var record = await RestrictableRecords.FindAsync(db, request.RecordType, request.RecordId, cancellationToken);
 
+        // The person applying goes on the record's list (below), so, as for setting the list, they must hold every category
+        // it carries already: someone who sees a Juvenile record only through their part in it cannot list themselves.
+        RestrictableRecords.RequireQualifies(db.Access, await RestrictableRecords.FlagsAsync(db, record.Id, cancellationToken),
+            "mark it");
+
         var flag = (int)category;
         if (await db.RecordRestrictionLedger.AnyAsync(r => r.RecordId == record.Id && r.Category == flag && r.LiftedAtUtc == null, cancellationToken))
             throw new DomainException(RecordRestriction.AlreadyAppliedCode, $"This record is already {category}.");
@@ -285,9 +318,16 @@ public sealed class RestrictRecordHandler(IApplicationDbContext db, ITenantProvi
         var entry = RecordRestriction.Apply(record.JurisdictionId, record.AgencyId, record.RecordType, record.Id, category, request.Reason, userId, now);
         db.RecordRestrictionLedger.Add(entry);
 
-        // The person applying it keeps sight of it (spec, "Categories and who qualifies"): they go on the access list.
+        // The person applying it keeps sight of it (spec, "Categories and who qualifies"): they go on the access list, and
+        // the list's change is audited as any other is.
         if (!await db.RecordAccessListEntries.AnyAsync(e => e.RecordId == record.Id && e.UserId == userId, cancellationToken))
+        {
             db.RecordAccessListEntries.Add(RecordAccessListEntry.ForUser(record.JurisdictionId, record.AgencyId, record.RecordType, record.Id, userId, userId, now));
+            db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(record, "RecordAccessListChanged",
+                $"The {record.RecordType.ToLowerInvariant()}'s access list changed: the person marking it was added.",
+                new { usersAdded = new[] { userId }, usersRemoved = Array.Empty<Guid>(), unitsAdded = Array.Empty<Guid>(), unitsRemoved = Array.Empty<Guid>() },
+                userId, now));
+        }
 
         // The reason stays in the ledger, which only those who see the record read; the audit row names the category.
         db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(record, "RecordRestrictionApplied",
@@ -305,9 +345,14 @@ public sealed class LiftRecordRestrictionHandler(IApplicationDbContext db, ITena
         var category = RestrictionCategories.Parse(request.Category)!.Value;
         var record = await RestrictableRecords.FindAsync(db, request.RecordType, request.RecordId, cancellationToken);
 
+        // Lifting opens the record to everyone the category kept out, so only a holder of its permission lifts it.
+        RestrictableRecords.RequireQualifies(db.Access, category, $"lift {category}");
+
         var flag = (int)category;
-        var entry = await db.RecordRestrictionLedger
-            .FirstOrDefaultAsync(r => r.RecordId == record.Id && r.Category == flag && r.LiftedAtUtc == null, cancellationToken)
+        var active = await db.RecordRestrictionLedger
+            .Where(r => r.RecordId == record.Id && r.LiftedAtUtc == null)
+            .ToListAsync(cancellationToken);
+        var entry = active.FirstOrDefault(r => r.Category == flag)
             ?? throw new DomainException(RecordRestriction.NotAppliedCode, $"This record is not {category}.");
 
         var now = DateTime.UtcNow;
@@ -315,6 +360,28 @@ public sealed class LiftRecordRestrictionHandler(IApplicationDbContext db, ITena
         db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(record, "RecordRestrictionLifted",
             $"The {record.RecordType.ToLowerInvariant()} is no longer {category}.",
             new { restriction = category.ToString(), computed = false, ledgerEntryId = entry.Id }, userId, now));
+
+        // The last restriction a person applied is lifted: its access list ends with it, so nobody keeps a place on it
+        // that a later restriction (a computed Juvenile one) would honour.
+        if (active.Count == 1)
+        {
+            var listed = await db.RecordAccessListEntries
+                .Where(e => e.RecordId == record.Id && e.AgencyId == record.AgencyId)
+                .ToListAsync(cancellationToken);
+            if (listed.Count > 0)
+            {
+                db.RecordAccessListEntries.RemoveRange(listed);
+                db.AuditLogReadModels.Add(RestrictableRecords.ChangeRow(record, "RecordAccessListChanged",
+                    $"The {record.RecordType.ToLowerInvariant()}'s access list ended with its last restriction.",
+                    new
+                    {
+                        usersAdded = Array.Empty<Guid>(),
+                        usersRemoved = listed.Where(e => e.UserId is not null).Select(e => e.UserId),
+                        unitsAdded = Array.Empty<Guid>(),
+                        unitsRemoved = listed.Where(e => e.UnitId is not null).Select(e => e.UnitId),
+                    }, userId, now));
+            }
+        }
         await db.SaveChangesAsync(cancellationToken);
     }
 }
@@ -328,6 +395,14 @@ public sealed class SetRecordAccessListHandler(
     {
         var userId = RestrictableRecords.RequireUser(tenant);
         var record = await RestrictableRecords.FindAsync(db, request.RecordType, request.RecordId, cancellationToken);
+
+        // A list belongs to a restriction a person applied, and is set only by someone who holds every category the
+        // record carries: it can give no one more than its setter may see, now or when a restriction is computed later.
+        if (!await db.RecordRestrictionLedger.AnyAsync(r => r.RecordId == record.Id && r.LiftedAtUtc == null, cancellationToken))
+            throw new DomainException(RestrictableRecords.NoListCode,
+                "Only a record marked Sensitive or Internal has an access list. Mark it first.");
+        RestrictableRecords.RequireQualifies(db.Access, await RestrictableRecords.FlagsAsync(db, record.Id, cancellationToken),
+            "change who may see it");
 
         var wantedUsers = request.UserIds.Distinct().ToList();
         var wantedUnits = request.UnitIds.Distinct().ToList();

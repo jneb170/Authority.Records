@@ -7,6 +7,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Restrictions;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -98,7 +99,7 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
         var entry = Assert.Single(view.Ledger);
         Assert.Equal(("Sensitive", "Officer-involved shooting.", "Review closed."), (entry.Category, entry.Reason, entry.LiftReason));
         Assert.Equal(Supervisor, entry.LiftedBy);
-        Assert.Equal(Supervisor, Assert.Single(view.Users).UserId);
+        Assert.Empty(view.Users); // the list ended with the last restriction
         Assert.True(view.CanRestrict);
 
         await using var after = CreateDb();
@@ -198,7 +199,7 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
         await using var after = CreateDb();
         var changes = await after.AuditLogReadModels.IgnoreQueryFilters()
             .Where(a => a.AggregateId == incidentId && a.EventType == "RecordAccessListChanged").CountAsync();
-        Assert.Equal(2, changes);
+        Assert.Equal(3, changes); // the supervisor added on marking it, the list set, the list emptied
     }
 
     [Fact]
@@ -206,6 +207,7 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
     {
         var incidentId = await IncidentAsync();
         UserAgencies[Listed] = AgencyB;
+        await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
         As(Supervisor, RoleNames.Supervisor);
         await Assert.ThrowsAsync<ValidationException>(() =>
             Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Listed], [])));
@@ -248,8 +250,9 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
         var twice = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Again.")));
         Assert.Equal(RecordRestriction.AlreadyAppliedCode, twice.Code);
+        await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Done."));
         var notApplied = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Internal, "Not applied.")));
+            Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Not applied.")));
         Assert.Equal(RecordRestriction.NotAppliedCode, notApplied.Code);
         foreach (var category in new[] { "Juvenile", "Sealed", "" })
             await Assert.ThrowsAsync<ValidationException>(() =>
@@ -267,7 +270,25 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
     public async Task The_audit_viewer_withholds_the_text_of_rows_about_a_restricted_record_from_a_reader_who_may_not_see_it()
     {
         var incidentId = await IncidentAsync();
+        // A person linked to the report: the link's row is not typed Incident, and names the report only in its payload.
+        var nameId = await CreateNameAsync("WITNESS", "PAT" + Guid.NewGuid().ToString("N")[..6], DateTime.UtcNow.Date.AddYears(-40));
+        var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, witness));
         await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
+
+        // Every row that names the report, by its subject or in its payload, as a reader who sees it in full finds them.
+        As(Commander, RoleNames.Command);
+        var naming = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => r.AggregateId == incidentId || r.Payload.Contains(incidentId.ToString(), StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.Id)
+            .ToHashSet();
+        Assert.NotEmpty(naming);
+        As(Guid.NewGuid(), RoleNames.Admin);
+        var all = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items;
+        Assert.All(all.Where(r => naming.Contains(r.Id)), r => Assert.True(r.RecordRestricted, r.ActionType));
+        Assert.Contains(all, r => naming.Contains(r.Id) && r.AggregateId != incidentId); // the link's own row is among them
+        var byId = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: incidentId.ToString(), PageSize: 200)))).Items;
+        Assert.DoesNotContain(byId, r => naming.Contains(r.Id));
 
         async Task<IReadOnlyList<AuditLogEntryDto>> RowsAsync(Guid user, string role, string? text = null)
         {
@@ -300,6 +321,49 @@ public sealed class RecordRestrictionLedgerTests : MasterIndexHarness
         As(Supervisor, RoleNames.Supervisor);
         await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Done."));
         Assert.All(await RowsAsync(Guid.NewGuid(), RoleNames.Admin), r => Assert.False(r.RecordRestricted));
+    }
+
+    [Fact]
+    public async Task Nobody_lifts_a_category_or_sets_a_list_beyond_what_they_hold_and_a_list_ends_with_the_last_restriction()
+    {
+        var incidentId = await IncidentAsync();
+        var noList = await Assert.ThrowsAsync<DomainException>(() =>
+            AsSupervisorSend(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Supervisor], [])));
+        Assert.Equal("record.access-list.not-restricted", noList.Code);
+
+        // A supervisor marks it Internal, which they do not hold: they stay on the list, but may not lift it or set the list.
+        await RestrictAsync(incidentId, RestrictionCategories.Internal);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AsSupervisorSend(
+            new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Internal, "Mine to lift?")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AsSupervisorSend(
+            new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Supervisor, Listed], [])));
+
+        // The author sees it through their part in it, which is not a permission: with record.restrict they still may not
+        // mark it further or name who else sees it.
+        ActAs(UserA, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Officer).Append(Permissions.RecordRestrict).ToHashSet(StringComparer.Ordinal));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Also.")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [UserA], [])));
+
+        // A holder of both lifts it; it was the last, so its list ends and nobody keeps a place on it.
+        UserAgencies[Listed] = AgencyA;
+        UserAgencies[Supervisor] = AgencyA;
+        var both = RolePermissions.For(RoleNames.Command).Append(Permissions.RecordRestrict).ToHashSet(StringComparer.Ordinal);
+        ActAs(Commander, AgencyA);
+        ActWith(both);
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Supervisor, Listed], []));
+        await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Internal, "Closed."));
+        await using var db = CreateDb();
+        Assert.False(await db.RecordAccessListEntries.AnyAsync(e => e.RecordId == incidentId));
+        Assert.False(await db.RecordAccessGrants.AnyAsync(g => g.RecordId == incidentId && g.Reason == RecordAccessReason.AccessList));
+    }
+
+    private async Task AsSupervisorSend(MediatR.IRequest request)
+    {
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(request);
     }
 
     [Fact]

@@ -191,8 +191,9 @@ public static class Permissions
     /// <summary>See records marked Internal by a person, or by their owning unit's default (internal affairs, for example).</summary>
     public const string RestrictedInternal = "restricted.internal";
     /// <summary>
-    /// Apply and lift Sensitive and Internal on a record one can see, with a reason, and edit its access list (PR 4c). Gives
-    /// no sight of a record of its own: the person applying is put on the access list of a record they could already see.
+    /// Apply Sensitive and Internal to a record one can see, with a reason, lift them, and edit its access list (PR 4c).
+    /// Gives no sight of a record of its own (D37): lifting a category needs its own permission, and the list is set only
+    /// by a holder of every category the record carries, and only while a person's restriction is on it.
     /// </summary>
     public const string RecordRestrict = "record.restrict";
 

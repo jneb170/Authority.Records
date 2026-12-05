@@ -64,7 +64,6 @@ public static class RolePermissions
             // administrators to see them adds the permission on its Roles page.
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
-                Permissions.RecordRestrict,
                 .. ReportBuilding]),
             // Command prepares and issues the outputs that leave the agency (1.21, D27 and the owner's ruling on open
             // question 2), since it already holds both restricted-record permissions they need.
@@ -75,7 +74,9 @@ public static class RolePermissions
                 .. ReportBuilding, Permissions.ReportsOfficer, Permissions.ReportsPublic]),
             [RoleNames.Supervisor] = Set([.. Reads, .. Writes, .. Supervision, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
-                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RecordRestrict,
+                Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive,
+                // Marking a record Sensitive or Internal is a supervisor's call (1.3 PR 4c), restricted access (D27).
+                Permissions.RecordRestrict,
                 .. ReportBuilding, Permissions.ReportsOfficer]),
             [RoleNames.Officer] = Set([.. Reads, .. Writes, Permissions.CaseWork, .. ReportRunning]),
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning]),
@@ -118,6 +119,9 @@ public static class RolePermissions
         Permissions.RestrictedJuvenile,
         Permissions.RestrictedSensitive,
         Permissions.RestrictedInternal,
+        // Who sees a record is decided by those who may see it (1.3 PR 4c, D37): marking records and their access lists
+        // is kept apart from administration.
+        Permissions.RecordRestrict,
         // A duty kept apart from administration (roadmap 1.19): preparing a public copy is the records unit's work.
         Permissions.ReleasePrepare,
         // A duty kept apart from administration (roadmap 1.19): an issued copy has left the agency and cannot be recalled.

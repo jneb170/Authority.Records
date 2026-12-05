@@ -129,6 +129,11 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"WithdrawnAtUtc\" IS NULL)", predicates["IX_VictimPseudonyms_InvolvementId"]);
         // At most one request to reopen a closed report waits at a time; decided ones are kept beside it (roadmap 1.1 PR 8).
         Assert.Equal("((\"Outcome\")::text = 'Pending'::text)", predicates["IX_IncidentReopenRequests_IncidentId_Pending"]);
+        // One restriction of a category in force per record; lifted ones are kept beside it (roadmap 1.3 PR 4c).
+        Assert.Equal("(\"LiftedAtUtc\" IS NULL)", predicates["IX_RecordRestrictionLedger_RecordId_Category"]);
+        // Each user and each unit is on a record's access list once; a row names one or the other (roadmap 1.3 PR 4c).
+        Assert.Equal("(\"UserId\" IS NOT NULL)", predicates["IX_RecordAccessListEntries_RecordId_UserId"]);
+        Assert.Equal("(\"UnitId\" IS NOT NULL)", predicates["IX_RecordAccessListEntries_RecordId_UnitId"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -141,6 +146,9 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"IncidentNum\" <> ''::text)",
             "(\"WithdrawnAtUtc\" IS NULL)",
             "((\"Outcome\")::text = 'Pending'::text)",
+            "(\"LiftedAtUtc\" IS NULL)",
+            "(\"UserId\" IS NOT NULL)",
+            "(\"UnitId\" IS NOT NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(
