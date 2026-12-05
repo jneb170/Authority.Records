@@ -137,7 +137,7 @@ public sealed class PrintIncidentReportHandler(
                 var isJuvenile = p.IsJuvenile(x.AgeAtTime, x.EstimatedAgeLow, x.EstimatedAgeHigh);
                 juvenile |= isJuvenile;
                 var s = x.Snapshot;
-                if (pseudonyms.NameCell(x.NameId, s?.DisplayName) is { } pseudonym)
+                if (pseudonyms.NameCell(x.NameId, s?.DisplayName, s?.DateOfBirth) is { } pseudonym)
                     return (IReadOnlyList<string?>)[
                         $"{x.RoleLabel ?? "Person"} {x.SequenceNumber}",
                         pseudonym + (isJuvenile ? " (JUVENILE)" : ""),
@@ -175,7 +175,7 @@ public sealed class PrintIncidentReportHandler(
                                 [a.DateOfBirth, arresteeFacts.BirthOf(a.NameId)],
                                 [a.Date.Date, occurredDate, arresteeFacts.OccurredOnOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
-                        var pseudonym = pseudonyms.NameCell(a.NameId, a.DisplayName);
+                        var pseudonym = pseudonyms.NameCell(a.NameId, a.DisplayName, a.DateOfBirth);
                         return (IReadOnlyList<string?>)[
                             a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee",
                             (pseudonym ?? a.DisplayName) + (isJuvenile ? " (JUVENILE)" : ""),
@@ -270,7 +270,7 @@ public sealed class PrintIncidentReportHandler(
                             [a.ArrestedAt.Date, occurredDate, facts.OccurredOnOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
-                            (pseudonyms.NameCell(a.NameId, ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName))
+                            (pseudonyms.NameCell(a.NameId, ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName), a.AtTimeOfName?.DateOfBirth ?? facts.BirthOf(a.NameId))
                                 ?? ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName)) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(a.ArrestedAt, a.ArrestedAtZone, a.ArrestedAtTimeUnknown), a.Status];
                     }).ToList(), "No arrests linked."));
@@ -290,7 +290,7 @@ public sealed class PrintIncidentReportHandler(
                             [c.AtTimeOfName?.DateOfBirth, facts.BirthOf(c.DefendantNameId)], [c.IssueDate.Date, occurredDate], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(c.CitationNum, c.RecordNumber),
-                            (pseudonyms.NameCell(c.DefendantNameId, ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName))
+                            (pseudonyms.NameCell(c.DefendantNameId, ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName), c.AtTimeOfName?.DateOfBirth ?? facts.BirthOf(c.DefendantNameId))
                                 ?? ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName)) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(c.IssueDate, c.IssuedAtZone, c.IssuedAtTimeUnknown), c.IsIssued ? "Issued" : "Pending"];
                     }).ToList(), "No citations linked."));

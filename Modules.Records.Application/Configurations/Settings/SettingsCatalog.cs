@@ -941,7 +941,7 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.PseudonymPrintNotice,
             Area = SettingAreas.PrintsAndExports,
             Title = "Victim pseudonym notice",
-            Description = $"Printed on a report that shows a victim's pseudonym in place of their name, after \"{ConfigurationKeys.PseudonymPrintLine}\", " +
+            Description = $"Printed on an incident, arrest or case report that shows a victim's pseudonym in place of their name, after \"{ConfigurationKeys.PseudonymPrintLine}\", " +
                           $"which cannot be removed. At most {ConfigurationKeys.MaxPseudonymPrintNoticeLength} characters; set it blank to print only that line.",
             Kind = SettingKind.Text,
             MaxLength = ConfigurationKeys.MaxPseudonymPrintNoticeLength,

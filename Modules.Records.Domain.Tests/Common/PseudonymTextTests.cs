@@ -43,6 +43,22 @@ public sealed class PseudonymTextTests
     }
 
     [Fact]
+    public void An_exact_term_is_never_split_so_a_date_or_a_hyphenated_name_touches_nothing_else()
+    {
+        var terms = new ProtectedTerm[]
+        {
+            new("1980-06-01", IsPhone: false, null, IsExact: true),
+            new("Smithson-Jones", IsPhone: false, "M.S.", IsExact: true),
+            new("Garcia, Maria", IsPhone: false, "M.G.", IsExact: true),
+        };
+
+        var text = PseudonymText.Substitute(
+            "At 06:30 on 12/01/2026, built 1980, DOB 1980-06-01. Smithson struck Smithson-Jones. GARCIA,MARIA and Garcia. Maria.", terms);
+
+        Assert.Equal($"At 06:30 on 12/01/2026, built 1980, DOB {PseudonymText.Withheld}. Smithson struck [M.S.]. [M.G.] and Garcia. Maria.", text);
+    }
+
+    [Fact]
     public void Text_with_no_term_comes_back_unchanged()
     {
         Assert.Equal("Nothing here.", PseudonymText.Substitute("Nothing here.", [Name("Alma")]));

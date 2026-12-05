@@ -35,6 +35,12 @@ internal static class DailyActivityPseudonyms
             .Where(a => arrestIds.Contains(a.Id))
             .Select(a => new { a.Id, a.NameId })
             .ToDictionaryAsync(a => a.Id, a => a.NameId, cancellationToken);
+        // The arrest's own copy of the person's date of birth, which tells a namesake from the victim.
+        var bornOf = (await db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(db.Access)
+                .Where(x => arrestIds.Contains(x.ArrestId))
+                .Select(x => new { x.ArrestId, x.DateOfBirth })
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => x.ArrestId).ToDictionary(g => g.Key, g => g.First().DateOfBirth);
         PseudonymSubstitution For(IReadOnlyDictionary<Guid, List<Guid>> incidentsOf, Guid recordId) =>
             pseudonyms.For(incidentsOf.GetValueOrDefault(recordId, []).Select(x => (Guid?)x));
 
@@ -43,7 +49,7 @@ internal static class DailyActivityPseudonyms
             Incidents = report.Incidents?.Select(i =>
                 pseudonyms.For(i.IncidentId).IsVictimAddress(null, i.Address) ? i with { Address = PseudonymSubstitution.WithheldCell } : i).ToList(),
             Arrests = report.Arrests?.Select(a =>
-                For(arrestIncidents, a.ArrestId).NameCell(nameOf.GetValueOrDefault(a.ArrestId), a.Arrestee) is { } name
+                For(arrestIncidents, a.ArrestId).NameCell(nameOf.GetValueOrDefault(a.ArrestId), a.Arrestee, bornOf.GetValueOrDefault(a.ArrestId)) is { } name
                     ? a with { Arrestee = name }
                     : a).ToList(),
             Citations = report.Citations?.Select(c => c with { Description = For(citationIncidents, c.CitationId).Text(c.Description)! }).ToList(),

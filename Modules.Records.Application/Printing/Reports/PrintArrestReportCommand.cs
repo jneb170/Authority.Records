@@ -88,7 +88,8 @@ public sealed class PrintArrestReportHandler(
         // on this print, the arrested person's included, and in its narratives; read to decide.
         var incidentIds = (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [arrest.Id], cancellationToken))[arrest.Id];
         var pseudonyms = await p.PseudonymsAsync(incidentIds.Select(i => (Guid?)i), cancellationToken);
-        var personPseudonym = pseudonyms.NameCell(arrest.NameId, ReportPrinter.PersonName(arrest.AtTimeOfName, arrest.SuspectName));
+        var personPseudonym = pseudonyms.NameCell(arrest.NameId, ReportPrinter.PersonName(arrest.AtTimeOfName, arrest.SuspectName),
+            arrest.AtTimeOfName?.DateOfBirth);
 
         var person = arrest.AtTimeOfName;
         var age = PersonAge.On(person?.DateOfBirth, arrest.ArrestedAt.Date);

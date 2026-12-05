@@ -162,7 +162,7 @@ public sealed class PrintCaseReportHandler(
                         f.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         // A defendant name withheld from a reader who cannot read names is "Not shown", as other
                         // prints say of a withheld value; the juvenile marking stays (1.7's rule).
-                        (pseudonyms.NameCell(f.DefendantNameId, f.DefendantName) ?? f.DefendantName ?? "Not shown")
+                        (pseudonyms.NameCell(f.DefendantNameId, f.DefendantName, facts.BirthOf(f.DefendantNameId)) ?? f.DefendantName ?? "Not shown")
                             + (IsJuvenile(f.DefendantNameId) ? " (JUVENILE)" : ""), f.ProsecutorOffice,
                         f.StatusLabel, f.FiledAtUtc is { } filed ? p.Time(filed) : null,
                         f.DecidedAtUtc is { } decided ? Join(p.Time(decided), f.DeclineReasonLabel) : null]).ToList(), "No filings."),

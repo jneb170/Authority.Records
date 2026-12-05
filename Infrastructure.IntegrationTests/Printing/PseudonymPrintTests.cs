@@ -9,6 +9,7 @@ using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Printing;
@@ -329,6 +330,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
 
         Assert.Equal("A.B. (pseudonym)", Assert.Single(given.Arrests!).Arrestee);
         Assert.Equal(["Harassment of [A.B.]", "Alma Pseudovictim, parking"], given.Citations!.Select(c => c.Description));
+
     }
 
     [Fact]
@@ -431,6 +433,99 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             (await Send(new PrintIncidentReportCommand(report.IncidentId))).Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
 
         Assert.Equal("Ms. [M.G.] said [M.G.] is her name too.", narrative.Body);
+    }
+
+    /// <summary>An incident with the given people in their roles, the first a victim with <paramref name="pseudonym"/>, and one narrative.</summary>
+    private async Task<(Guid IncidentId, long RecordNumber, IReadOnlyList<Guid> Involvements)> PeopleAsync(
+        string pseudonym, string narrative, params (Guid NameId, string Role)[] people)
+    {
+        var incidentId = await CreateIncidentAsync(number: $"26-PSP{Random.Shared.Next(10000, 99999)}");
+        var involvements = new List<Guid>();
+        foreach (var (nameId, role) in people)
+            involvements.Add(await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId,
+                await RoleAsync(PicklistTypes.NameInvolvementRole, role))));
+        await Send(new RecordVictimPseudonymCommand(involvements[0], pseudonym, VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Report", narrative));
+        long recordNumber;
+        await using (var db = CreateDb())
+            recordNumber = await db.Incidents.Where(i => i.Id == incidentId).Select(i => i.RecordNumber).SingleAsync();
+        return (incidentId, recordNumber, involvements);
+    }
+
+    private async Task<string> NarrativeAsync(Guid incidentId) =>
+        Assert.IsType<ReportText>(Assert.Single((await Send(new PrintIncidentReportCommand(incidentId)))
+            .Sections.Single(s => s.Code == PrintSections.Narratives).Blocks)).Body;
+
+    [Fact]
+    public async Task The_victims_date_of_birth_withholds_only_itself_not_times_days_or_years()
+    {
+        var (incidentId, _, _) = await PeopleAsync("A.B.", "Units arrived at 06:30 on 12/01/2026. Unit 01 assisted; built in 1980. DOB 6/1/80.",
+            (await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1)), "Victim"));
+
+        Assert.Equal($"Units arrived at 06:30 on 12/01/2026. Unit 01 assisted; built in 1980. DOB {PseudonymText.Withheld}.", await NarrativeAsync(incidentId));
+    }
+
+    [Fact]
+    public async Task A_duplicate_record_of_the_victim_does_not_keep_her_name_words_in_the_text()
+    {
+        var born = new DateTime(1980, 6, 1);
+        var (incidentId, _, _) = await PeopleAsync("M.G.", "Maria Garcia Lopez reported it. Ms. Garcia said Maria ran.",
+            (await CreateNameAsync("Garcia Lopez", "Maria", born), "Victim"), (await CreateNameAsync("Garcia Lopez", "Maria", born), "Witness"));
+
+        Assert.Equal("[M.G.] reported it. Ms. [M.G.] said [M.G.] ran.", await NarrativeAsync(incidentId));
+    }
+
+    [Fact]
+    public async Task Surname_first_full_names_are_replaced_while_others_sharing_each_part_keep_theirs()
+    {
+        var (incidentId, _, _) = await PeopleAsync("M.G.", "V1 GARCIA, MARIA stated that S1 GARCIA, JUAN struck her. W1 LOPEZ, MARIA saw it.",
+            (await CreateNameAsync("Garcia", "Maria", Adult), "Victim"),
+            (await CreateNameAsync("Garcia", "Juan", new DateTime(1978, 2, 3)), "Suspect"),
+            (await CreateNameAsync("Lopez", "Maria", new DateTime(1955, 2, 3)), "Witness"));
+
+        Assert.Equal("V1 [M.G.] stated that S1 GARCIA, JUAN struck her. W1 LOPEZ, MARIA saw it.", await NarrativeAsync(incidentId));
+    }
+
+    [Fact]
+    public async Task A_hyphenated_victim_surname_leaves_a_suspects_matching_surname_alone()
+    {
+        var (incidentId, _, _) = await PeopleAsync("M.S.", "John Smithson struck Mary Smithson-Jones. Jones ran.",
+            (await CreateNameAsync("Smithson-Jones", "Mary", Adult), "Victim"),
+            (await CreateNameAsync("Smithson", "John", new DateTime(1978, 2, 3)), "Suspect"));
+
+        Assert.Equal("John Smithson struck [M.S.]. [M.S.] ran.", await NarrativeAsync(incidentId));
+    }
+
+    [Fact]
+    public async Task Someone_unlinked_from_the_report_does_not_keep_the_victims_surname_in_the_text()
+    {
+        var (incidentId, _, involvements) = await PeopleAsync("A.B.", "Ms. Pseudovictim said a man followed her.",
+            (await CreateNameAsync("Pseudovictim", "Alma", Adult), "Victim"),
+            (await CreateNameAsync("Pseudovictim", "Pedro", new DateTime(1950, 2, 3)), "Witness"));
+        await Send(new UnlinkInvolvementCommand("Name", involvements[1]));
+
+        Assert.Equal("Ms. [A.B.] said a man followed her.", await NarrativeAsync(incidentId));
+    }
+
+    [Fact]
+    public async Task A_namesake_born_on_another_day_is_printed_as_himself()
+    {
+        var father = await CreateNameAsync("Smithers", "John", new DateTime(1960, 2, 3));
+        var (incidentId, recordNumber, _) = await PeopleAsync("J.S.", "Officers responded.",
+            (await CreateNameAsync("Smithers", "John", new DateTime(1990, 6, 1)), "Victim"), (father, "Suspect"));
+        await Send(new CreateArrestCommand(father, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [recordNumber], "AR-26-PSD6"));
+        Guid arrestId;
+        await using (var db = CreateDb())
+            arrestId = await db.Arrests.Where(a => a.NameId == father).Select(a => a.Id).SingleAsync();
+
+        var incidentPrint = await Send(new PrintIncidentReportCommand(incidentId));
+        var arrestPrint = await Send(new PrintArrestReportCommand(arrestId));
+
+        Assert.Equal("J.S. (pseudonym)", PersonRow(incidentPrint, "Victim")[1]);
+        Assert.StartsWith("Smithers, John", PersonRow(incidentPrint, "Suspect")[1]);
+        Assert.Equal("02/03/1960", PersonRow(incidentPrint, "Suspect")[2]);
+        var person = arrestPrint.Sections[0].Blocks.OfType<ReportFields>().SelectMany(f => f.Fields).ToDictionary(f => f.Label, f => f.Value);
+        Assert.StartsWith("Smithers, John", person["Person"]);
     }
 
     [Fact]

@@ -16,7 +16,11 @@ public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, strin
 /// <param name="Text">A name, alias, full name, street line or phone number as recorded.</param>
 /// <param name="IsPhone">Matched by its digits, whatever the separators.</param>
 /// <param name="Replacement">The pseudonym, for a pseudonym victim's names; null otherwise.</param>
-public sealed record ProtectedTerm(string Text, bool IsPhone, string? Replacement);
+/// <param name="IsExact">
+/// Matched as written, word for word (any case, any run of spaces, a comma with or without spaces), and never by its
+/// parts: a hyphenated word or a date is not split. The internal prints' names and dates (roadmap 1.19 PR 6).
+/// </param>
+public sealed record ProtectedTerm(string Text, bool IsPhone, string? Replacement, bool IsExact = false);
 
 /// <summary>
 /// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word,
@@ -132,7 +136,20 @@ public static class ReleaseSpanFinder
     /// the text with its apostrophes folded (<see cref="FoldApostrophes"/>), as <see cref="Find"/> does.
     /// </summary>
     public static IEnumerable<Regex> TermPatterns(ProtectedTerm term) =>
-        term.IsPhone ? PhonePatterns(term.Text) : NamePatterns(FoldApostrophes(term.Text));
+        term.IsPhone ? PhonePatterns(term.Text)
+        : term.IsExact ? ExactPattern(FoldApostrophes(term.Text))
+        : NamePatterns(FoldApostrophes(term.Text));
+
+    /// <summary>A term word for word, as <see cref="ProtectedTerm.IsExact"/> says; nothing for a term too short to look for.</summary>
+    private static IEnumerable<Regex> ExactPattern(string term)
+    {
+        var parts = term.Split(',').Select(p => p.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            .Where(p => p.Length > 0).ToArray();
+        if (parts.Length == 0 || (parts.Length == 1 && parts[0].Length == 1 && parts[0][0].Length < 2))
+            yield break;
+        var body = string.Join(@"\s*,\s*", parts.Select(words => string.Join(@"\s+", words.Select(Regex.Escape))));
+        yield return new Regex($@"(?<![\p{{L}}\p{{N}}]){body}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+    }
 
     /// <summary>Curly and modifier apostrophes as straight ones, character for character, so positions are unchanged.</summary>
     public static string FoldApostrophes(string value) =>
