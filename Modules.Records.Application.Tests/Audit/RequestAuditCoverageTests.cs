@@ -104,6 +104,54 @@ public sealed partial class RequestAuditCoverageTests
 
     [Theory]
     [MemberData(nameof(Requests))]
+    public void An_export_that_finds_nothing_throws_rather_than_answering_null(Type request)
+    {
+        var problem = NullableExportProblem(request);
+        Assert.True(problem is null, problem);
+    }
+
+    [Fact]
+    public void The_export_rule_refuses_an_export_that_may_answer_null()
+    {
+        Assert.NotNull(NullableExportProblem(typeof(SampleNullableExportQuery)));
+        Assert.NotNull(NullableExportProblem(typeof(SampleNullableValueExportQuery)));
+        Assert.Null(NullableExportProblem(typeof(SampleExportQuery)));
+        Assert.NotNull(NullableExportProblem(typeof(SampleUnhandledExportQuery)));
+    }
+
+    /// <summary>
+    /// The pipeline records an export that answered as Succeeded, naming what its response names, so an export that answers
+    /// null for a record it did not find would be a successful export of nothing (#500, and 1.21's issued file). It throws
+    /// not found instead ("Copy record not found."), so its row says NotFound and names the record asked for. Read from the
+    /// handler's declared answer: a handler that hides a null behind <c>!</c> is not caught.
+    /// </summary>
+    private static string? NullableExportProblem(Type request)
+    {
+        var audited = request.GetCustomAttribute<AuditedAttribute>(inherit: false);
+        if (audited?.Kind != AuditKind.Export || ResponseType(request) is not { } response)
+            return null;
+
+        // A reference type's nullability is not on IRequest<T>'s argument at run time, but it is on the handler's answer.
+        var handlerInterface = typeof(IRequestHandler<,>).MakeGenericType(request, response);
+        var handle = request.Assembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && handlerInterface.IsAssignableFrom(t))
+            // Through the interface map, so a handler that implements Handle explicitly is read too.
+            .Select(t => t.GetInterfaceMap(handlerInterface).TargetMethods.Single())
+            .SingleOrDefault();
+        if (Nullable.GetUnderlyingType(response) is null && handle is null)
+            return $"{request.Name} is an Export with no handler beside it, so whether it may answer null cannot be checked.";
+        var mayBeNull = Nullable.GetUnderlyingType(response) is not null
+            || (new NullabilityInfoContext().Create(handle!.ReturnParameter).GenericTypeArguments is [var answer]
+                && answer.ReadState == NullabilityState.Nullable);
+        return mayBeNull
+            ? $"{request.Name} is an Export that may answer null, which the audit trail records as a successful export of " +
+              "nothing. Throw not found instead (\"... not found.\", RequestExceptionClassifier), and name the record asked for " +
+              "with Subject and SubjectKey, as GetReleaseCopyFileQuery does."
+            : null;
+    }
+
+    [Theory]
+    [MemberData(nameof(Requests))]
     public void Reports_say_what_they_ran_and_name_no_record(Type request)
     {
         // 1.21, D30: a report's row keeps its parameters and its response's summary of the run, and names no record.
@@ -413,3 +461,32 @@ public sealed record SampleReportNamingRecordsQuery(Guid Id) : IRequest<SampleRe
 
 [Audited(AuditKind.Report)]
 public sealed record SampleReportListingRecordsQuery([property: AuditKeep] string Key) : IRequest<SampleReportRows>;
+
+public sealed record SampleExportFile(Guid Id) : IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, Id)];
+}
+
+[Audited(AuditKind.Export, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
+public sealed record SampleExportQuery(Guid Id) : IRequest<SampleExportFile>;
+
+public sealed class SampleExportHandler : IRequestHandler<SampleExportQuery, SampleExportFile>
+{
+    public Task<SampleExportFile> Handle(SampleExportQuery request, CancellationToken cancellationToken) =>
+        Task.FromResult(new SampleExportFile(request.Id));
+}
+
+[Audited(AuditKind.Export, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
+public sealed record SampleNullableExportQuery(Guid Id) : IRequest<SampleExportFile?>;
+
+public sealed class SampleNullableExportHandler : IRequestHandler<SampleNullableExportQuery, SampleExportFile?>
+{
+    public Task<SampleExportFile?> Handle(SampleNullableExportQuery request, CancellationToken cancellationToken) =>
+        Task.FromResult<SampleExportFile?>(null);
+}
+
+[Audited(AuditKind.Export)]
+public sealed record SampleNullableValueExportQuery : IRequest<int?>;
+
+[Audited(AuditKind.Export, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
+public sealed record SampleUnhandledExportQuery(Guid Id) : IRequest<SampleExportFile>;
