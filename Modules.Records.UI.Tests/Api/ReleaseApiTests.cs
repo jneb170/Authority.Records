@@ -84,6 +84,8 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         {
             duty = "ProsecutorNotified", onDate = AgencyToday(), expectedVersion = pseudonym.GetProperty("version").GetString(),
         })).StatusCode);
+        var noDate = await clerk.PostAsync($"/api/v1/pseudonyms/{pseudonymId}/duties", new { duty = "FormCopySent" });
+        Assert.Contains("OnDate", (await Problem.ReadAsync(noDate, HttpStatusCode.BadRequest)).GetProperty("errors").EnumerateObject().Select(e => e.Name));
         pseudonym = Assert.Single((await JsonAsync(await clerk.GetAsync($"/api/v1/incidents/{incident}/pseudonyms"))).EnumerateArray());
         Assert.DoesNotContain("ProsecutorNotified", pseudonym.GetProperty("outstandingDuties").EnumerateArray().Select(d => d.GetString()));
 
@@ -369,7 +371,8 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
 
         // An incident the body names that the caller cannot see is a 422: the route's record is there (or, for a log, none).
         var foreignIncident = await CreateIncidentAsync(outsider);
-        await Problem.ReadAsync(await clerk.PostAsync("/api/v1/release-requests", NewRequest(foreignIncident)), HttpStatusCode.UnprocessableEntity);
+        var foreignLog = await Problem.ReadAsync(await clerk.PostAsync("/api/v1/release-requests", NewRequest(foreignIncident)), HttpStatusCode.UnprocessableEntity);
+        Assert.DoesNotContain("the route names", foreignLog.GetProperty("detail").GetString(), StringComparison.Ordinal);
         await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies",
             new { incidentId = foreignIncident, kind = "Report" }), HttpStatusCode.UnprocessableEntity);
         await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/release-requests/{requestId}/copies",

@@ -197,12 +197,15 @@ public static class ReleaseApiEndpoints
 
         pseudonyms.MapPost("/{id:guid}/withdraw", WithdrawPseudonymAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Withdraw a pseudonym recorded in error, with the reason (it is kept, marked withdrawn)")
-            .WithDescription("Needs records.pseudonym, records.read and incident.read. expectedVersion is the version you read.");
+            .WithDescription("Needs records.pseudonym, records.read and incident.read. expectedVersion is the version you read. "
+                + "The pseudonym leaves the incident's list (GET /incidents/{id}/pseudonyms lists those in force).");
 
         pseudonyms.MapPost("/{id:guid}/duties", RecordDutyAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record that a duty the pseudonym brings was done, and on which day")
             .WithDescription($"Needs records.pseudonym, records.read and incident.read. duty is one of {List(VictimPseudonyms.Duties)}; "
-                + "the pseudonym's outstandingDuties say which its basis brings. expectedVersion is the version you read.");
+                + "the pseudonym's outstandingDuties say which its basis brings. onDate (required) is the day it was done, on or after "
+                + "the day the form arrived and not later than today. expectedVersion is the version you read. The answer carries no "
+                + "body: read GET /incidents/{id}/pseudonyms again for the pseudonym's new version before recording another duty.");
 
         return requests;
     }
@@ -226,9 +229,13 @@ public static class ReleaseApiEndpoints
         {
             logged = await sender.Send(body.ToCommand(), ct);
         }
-        catch (InvalidOperationException ex) when (ApiProblems.ForReferencedRecord(ex) is { } referenced)
+        catch (InvalidOperationException ex)
+            when (RequestExceptionClassifier.IsOurs(ex) && RequestExceptionClassifier.IsNotFound(ex.Message))
         {
-            return referenced; // an incident the body names that the clerk cannot see
+            // An incident the body names that the clerk cannot see. The route names no record, so not ForReferencedRecord's
+            // "the record the route names is there".
+            return ApiProblems.Problem(StatusCodes.Status422UnprocessableEntity, "refused", "Refused",
+                $"{ex.Message} Check the incidents the request names.");
         }
         return TypedResults.Created(links.GetPathByName(http, GetRequestRouteName, new { id = logged.Id }), logged);
     }
@@ -344,7 +351,10 @@ public static class ReleaseApiEndpoints
 
     private static async Task<IResult> RecordDutyAsync(Guid id, RecordPseudonymDutyBody body, ISender sender, CancellationToken ct)
     {
-        await sender.Send(new RecordPseudonymDutyCommand(id, body.ExpectedVersion, body.Duty ?? string.Empty, body.OnDate ?? default, body.Note), ct);
+        // The command takes a date, so a missing one is named here rather than refused as a date before the form arrived.
+        if (body.OnDate is not { } onDate)
+            return ApiProblems.Invalid(nameof(RecordPseudonymDutyCommand.OnDate), "Give the day the duty was done (onDate).");
+        await sender.Send(new RecordPseudonymDutyCommand(id, body.ExpectedVersion, body.Duty ?? string.Empty, onDate, body.Note), ct);
         return TypedResults.NoContent();
     }
 
@@ -486,4 +496,5 @@ public sealed record RecordVictimPseudonymBody(string? Pseudonym, string? Basis,
 public sealed record WithdrawVictimPseudonymBody(string? Reason, Guid? ExpectedVersion = null);
 
 /// <summary>The body of <c>POST /pseudonyms/{id}/duties</c>.</summary>
+/// <param name="OnDate">The day the duty was done. Required.</param>
 public sealed record RecordPseudonymDutyBody(string? Duty, DateOnly? OnDate = null, string? Note = null, Guid? ExpectedVersion = null);

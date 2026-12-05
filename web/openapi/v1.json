@@ -39378,7 +39378,7 @@
     },
     "/api/v1/pseudonyms/{id}/duties": {
       "post": {
-        "description": "Needs records.pseudonym, records.read and incident.read. duty is one of ProsecutorNotified, FormCopySent, VictimGivenCopy; the pseudonym's outstandingDuties say which its basis brings. expectedVersion is the version you read.",
+        "description": "Needs records.pseudonym, records.read and incident.read. duty is one of ProsecutorNotified, FormCopySent, VictimGivenCopy; the pseudonym's outstandingDuties say which its basis brings. onDate (required) is the day it was done, on or after the day the form arrived and not later than today. expectedVersion is the version you read. The answer carries no body: read GET /incidents/{id}/pseudonyms again for the pseudonym's new version before recording another duty.",
         "parameters": [
           {
             "in": "path",
@@ -39413,7 +39413,7 @@
     },
     "/api/v1/pseudonyms/{id}/withdraw": {
       "post": {
-        "description": "Needs records.pseudonym, records.read and incident.read. expectedVersion is the version you read.",
+        "description": "Needs records.pseudonym, records.read and incident.read. expectedVersion is the version you read. The pseudonym leaves the incident's list (GET /incidents/{id}/pseudonyms lists those in force).",
         "parameters": [
           {
             "in": "path",
