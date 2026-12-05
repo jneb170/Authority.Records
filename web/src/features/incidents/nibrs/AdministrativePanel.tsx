@@ -1,0 +1,278 @@
+// The incident's Administrative Segment, as IncidentNibrsSection.razor's Administrative block: the agency's ORI (DE 1),
+// cargo theft (DE 2A) where the agency reports it and an offense uses it, "cleared by arrest" (derived from the
+// arrestees), and the exceptional clearance (DE 4, DE 5) with its reason and the four conditions. Cargo theft follows
+// the segments' lock rules; the clearance takes no lock, needs incident.clear, and is offered only where the incident's
+// case allows it (the view's refusals, CaseClearance's rule), never on a voided, archived or deleted report.
+import { useRef, useState } from 'react';
+import { ApiProblem } from '../../../api/problems';
+import { Button } from '../../../components/Button';
+import { CheckboxField, SelectField, TextField } from '../../../components/fields';
+import { focusWhenPresent } from '../../../components/focusAfterDialog';
+import { StatusMessage } from '../../../components/StatusMessage';
+import { formatCalendarDate } from '../people';
+import type { NibrsAdministrative, NibrsCodeLists } from './api';
+import { CodeSelect, SaveProblem } from './NibrsFields';
+import styles from './nibrs.module.css';
+
+export interface AdministrativePanelProps {
+  admin: NibrsAdministrative;
+  lists: NibrsCodeLists;
+  /** The segment answers may change: the report is edited under this user's lock. */
+  canWrite: boolean;
+  /** incident.clear, on a report whose clearance may still change (not voided, archived or deleted). */
+  canClear: boolean;
+  /** admin.config: where to set the agency's ORI. */
+  canConfigure: boolean;
+  /** Whether this user is editing the report: a lock refusal is then the banner's to show. */
+  editing: boolean;
+  /** The agency's date today, yyyy-mm-dd: a clearance is not dated after it. */
+  today: string;
+  setCargoTheft: (value: boolean | null) => Promise<void>;
+  setClearance: (code: string, date: string, conditionsConfirmed: boolean, reason: string) => Promise<void>;
+  removeClearance: (reason: string) => Promise<void>;
+  onActivity: () => void;
+}
+
+type Form =
+  { kind: 'set'; code: string; date: string; confirmed: boolean; reason: string } | { kind: 'remove'; reason: string };
+
+const cargoOptions = [
+  { id: '', label: 'Not answered' },
+  { id: 'Y', label: 'Yes' },
+  { id: 'N', label: 'No' },
+];
+
+export function AdministrativePanel(props: AdministrativePanelProps) {
+  const { admin, lists, canWrite, canClear, canConfigure, editing, today } = props;
+  const [form, setForm] = useState<Form>();
+  const [problem, setProblem] = useState<unknown>();
+  const [cargoProblem, setCargoProblem] = useState<unknown>();
+  const [saving, setSaving] = useState(false);
+  const lineRef = useRef<HTMLParagraphElement>(null);
+  const rules = lists.rules;
+
+  // DE 2A is asked only where the agency reports it, for the offenses it applies to, or to clear an answer left from an
+  // offense since removed (the classic page's rule, from the view's flags).
+  const showCargoTheft = admin.reportsCargoTheft && (admin.usesCargoTheft || admin.cargoTheft != null);
+  const cargoValue = admin.cargoTheft == null ? '' : admin.cargoTheft ? 'Y' : 'N';
+  const refusal =
+    admin.clearanceSetRefusal &&
+    admin.clearanceRemoveRefusal &&
+    admin.clearanceRemoveRefusal !== admin.clearanceSetRefusal
+      ? `${admin.clearanceSetRefusal} ${admin.clearanceRemoveRefusal}`
+      : (admin.clearanceSetRefusal ?? (admin.exceptionalClearance ? admin.clearanceRemoveRefusal : null));
+
+  const shown = (e: unknown) => !(editing && e instanceof ApiProblem && e.isLockConflict);
+  const open = (next: Form) => {
+    setProblem(undefined);
+    setForm(next);
+    focusWhenPresent(() =>
+      document.querySelector<HTMLElement>(
+        '#nibrs-clearance-form input, #nibrs-clearance-form textarea, #nibrs-clearance-form button',
+      ),
+    );
+  };
+  const close = () => {
+    setForm(undefined);
+    setProblem(undefined);
+    focusWhenPresent(() => lineRef.current);
+  };
+  const send = async () => {
+    if (!form || saving) return;
+    setSaving(true);
+    setProblem(undefined);
+    try {
+      if (form.kind === 'set') await props.setClearance(form.code, form.date, form.confirmed, form.reason);
+      else await props.removeClearance(form.reason);
+      // The section says it is saved, and that message takes the focus.
+      setForm(undefined);
+    } catch (e) {
+      if (shown(e)) setProblem(e);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const change = (next: Partial<Form>) => {
+    props.onActivity();
+    setForm((f) => (f ? ({ ...f, ...next } as Form) : f));
+  };
+
+  return (
+    <div className={styles.block}>
+      <dl className={styles.facts}>
+        <div className={styles.fact}>
+          <dt>ORI (DE 1)</dt>
+          <dd>
+            {admin.ori ? (
+              <span className={styles.mono}>{admin.ori}</span>
+            ) : canConfigure ? (
+              <>
+                Not set. Set the agency's ORI in <a href="/admin/configurations">Configuration</a>.
+              </>
+            ) : (
+              'Not set. Ask an administrator to set the agency’s ORI.'
+            )}
+          </dd>
+        </div>
+        {showCargoTheft && !canWrite && (
+          <div className={styles.fact}>
+            <dt>Cargo theft (DE 2A)</dt>
+            <dd>{cargoOptions.find((o) => o.id === cargoValue)?.label}</dd>
+          </div>
+        )}
+        <div className={styles.fact}>
+          <dt>Cleared</dt>
+          <dd>
+            {admin.clearedByArrest && <span>By arrest: an arrestee is reported on this incident. </span>}
+            {admin.exceptionalClearance
+              ? `Exceptionally (DE 4): ${admin.exceptionalClearanceLabel ?? admin.exceptionalClearance}, on ${formatCalendarDate(admin.exceptionalClearanceDate) ?? '—'} (DE 5).`
+              : !admin.clearedByArrest && 'Not cleared.'}
+          </dd>
+        </div>
+      </dl>
+      {showCargoTheft && canWrite && (
+        <div className={styles.fieldGrid}>
+          <SelectField
+            id="nibrs-cargo-theft"
+            label="Cargo theft (DE 2A)"
+            options={cargoOptions}
+            selectedKey={cargoValue}
+            onSelectionChange={(key) => {
+              setCargoProblem(undefined);
+              props
+                .setCargoTheft(key === 'Y' ? true : key === 'N' ? false : null)
+                .catch((e: unknown) => shown(e) && setCargoProblem(e));
+            }}
+          />
+        </div>
+      )}
+      {cargoProblem !== undefined && (
+        <SaveProblem
+          error={cargoProblem}
+          action="Could not save the cargo theft answer"
+          onDismiss={() => setCargoProblem(undefined)}
+        />
+      )}
+
+      {canClear && (
+        <>
+          <p ref={lineRef} tabIndex={-1} className={styles.chosen}>
+            <span>
+              {admin.exceptionalClearance
+                ? 'The exceptional clearance can be changed or removed.'
+                : 'Not cleared exceptionally.'}
+            </span>
+          </p>
+          {refusal && <StatusMessage kind="info">{refusal}</StatusMessage>}
+          {!form && (
+            <div className={styles.actions}>
+              {admin.clearanceSetRefusal == null && (
+                <Button
+                  onPress={() =>
+                    open({
+                      kind: 'set',
+                      code: admin.exceptionalClearance ?? '',
+                      date: admin.exceptionalClearanceDate ?? today,
+                      confirmed: false,
+                      reason: '',
+                    })
+                  }
+                >
+                  {admin.exceptionalClearance ? 'Change the exceptional clearance' : 'Clear exceptionally'}
+                </Button>
+              )}
+              {admin.exceptionalClearance && admin.clearanceRemoveRefusal == null && (
+                <Button variant="danger" onPress={() => open({ kind: 'remove', reason: '' })}>
+                  Remove the exceptional clearance
+                </Button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {form && (
+        <section id="nibrs-clearance-form" className={styles.subform} aria-labelledby="nibrs-clearance-title">
+          <h4 id="nibrs-clearance-title">
+            {form.kind === 'remove'
+              ? 'Remove the exceptional clearance'
+              : admin.exceptionalClearance
+                ? 'Change the exceptional clearance'
+                : 'Clear the incident by exceptional means'}
+          </h4>
+          {problem !== undefined && (
+            <SaveProblem
+              error={problem}
+              action="Could not save the clearance"
+              onDismiss={() => setProblem(undefined)}
+            />
+          )}
+          {form.kind === 'set' && (
+            <>
+              <div className={styles.fieldGrid}>
+                <CodeSelect
+                  id="nibrs-clearance-code"
+                  label="Reason (DE 4)"
+                  list={lists.clearedExceptionally}
+                  value={form.code}
+                  onChange={(code) => change({ code })}
+                />
+                <TextField
+                  id="nibrs-clearance-date"
+                  label="Cleared on (DE 5)"
+                  type="date"
+                  isRequired
+                  value={form.date}
+                  onChange={(date) => change({ date })}
+                  description={`The agency's date, not after ${formatCalendarDate(today) ?? today}.`}
+                />
+              </div>
+              <fieldset className={styles.fieldset}>
+                <legend>The four conditions</legend>
+                <ul>
+                  {rules.exceptionalClearanceConditions.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+                <CheckboxField
+                  id="nibrs-clearance-conditions"
+                  label="All four conditions are met"
+                  isSelected={form.confirmed}
+                  onChange={(confirmed) => change({ confirmed })}
+                />
+              </fieldset>
+            </>
+          )}
+          <TextField
+            id="nibrs-clearance-reason"
+            label={
+              form.kind === 'remove'
+                ? 'Why the clearance is removed'
+                : admin.exceptionalClearance
+                  ? 'Why the clearance changes'
+                  : 'What the conditions rest on'
+            }
+            isRequired
+            multiline
+            rows={3}
+            value={form.reason}
+            onChange={(reason) => change({ reason })}
+            maxLength={rules.clearanceReasonMaxLength}
+          />
+          <div className={styles.actions}>
+            <Button
+              variant={form.kind === 'remove' ? 'danger' : 'primary'}
+              onPress={() => void send()}
+              isDisabled={saving}
+            >
+              {saving ? 'Saving…' : form.kind === 'remove' ? 'Remove the clearance' : 'Save the clearance'}
+            </Button>
+            <Button onPress={close} isDisabled={saving}>
+              Cancel
+            </Button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

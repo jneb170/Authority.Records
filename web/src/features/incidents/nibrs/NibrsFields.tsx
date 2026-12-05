@@ -1,0 +1,293 @@
+// The NIBRS editors' controls, each over one of the server's code lists (forms.ts): a single value, a column of selects
+// for an element that takes several (the next appears once the one above is filled, until a value that stands alone
+// or the element's maximum), a set of boxes, and the person fields a victim and an offender share with the name link.
+import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { UserPlus, X } from 'lucide-react';
+import { ApiProblem, ProblemCodes } from '../../../api/problems';
+import { Button } from '../../../components/Button';
+import { CheckboxField, SelectField, TextField } from '../../../components/fields';
+import { focusAfterDialog } from '../../../components/focusAfterDialog';
+import { ProblemMessage } from '../../../components/ProblemMessage';
+import { StatusMessage } from '../../../components/StatusMessage';
+import { NameSearch } from '../../arrests/ArresteePicker';
+import { NewNameDialog } from '../../arrests/NewNameDialog';
+import type { NibrsCodeList, NibrsCodeLists } from './api';
+import {
+  ageHint,
+  boxOffered,
+  setSlot,
+  singleOptions,
+  slotCount,
+  slotOptions,
+  toggleValue,
+  type PersonForm,
+} from './forms';
+import styles from './nibrs.module.css';
+
+/**
+ * A refused save: the validator's messages listed as it wrote them (the editors' fields are many and conditional, so
+ * the messages, which name their field, are shown together), any other refusal by its code.
+ */
+export function SaveProblem({ error, action, onDismiss }: { error: unknown; action: string; onDismiss: () => void }) {
+  if (error instanceof ApiProblem && error.code === ProblemCodes.validation) {
+    const messages = Object.values(error.problem.errors ?? {}).flat();
+    return (
+      <StatusMessage kind="error" title={action} dismissible onDismiss={onDismiss}>
+        {messages.length > 0 ? (
+          <ul>
+            {messages.map((m, i) => (
+              <li key={i}>{m}</li>
+            ))}
+          </ul>
+        ) : (
+          error.problem.detail && <p>{error.problem.detail}</p>
+        )}
+      </StatusMessage>
+    );
+  }
+  return <ProblemMessage error={error} action={action} onDismiss={onDismiss} />;
+}
+
+/** One value of a list, "Not set" first; `keep` limits the values offered (the current one always stays). */
+export function CodeSelect({
+  id,
+  label,
+  list,
+  value,
+  onChange,
+  keep,
+  description,
+}: {
+  id: string;
+  label: string;
+  list: NibrsCodeList;
+  value: string;
+  onChange: (code: string) => void;
+  keep?: (code: string) => boolean;
+  description?: string;
+}) {
+  return (
+    <SelectField
+      id={id}
+      label={label}
+      description={description}
+      options={singleOptions(list, value, keep)}
+      selectedKey={value}
+      onSelectionChange={onChange}
+    />
+  );
+}
+
+/** A column of selects for an element that takes several values (DE 8A, 12, 31; DE 13 has its own, with "automatic"). */
+export function SlotColumn({
+  id,
+  legend,
+  list,
+  values,
+  onChange,
+  allowed,
+  description,
+}: {
+  id: string;
+  legend: string;
+  list: NibrsCodeList;
+  values: string[];
+  onChange: (values: string[]) => void;
+  /** The values the offense or victim allows, when it limits them. */
+  allowed?: readonly string[];
+  description?: string;
+}) {
+  const count = slotCount(values, list);
+  return (
+    <fieldset className={styles.fieldset} id={id} tabIndex={-1}>
+      <legend>{legend}</legend>
+      {description && <p className={styles.muted}>{description}</p>}
+      {Array.from({ length: count }, (_, i) => (
+        <SelectField
+          key={i}
+          id={`${id}-${i}`}
+          label={`Value ${i + 1}`}
+          options={slotOptions(values, i, list, allowed)}
+          selectedKey={values[i] ?? ''}
+          onSelectionChange={(code) => onChange(setSlot(values, i, code, list))}
+        />
+      ))}
+      {list.maxValues > 1 && <p className={styles.muted}>Up to {list.maxValues} values.</p>}
+    </fieldset>
+  );
+}
+
+/** A set of boxes for an element that takes several values (DE 8, DE 33). */
+export function BoxSet({
+  id,
+  legend,
+  list,
+  values,
+  onChange,
+}: {
+  id: string;
+  legend: string;
+  list: NibrsCodeList;
+  values: string[];
+  onChange: (values: string[]) => void;
+}) {
+  return (
+    <fieldset className={styles.fieldset} id={id} tabIndex={-1}>
+      <legend>{legend}</legend>
+      <div className={styles.boxes}>
+        {list.codes.map((c) => (
+          <CheckboxField
+            key={c.code}
+            id={`${id}-${c.code}`}
+            label={c.meaning}
+            isSelected={values.includes(c.code)}
+            isDisabled={!boxOffered(values, c.code, list)}
+            onChange={(on) => onChange(toggleValue(values, c.code, on, list))}
+          />
+        ))}
+      </div>
+      <p className={styles.muted}>
+        Up to {list.maxValues} values.
+        {list.standAlone.length > 0 &&
+          ` ${list.standAlone.map((s) => list.codes.find((c) => c.code === s)?.meaning ?? s).join(' or ')} stands alone.`}
+      </p>
+    </fieldset>
+  );
+}
+
+/**
+ * The person in the name index a victim or offender is linked to: searching needs name.read, adding a new name
+ * name.write. The save copies a newly linked name's age, sex, race and ethnicity into the blank fields, as of the
+ * incident's date; without name.read the stored link is kept as it is and nothing is copied (the server's rule).
+ */
+export function NameLink({
+  idPrefix,
+  form,
+  canSearch,
+  canCreate,
+  onChange,
+  onActivity,
+}: {
+  idPrefix: string;
+  form: PersonForm;
+  canSearch: boolean;
+  canCreate: boolean;
+  onChange: (name: { id: string; label: string } | null) => void;
+  onActivity: () => void;
+}) {
+  const [creating, setCreating] = useState(false);
+  const [typed, setTyped] = useState('');
+  const searchId = `${idPrefix}-name-search`;
+  return (
+    <div className={styles.block}>
+      <p className={styles.chosen}>
+        <span>Person in the name index:</span>
+        {form.nameId ? (
+          <>
+            <Link to="/names/$nameId" params={{ nameId: form.nameId }}>
+              {form.nameLabel ?? 'Linked name'}
+            </Link>
+            {canSearch && (
+              <Button variant="quiet" onPress={() => onChange(null)}>
+                <X aria-hidden="true" />
+                Unlink <span className="sr-only">{form.nameLabel ?? 'the name'}</span>
+              </Button>
+            )}
+          </>
+        ) : (
+          <span>none linked</span>
+        )}
+      </p>
+      {canSearch ? (
+        <>
+          <NameSearch
+            id={searchId}
+            label={form.nameId ? 'Link another person' : 'Link a person'}
+            onActivity={onActivity}
+            onTyped={setTyped}
+            onChoose={(n) => onChange(n)}
+          />
+          {canCreate && (
+            <div className={styles.actions}>
+              <Button variant="quiet" onPress={() => setCreating(true)}>
+                <UserPlus aria-hidden="true" />
+                New name…
+              </Button>
+            </div>
+          )}
+          <p className={styles.muted}>
+            On save, a newly linked person's age, sex, race and ethnicity fill the blank fields, as of the incident
+            date.
+          </p>
+        </>
+      ) : (
+        <p className={styles.muted}>Your role cannot read the name index, so the link cannot change here.</p>
+      )}
+      {creating && (
+        <NewNameDialog
+          typed={typed}
+          onCancel={() => {
+            setCreating(false);
+            focusAfterDialog(() => document.getElementById(searchId));
+          }}
+          onChosen={(n) => {
+            setCreating(false);
+            onChange(n);
+            focusAfterDialog(() => document.getElementById(searchId));
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Age, sex, race and ethnicity (DE 26 to 29 for a victim, DE 37 to 39A for an offender). */
+export function PersonFields({
+  idPrefix,
+  form,
+  lists,
+  victim,
+  onChange,
+}: {
+  idPrefix: string;
+  form: PersonForm;
+  lists: NibrsCodeLists;
+  victim: boolean;
+  onChange: (change: Partial<PersonForm>) => void;
+}) {
+  return (
+    <div className={styles.fieldGrid}>
+      <TextField
+        id={`${idPrefix}-age`}
+        label={victim ? 'Age (DE 26)' : 'Age (DE 37)'}
+        value={form.age}
+        onChange={(age) => onChange({ age })}
+        maxLength={4}
+        mono
+        description={ageHint(lists, victim)}
+      />
+      <CodeSelect
+        id={`${idPrefix}-sex`}
+        label="Sex"
+        list={lists.sex}
+        value={form.sex}
+        onChange={(sex) => onChange({ sex })}
+      />
+      <CodeSelect
+        id={`${idPrefix}-race`}
+        label="Race"
+        list={lists.race}
+        value={form.race}
+        onChange={(race) => onChange({ race })}
+      />
+      <CodeSelect
+        id={`${idPrefix}-ethnicity`}
+        label="Ethnicity"
+        list={lists.ethnicity}
+        value={form.ethnicity}
+        onChange={(ethnicity) => onChange({ ethnicity })}
+      />
+    </div>
+  );
+}
