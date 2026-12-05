@@ -271,6 +271,41 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     [Fact]
+    public async Task The_second_of_two_requests_at_the_same_moment_is_refused_as_one_already_waiting()
+    {
+        // The command read the report before the other writer's request landed, so the aggregate's own check passes; the
+        // filtered unique index refuses the save, and the command answers it as the aggregate would, not as a failure.
+        // The race is staged in one database: the partner's command holds the officer's earlier request as withdrawn
+        // (tracked), and the database then has it waiting, as a request made between the read and the save would be.
+        var incident = await ClosedReportAsync();
+        var partner = Guid.NewGuid();
+        await using (var db = CreateDb())
+        {
+            db.IncidentContributors.Add(new IncidentContributor(JurisdictionId, AgencyA, incident.Id, partner, DateTime.UtcNow.AddDays(-2)));
+            await db.SaveChangesAsync();
+        }
+        ActAsOfficer();
+        var officers = await Send(new RequestIncidentReopenCommand(incident.Id, "Officer's reason."));
+        await Send(new WithdrawIncidentReopenRequestCommand(incident.Id, officers));
+
+        ActAs(partner, AgencyA, RoleNames.Officer);
+        await using var partnerDb = CreateDb();
+        await partnerDb.Incidents.SingleAsync(i => i.Id == incident.Id);
+        await using (var other = CreateDb())
+            await other.Database.ExecuteSqlAsync($"UPDATE \"IncidentReopenRequests\" SET \"Outcome\" = {ReopenRequestOutcomes.Pending} WHERE \"Id\" = {officers}");
+
+        var handler = new RequestIncidentReopenHandler(
+            partnerDb, new ActorTenantProvider(_actor), new UserModificationContext(partner), new ActorUserContext(_actor));
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            handler.Handle(new RequestIncidentReopenCommand(incident.Id, "Partner's reason."), CancellationToken.None));
+
+        Assert.Equal("incident.reopen-request.pending", refused.Code);
+        var stored = await StoredAsync(incident.Id);
+        Assert.Equal(officers, stored.PendingReopenRequest!.Id);
+        Assert.Single(stored.ReopenRequests);
+    }
+
+    [Fact]
     public async Task A_decline_racing_an_approval_fails_on_one_side()
     {
         var incident = await ClosedReportAsync();

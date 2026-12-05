@@ -355,7 +355,10 @@ between (1.25 PR 5).
   concurrency tokens (`AuditInterceptor.LockColumns`, `.ConcurrencyColumns`), and the
   columns the record says are saved separately (`IContentVersioned.IsSavedSeparately`: an
   incident's NIBRS administrative segment, cargo theft and exceptional clearance, which the
-  NIBRS section saves by its own commands and the incident save never writes). A save
+  NIBRS section saves by its own commands and the incident save never writes; and an
+  incident's or arrest's review columns, `ReviewStatus` and the approval stamp, which a review
+  step writes and which a change in an amendment may send back to `Amended` in the same save
+  as the change, 1.1 PR 7 and 8: they say nothing new about the record). A save
   handler that changes what the record keeps in other tables calls `MarkContentChanged`
   only when it changed something there (an incident's charges; an arrest's incident links,
   charges and snapshot). A bulk `ExecuteUpdate` of a record's content columns sets

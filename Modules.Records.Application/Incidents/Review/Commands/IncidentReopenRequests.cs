@@ -2,6 +2,7 @@ using Modules.Records.Application.Common.Actions;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
@@ -116,8 +117,23 @@ public sealed class RequestIncidentReopenHandler(
 
         var everyone = await IncidentReviewSupport.GetAllContributorsAsync(db, incident, cancellationToken);
         var reopenRequest = incident.RequestReopen(modificationContext, everyone, request.Reason);
-        if (save)
+        if (!save)
+            return reopenRequest.Id;
+
+        try
+        {
             await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            // Two writers asked at the same moment: the filtered unique index on the waiting request refused the second,
+            // which is answered as the aggregate answers a request made while one waits.
+            if (await db.Incidents.AsNoTracking()
+                    .Where(i => i.Id == incident.Id)
+                    .AnyAsync(i => i.ReopenRequests.Any(r => r.Outcome == ReopenRequestOutcomes.Pending && r.Id != reopenRequest.Id), cancellationToken))
+                throw new DomainException("incident.reopen-request.pending", "A request to reopen this report is already waiting for a decision.", ex);
+            throw;
+        }
         return reopenRequest.Id;
     }
 }
