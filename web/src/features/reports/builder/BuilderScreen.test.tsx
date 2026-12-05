@@ -45,6 +45,7 @@ const catalog: ReportCatalog = {
   measures: [
     { key: 'incidents', title: 'Incidents', unit: 'Incident', kind: 'Count', atRunTime: false, howCounted: 'Counts.' },
     { key: 'citations', title: 'Citations', unit: 'Citation', kind: 'Count', atRunTime: false, howCounted: 'Counts.' },
+    { key: 'cases', title: 'Cases', unit: 'Case', kind: 'Count', atRunTime: false, howCounted: 'Counts.' },
   ],
   sources: [
     {
@@ -108,6 +109,25 @@ const catalog: ReportCatalog = {
         },
       ],
     },
+    {
+      key: 'cases',
+      label: 'Cases',
+      grain: 'One row per case',
+      dateFields: [{ key: 'opened', label: 'Opened', describes: 'the date the case was opened' }],
+      measures: ['cases'],
+      fields: [
+        {
+          key: 'investigator',
+          label: 'Investigator',
+          uses: 'Dimension, Filter, Row',
+          publicSafe: false,
+          multiValued: false,
+          byNameOnly: true,
+          values: null,
+          valuesAre: 'User ids',
+        },
+      ],
+    },
   ],
 };
 
@@ -133,6 +153,7 @@ const byOfficer = (over: Partial<SavedReport> = {}) =>
     ...over,
   });
 
+let hiddenSources: string[] = [];
 let officerReads = 0;
 let investigatorReads = 0;
 const chargeLabelReads: string[][] = [];
@@ -237,7 +258,12 @@ let updatedDefinition: SavedReport['definition'] | undefined;
 
 vi.mock('../api', async (original) => ({
   ...(await original<typeof import('../api')>()),
-  reportCatalogQuery: { queryKey: ['reports', 'catalog'], queryFn: () => Promise.resolve(catalog) },
+  reportCatalogQuery: {
+    queryKey: ['reports', 'catalog'],
+    // The reader's catalog: a source whose reads they lack, or whose module is off, is not in it.
+    queryFn: () =>
+      Promise.resolve({ ...catalog, sources: catalog.sources.filter((s) => !hiddenSources.includes(s.key)) }),
+  },
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -267,7 +293,7 @@ vi.mock('./api', async (original) => ({
     queryKey: ['reports', 'investigators'],
     queryFn: () => {
       investigatorReads++;
-      return Promise.resolve([]);
+      return Promise.resolve([{ key: 'u1', label: 'Det. Rivera' }]);
     },
     staleTime: Infinity,
   },
@@ -382,6 +408,7 @@ beforeEach(() => {
   for (const list of [runs, rowReads, cellReads, created, updated, shared, deleted, chargeLabelReads]) list.length = 0;
   officerReads = 0;
   investigatorReads = 0;
+  hiddenSources = [];
   navigate.mockClear();
 });
 
@@ -770,13 +797,63 @@ it('reads the officers only once a filter on them is shown', async () => {
   expect((await axe(container)).violations).toEqual([]);
 });
 
-it('names the charges and officers of a report shown in words where the reader may read them', async () => {
-  permissions = ['reports.run', 'charge.read'];
+it('names the charges of a report shown in words, and counts its officers for a reader who may not list them', async () => {
+  // reports.officer without reports.build: the lists are the builder's, so they are never asked for.
+  permissions = ['reports.run', 'reports.officer', 'charge.read'];
   saved = byOfficer({ isMine: false, ownerUserId: 'other', mayChange: false, mayUnshareOrDelete: false });
   mount({ savedId: 'r1' });
   await screen.findByRole('heading', { name: 'Violations by officer' });
-  // Without reports.build the reader cannot list the officers: they are counted, never shown as keys.
+  // The reader cannot list the officers: they are counted, never shown as keys.
   expect(await screen.findByText('Charge: THEFT (31.03)')).toBeInTheDocument();
   expect(screen.getByText('Officer on the citation (D16): 2 more values')).toBeInTheDocument();
   expect(officerReads).toBe(0);
+});
+
+it('names the officers of a definition shown in words for a holder who may list them', async () => {
+  permissions = ['reports.run', 'reports.build', 'reports.officer', 'charge.read'];
+  // A field this reader's catalog no longer has: the definition is shown in words, not edited.
+  saved = byOfficer({ definition: { ...byOfficer().definition, rows: ['retired-field'] } });
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Violations by officer' });
+  expect(await screen.findByText('Officer on the citation (D16): ANA RIVERA (77), 1 more value')).toBeInTheDocument();
+  expect(screen.getByText('Charge: THEFT (31.03)')).toBeInTheDocument();
+  expect(officerReads).toBe(1);
+});
+
+it("asks for no list whose field is not in the reader's catalog, since the server would refuse it", async () => {
+  permissions = ['reports.run', 'reports.build', 'reports.officer'];
+  // Without citation.read (or with the citations module off) the violations source is not theirs.
+  hiddenSources = ['violations'];
+  saved = byOfficer();
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Violations by officer' });
+  expect(await screen.findByRole('heading', { name: 'How this report counts' })).toBeInTheDocument();
+  expect(officerReads + investigatorReads).toBe(0);
+});
+
+it('chooses investigators from those of the cases the reader may open', async () => {
+  permissions = ['reports.run', 'reports.build', 'reports.officer'];
+  saved = savedReport({
+    name: 'Cases by investigator',
+    definition: {
+      source: 'cases',
+      output: 'Table',
+      rows: [],
+      columns: null,
+      measures: ['cases'],
+      filters: [{ field: 'investigator', values: ['U1'] }],
+      rowFields: [],
+      dateField: 'opened',
+      sortBy: null,
+      sortDescending: false,
+    },
+  });
+  mount({ savedId: 'r1' });
+  await screen.findByRole('heading', { name: 'Cases by investigator' });
+  const group = await screen.findByRole('group', { name: 'Investigator: values' });
+  // A saved id in capitals is the listed investigator, not one chosen earlier.
+  expect(within(group).getByRole('checkbox', { name: 'Det. Rivera' })).toBeChecked();
+  expect(within(group).getByRole('checkbox', { name: 'No investigator assigned' })).not.toBeChecked();
+  expect(within(group).queryByRole('checkbox', { name: /chosen earlier/ })).toBeNull();
+  expect([officerReads, investigatorReads]).toEqual([0, 1]);
 });

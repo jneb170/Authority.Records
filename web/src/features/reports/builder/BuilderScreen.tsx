@@ -53,8 +53,10 @@ import { FiguresResult, RecordsResult } from './BuilderResult';
 import { DefinitionForm } from './DefinitionForm';
 import { DefinitionSummary } from './DefinitionSummary';
 import {
+  canUse,
   chargeIdsOf,
   definitionProblems,
+  fieldOf,
   fieldsOutside,
   newDefinition,
   normalize,
@@ -210,15 +212,16 @@ function Builder({
     () => new Map([...Object.entries(chargeNames ?? {}), ...chosenCharges]),
     [chargeNames, chosenCharges],
   );
+  const source = sources.find((s) => s.key === definition?.source);
   // The officers and investigators a filter may choose (reports.officer; spec Review "PR 8", item 4). Each list is
-  // audited as a List naming every value, so each is read only once a filter on it is shown.
+  // audited as a List naming every value, so each is read only once a filter on it is shown, and only where the server
+  // would answer: reports.build and reports.officer, and the field in the reader's catalog (its source's reads, its
+  // module on).
   const canPickPeople = canBuild && hasPermission(user, Permissions.reportsOfficer);
-  const filtersOn = (field: string) => !!definition?.filters.some((f) => f.field === field);
-  const officersRead = useQuery({ ...reportOfficersQuery, enabled: canPickPeople && filtersOn('officer') });
-  const investigatorsRead = useQuery({
-    ...reportInvestigatorsQuery,
-    enabled: canPickPeople && filtersOn('investigator'),
-  });
+  const listable = (field: string) =>
+    canPickPeople && canUse(fieldOf(source, field), 'Filter') && !!definition?.filters.some((f) => f.field === field);
+  const officersRead = useQuery({ ...reportOfficersQuery, enabled: listable('officer') });
+  const investigatorsRead = useQuery({ ...reportInvestigatorsQuery, enabled: listable('investigator') });
   const people = useMemo<PeopleChoices>(() => {
     const choices = (read: { isError: boolean; data: ReportPerson[] | undefined }): Option[] | 'loading' | 'error' =>
       read.isError ? 'error' : read.data ? read.data.map((o) => ({ id: o.key, label: o.label })) : 'loading';
@@ -227,7 +230,6 @@ function Builder({
       investigator: choices({ isError: investigatorsRead.isError, data: investigatorsRead.data }),
     };
   }, [officersRead.isError, officersRead.data, investigatorsRead.isError, investigatorsRead.data]);
-  const source = sources.find((s) => s.key === definition?.source);
   const withheld = (report ?? copyOf)?.notIncluded ?? [];
   // A definition read with withheld values cannot be sent back (a filter with no values is a 400): it is not edited.
   // A definition this reader's catalog cannot hold (a field that needs a permission they lack, a Texas field outside

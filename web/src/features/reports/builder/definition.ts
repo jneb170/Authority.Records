@@ -276,7 +276,7 @@ export const sameDefinition = (a: Definition, b: Definition) =>
  * - `charges`: the charge catalogue's picker (charge.read);
  * - `courts`: the Court picklist;
  * - `people`: officers and investigators, from the list of those on the records the reader may open (GET
- *   /reports/officers, reports.officer and reports.build; spec Review "PR 8", item 4);
+ *   /reports/officers and /reports/investigators, reports.officer and reports.build; spec Review "PR 8", item 4);
  * - `text`: typed codes, separated by commas (ZIP codes, cities, NIBRS and DPS codes, levels, numbers): each a code the
  *   audit row keeps, never typed text about a person (D24; ReportFieldDefinition.Accepts checks its shape);
  * - `kept`: a field this reader's catalog no longer offers; a filter on it that a saved report holds is kept as it is,
@@ -287,7 +287,7 @@ export type FilterEditor = 'values' | 'units' | 'codeGroups' | 'charges' | 'cour
 const unitFields = new Set(['owning-unit', 'assigned-unit']);
 /** The fields whose values are charge ids of the agency's catalogue. */
 export const chargeFields = new Set(['charge', 'most-serious-charge']);
-/** The fields whose values are officers (D16) and investigators (D17), listed by GET /reports/officers. */
+/** The fields whose values are officers (D16) and investigators (D17), listed by GET /reports/officers and /investigators. */
 export const peopleFields = new Set(['officer', 'investigator']);
 /** Fields whose typed codes are written in capitals (NIBRS codes such as 13A, DPS level codes such as F1). */
 const upperFields = new Set([

@@ -2,8 +2,8 @@
 // free text. A coded field's values are its catalog list; units, code groups, charges, courts, officers and
 // investigators are chosen from their lists; ZIP codes, cities, NIBRS and DPS codes, charge levels and numbers are typed,
 // separated by commas, and the server checks each value's shape (ReportFieldDefinition.Accepts). Officers and
-// investigators are those on the records the reader may open (GET /reports/officers, reports.officer; spec Review
-// "PR 8", item 4), each by name, never ranked (D16).
+// investigators are those on the records the reader may open (GET /reports/officers and /reports/investigators, for
+// reports.officer and reports.build; spec Review "PR 8", item 4), each by name, never ranked (D16).
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
