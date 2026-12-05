@@ -79,7 +79,7 @@ public sealed class PostgresPublicOutputTests : IDisposable
         {
             var file = await new GetIssuedPublicOutputFileHandler(app, Tenant(Issuer), Command, new AllModules())
                 .Handle(new GetIssuedPublicOutputFileQuery(issued.Id), default);
-            Assert.Equal(issued.Sha256, IssuedPublicOutputFile.HashOf(file!.Content));
+            Assert.Equal(issued.Sha256, IssuedPublicOutputFile.HashOf(file.Content));
             Assert.Single(await new GetIssuedPublicOutputsHandler(app, Tenant(Issuer), Users).Handle(new GetIssuedPublicOutputsQuery(), default));
         }
 

@@ -92,7 +92,7 @@ public static class PublicOutputApiEndpoints
                 + "blottered again, 422 reports.separation if you prepared it or decided a held row under the agency's default "
                 + "separation. The PDF is stored as issued, with its SHA-256, under an output number; a "
                 + "later issue of the same day, or the same table and period, replaces this one. Audited as an Export naming the "
-                + "records the blotter holds.");
+                + "prepared output (a refused issue too), the issued output and the records the blotter holds.");
 
         var issued = api.MapGroup("/reports/issued").WithTags("Reports");
 
@@ -102,16 +102,20 @@ public static class PublicOutputApiEndpoints
             .WithDescription("Needs reports.public. Newest first, at most 200, with each one's output number, the SHA-256 of its stored file, "
                 + "who prepared and who issued it, and the earlier issue it replaces.");
 
+        // An output that does not exist, or another agency's, is the query's "Issued output not found.": a 404, audited as not
+        // found and naming the output asked for, as a refused download is.
         issued.MapGet("/{id:guid}/file", async (Guid id, ISender sender, CancellationToken ct) =>
-                await sender.Send(new GetIssuedPublicOutputFileQuery(id), ct) is { } file
-                    ? Results.File(file.Content, Pdf, file.FileName)
-                    : ApiProblems.NotFound("issued output"))
+            {
+                var file = await sender.Send(new GetIssuedPublicOutputFileQuery(id), ct);
+                return Results.File(file.Content, Pdf, file.FileName);
+            })
             .Produces(StatusCodes.Status200OK, typeof(IFormFile), Pdf)
             .WithSummary("The stored PDF of an issued output, exactly as it was issued")
             .WithDescription("Needs reports.public and the read permission of each type the output holds (a blotter: incidents, arrests "
-                + "and locations; a table: what it counts), as a release copy does. Audited as an Export naming the records the blotter "
-                + "holds (none for statistics). 422 "
-                + "public-output.unconfirmed if its issue was never confirmed in the audit trail: issue it again to confirm it.");
+                + "and locations; a table: what it counts), as a release copy does. An output that does not exist is a 404. 422 "
+                + "public-output.unconfirmed if its issue was never confirmed in the audit trail: issue it again to confirm it. "
+                + "Audited as an Export naming the output and the records the blotter holds (none for statistics); a refused or "
+                + "missing download names the output asked for.");
 
         return outputs;
     }

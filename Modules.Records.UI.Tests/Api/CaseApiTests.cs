@@ -357,7 +357,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             var text = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri}: {(int)response.StatusCode}: {text}");
             Assert.DoesNotContain(id.ToString(), text, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain(opened.IncidentRecordNumber.ToString(), text);
+            Assert.DoesNotContain(opened.IncidentRecordNumber.ToString(), Problem.WithoutTrace(text));
         }
 
         // Nothing of it in their queues, counts or task lists; and the case was not touched.

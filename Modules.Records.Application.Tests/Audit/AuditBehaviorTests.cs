@@ -341,6 +341,8 @@ public sealed class AuditBehaviorTests
         Assert.Equal("protection order", RequestExceptionClassifier.NotFoundRecordType("Protection order not found."));
         // The register's own message (CourtOrderRules.NotFound): two words before "record".
         Assert.Equal("court order", RequestExceptionClassifier.NotFoundRecordType("Court order record not found."));
+        // 1.21's issued file (PublicOutputRules.IssuedNotFound): the 404 says "No issued output with that id".
+        Assert.Equal("issued output", RequestExceptionClassifier.NotFoundRecordType("Issued output not found."));
         Assert.False(RequestExceptionClassifier.IsNotFound("One or more charges were not found."));
     }
 

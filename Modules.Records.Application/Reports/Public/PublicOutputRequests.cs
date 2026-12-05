@@ -295,12 +295,13 @@ public sealed class GetPreparedPublicOutputsHandler(
 /// being blottered again (<c>public-output-period-open</c>, 422; <see cref="PublicPeriods"/>). With the agency's
 /// default separation, nobody who prepared it or decided a held row may issue it (<c>reports.separation</c>, 422). The PDF
 /// is drawn here, before the save, and stored as issued with its SHA-256; the output log row (kind Release), the issued
-/// output with its records or figures, and its file are saved together. Audited as an Export naming the records the
-/// blotter holds (none for statistics). A correction is a new issue, which replaces the last one of the same date, or of the
-/// same table and period.
+/// output with its records or figures, and its file are saved together. Audited as an Export naming the prepared output
+/// asked for, so a refused or not-found issue names it too (as 1.19's issue names its copy), then the issued output and the
+/// records the blotter holds (none for statistics). A correction is a new issue, which replaces the last one of the same
+/// date, or of the same table and period.
 /// </summary>
 [RequiresPermission(Permissions.ReportsPublic)]
-[Audited(AuditKind.Export)]
+[Audited(AuditKind.Export, Subject = AuditSubjects.PublicOutput, SubjectKey = nameof(Id))]
 public sealed record IssuePublicOutputCommand(Guid Id, Guid? ExpectedVersion) : IRequest<IssuedPublicOutputDto>;
 
 /// <summary>An issued output: its number, the SHA-256 of its stored file, and the records it holds (none for statistics).</summary>
@@ -464,12 +465,13 @@ public sealed class GetIssuedPublicOutputsHandler(IApplicationDbContext db, ITen
 /// <summary>
 /// The stored file of an issued output, exactly as it left the agency (D40, as 1.19 D21), whatever the records or settings
 /// say since, to a reader of what it holds (the read permission of each type it reads, as 1.19's copies). Audited as an
-/// Export naming the records the blotter holds (none for statistics). Handed over only once its issue was confirmed by the
-/// issuing request's audit row. Null when there is none.
+/// Export naming the output and the records the blotter holds (none for statistics). Handed over only once its issue was
+/// confirmed by the issuing request's audit row. One that does not exist, or another agency's, is not found (thrown, so the
+/// audit row says NotFound and names the output asked for, as a refusal's does, never a successful export of nothing).
 /// </summary>
 [RequiresPermission(Permissions.ReportsPublic)]
-[Audited(AuditKind.Export)]
-public sealed record GetIssuedPublicOutputFileQuery(Guid Id) : IRequest<IssuedPublicOutputFileDto?>;
+[Audited(AuditKind.Export, Subject = AuditSubjects.PublicOutput, SubjectKey = nameof(Id))]
+public sealed record GetIssuedPublicOutputFileQuery(Guid Id) : IRequest<IssuedPublicOutputFileDto>;
 
 public sealed record IssuedPublicOutputFileDto(
     Guid Id, string FileName, [property: AuditRedact(AuditMask.Omit)] byte[] Content, string Sha256, IReadOnlyList<AuditSubject> Records) : IAuditSubjects
@@ -484,14 +486,13 @@ public sealed class GetIssuedPublicOutputFileValidator : AbstractValidator<GetIs
 }
 
 public sealed class GetIssuedPublicOutputFileHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyModules modules)
-    : IRequestHandler<GetIssuedPublicOutputFileQuery, IssuedPublicOutputFileDto?>
+    : IRequestHandler<GetIssuedPublicOutputFileQuery, IssuedPublicOutputFileDto>
 {
-    public async Task<IssuedPublicOutputFileDto?> Handle(GetIssuedPublicOutputFileQuery request, CancellationToken cancellationToken)
+    public async Task<IssuedPublicOutputFileDto> Handle(GetIssuedPublicOutputFileQuery request, CancellationToken cancellationToken)
     {
         var agencyId = PublicOutputRules.RequireAgency(tenant);
-        var issued = await db.IssuedPublicOutputs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken);
-        if (issued is null)
-            return null;
+        var issued = await db.IssuedPublicOutputs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == request.Id, cancellationToken)
+            ?? throw new InvalidOperationException(PublicOutputRules.IssuedNotFound);
         // Handed out, and audited as an export of the records it holds, only to a reader of what it holds, as 1.19's copies
         // are: the read permission of each type it reads, its module on. Not the restricted permissions: it holds no juvenile
         // or sensitive record (D39(a)).
@@ -502,9 +503,8 @@ public sealed class GetIssuedPublicOutputFileHandler(IApplicationDbContext db, I
         if (outcome != RecordOutputs.Completed)
             throw new DomainException("public-output.unconfirmed",
                 "This output's issue was not confirmed in the audit trail. Issue it again to confirm it before handing it out.");
-        var file = await db.IssuedPublicOutputFiles.AsNoTracking().FirstOrDefaultAsync(f => f.IssuedOutputId == issued.Id, cancellationToken);
-        if (file is null)
-            return null;
+        var file = await db.IssuedPublicOutputFiles.AsNoTracking().FirstOrDefaultAsync(f => f.IssuedOutputId == issued.Id, cancellationToken)
+            ?? throw new InvalidOperationException(PublicOutputRules.IssuedNotFound);
         var name = issued.Kind == PublicOutputs.MediaBlotter
             ? $"media-blotter-{issued.BlotterDate:yyyy-MM-dd}-{issued.OutputNumber}.pdf"
             : $"public-statistics-{issued.Table}-{issued.PeriodStart:yyyy-MM}-{issued.OutputNumber}.pdf";
@@ -542,6 +542,9 @@ public sealed class GetPublicTablesHandler(ITenantProvider tenant, IAgencyModule
 
 internal static class PublicOutputRules
 {
+    /// <summary>An issued output that does not exist, or another agency's: a NotFound audit row naming it, and a 404.</summary>
+    public const string IssuedNotFound = "Issued output not found.";
+
     public static Guid RequireAgency(ITenantProvider tenant) =>
         tenant.GetAgencyId() is var agencyId && agencyId != Guid.Empty
             ? agencyId
