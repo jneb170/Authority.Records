@@ -213,7 +213,7 @@ describe('definition', () => {
   });
 
   it("lists the charge ids a definition's charge filters hold, once each and without none", () => {
-    let d = withFilter(newDefinition(source), 'charge', ['c2', 'none', 'c1']);
+    let d = withFilter(newDefinition(source), 'charge', ['c2', 'none', 'c1', '00000000-0000-0000-0000-000000000000']);
     d = withFilter(withFilter(d, 'most-serious-charge', ['c1', 'c3']), 'zip', ['75074']);
     expect(chargeIdsOf(d)).toEqual(['c1', 'c2', 'c3']);
     expect(chargeIdsOf(undefined)).toEqual([]);

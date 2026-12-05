@@ -364,13 +364,18 @@ export function canonicalValue(field: string, value: string): string {
   return value;
 }
 
-/** The charge ids a definition's charge filters hold ("none" is not a charge), as the server spells them. */
+const emptyId = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * The charge ids a definition's charge filters hold, as the server spells them: not "none", and not the empty id, which
+ * names no charge and which the lookup refuses (a whole request refused would leave every charge unnamed).
+ */
 export const chargeIdsOf = (d: Definition | undefined): string[] =>
   [
     ...new Set(
       (d?.filters ?? [])
         .filter((f) => chargeFields.has(f.field))
-        .flatMap((f) => f.values.filter((v) => v !== 'none').map((v) => canonicalValue(f.field, v))),
+        .flatMap((f) => f.values.map((v) => canonicalValue(f.field, v)).filter((v) => v !== 'none' && v !== emptyId)),
     ),
   ].sort();
 

@@ -30,7 +30,7 @@ export type CodeGroup = components['schemas']['ReportCodeGroupDto'];
 export type CodeGroups = components['schemas']['ReportCodeGroupsDto'];
 export type CodeGroupKind = components['schemas']['ReportCodeGroupKind'];
 export type SaveCodeGroupRequest = components['schemas']['SaveCodeGroupRequest'];
-export type ReportPerson = components['schemas']['ReportOfficerDto'];
+export type ReportPerson = components['schemas']['ReportFilterPersonDto'];
 
 /** What a run names: a saved report as it is saved, or a definition sent with the request (the builder's own). */
 export type BuilderReference = { savedReportId: string } | { definition: ReportDefinition };

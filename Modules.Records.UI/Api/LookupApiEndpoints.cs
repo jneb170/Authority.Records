@@ -11,11 +11,12 @@ using Modules.Records.Application.Picklists.Queries.GetPicklistTypes;
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// The lookups the record forms need: the agency's picklists and its charge catalog. Each serves what the forms'
-/// pickers get, not what the admin pages browse: active items only, and only charges under the agency's own state's
-/// law (the state gate is the query handler's, so no request can widen it). A record that holds an item since made
-/// inactive still shows its label, through <c>/picklist-items</c>, as the record pages show it; a saved report's charge
-/// filter names its charges, whatever became of them since, through <c>/charges/labels</c>.
+/// The lookups the record forms need: the agency's picklists and its charge catalog. The pickers' lists serve what the
+/// forms' pickers get, not what the admin pages browse: active items only, and only charges under the agency's own
+/// state's law (the state gate is the query handler's, so no request can widen it). Lookups by id name what a record
+/// or a report already holds, whatever became of it since: a picklist item made inactive through
+/// <c>/picklist-items</c>, as the record pages show it, and a saved report's charges, inactive, closed by a later state
+/// list or of another state's law, through <c>/charges/labels</c>. Neither offers anything new to choose.
 /// </summary>
 public static class LookupApiEndpoints
 {

@@ -171,9 +171,9 @@ public static class ReportApiEndpoints
         const string people = "Needs reports.run, reports.officer, reports.build and the source's reads (refused as report-needs-permission, "
             + "naming the one you lack). Only the records you may open are read, so one known only from records restricted from you is not "
             + "listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 "
-            + "report-facts-building until the agency's figures are first built. ";
+            + "report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. ";
         reports.MapGet("/officers", (ISender sender, CancellationToken ct) => sender.Send(new GetReportOfficersQuery(), ct))
-            .Produces<IReadOnlyList<ReportOfficerDto>>()
+            .Produces<IReadOnlyList<ReportFilterPersonDto>>()
             .WithSummary("The officers a custom report's officer filter may choose")
             .WithDescription("The officers printed on the issued citations you may open (the citations source: citation.read). key is the "
                 + "officer filter's value (name: and a name record id, or badge: and the badge), label the officer as printed on the latest "
@@ -181,7 +181,7 @@ public static class ReportApiEndpoints
                 + "only by a badge the citation the label is read from.");
 
         reports.MapGet("/investigators", (ISender sender, CancellationToken ct) => sender.Send(new GetReportInvestigatorsQuery(), ct))
-            .Produces<IReadOnlyList<ReportOfficerDto>>()
+            .Produces<IReadOnlyList<ReportFilterPersonDto>>()
             .WithSummary("The investigators a custom report's investigator filter may choose")
             .WithDescription("The investigators of the cases you may open (the cases source: incident.read and case.read). key is the "
                 + "investigator filter's value (a user id), label the user's name, or A former user. " + people

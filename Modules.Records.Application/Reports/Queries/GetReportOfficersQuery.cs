@@ -19,7 +19,7 @@ namespace Modules.Records.Application.Reports.Queries;
 /// </summary>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.List)]
-public sealed record GetReportOfficersQuery : IRequest<IReadOnlyList<ReportOfficerDto>>;
+public sealed record GetReportOfficersQuery : IRequest<IReadOnlyList<ReportFilterPersonDto>>;
 
 /// <summary>
 /// The investigators a custom report's investigator filter may choose (roadmap 1.28, spec Review "PR 8", item 4): the
@@ -29,7 +29,7 @@ public sealed record GetReportOfficersQuery : IRequest<IReadOnlyList<ReportOffic
 /// </summary>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.List)]
-public sealed record GetReportInvestigatorsQuery : IRequest<IReadOnlyList<ReportOfficerDto>>;
+public sealed record GetReportInvestigatorsQuery : IRequest<IReadOnlyList<ReportFilterPersonDto>>;
 
 /// <summary>
 /// One value of the officer or investigator filter, sorted by its label and never by a count (D16): <c>key</c> is the
@@ -38,7 +38,7 @@ public sealed record GetReportInvestigatorsQuery : IRequest<IReadOnlyList<Report
 /// citations that carry the key, with the badge; the investigator's name, or "A former user"). The filter's <c>none</c>
 /// ("Not recorded", "No investigator assigned") is not listed: every reader may choose it.
 /// </summary>
-public sealed record ReportOfficerDto(string Key, string Label) : IAuditSubject
+public sealed record ReportFilterPersonDto(string Key, string Label) : IAuditSubject
 {
     /// <summary>The record its audit row names (roadmap 1.4); internal, so it is never serialized.</summary>
     internal AuditSubject Subject { get; init; }
@@ -57,7 +57,8 @@ public sealed record ReportOfficerDto(string Key, string Label) : IAuditSubject
 /// an officer or investigator known only from records restricted from the reader, or from another agency's, is not
 /// listed, so a list says no more than the reader's own runs would;</item>
 /// <item>agency-wide under that visibility, as officer rows are until 1.3's scopes (D29);</item>
-/// <item><c>report-facts-building</c> until the facts are first built: an empty list must never read as "none" (D34).</item>
+/// <item><c>report-facts-building</c> until the facts are first built: an empty list must never read as "none", and
+/// <c>report-too-large</c> for a read that runs past a run's time limit (D34).</item>
 /// </list>
 /// </summary>
 internal static class ReportPeople
@@ -74,6 +75,8 @@ internal static class ReportPeople
         foreach (var permission in source.Needs.Concat(field.Needs).Distinct(StringComparer.Ordinal))
             reader.Require(permission);
         await ReportFactsReadiness.EnsureReadableAsync(db, reader.AgencyId, cancellationToken);
+        // As a run (D34): its reads are bounded in time, and one that runs past it is report-too-large, never a 500.
+        db.SetCommandTimeout(TimeSpan.FromSeconds(ReportLimits.TimeoutSeconds));
         return reader;
     }
 
@@ -82,11 +85,11 @@ internal static class ReportPeople
     /// <paramref name="told"/> may say what tells the values apart (an officer on a name record, or by badge only), and
     /// any still shared are numbered.
     /// </summary>
-    public static IReadOnlyList<ReportOfficerDto> Distinguished(IEnumerable<ReportOfficerDto> values, Func<ReportOfficerDto, string?>? told = null)
+    public static IReadOnlyList<ReportFilterPersonDto> Distinguished(IEnumerable<ReportFilterPersonDto> values, Func<ReportFilterPersonDto, string?>? told = null)
     {
-        static List<ReportOfficerDto> Sorted(IEnumerable<ReportOfficerDto> list) =>
+        static List<ReportFilterPersonDto> Sorted(IEnumerable<ReportFilterPersonDto> list) =>
             list.OrderBy(v => v.Label, StringComparer.OrdinalIgnoreCase).ThenBy(v => v.Key, StringComparer.Ordinal).ToList();
-        static bool Shared(IReadOnlyList<ReportOfficerDto> list, ReportOfficerDto v) =>
+        static bool Shared(IReadOnlyList<ReportFilterPersonDto> list, ReportFilterPersonDto v) =>
             list.Count(o => string.Equals(o.Label, v.Label, StringComparison.OrdinalIgnoreCase)) > 1;
 
         var list = Sorted(values);
@@ -103,15 +106,20 @@ public sealed class GetReportOfficersHandler(
     ITenantProvider tenant,
     ICurrentUserContext user,
     IAgencyModules modules,
-    IUserOrganization organization) : IRequestHandler<GetReportOfficersQuery, IReadOnlyList<ReportOfficerDto>>
+    IUserOrganization organization) : IRequestHandler<GetReportOfficersQuery, IReadOnlyList<ReportFilterPersonDto>>
 {
     /// <summary>
     /// Each officer key on the issued citations the reader may open (D10), labelled as a run labels it (D16): the officer as
     /// printed on the latest of those citations that carries the key. The key is spelt as the builder's filter matches it.
     /// </summary>
-    public async Task<IReadOnlyList<ReportOfficerDto>> Handle(GetReportOfficersQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ReportFilterPersonDto>> Handle(GetReportOfficersQuery request, CancellationToken cancellationToken)
     {
         var reader = await ReportPeople.ReaderAsync(db, tenant, user, modules, organization, C.Citations, C.Officer, cancellationToken);
+        return await StandardReportRuns.Guarded(() => ReadAsync(reader, cancellationToken));
+    }
+
+    private async Task<IReadOnlyList<ReportFilterPersonDto>> ReadAsync(BuilderReader reader, CancellationToken cancellationToken)
+    {
         var visible = db.CitationFacts.AsNoTracking().WhereCitationVisibleTo(db, reader.Access).Where(f => f.OfficerKey != null);
         var latest = await visible
             .GroupBy(f => f.OfficerKey!)
@@ -131,7 +139,7 @@ public sealed class GetReportOfficersHandler(
         // citation's label stands for it, so the newest come first into the grouping.
         var officers = latest
             .OrderByDescending(l => l.RecordNumber)
-            .Select(l => new ReportOfficerDto(
+            .Select(l => new ReportFilterPersonDto(
                 l.Key.Replace(BuilderEvaluation.KeySeparator, '/'),
                 labels.TryGetValue(l.Key, out var label) ? label : Unlabelled(l.Key))
             {
@@ -164,7 +172,7 @@ public sealed class GetReportInvestigatorsHandler(
     ICurrentUserContext user,
     IAgencyModules modules,
     IUserOrganization organization,
-    IUserLookupService users) : IRequestHandler<GetReportInvestigatorsQuery, IReadOnlyList<ReportOfficerDto>>
+    IUserLookupService users) : IRequestHandler<GetReportInvestigatorsQuery, IReadOnlyList<ReportFilterPersonDto>>
 {
     /// <summary>The label of an investigator who is no longer a named user in the jurisdiction, as a run labels them.</summary>
     public const string FormerUser = "A former user";
@@ -172,9 +180,14 @@ public sealed class GetReportInvestigatorsHandler(
     /// <summary>
     /// Each investigator of the cases the reader may open (D10, by the case list's rule), by name as a run labels them (D17).
     /// </summary>
-    public async Task<IReadOnlyList<ReportOfficerDto>> Handle(GetReportInvestigatorsQuery request, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ReportFilterPersonDto>> Handle(GetReportInvestigatorsQuery request, CancellationToken cancellationToken)
     {
         var reader = await ReportPeople.ReaderAsync(db, tenant, user, modules, organization, C.Cases, C.Investigator, cancellationToken);
+        return await StandardReportRuns.Guarded(() => ReadAsync(reader, cancellationToken));
+    }
+
+    private async Task<IReadOnlyList<ReportFilterPersonDto>> ReadAsync(BuilderReader reader, CancellationToken cancellationToken)
+    {
         var ids = await db.CaseFacts.AsNoTracking().WhereVisibleTo(db, reader.Access)
             .Where(f => f.InvestigatorUserId != null)
             .Select(f => f.InvestigatorUserId!.Value)
@@ -185,7 +198,7 @@ public sealed class GetReportInvestigatorsHandler(
 
         var names = await users.GetNamesInJurisdictionAsync(ids, reader.JurisdictionId, cancellationToken);
         // Two users of one name, or several former users, are numbered (ReportPeople.Distinguished).
-        return ReportPeople.Distinguished(ids.Select(id => new ReportOfficerDto(id.ToString("D"), names.GetValueOrDefault(id, FormerUser))
+        return ReportPeople.Distinguished(ids.Select(id => new ReportFilterPersonDto(id.ToString("D"), names.GetValueOrDefault(id, FormerUser))
         {
             Subject = AuditSubject.ById(AuditSubjects.User, id),
         }));
