@@ -115,6 +115,8 @@ public static class CourtOrderStoreCatalog
         new("UserRecordChanges", CourtOrderStoreClass.PartOf),
         new("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments"),
         new("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason"),
+        // Requests to reopen the closed report (roadmap 1.1 PR 8): the reason asked with and a decline's reason.
+        new("IncidentReopenRequests", CourtOrderStoreClass.PartOf, Incidents, "Reason", "DeclineReason"),
         new("VictimPseudonyms", CourtOrderStoreClass.PartOf, Incidents, "WithdrawalReason"),
         new("VictimPseudonymDuties", CourtOrderStoreClass.PartOf, Incidents, "Note"),
 

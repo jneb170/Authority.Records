@@ -18,6 +18,7 @@ public sealed class ReviewFreezeCoverageTests
         [typeof(IncidentReview)] = "the review history itself, changed only by the review transition",
         [typeof(IncidentAmendment)] = "the amendment record itself (1.1 PR 3), opened with the lock and stamped by the freeze",
         [typeof(IncidentContributor)] = "written by the freeze, a record of who changed the report",
+        [typeof(IncidentReopenRequest)] = "a request to reopen the closed report (1.1 PR 8), changed only by its own steps; its approval is a reopen",
         [typeof(Case)] = "the investigation of the report, a separate aggregate with its own approvals",
         [typeof(CaseActivity)] = "part of the case, not the report",
         [typeof(CaseTask)] = "part of the case, not the report",

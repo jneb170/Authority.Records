@@ -4,6 +4,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Incidents.Review.Queries;
@@ -36,7 +37,31 @@ public sealed record IncidentReviewDto(
     /// <summary>A change was saved in an amendment since the last approval: "changed after approval".</summary>
     bool ChangedAfterApproval,
     /// <summary>Every amendment of the approved report, newest first.</summary>
-    IReadOnlyList<IncidentAmendmentDto> Amendments);
+    IReadOnlyList<IncidentAmendmentDto> Amendments,
+    /// <summary>The request to reopen the closed report waiting for a decision (1.1 PR 8), if any.</summary>
+    Guid? PendingReopenRequestId,
+    /// <summary>Every request to reopen the report, newest first.</summary>
+    IReadOnlyList<IncidentReopenRequestDto> ReopenRequests);
+
+/// <summary>
+/// A request to reopen the closed report (1.1 PR 8): who asked, when and why, and how it ended. The reason is shown to
+/// every reader of the report, as the reopen reason it becomes is; a decline's reason only to the requester and to holders
+/// of <c>incident.reopen</c>.
+/// </summary>
+public sealed record IncidentReopenRequestDto(
+    Guid RequestId,
+    Guid RequestedByUserId,
+    string? RequestedByName,
+    DateTime RequestedAtUtc,
+    string Reason,
+    string Outcome,
+    string OutcomeLabel,
+    Guid? DecidedByUserId,
+    string? DecidedByName,
+    DateTime? DecidedAtUtc,
+    /// <summary>Null when the viewer may not read it, or there is none.</summary>
+    string? DeclineReason,
+    bool DeclineReasonHidden);
 
 /// <summary>An approved report taken for editing (PR 3): who, when and why, and whether anything was changed in it.</summary>
 public sealed record IncidentAmendmentDto(
@@ -85,7 +110,18 @@ public sealed record IncidentReviewActionsDto(
     /// a plain lock on an approved report still works.
     /// </summary>
     bool ModifyNeedsAmendment,
-    bool CanAmend, string? CannotAmendReason);
+    bool CanAmend, string? CannotAmendReason,
+    /// <summary>
+    /// Ask for the closed report to be reopened (1.1 PR 8, <c>POST /incidents/{id}/reopen-request</c>): for one of its
+    /// writers who may not reopen reports. A holder of <c>incident.reopen</c> reopens it instead.
+    /// </summary>
+    bool CanRequestReopen, string? CannotRequestReopenReason,
+    /// <summary>Withdraw the pending request: its requester only.</summary>
+    bool CanWithdrawReopenRequest,
+    /// <summary>Approve the pending request, which reopens the report: a holder of <c>incident.reopen</c> other than its requester.</summary>
+    bool CanApproveReopenRequest, string? CannotApproveReopenRequestReason,
+    /// <summary>Decline the pending request with a reason: a holder of <c>incident.reopen</c> other than its requester.</summary>
+    bool CanDeclineReopenRequest, string? CannotDeclineReopenRequestReason);
 
 public sealed class GetIncidentReviewValidator : AbstractValidator<GetIncidentReviewQuery>
 {
@@ -169,6 +205,37 @@ public sealed class GetIncidentReviewHandler(
             : amending ? "You are already changing this report in an amendment."
             : null;
 
+        // Reopen on request (1.1 PR 8), as the commands decide it.
+        var canReopen = currentUser.HasPermission(Permissions.IncidentReopen);
+        var pendingReopen = incident.PendingReopenRequest;
+        var closed = !incident.IsDeleted && incident.Status == RecordStatus.Closed;
+        // Every writer of the report, read only where it can decide the answer: not on every review read.
+        IReadOnlyCollection<Guid> everyone = canWrite && closed && !canReopen && pendingReopen is null
+            ? await IncidentReviewSupport.GetAllContributorsAsync(db, incident, cancellationToken)
+            : [];
+        string? cannotRequestReopen =
+            !canWrite ? "You can't change incident reports."
+            : !closed ? (incident.Status == RecordStatus.Archived && !incident.IsDeleted
+                ? "Archived incidents are final and can't be reopened."
+                : "Only closed incidents can be reopened.")
+            : canReopen ? "You can reopen this report yourself."
+            : pendingReopen is not null ? "A request to reopen this report is already waiting for a decision."
+            : !incident.WritersOf(everyone).Contains(me) ? "Only someone who wrote or changed this report can ask for it to be reopened."
+            : null;
+        string? cannotDecideReopen =
+            pendingReopen is null ? "No request to reopen this report is waiting for a decision."
+            : !canReopen ? "You can't reopen incident reports."
+            : pendingReopen.RequestedByUserId == me ? "You asked for this report to be reopened, so someone else decides."
+            : null;
+        // Approval reopens the report under the one-step reopen's rules: closed, and nobody else editing it.
+        string? cannotApproveReopen =
+            cannotDecideReopen
+            ?? (!closed ? "Only closed incidents can be reopened."
+                : incident.IsLocked && incident.LockedByUserId != me && !modificationContext.CanOverrideLocks
+                  && incident.IsLockActive(await LockTimeoutResolver.ResolveAsync(db, incident.AgencyId, cancellationToken))
+                    ? "This incident is being edited by another user. It can't be reopened until they release it."
+                : null);
+
         var actions = new IncidentReviewActionsDto(
             CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
             CanApproveNow: canApproveNow,
@@ -179,12 +246,18 @@ public sealed class GetIncidentReviewHandler(
             OpenNeedsApproval: incident.OpenNeedsApproval(policy.ApprovalRequired),
             CloseNeedsApproval: incident.CloseNeedsApproval(policy.ApprovalRequired),
             ModifyNeedsAmendment: incident.EditingNeedsAmendment && !amending,
-            CanAmend: cannotAmend is null, CannotAmendReason: cannotAmend);
+            CanAmend: cannotAmend is null, CannotAmendReason: cannotAmend,
+            CanRequestReopen: cannotRequestReopen is null, CannotRequestReopenReason: cannotRequestReopen,
+            CanWithdrawReopenRequest: pendingReopen is not null && canWrite && pendingReopen.RequestedByUserId == me,
+            CanApproveReopenRequest: cannotApproveReopen is null, CannotApproveReopenRequestReason: cannotApproveReopen,
+            CanDeclineReopenRequest: cannotDecideReopen is null, CannotDeclineReopenRequestReason: cannotDecideReopen);
 
         var userIds = incident.Reviews.Select(r => r.SubmittedByUserId)
             .Concat(incident.Reviews.Where(r => r.DecidedByUserId.HasValue).Select(r => r.DecidedByUserId!.Value))
             .Concat(incident.ApprovedByUserId is { } a ? [a] : [])
             .Concat(incident.Amendments.Select(x => x.UserId))
+            .Concat(incident.ReopenRequests.Select(x => x.RequestedByUserId))
+            .Concat(incident.ReopenRequests.Where(x => x.DecidedByUserId.HasValue).Select(x => x.DecidedByUserId!.Value))
             .Distinct().ToList();
         // Names only, of users in the jurisdiction: never the e-mail address a user without a name falls back to.
         var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(userIds, incident.JurisdictionId, cancellationToken);
@@ -212,6 +285,21 @@ public sealed class GetIncidentReviewHandler(
                 .Select(x => new IncidentAmendmentDto(
                     x.Id, x.UserId, NameOf(x.UserId), x.StartedAtUtc, x.EndedAtUtc, x.FirstChangedAtUtc, x.Reason,
                     IsOpen: !x.IsEnded && incident.LockedByUserId == x.UserId))
+                .ToList(),
+            pendingReopen?.Id,
+            incident.ReopenRequests
+                .OrderByDescending(x => x.RequestedAtUtc)
+                .Select(x =>
+                {
+                    // A decline's reason is for the person who asked and for those who decide, as return comments are.
+                    var mayRead = canReopen || x.RequestedByUserId == me;
+                    return new IncidentReopenRequestDto(
+                        x.Id, x.RequestedByUserId, NameOf(x.RequestedByUserId), x.RequestedAtUtc, x.Reason,
+                        x.Outcome, ReopenRequestOutcomes.Label(x.Outcome),
+                        x.DecidedByUserId, NameOf(x.DecidedByUserId), x.DecidedAtUtc,
+                        mayRead ? x.DeclineReason : null,
+                        DeclineReasonHidden: !mayRead && x.DeclineReason is not null);
+                })
                 .ToList());
     }
 }

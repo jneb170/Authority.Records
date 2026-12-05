@@ -47,6 +47,18 @@ public static class IncidentReviewSupport
     }
 
     /// <summary>
+    /// Everyone who ever changed the report, whatever its approvals since: with its creator, the people who may ask for
+    /// the closed report to be reopened (1.1 PR 8).
+    /// </summary>
+    public static async Task<IReadOnlyCollection<Guid>> GetAllContributorsAsync(
+        IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
+        => await db.IncidentContributors
+            .AsNoTracking()
+            .Where(c => c.IncidentId == incident.Id)
+            .Select(c => c.UserId)
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
     /// The FBI edits of the NIBRS check (#181) on the incident's segments, run against the agency's NIBRS context
     /// (state, ORI, cargo theft, the incident date) as the NIBRS page runs it: errors and warnings.
     /// </summary>

@@ -23,6 +23,11 @@ export function incidentApproval(review: IncidentReview | undefined): ApprovalPo
 export interface ReviewGates {
   openNeedsApproval: boolean;
   closeNeedsApproval: boolean;
+  /**
+   * A request to reopen the closed report waits for a decision (1.1 PR 8): the archive command refuses it
+   * (`incident.reopen-request.pending`), so the bar offers no Archive until the request is decided.
+   */
+  reopenRequestWaiting?: boolean;
 }
 
 export function reviewGates(
@@ -33,5 +38,6 @@ export function reviewGates(
   return {
     openNeedsApproval: review.actions.openNeedsApproval,
     closeNeedsApproval: review.actions.closeNeedsApproval,
+    reopenRequestWaiting: !!review.pendingReopenRequestId,
   };
 }

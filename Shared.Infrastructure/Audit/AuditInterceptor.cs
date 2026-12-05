@@ -53,7 +53,17 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     internal static bool IsEdit(EntityEntry<AggregateRoot> entry) =>
         entry.State == EntityState.Modified &&
         !IsLockOnlyChange(entry, e => e is Modules.Records.Domain.DomainEvents.IncidentAmendmentStartedDomainEvent) &&
-        !IsConcurrencyOnlyChange(entry);
+        !IsConcurrencyOnlyChange(entry) &&
+        !IsReopenRequestOnlyChange(entry);
+
+    /// <summary>
+    /// True when the save asks for an incident report to be reopened, or declines or withdraws that request (1.1 PR 8):
+    /// the request is a row of its own, and the report's row moves only its concurrency columns.
+    /// </summary>
+    private static bool IsReopenRequestOnlyChange(EntityEntry<AggregateRoot> entry) =>
+        entry.Entity is Modules.Records.Domain.Entities.Incident incident
+        && Shared.Infrastructure.Persistence.IncidentReviewFreeze.IsReopenRequestOnly(incident)
+        && entry.Properties.Where(p => p.IsModified).All(p => ConcurrencyColumns.Contains(p.Metadata.Name));
 
     // What a lock acquire, renew, release or takeover writes to the record's own row, besides the
     // concurrency columns every save moves.

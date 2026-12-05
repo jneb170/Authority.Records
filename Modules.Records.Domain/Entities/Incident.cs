@@ -191,10 +191,14 @@ public sealed partial class Incident
                 $"This incident is being edited by another user. It can't be {done} until they release it.");
         }
     }
+    /// <remarks>Refused while a request to reopen the report waits for a decision (1.1 PR 8): an archived report is final.</remarks>
     public void Archive(
         IModificationContext context,
         ILifecyclePolicy<Incident> lifecyclePolicy)
-        => ChangeStatus(RecordStatus.Archived, context, lifecyclePolicy);
+    {
+        EnsureNoPendingReopenRequest("archived");
+        ChangeStatus(RecordStatus.Archived, context, lifecyclePolicy);
+    }
 
     // -------------------------------------------------------
     // Behavior methods
@@ -364,8 +368,10 @@ public sealed partial class Incident
         // The amendment the report was edited under ends with its lock (1.1 PR 3).
         EndOpenAmendments(Clock.UtcNow);
 
-        // Voiding is a supervisory act, so it ends a pending review rather than waiting for one (1.1).
+        // Voiding is a supervisory act, so it ends a pending review rather than waiting for one (1.1), and a request to
+        // reopen the report too (1.1 PR 8).
         WithdrawPendingOnVoid(context);
+        WithdrawPendingReopenRequestOnVoid(context);
 
         var previousStatus = Status;
 
@@ -393,23 +399,15 @@ public sealed partial class Incident
     /// re-approval before it closes again (<see cref="ReviewStatuses.Reopened"/>); otherwise it behaves as before
     /// review existed. Either way its own narratives can be changed again.
     /// </param>
+    /// <remarks>A request to reopen the report still waiting for a decision (1.1 PR 8) ends with the reopen: approved,
+    /// or withdrawn where its own requester reopens it.</remarks>
     public void Reopen(string reason, IModificationContext context, TimeSpan lockTimeout, bool approvalRequired = false)
-    {
-        if (IsDeleted)
-        {
-            throw new DomainException(
-                "incident.reopen.deleted",
-                "Deleted incidents can't be reopened.");
-        }
+        => Reopen(reason, context, lockTimeout, approvalRequired, approving: null);
 
-        if (Status != RecordStatus.Closed)
-        {
-            throw new DomainException(
-                "incident.reopen.not-closed",
-                Status == RecordStatus.Archived
-                    ? "Archived incidents are final and can't be reopened."
-                    : "Only closed incidents can be reopened.");
-        }
+    /// <param name="approving">The request being approved (<see cref="ApproveReopenRequest"/>), whose reason this is.</param>
+    private void Reopen(string reason, IModificationContext context, TimeSpan lockTimeout, bool approvalRequired, IncidentReopenRequest? approving)
+    {
+        EnsureReopenable();
 
         var trimmedReason = reason?.Trim() ?? string.Empty;
         if (trimmedReason.Length == 0)
@@ -451,6 +449,7 @@ public sealed partial class Incident
             changedByUserId: context.UserId,
             isForced: false));
         AddDomainEvent(new IncidentReopenedDomainEvent(Id, context.UserId, trimmedReason));
+        EndPendingReopenRequestOnReopen(context, approving);
     }
 
     // -------------------------------------------------------

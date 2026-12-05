@@ -516,6 +516,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
         await SendAsync(DemoEmail, new GetReportsAwaitingReviewQuery());
         await SendAsync(DemoEmail, new GetReportsReturnedToMeQuery());
+        // The deciders' queue of requests to reopen a closed report (1.1 PR 8): a filter over the incident's owned rows.
+        await SendAsync(DemoEmail, new GetReopenRequestsAwaitingDecisionQuery());
 
         // The NIBRS work queue (roadmap 1.2): its status filter, the per-source read filter and the newest-change order
         // translate on an empty table too. The demo administrator holds nibrs.report.

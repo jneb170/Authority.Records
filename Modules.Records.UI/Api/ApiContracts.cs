@@ -385,6 +385,13 @@ public sealed record ReturnReviewRequest(Guid? ReviewId, string? Comments);
 public sealed record StartAmendmentRequest(string? Reason);
 
 /// <summary>
+/// A decision on, or the withdrawal of, the pending request to reopen a closed incident report (roadmap 1.1 PR 8):
+/// <c>requestId</c> is the one the client read, so a request it never saw is refused
+/// (<c>incident.reopen-request.stale</c>). The reason goes with a decline only, where it is required.
+/// </summary>
+public sealed record ReopenRequestDecisionRequest(Guid? RequestId, string? Reason);
+
+/// <summary>
 /// Sent with a 409 when the caller's own lock was taken over (issue #127): who took it, when, and the reason they
 /// gave. Changes the caller made since their last save were not saved.
 /// </summary>

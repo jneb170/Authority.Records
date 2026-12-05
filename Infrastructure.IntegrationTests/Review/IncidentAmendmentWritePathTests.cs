@@ -161,6 +161,34 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     [Fact]
+    public async Task Sending_the_report_back_for_approval_keeps_the_version_the_editor_began_from()
+    {
+        // The editor opens the amendment and starts changing the details. Before saving them, they answer a NIBRS
+        // question, saved on its own: the first change in the amendment, which sends the report back (Amended). That
+        // is a review step, not new content, so the details save made against the version the edit began from goes
+        // through instead of being refused as someone else's change.
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync();
+        ActAsOfficer();
+        await Send(new StartIncidentAmendmentCommand(incidentId, "Add the cargo theft and correct the wording."));
+        Guid began;
+        await using (var db = CreateDb())
+            began = (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).ContentVersion;
+
+        await Send(new SetIncidentCargoTheftCommand(incidentId, true));
+        await Send(new Modules.Records.Application.Incidents.Commands.SaveIncidentPage.SaveIncidentPageCommand(
+            incidentId, Details("Robbery, corrected wording"), ExpectedVersion: began));
+
+        await using var check = CreateDb();
+        var stored = await check.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.Equal(ReviewStatuses.Amended, stored.ReviewStatus);
+        Assert.Equal("Robbery, corrected wording", stored.Description);
+        Assert.True(stored.CargoTheft);
+        // The details save itself is content: it moves the version.
+        Assert.NotEqual(began, stored.ContentVersion);
+    }
+
+    [Fact]
     public async Task Re_approval_follows_the_setting_as_each_change_is_saved()
     {
         var (incidentId, _) = await ApprovedRobberyWithArrestAsync();

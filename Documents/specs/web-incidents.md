@@ -200,6 +200,7 @@ while editing; Reopen, Archive and Void in read mode (`IncidentDetails.razor:147
 | Close report | Open, editing | `incident.write` | Confirm: details and narratives become read only; follow-up goes in supplements on the case page; reopening needs `incident.reopen` | `POST /close` | leave edit mode |
 | Archive | Closed, read mode | `incident.archive` | Confirm: final, leaves the list | `POST /archive` | re-read |
 | Reopen | Closed, read mode | `incident.reopen` | Reason (required, 500) | `POST /reopen` | re-read |
+| Ask to reopen, and the request's approve, decline and withdraw (1.1 PR 8) | Closed; offered by the review read's actions, in the reopen request slot (`review/ReopenRequestSlot.tsx`), not on this bar | `incident.write` (a writer of the report without `incident.reopen`) to ask and withdraw; `incident.reopen` to decide | Reason (required, 500) to ask and to decline; confirm to approve | `POST /reopen-request`, `/reopen-request/withdraw`, `/approve`, `/decline` | the review read back, then re-read |
 | Void | Open, Closed or Archived, read mode | `incident.void` | Reason (required, 500); cannot be undone | `POST /void` | lock released (`markReleased`) |
 | Delete draft | Draft, editing | `incident.delete` | Confirm: can be restored | `DELETE` | lock released |
 | Restore | Deleted | `incident.delete` | None | `POST /restore` | re-read |
