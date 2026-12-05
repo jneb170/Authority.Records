@@ -22,4 +22,11 @@ public sealed class AuditedAttribute(AuditKind kind) : Attribute
 
     /// <summary>The request property holding the record's id (a <see cref="Guid"/>) or record number.</summary>
     public string? SubjectKey { get; set; }
+
+    /// <summary>
+    /// True on a <see cref="AuditKind.View"/> that opens its record itself (by id or number), as opposed to a part of it
+    /// (its charges, narratives, people). An open of a restricted record, and a refused attempt at one, writes an access
+    /// row of its own (roadmap 1.3, D22, D28); every print and export does without being marked.
+    /// </summary>
+    public bool OpensRecord { get; set; }
 }

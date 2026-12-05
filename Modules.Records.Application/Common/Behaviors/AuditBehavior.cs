@@ -39,7 +39,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
     ITenantProvider tenant,
     IAuditIdentifierTokenizer tokenizer,
     AuditReadCoalescer coalescer,
-    ILogger<AuditBehavior<TRequest, TResponse>>? logger = null)
+    ILogger<AuditBehavior<TRequest, TResponse>>? logger = null,
+    IRestrictedRecordAccessLog? restrictedAccess = null)
     : IPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
@@ -82,6 +83,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
             try
             {
                 response = await next(cancellationToken);
+                // An open of a restricted record writes its row before the record is handed on, and fails without it (1.3,
+                // D22): the failure is this request's, recorded below as any other.
+                await RecordRestrictedOpenAsync(rule, request, response, scope, actor);
             }
             catch (Exception exception)
             {
@@ -97,6 +101,8 @@ public sealed class AuditBehavior<TRequest, TResponse>(
                 var outcome = RequestExceptionClassifier.Classify(exception);
                 if (callerLeft && outcome == AuditOutcomes.Failed)
                     outcome = AuditOutcomes.Cancelled;
+                if (outcome == AuditOutcomes.NotFound)
+                    await RecordRestrictedRefusalAsync(rule, request, scope, actor);
                 await TryWriteAsync(
                     Build(request, rule, scope, actor, occurredOnUtc, stopwatch.Elapsed, outcome, default, exception, callerLeft),
                     refuseOnFailure: false);
@@ -111,6 +117,9 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         var succeeded = rule.Kind is AuditKind.View or AuditKind.Print or AuditKind.Search && response is null
             ? AuditOutcomes.NotFound
             : AuditOutcomes.Succeeded;
+
+        if (succeeded == AuditOutcomes.NotFound)
+            await RecordRestrictedRefusalAsync(rule, request, scope, actor);
 
         // An output this request prepared (1.7's output log) is handed over only with its row, so that row is always
         // written, never coalesced, and its failure refuses the request whatever its kind.
@@ -152,6 +161,63 @@ public sealed class AuditBehavior<TRequest, TResponse>(
 
         return response;
     }
+
+    /// <summary>
+    /// Writes the row for an open of a restricted record (1.3, D22): the records a marked view or a print was about, or
+    /// every record an export holds. Throws <see cref="AuditUnavailableException"/> when the row cannot be written, after
+    /// releasing what the response holds, so the open fails.
+    /// </summary>
+    private async Task RecordRestrictedOpenAsync(
+        AuditRequestRule rule, TRequest request, TResponse response, AuditScope scope, (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) actor)
+    {
+        if (restrictedAccess is null || !rule.OpensRecord || response is null)
+            return;
+
+        var opened = new List<AuditSubject>(SafeRequestSubjects(rule, request));
+        if (rule.Kind == AuditKind.Export)
+        {
+            // What an export holds is in its response; a response it cannot be read from fails closed, below.
+            try
+            {
+                opened.AddRange(AuditRequestRule.ResponseSubjects(response, MaxSubjects, itemsToo: true).Subjects);
+            }
+            catch (Exception exception)
+            {
+                await DisposeAsync(response);
+                throw new AuditUnavailableException(exception);
+            }
+        }
+
+        try
+        {
+            await restrictedAccess.RecordOpenedAsync(Attempt(rule, scope, actor), opened, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            await DisposeAsync(response);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// An open of a record its request names (a view, a print, an export by id such as a filing packet) answered "not
+    /// found": its row if that record is restricted from the user (D22). A list export names no record in its request, so
+    /// it never refuses: what the user may not see is not in it (D33).
+    /// </summary>
+    private async Task RecordRestrictedRefusalAsync(
+        AuditRequestRule rule, TRequest request, AuditScope scope, (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) actor)
+    {
+        if (restrictedAccess is null || !rule.OpensRecord)
+            return;
+        var asked = SafeRequestSubjects(rule, request);
+        if (asked.Count > 0)
+            await restrictedAccess.RecordRefusedAsync(Attempt(rule, scope, actor), asked, CancellationToken.None);
+    }
+
+    private static RestrictedAccessAttempt Attempt(
+        AuditRequestRule rule, AuditScope scope, (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) actor) =>
+        new(rule.RequestName, rule.Kind, actor.JurisdictionId, actor.AgencyId, actor.UserId,
+            scope.Source, scope.ClientAddress, scope.SessionId, scope.CorrelationId);
 
     private static async ValueTask DisposeAsync(TResponse response)
     {
