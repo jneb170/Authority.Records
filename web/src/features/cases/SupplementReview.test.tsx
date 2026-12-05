@@ -17,6 +17,8 @@ import {
 
 let review: SupplementReview;
 let readError: unknown;
+// While set, the review read gets no answer: what the panel shows then comes from the step's own answer.
+let holdReads = false;
 const reads = vi.fn();
 let permissions: string[];
 const post = vi.fn();
@@ -32,6 +34,7 @@ vi.mock('./api', async (original) => ({
     queryKey: ['incidents', 'detail', incidentId, 'narratives', narrativeId, 'review'],
     queryFn: () => {
       reads();
+      if (holdReads) return new Promise<never>(() => undefined);
       return readError ? Promise.reject(readError) : Promise.resolve(review);
     },
     retry: false,
@@ -107,7 +110,7 @@ function show(editing = false) {
     <QueryClientProvider client={client}>
       <SupplementReviewPanel
         incidentId="inc-1"
-        narrative={{ id: 'n-1', title: 'Follow-up supplement' }}
+        narrative={{ id: 'n-1', title: 'Follow-up supplement', recordNumber: 12 }}
         zone="America/Chicago"
         clock="24h"
         editing={editing}
@@ -122,6 +125,7 @@ beforeEach(() => {
   permissions = ['records.write', 'incident.approve'];
   sent.length = 0;
   reads.mockReset();
+  holdReads = false;
   // A 204 by default: a role that may take the step but not read the report; the review is read again.
   post.mockReset().mockResolvedValue({ data: undefined, response: { ok: true } });
 });
@@ -252,13 +256,13 @@ describe('the panel', () => {
       new ApiProblem(422, {
         status: 422,
         code: 'supplement.review.stale',
-        detail: 'This submission has already been decided or withdrawn.',
+        detail: 'This supplement was submitted again since you opened it. Reload it and review the current submission.',
       }),
     );
     show();
     await userEvent.click(await screen.findByRole('button', { name: 'Approve supplement' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm approval' }));
-    expect(await screen.findByText(/already been decided or withdrawn/)).toBeInTheDocument();
+    expect(await screen.findByText(/submitted again since you opened it/)).toBeInTheDocument();
   });
 
   it('says why Approve is withheld from a reviewer who wrote it, and offers no step', async () => {
@@ -334,19 +338,23 @@ describe('the panel', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it('follows the review the step answers with, and reads it again after a 204', async () => {
+  it('shows the review the step answers with, before any read follows', async () => {
     review = make({ actions: actions({ canSubmit: true }) });
-    const submitted = pendingReview({ canWithdraw: true });
     post.mockImplementation(async () => {
-      review = submitted;
-      return { data: submitted, response: { ok: true } };
+      // The read after the step never answers, and would still say Not submitted: only the answer moves the panel on.
+      holdReads = true;
+      return { data: pendingReview({ canWithdraw: true }), response: { ok: true } };
     });
     show();
     await userEvent.click(await screen.findByRole('button', { name: 'Submit supplement for review' }));
     expect(await screen.findByRole('button', { name: 'Withdraw submission' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Submit supplement for review' })).toBeNull();
+  });
 
-    // Withdrawn with no review in the answer (204): what the panel offers comes from the read that follows.
+  it('reads the review again after a step answered with no review (204)', async () => {
+    review = pendingReview({ canWithdraw: true });
+    show();
+    await screen.findByRole('button', { name: 'Withdraw submission' });
     const before = reads.mock.calls.length;
     post.mockImplementation(async () => {
       review = make({ actions: actions({ canSubmit: true }) });
@@ -357,24 +365,31 @@ describe('the panel', () => {
     expect(reads.mock.calls.length).toBeGreaterThan(before);
   });
 
-  it('closes the Return dialog on a stale refusal, says why and reads the review again', async () => {
+  it('closes the Return dialog when the submission was decided meanwhile, says why and reads the review again', async () => {
     review = pendingReview({ canReturn: true });
-    show();
+    const { client } = show();
     await userEvent.click(await screen.findByRole('button', { name: 'Return supplement' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Return this supplement?' });
-    const before = reads.mock.calls.length;
+    // Another reviewer approved it while the dialog was open, and the review was read again.
     review = make({ reviewStatus: 'Approved', reviewStatusLabel: 'Approved' });
+    await client.invalidateQueries();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Supplement review: Approved/, hidden: true })).toBeInTheDocument(),
+    );
+    const before = reads.mock.calls.length;
     post.mockRejectedValue(
       new ApiProblem(422, {
         status: 422,
-        code: 'supplement.review.stale',
-        detail: 'This submission has already been decided or withdrawn.',
+        code: 'supplement.review.not-pending',
+        detail: "This supplement isn't waiting for review.",
       }),
     );
     await userEvent.type(within(dialog).getByRole('textbox', { name: /What must be fixed/ }), 'Add the time');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Return' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.getByText(/already been decided or withdrawn/)).toBeInTheDocument();
+    // It named the submission it was opened on, not the newer read's none.
+    expect(sent[0]?.init.body).toEqual({ reviewId: 'rev-1', comments: 'Add the time' });
+    expect(screen.getByText(/isn't waiting for review/)).toBeInTheDocument();
     expect(reads.mock.calls.length).toBeGreaterThan(before);
     expect(screen.queryByRole('button', { name: 'Return supplement' })).toBeNull();
   });
@@ -410,6 +425,8 @@ describe('the panel', () => {
   it('names each review region by its supplement, so two in the same state differ', async () => {
     review = make({ actions: actions({ canSubmit: true }) });
     show();
-    expect(await screen.findByRole('region', { name: 'Supplement review: Follow-up supplement' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('region', { name: 'Supplement review: Follow-up supplement (no. 12)' }),
+    ).toBeInTheDocument();
   });
 });

@@ -74,7 +74,7 @@ const done: Record<SupplementReviewStep, string> = {
 
 export interface SupplementReviewPanelProps {
   incidentId: string;
-  narrative: Pick<Narrative, 'id' | 'title'>;
+  narrative: Pick<Narrative, 'id' | 'title' | 'recordNumber'>;
   zone: string;
   clock: string;
   /**
@@ -96,7 +96,8 @@ export function SupplementReviewPanel({
   const query = supplementReviewQuery(incidentId, narrative.id);
   const { data: review, error: readError } = useQuery(query);
   // The decision being asked about, with the submission it was asked on: a dialog left open while the review is read
-  // again (another reviewer decided it meanwhile) still names that submission, so the server refuses it as stale.
+  // again still names that submission, so the server says what happened (`supplement.review.not-pending` once it was
+  // decided or withdrawn, `supplement.review.stale` once it was submitted again), not that an id is missing.
   const [asking, setAsking] = useState<{ step: 'approve' | 'return'; reviewId: string | null }>();
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -168,8 +169,9 @@ export function SupplementReviewPanel({
   };
 
   return (
-    // Named by the supplement's title, so two supplements in the same state are two different regions.
-    <section className={styles.review} aria-label={`Supplement review: ${title}`}>
+    // Named by the supplement's title and number, so two supplements in the same state, even of the same title, are two
+    // different regions.
+    <section className={styles.review} aria-label={`Supplement review: ${title} (no. ${narrative.recordNumber})`}>
       <h4 className={styles.heading}>
         Supplement review: <span className={styles.status}>{review.reviewStatusLabel}</span>
         {review.approvalWasSelf && review.reviewStatus === 'Approved' ? ' (self-approved)' : ''}
