@@ -36,7 +36,7 @@ public sealed record IssuedReleaseCopyDto(Guid Id, string OutputNumber, string S
 /// </summary>
 [RequiresPermission(Permissions.ReleaseRead)]
 [Audited(AuditKind.Export, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
-public sealed record GetReleaseCopyFileQuery(Guid Id) : IRequest<ReleaseCopyFileDto?>;
+public sealed record GetReleaseCopyFileQuery(Guid Id) : IRequest<ReleaseCopyFileDto>;
 
 public sealed record ReleaseCopyFileDto(
     Guid CopyId, Guid IncidentId, string FileName, [property: AuditRedact(AuditMask.Omit)] byte[] Content, string Sha256) : IAuditSubjects
@@ -136,9 +136,9 @@ public sealed class IssueReleaseCopyHandler(
 }
 
 public sealed class GetReleaseCopyFileHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
-    : IRequestHandler<GetReleaseCopyFileQuery, ReleaseCopyFileDto?>
+    : IRequestHandler<GetReleaseCopyFileQuery, ReleaseCopyFileDto>
 {
-    public async Task<ReleaseCopyFileDto?> Handle(GetReleaseCopyFileQuery request, CancellationToken cancellationToken)
+    public async Task<ReleaseCopyFileDto> Handle(GetReleaseCopyFileQuery request, CancellationToken cancellationToken)
     {
         RequestRules.RequireAgency(tenant);
         CopyRules.RequireIncidentRead(currentUser);

@@ -34309,7 +34309,7 @@
     },
     "/api/v1/involvements/{involvementId}/pseudonym": {
       "post": {
-        "description": "Needs records.pseudonym, records.read and incident.read. The person must be on an incident you can read, in a role that is not an offender's (Deceased, Driver, MissingPerson, Owner, ParentGuardian, Passenger, ReportingParty, Victim, Witness); another role, or one the agency defined, is a 422. pseudonym is 1 to 100 characters and may not be or contain the person's recorded name, middle name or alias. basis is the law it rests on (Texas: SexOffense, StalkingRecordingIndecentAssault, FamilyViolence, Trafficking; elsewhere StateLaw with basisCitation). formReceivedOn (required) is the day the form arrived. One pseudonym in force per person.",
+        "description": "Needs records.pseudonym, records.read and incident.read. The person must be on an incident you can read, in a role that is not an offender's (Deceased, Driver, MissingPerson, Owner, ParentGuardian, Passenger, ReportingParty, Victim, Witness); another role, or one the agency defined, is a 422. pseudonym is 1 to 100 characters and may not be or contain the person's recorded name, middle name or alias. basis is the law it rests on (Texas: SexOffense, StalkingRecordingIndecentAssault, FamilyViolence, Trafficking; elsewhere StateLaw with basisCitation). formReceivedOn (required) is the day the form arrived. One pseudonym in force per entry: a person entered twice on the incident (in two roles) has a pseudonym on each entry that needs one.",
         "parameters": [
           {
             "in": "path",
@@ -39779,7 +39779,7 @@
     },
     "/api/v1/release-requests/{id}": {
       "get": {
-        "description": "Needs release.read. Each date is the earlier of the one stored and the same date worked out on today's calendar. incidentIds and copies are null when your roles may not read incidents (never shown as none), and list only the incidents you can see. rulingNeeded carries the warning that an issued copy withholds information under an exception needing an Attorney General decision, until one is requested or a previous determination is recorded. Audited as a view of the request.",
+        "description": "Needs release.read. The law's dates (statutoryDueOn, productionDueOn, rulingSubmissionDueOn) and dueOn are each the earlier of the date stored and the same date worked out on today's calendar; the agency's target and the date set by hand are as stored. incidentIds and copies are null when your roles may not read incidents (never shown as none), and list only the incidents you can see. rulingNeeded carries the warning that an issued copy withholds information under an exception needing an Attorney General decision, until one is requested or a previous determination is recorded. Audited as a view of the request.",
         "operationId": "api.v1.release-requests.get",
         "parameters": [
           {

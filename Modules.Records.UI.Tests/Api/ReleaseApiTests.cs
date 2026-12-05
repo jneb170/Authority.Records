@@ -541,6 +541,40 @@ public sealed class ReleaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     [Fact]
+    public async Task A_statutory_date_is_read_earlier_when_the_calendar_loses_a_nonbusiness_day()
+    {
+        // D6: a date stored when the request was logged is read as the earlier of itself and today's calendar's.
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReleaseNonBusinessDays, "2026-11-16");
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var requestId = (await JsonAsync(await clerk.PostAsync("/api/v1/release-requests", new
+        {
+            requesterName = $"Requester {Unique()}", requesterKind = "Public", receivedVia = "InPerson", description = "The report",
+            receivedAt = new DateTimeOffset(2026, 11, 2, 9, 0, 0, TimeSpan.FromHours(-6)),
+        }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var before = (await JsonAsync(await clerk.GetAsync($"/api/v1/release-requests/{requestId}"))).GetProperty("dates");
+
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReleaseNonBusinessDays, "2030-01-02");
+        var after = (await JsonAsync(await clerk.GetAsync($"/api/v1/release-requests/{requestId}"))).GetProperty("dates");
+
+        foreach (var date in new[] { "statutoryDueOn", "productionDueOn", "dueOn" })
+            Assert.True(DateOnly.Parse(after.GetProperty(date).GetString()!) < DateOnly.Parse(before.GetProperty(date).GetString()!), date);
+    }
+
+    [Fact]
+    public async Task A_demo_visitor_logging_requests_meets_the_demo_create_quota()
+    {
+        var visitor = await host.CreateUserAsync(RoleNames.Supervisor, enrolMfa: false, demoVisitor: true);
+        using var client = await host.SignedInAsync(visitor);
+
+        for (var i = 0; i < ApiTestHost.DemoCreatesPerWindow; i++)
+            await LogAsync(client);
+
+        var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/release-requests", NewRequest()), HttpStatusCode.TooManyRequests);
+        Assert.Equal("demo-limit", Problem.Code(problem));
+    }
+
+    [Fact]
     public async Task The_routes_are_in_the_openapi_document()
     {
         using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));

@@ -75,8 +75,9 @@ public static class ReleaseApiEndpoints
 
         requests.MapGet("/{id:guid}", GetAsync).WithName(GetRequestRouteName).Produces<ReleaseRequestDto>()
             .WithSummary("One request with its dates, the provisions they come from, its steps and its copies")
-            .WithDescription("Needs release.read. Each date is the earlier of the one stored and the same date worked out on today's "
-                + "calendar. incidentIds and copies are null when your roles may not read incidents (never shown as none), and "
+            .WithDescription("Needs release.read. The law's dates (statutoryDueOn, productionDueOn, rulingSubmissionDueOn) and dueOn "
+                + "are each the earlier of the date stored and the same date worked out on today's calendar; the agency's target "
+                + "and the date set by hand are as stored. incidentIds and copies are null when your roles may not read incidents (never shown as none), and "
                 + "list only the incidents you can see. rulingNeeded carries the warning that an issued copy withholds information "
                 + "under an exception needing an Attorney General decision, until one is requested or a previous determination "
                 + "is recorded. Audited as a view of the request.");
@@ -192,7 +193,8 @@ public static class ReleaseApiEndpoints
                 + "another role, or one the agency defined, is a 422. pseudonym is 1 to 100 characters and may not be "
                 + "or contain the person's recorded name, middle name or alias. basis is the law it rests on (Texas: "
                 + $"{List(VictimPseudonyms.For(StateProfile.Texas))}; elsewhere {VictimPseudonyms.StateLaw} with basisCitation). "
-                + "formReceivedOn (required) is the day the form arrived. One pseudonym in force per person.");
+                + "formReceivedOn (required) is the day the form arrived. One pseudonym in force per entry: a person entered "
+                + "twice on the incident (in two roles) has a pseudonym on each entry that needs one.");
 
         var pseudonyms = api.MapGroup("/pseudonyms").WithTags("Victim pseudonyms");
 
@@ -310,10 +312,12 @@ public static class ReleaseApiEndpoints
     private static async Task<IResult> IssueAsync(Guid id, IssueReleaseCopyBody body, ISender sender, CancellationToken ct) =>
         TypedResults.Ok(await sender.Send(new IssueReleaseCopyCommand(id, body.ExpectedVersion), ct));
 
-    private static async Task<IResult> GetFileAsync(Guid id, ISender sender, CancellationToken ct) =>
-        await sender.Send(new GetReleaseCopyFileQuery(id), ct) is { } file
-            ? TypedResults.File(file.Content, Pdf, file.FileName)
-            : ApiProblems.NotFound("issued copy");
+    // A copy not issued, or one the caller cannot see, is the query's "Copy record not found.": a 404, audited as not found.
+    private static async Task<IResult> GetFileAsync(Guid id, ISender sender, CancellationToken ct)
+    {
+        var file = await sender.Send(new GetReleaseCopyFileQuery(id), ct);
+        return TypedResults.File(file.Content, Pdf, file.FileName);
+    }
 
     /// <summary>A change to a copy: 200 with the workbench read back (204 only if the read-back is refused, as for requests).</summary>
     private static async Task<IResult> CopyChangeAsync(Guid id, IBaseRequest command, ISender sender, CancellationToken ct)

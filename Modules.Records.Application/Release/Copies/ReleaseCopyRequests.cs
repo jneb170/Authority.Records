@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Release.Requests;
@@ -21,7 +22,7 @@ namespace Modules.Records.Application.Release.Copies;
 /// </summary>
 [RequiresPermission(Permissions.ReleasePrepare)]
 [Audited(AuditKind.Change)]
-public sealed record CreateReleaseCopyCommand(Guid RequestId, Guid IncidentId, string Kind, Guid? FromCopyId = null) : IRequest<Guid>;
+public sealed record CreateReleaseCopyCommand(Guid RequestId, Guid IncidentId, string Kind, Guid? FromCopyId = null) : IRequest<Guid>, IRateLimitedCommand;
 
 /// <summary>A part of a free text the clerk withholds: its start and length in the text as shown, and the reason.</summary>
 public sealed record ReleaseSpanInput(int Start, int Length, string ReasonCode);
@@ -425,7 +426,8 @@ public sealed class GetReleaseCopyHandler(
             confirmations.Add(new ReleaseRequiredConfirmationDto($"module.{module.Key}",
                 $"{module.Name} is switched off for this agency. A person on a linked record needs their age confirmed, " +
                 "which can be done once it is switched on again.", false));
-        var preparers = await users.GetDisplayNamesAsync(copy.Preparers.Select(p => p.UserId), cancellationToken);
+        // Names only, never the e-mail address a user with no name set would fall back to.
+        var preparers = await users.GetNamesInJurisdictionAsync(copy.Preparers.Select(p => p.UserId), tenant.GetJurisdictionId(), cancellationToken);
 
         return new ReleaseCopyDto(
             copy.Id, copy.RequestId, ReleaseRequests.FormatNumber(number.Year, number.Number), copy.Sequence, copy.Kind, copy.Status,
