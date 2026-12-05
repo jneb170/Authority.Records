@@ -261,7 +261,10 @@ public sealed partial class IncidentReviewFlowTests
         officerCopy.RequestReopen(new UserModificationContext(Officer), [Officer], "Officer's reason.");
         await officerDb.SaveChangesAsync();
         partnerCopy.RequestReopen(new UserModificationContext(partner), [partner], "Partner's reason.");
-        await Assert.ThrowsAnyAsync<DbUpdateException>(() => partnerDb.SaveChangesAsync());
+        // The filtered unique index refuses the second: the request's row is written before the incident's token is
+        // checked. (The token on its own is what A_decline_racing_a_withdrawal_fails_on_one_side holds.)
+        var refused = await Assert.ThrowsAsync<DbUpdateException>(() => partnerDb.SaveChangesAsync());
+        Assert.Contains("IncidentReopenRequests", refused.InnerException?.Message ?? string.Empty);
 
         var stored = await StoredAsync(incident.Id);
         Assert.Equal(Officer, Assert.Single(stored.ReopenRequests).RequestedByUserId);
@@ -283,11 +286,35 @@ public sealed partial class IncidentReviewFlowTests
         approving.ApproveReopenRequest(requestId, new UserModificationContext(Sergeant), TimeSpan.FromMinutes(10), approvalRequired: true);
         await approverDb.SaveChangesAsync();
         declining.DeclineReopenRequest(requestId, new UserModificationContext(OtherSergeant), "No.");
-        await Assert.ThrowsAnyAsync<DbUpdateException>(() => declinerDb.SaveChangesAsync());
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => declinerDb.SaveChangesAsync());
 
         var stored = await StoredAsync(incident.Id);
         Assert.Equal(RecordStatus.Open, stored.Status);
         Assert.Equal(ReopenRequestOutcomes.Approved, Assert.Single(stored.ReopenRequests).Outcome);
+    }
+
+    [Fact]
+    public async Task A_decline_racing_a_withdrawal_fails_on_one_side()
+    {
+        // Neither changes the incident's own columns: only its concurrency token, which every step on a request moves,
+        // keeps the request from being declined and withdrawn both.
+        var incident = await ClosedReportAsync();
+        ActAsOfficer();
+        var requestId = await Send(new RequestIncidentReopenCommand(incident.Id, "Reason."));
+
+        await using var withdrawerDb = CreateDb();
+        var withdrawing = await withdrawerDb.Incidents.SingleAsync(i => i.Id == incident.Id);
+        await using var declinerDb = CreateDb();
+        var declining = await declinerDb.Incidents.SingleAsync(i => i.Id == incident.Id);
+
+        declining.DeclineReopenRequest(requestId, new UserModificationContext(Sergeant), "No.");
+        await declinerDb.SaveChangesAsync();
+        withdrawing.WithdrawReopenRequest(requestId, new UserModificationContext(Officer));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => withdrawerDb.SaveChangesAsync());
+
+        var stored = await StoredAsync(incident.Id);
+        var request = Assert.Single(stored.ReopenRequests);
+        Assert.Equal((ReopenRequestOutcomes.Declined, Sergeant, "No."), (request.Outcome, request.DecidedByUserId, request.DeclineReason));
     }
 
     [Fact]

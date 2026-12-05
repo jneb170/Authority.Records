@@ -147,7 +147,9 @@ export function lifecycleActions(
     if (s === 'Draft' && may(Permissions.incidentDelete)) list.push(action('delete'));
   } else {
     if (s === 'Closed' && may(Permissions.incidentReopen)) list.push(action('reopen'));
-    if (s === 'Closed' && may(Permissions.incidentArchive)) list.push(action('archive'));
+    // Not while a request to reopen it waits (1.1 PR 8): it is decided first, as the archive command says.
+    if (s === 'Closed' && may(Permissions.incidentArchive) && !gates?.reopenRequestWaiting)
+      list.push(action('archive'));
     if (['Open', 'Closed', 'Archived'].includes(s) && may(Permissions.incidentVoid)) list.push(action('void'));
   }
   return list;

@@ -175,7 +175,16 @@ describe('the review gates', () => {
     expect(reviewGates(review('Approved', false), { reviewStatus: 'Approved' })).toEqual({
       openNeedsApproval: false,
       closeNeedsApproval: false,
+      reopenRequestWaiting: false,
     });
+  });
+
+  it('hold back Archive while a request to reopen the closed report waits (1.1 PR 8)', () => {
+    const waiting = { ...review('Approved', false), pendingReopenRequestId: 'q1' } as unknown as IncidentReview;
+    const closed = incident({ status: 'Closed', reviewStatus: 'Approved' });
+    const gates = reviewGates(waiting, closed);
+    expect(gates?.reopenRequestWaiting).toBe(true);
+    expect(ids(closed, false, user(), gates ?? unknown)).toEqual(['reopen', 'void']);
   });
 
   it('give way to the default while the review describes an earlier state of the report', () => {
