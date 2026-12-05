@@ -16,6 +16,8 @@ export const limits = {
   maxFilters: 12,
   maxFilterValues: 50,
   filterValueMaxLength: 60,
+  /** SavedReports.MaxFilterCharacters: the filter values together, counted as the audit row writes them. */
+  maxFilterCharacters: 1600,
   maxRowFields: 12,
   maxSharedUnits: 20,
 } as const;
@@ -234,6 +236,13 @@ export function definitionProblems(d: Definition, source: ReportSource | undefin
       section: 'filters',
       message: `The filters hold at most ${limits.maxFilterValues} values together.`,
     });
+  else if (
+    d.filters.reduce((n, f) => n + f.values.reduce((m, v) => m + writtenLength(v), 0), 0) > limits.maxFilterCharacters
+  )
+    problems.push({
+      section: 'filters',
+      message: 'The filters hold too many long values together (an officer counts about 40 characters): choose fewer.',
+    });
   return problems;
 }
 
@@ -266,16 +275,20 @@ export const sameDefinition = (a: Definition, b: Definition) =>
  * - `codeGroups`: the code groups the reader may use (D26);
  * - `charges`: the charge catalogue's picker (charge.read);
  * - `courts`: the Court picklist;
+ * - `people`: officers and investigators, from the list of those on the records the reader may open (GET
+ *   /reports/officers and /reports/investigators, reports.officer and reports.build; spec Review "PR 8", item 4);
  * - `text`: typed codes, separated by commas (ZIP codes, cities, NIBRS and DPS codes, levels, numbers): each a code the
  *   audit row keeps, never typed text about a person (D24; ReportFieldDefinition.Accepts checks its shape);
- * - `kept`: officers and investigators, whose keys are ids this screen has no list of; a filter on them that a saved
- *   report holds is kept as it is, or removed.
+ * - `kept`: a field this reader's catalog no longer offers; a filter on it that a saved report holds is kept as it is,
+ *   or removed.
  */
-export type FilterEditor = 'values' | 'units' | 'codeGroups' | 'charges' | 'courts' | 'text' | 'kept';
+export type FilterEditor = 'values' | 'units' | 'codeGroups' | 'charges' | 'courts' | 'people' | 'text' | 'kept';
 
 const unitFields = new Set(['owning-unit', 'assigned-unit']);
-const chargeFields = new Set(['charge', 'most-serious-charge']);
-const keptFields = new Set(['officer', 'investigator']);
+/** The fields whose values are charge ids of the agency's catalogue. */
+export const chargeFields = new Set(['charge', 'most-serious-charge']);
+/** The fields whose values are officers (D16) and investigators (D17), listed by GET /reports/officers and /investigators. */
+export const peopleFields = new Set(['officer', 'investigator']);
 /** Fields whose typed codes are written in capitals (NIBRS codes such as 13A, DPS level codes such as F1). */
 const upperFields = new Set([
   'offense-code',
@@ -292,8 +305,24 @@ export function filterEditor(field: Pick<ReportField, 'key' | 'values'>): Filter
   if (unitFields.has(field.key)) return 'units';
   if (chargeFields.has(field.key)) return 'charges';
   if (field.key === 'court') return 'courts';
-  if (keptFields.has(field.key)) return 'kept';
+  if (peopleFields.has(field.key)) return 'people';
   return 'text';
+}
+
+/**
+ * The characters a filter value takes in the audit row's criteria (SavedReports.WrittenLength): JSON written with the
+ * server's default encoder, which writes a character outside printable ASCII, and a quotation mark, apostrophe, <, >, &,
+ * + or backtick, as six (\u00F1), and a backslash as two.
+ */
+export function writtenLength(value: string): number {
+  let n = 0;
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c === 0x5c) n += 2;
+    else if (c < 0x20 || c > 0x7e || '"\'<>&+`'.includes(value[i] ?? '')) n += 6;
+    else n += 1;
+  }
+  return n;
 }
 
 /** Typed codes as a filter's values: split at commas, trimmed, duplicates dropped, NIBRS and level codes in capitals. */
@@ -318,6 +347,37 @@ export const withoutFilter = (d: Definition, field: string): Definition => ({
   ...d,
   filters: d.filters.filter((f) => f.field !== field),
 });
+
+/**
+ * A charge, officer or investigator value as the server spells it (BuilderRuns.Canonical) and as its lists key it: an id in
+ * lower case, a badge trimmed and in capitals with the key separator written as "/". A saved report keeps the spelling it
+ * was saved with (a client of the API may send "badge:ab12" or an id in capitals), so the screen matches by this.
+ */
+export function canonicalValue(field: string, value: string): string {
+  const text = value.trim();
+  if (text === 'none') return text;
+  if (chargeFields.has(field) || field === 'investigator') return text.toLowerCase();
+  if (field === 'officer') {
+    if (text.startsWith('name:')) return `name:${text.slice(5).toLowerCase()}`;
+    if (text.startsWith('badge:')) return `badge:${text.slice(6).trim().toUpperCase().replaceAll('|', '/')}`;
+  }
+  return value;
+}
+
+const emptyId = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * The charge ids a definition's charge filters hold, as the server spells them: not "none", and not the empty id, which
+ * names no charge and which the lookup refuses (a whole request refused would leave every charge unnamed).
+ */
+export const chargeIdsOf = (d: Definition | undefined): string[] =>
+  [
+    ...new Set(
+      (d?.filters ?? [])
+        .filter((f) => chargeFields.has(f.field))
+        .flatMap((f) => f.values.map((v) => canonicalValue(f.field, v)).filter((v) => v !== 'none' && v !== emptyId)),
+    ),
+  ].sort();
 
 /** "Offense by FBI category": what the rows of the result are, by the definition's dimension labels. */
 export function rowsLabel(d: Definition, source: ReportSource | undefined): string {

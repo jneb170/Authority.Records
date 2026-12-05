@@ -21,7 +21,7 @@ import {
   type Definition,
   type DefinitionSection,
 } from './definition';
-import { FilterList, type Option } from './FilterList';
+import { FilterList, type Option, type PeopleChoices } from './FilterList';
 import styles from './builder.module.css';
 
 export const outputLabels: Record<ReportOutput, string> = {
@@ -48,6 +48,8 @@ export interface DefinitionFormProps {
   canPickCharges: boolean;
   chargeLabels: Map<string, string>;
   onChargeChosen: (id: string, label: string) => void;
+  canPickPeople: boolean;
+  people: PeopleChoices;
 }
 
 export function DefinitionForm({
@@ -61,6 +63,8 @@ export function DefinitionForm({
   canPickCharges,
   chargeLabels,
   onChargeChosen,
+  canPickPeople,
+  people,
 }: DefinitionFormProps) {
   const source = sources.find((s) => s.key === d.source);
   if (!source) return null;
@@ -242,6 +246,8 @@ export function DefinitionForm({
         canPickCharges={canPickCharges}
         chargeLabels={chargeLabels}
         onChargeChosen={onChargeChosen}
+        canPickPeople={canPickPeople}
+        people={people}
         problems={said('filters')}
       />
 

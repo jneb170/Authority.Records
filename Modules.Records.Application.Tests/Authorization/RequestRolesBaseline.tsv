@@ -81,6 +81,7 @@ Modules.Records.Application.Charges.Queries.CountCharges.CountChargesQuery	Admin
 Modules.Records.Application.Charges.Queries.GetChargesByArrest.GetChargesByArrestQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Charges.Queries.GetChargesByCitation.GetChargesByCitationQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Charges.Queries.GetChargesByIncident.GetChargesByIncidentQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
+Modules.Records.Application.Charges.Queries.GetChargeLabels.GetChargeLabelsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Charges.Queries.GetChargesInEffect.GetChargesInEffectQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Charges.Queries.SearchCharges.SearchChargesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Citations.Commands.AcquireCitationLock.AcquireCitationLockCommand	Admin,Investigator,Officer,Records,Supervisor	citations
@@ -396,6 +397,8 @@ Modules.Records.Application.Reports.Queries.GetAnalyticsMapQuery	Admin,Analyst,C
 Modules.Records.Application.Reports.Queries.GetAnalyticsSummaryQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetDailyActivityQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetReportCatalogQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
+Modules.Records.Application.Reports.Queries.GetReportInvestigatorsQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
+Modules.Records.Application.Reports.Queries.GetReportOfficersQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetReportCellRowsQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetReportRowsQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.RunReportDefinitionQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports

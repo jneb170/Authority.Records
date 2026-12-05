@@ -30,6 +30,7 @@ export type CodeGroup = components['schemas']['ReportCodeGroupDto'];
 export type CodeGroups = components['schemas']['ReportCodeGroupsDto'];
 export type CodeGroupKind = components['schemas']['ReportCodeGroupKind'];
 export type SaveCodeGroupRequest = components['schemas']['SaveCodeGroupRequest'];
+export type ReportPerson = components['schemas']['ReportFilterPersonDto'];
 
 /** What a run names: a saved report as it is saved, or a definition sent with the request (the builder's own). */
 export type BuilderReference = { savedReportId: string } | { definition: ReportDefinition };
@@ -46,6 +47,9 @@ export const builderKeys = {
   saved: ['reports', 'saved'] as const,
   savedReport: (id: string) => ['reports', 'saved', id] as const,
   codeGroups: ['reports', 'code-groups'] as const,
+  officers: ['reports', 'officers'] as const,
+  investigators: ['reports', 'investigators'] as const,
+  chargeLabels: (ids: readonly string[]) => ['charges', 'labels', ids] as const,
   run: (reference: BuilderReference, parameters: ReportParameters) =>
     ['reports', 'builder-run', reference, parameters] as const,
   rows: (reference: BuilderReference, parameters: ReportParameters, page: number, size: number) =>
@@ -81,6 +85,42 @@ export const codeGroupsQuery = queryOptions({
   queryKey: builderKeys.codeGroups,
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/reports/code-groups', { signal })),
 });
+
+/** Read once per visit, when its filter is shown, never on focus: each read is audited as a List naming every value. */
+const readOnce = { staleTime: Infinity, refetchOnWindowFocus: false, retry: false } as const;
+
+/**
+ * The officers the officer filter may choose (GET /reports/officers; spec Review "PR 8", item 4): those on the issued
+ * citations the reader may open, for a holder of reports.officer, reports.build and citation.read.
+ */
+export const reportOfficersQuery = queryOptions({
+  queryKey: builderKeys.officers,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/reports/officers', { signal })),
+  ...readOnce,
+});
+
+/**
+ * The investigators the investigator filter may choose (GET /reports/investigators): those of the cases the reader may
+ * open, for a holder of reports.officer, reports.build, incident.read and case.read.
+ */
+export const reportInvestigatorsQuery = queryOptions({
+  queryKey: builderKeys.investigators,
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/reports/investigators', { signal })),
+  ...readOnce,
+});
+
+/**
+ * The names of the charges a saved report's charge filter holds, as a report names them (GET /charges/labels,
+ * charge.read): the picker names only the charges chosen on this screen. Reference data, read once.
+ */
+export const chargeLabelsQuery = (ids: readonly string[]) =>
+  queryOptions({
+    queryKey: builderKeys.chargeLabels(ids),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/charges/labels', { signal, params: { query: { ids: [...ids] } } })),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
 
 /**
  * A run of a table or chart: a saved report as saved (POST /reports/saved/{id}/run, reports.run), or a definition

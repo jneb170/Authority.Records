@@ -18591,6 +18591,21 @@
         ],
         "type": "object"
       },
+      "ReportFilterPersonDto": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
       "ReportHeading": {
         "properties": {
           "key": {
@@ -28025,6 +28040,43 @@
           }
         },
         "summary": "Whether each of these charges was in effect on an offense date, by the rule a report's save applies",
+        "tags": [
+          "Lookups"
+        ]
+      }
+    },
+    "/api/v1/charges/labels": {
+      "get": {
+        "description": "Repeat ids for each charge (?ids=...&ids=...), 1 to 100 of them. Needs charge.read. A name is the offense, with the statute citation in brackets where the charge has one. Inactive charges, rows a later state list closed and rows of another state's law are named too, so a saved report's charge filter reads as chosen; charges outside the agency's catalog are left out.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The names of the charges with these ids, as an id-to-name map, as a report names them",
         "tags": [
           "Lookups"
         ]
@@ -38046,6 +38098,30 @@
         ]
       }
     },
+    "/api/v1/reports/investigators": {
+      "get": {
+        "description": "The investigators of the cases you may open (the cases source: incident.read and case.read). key is the investigator filter's value (a user id), label the user's name, or A former user. Needs reports.run, reports.officer, reports.build and the source's reads (refused as report-needs-permission, naming the one you lack). Only the records you may open are read, so one known only from records restricted from you is not listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. Audited as a List naming each investigator.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportFilterPersonDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The investigators a custom report's investigator filter may choose",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
     "/api/v1/reports/issued": {
       "get": {
         "description": "Needs reports.public. Newest first, at most 200, with each one's output number, the SHA-256 of its stored file, who prepared and who issued it, and the earlier issue it replaces.",
@@ -38097,6 +38173,30 @@
           }
         },
         "summary": "The stored PDF of an issued output, exactly as it was issued",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/officers": {
+      "get": {
+        "description": "The officers printed on the issued citations you may open (the citations source: citation.read). key is the officer filter's value (name: and a name record id, or badge: and the badge), label the officer as printed on the latest of those citations, with the badge. Needs reports.run, reports.officer, reports.build and the source's reads (refused as report-needs-permission, naming the one you lack). Only the records you may open are read, so one known only from records restricted from you is not listed. Sorted by label, never by a count; the filter's none (Not recorded, No investigator assigned) is not listed. 503 report-facts-building until the agency's figures are first built; 422 report-too-large past a run's 30 seconds. Audited as a List naming each officer's name record, or for one known only by a badge the citation the label is read from.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportFilterPersonDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The officers a custom report's officer filter may choose",
         "tags": [
           "Reports"
         ]
