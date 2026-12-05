@@ -84,6 +84,12 @@ public sealed class PrintArrestReportHandler(
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.ArrestSections, PrintSections.Arrest, Needs, notIncluded);
         var number = string.IsNullOrWhiteSpace(arrest.ArrestNum) ? $"#{arrest.RecordNumber}" : arrest.ArrestNum;
+        // Roadmap 1.19 PR 6 (D26): a victim's pseudonym in force on an incident the arrest is linked to replaces their name
+        // on this print, the arrested person's included, and in its narratives; read to decide.
+        var incidentIds = (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [arrest.Id], cancellationToken))[arrest.Id];
+        var pseudonyms = await p.PseudonymsAsync(incidentIds.Select(i => (Guid?)i), cancellationToken);
+        var personPseudonym = pseudonyms.NameCell(arrest.NameId, ReportPrinter.PersonName(arrest.AtTimeOfName, arrest.SuspectName),
+            arrest.AtTimeOfName?.DateOfBirth);
 
         var person = arrest.AtTimeOfName;
         var age = PersonAge.On(person?.DateOfBirth, arrest.ArrestedAt.Date);
@@ -100,7 +106,7 @@ public sealed class PrintArrestReportHandler(
             location = $"{LocationAddressFormatter.StreetLine(loc)}, {loc.City}";
         var names = await p.NamesAsync([arrest.CreatedBy], cancellationToken);
         // The person as at the arrest: the name the arrest copied, not the name record as it reads today.
-        var personName = ReportPrinter.PersonName(person, arrest.SuspectName);
+        var personName = personPseudonym ?? ReportPrinter.PersonName(person, arrest.SuspectName);
 
         var built = new List<ReportSection>
         {
@@ -110,18 +116,19 @@ public sealed class PrintArrestReportHandler(
                     new("Record", arrest.RecordNumber.ToString(CultureInfo.InvariantCulture)),
                     new("Status", arrest.Status),
                     new("Arrested", p.WallClock(arrest.ArrestedAt, arrest.ArrestedAtZone, arrest.ArrestedAtTimeUnknown)),
-                    new("Location", location ?? (arrest.LocationId is null ? "Not recorded" : "Not shown")),
+                    new("Location", pseudonyms.IsVictimAddress(arrest.LocationId, location) ? PseudonymSubstitution.WithheldCell
+                        : location ?? (arrest.LocationId is null ? "Not recorded" : "Not shown")),
                     new("Entered by", names.GetValueOrDefault(arrest.CreatedBy, "Unknown")),
                     new("Primary incident", arrest.PrimaryIncidentNum),
                 ]),
                 new ReportFields([
                     new("Person", personName + (juvenile ? " (JUVENILE)" : "")),
-                    new("Date of birth", ReportPrinter.Date(person?.DateOfBirth)),
+                    new("Date of birth", personPseudonym is null ? ReportPrinter.Date(person?.DateOfBirth) : PseudonymSubstitution.WithheldCell),
                     new("Age at arrest", age?.ToString(CultureInfo.InvariantCulture)),
                     new("Height", person?.HeightInches is { } h ? $"{h / 12}' {h % 12}\"" : null),
                     new("Weight", person?.WeightLbs is { } w ? $"{w} lb" : null),
                     new("Place of birth", person?.PlaceOfBirth),
-                    new("Phone", person?.PrimaryPhone),
+                    new("Phone", personPseudonym is null && !pseudonyms.IsVictimPhone(person?.PrimaryPhone) ? person?.PrimaryPhone : PseudonymSubstitution.WithheldCell),
                 ]),
             ]),
         };
@@ -131,7 +138,10 @@ public sealed class PrintArrestReportHandler(
             var mugshots = await sender.Send(new GetMugshotsByOwnerQuery(MugshotOwnerTypes.Arrest, arrest.Id), cancellationToken);
             var primary = mugshots.FirstOrDefault(m => m.IsPrimary) ?? mugshots.FirstOrDefault();
             ReportBlock block = new ReportNote(primary is null ? "No photo." : "The photo could not be printed.");
-            if (primary is not null && primary.FileSizeBytes <= MaxPhotoBytes
+            // A photo would show who the pseudonym stands for.
+            if (personPseudonym is not null && primary is not null)
+                block = new ReportNote("Photo withheld.");
+            else if (primary is not null && primary.FileSizeBytes <= MaxPhotoBytes
                 && await sender.Send(new GetMugshotContentQuery(primary.Id), cancellationToken) is { } content)
             {
                 await using var stream = content.Content;
@@ -170,11 +180,13 @@ public sealed class PrintArrestReportHandler(
             var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             // In the narratives' display order, as on the arrest page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
-                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {n.Title}",
-                $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}", n.Content)).ToList();
+                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
+                $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}", pseudonyms.Text(n.Content)!)).ToList();
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
         }
 
+        if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
+            built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
         var printed = built.Select(s => s.Code).Where(c => c != PrintSections.Front).ToList();
         var reservation = await p.LogAsync(RecordOutputs.ArrestReport, "Arrest", arrest.Id, arrest.RecordNumber,
             printed, request.Recipient, cancellationToken);

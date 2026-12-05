@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
 
 // Records release (Documents/specs/1.19-records-release.md, "Testing Plan": log → basic information → issue by a second
 // user → download; a preparer refused). Visitors are Supervisors; the demo seed gives that role release.prepare and
@@ -31,7 +31,11 @@ test('log a request, prepare its basic information, be refused as its preparer, 
   await chooseOption(page, /Kind of requester/, 'News media');
   await chooseOption(page, /Received by/, 'E-mail');
   await page.getByRole('textbox', { name: /^What was asked for/ }).fill('Basic information on the bar fight report.');
-  await page.getByRole('combobox', { name: /Incidents the request names/ }).fill('26-004530');
+  // Scrolled into view and focused first, then typed as a user does: fill() can scroll the page, and React Aria closes an
+  // open list when the page scrolls (#478), so on a full run the option never showed.
+  const incidents = page.getByRole('combobox', { name: /Incidents the request names/ });
+  await focusInView(incidents);
+  await page.keyboard.type('26-004530');
   await page.getByRole('option', { name: /Incident 26-004530/ }).click();
   await expect(page.getByRole('list', { name: 'Incidents named' })).toContainText('Incident 26-004530');
   await page.getByRole('button', { name: 'Log the request' }).click();

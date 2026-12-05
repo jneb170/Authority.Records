@@ -89,6 +89,9 @@ public sealed class PrintIncidentReportHandler(
         await p.LoadAsync(cancellationToken);
         var notIncluded = new List<string>();
         var sections = p.Sections(request.Sections, p.Settings.IncidentSections, PrintSections.Incident, Needs, notIncluded);
+        // Roadmap 1.19 PR 6 (D26): a victim's pseudonym in force replaces their name wherever this print ties them to the
+        // incident, in every role, and in the free text; read to decide, whatever the printer can read.
+        var pseudonyms = await p.PseudonymsAsync([incident.Id], cancellationToken);
 
         var built = new List<ReportSection>();
         var printed = new List<string>();
@@ -113,14 +116,16 @@ public sealed class PrintIncidentReportHandler(
                 // Roadmap 1.1: where the report stands in supervisor review, so an unapproved copy never reads as final.
                 new("Supervisor review", ReviewStatuses.Label(incident.ReviewStatus)),
                 new("Occurred", incident.OccurredOn is { } on ? p.RecordTime(on, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId) : "Not recorded"),
-                new("Location", location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
+                // A victim's home, where the incident happened there, is withheld with the rest of their address (D26).
+                new("Location", pseudonyms.IsVictimAddress(incident.LocationId, location) ? PseudonymSubstitution.WithheldCell
+                    : location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
                 new("Entered by", names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
                 new("Report created", p.Time(incident.CreatedAtUtc)),
                 new("CFS number", incident.Details.CFSNum),
                 new("Local number", incident.Details.LocalNum),
-                .. incident.VoidReason is { } reason ? [new ReportField("Voided", reason)] : Array.Empty<ReportField>(),
+                .. incident.VoidReason is { } reason ? [new ReportField("Voided", pseudonyms.Text(reason))] : Array.Empty<ReportField>(),
             ]),
-            new ReportText("Description", null, string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : incident.Details.Description),
+            new ReportText("Description", null, string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : pseudonyms.Text(incident.Details.Description)!),
         ]));
 
         if (sections.Contains(PrintSections.Persons))
@@ -132,14 +137,24 @@ public sealed class PrintIncidentReportHandler(
                 var isJuvenile = p.IsJuvenile(x.AgeAtTime, x.EstimatedAgeLow, x.EstimatedAgeHigh);
                 juvenile |= isJuvenile;
                 var s = x.Snapshot;
+                if (pseudonyms.NameCell(x.NameId, s?.DisplayName, s?.DateOfBirth) is { } pseudonym)
+                    return (IReadOnlyList<string?>)[
+                        $"{x.RoleLabel ?? "Person"} {x.SequenceNumber}",
+                        pseudonym + (isJuvenile ? " (JUVENILE)" : ""),
+                        PseudonymSubstitution.WithheldCell, AgeText(x), s?.Sex, s?.Race, PseudonymSubstitution.WithheldCell,
+                        PseudonymSubstitution.WithheldCell];
                 return (IReadOnlyList<string?>)[
                     $"{x.RoleLabel ?? "Person"} {x.SequenceNumber}",
                     // No record number for a printer who cannot read names (1.25 slice F), as the page shows it, nor
                     // for a deleted name record the printer may not see (roadmap 1.3, D30).
                     (s?.DisplayName ?? (x.NameRecordNumber is { } number ? $"Name No. {number}" : x.NameRecordDeleted ? "Deleted name record" : "Person"))
                         + (isJuvenile ? " (JUVENILE)" : ""),
-                    ReportPrinter.Date(s?.DateOfBirth), AgeText(x), s?.Sex, s?.Race, s?.Address,
-                    s?.Phone is null ? null : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)];
+                    ReportPrinter.Date(s?.DateOfBirth), AgeText(x), s?.Sex, s?.Race,
+                    // A household member's address or phone that is the victim's is withheld too.
+                    pseudonyms.IsVictimAddress(null, s?.Address) ? PseudonymSubstitution.WithheldCell : s?.Address,
+                    s?.Phone is null ? null
+                        : pseudonyms.IsVictimPhone(s.Phone) ? PseudonymSubstitution.WithheldCell
+                        : s.Phone + (s.PhoneExtension is null ? "" : " x" + s.PhoneExtension)];
             }).ToList();
             List<ReportBlock> blocks = [
                 new ReportTable(["Role", "Name", "Date of birth", "Age", "Sex", "Race", "Address", "Phone"], rows, "No persons on this report."),
@@ -160,10 +175,12 @@ public sealed class PrintIncidentReportHandler(
                                 [a.DateOfBirth, arresteeFacts.BirthOf(a.NameId)],
                                 [a.Date.Date, occurredDate, arresteeFacts.OccurredOnOfArrest(a.RecordId, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
+                        var pseudonym = pseudonyms.NameCell(a.NameId, a.DisplayName, a.DateOfBirth);
                         return (IReadOnlyList<string?>)[
                             a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee",
-                            a.DisplayName + (isJuvenile ? " (JUVENILE)" : ""),
-                            ReportPrinter.Date(a.DateOfBirth), a.AgeAtTime?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            (pseudonym ?? a.DisplayName) + (isJuvenile ? " (JUVENILE)" : ""),
+                            pseudonym is null ? ReportPrinter.Date(a.DateOfBirth) : PseudonymSubstitution.WithheldCell,
+                            a.AgeAtTime?.ToString(System.Globalization.CultureInfo.InvariantCulture),
                             a.Sex, a.Race, $"{a.RecordType} {OrHash(a.RecordNum, a.RecordNumber)}, {ReportPrinter.Date(a.Date)}"];
                     }).ToList()));
             }
@@ -210,7 +227,7 @@ public sealed class PrintIncidentReportHandler(
                     new ReportTable(["Item", "Description", "Role", "Serial number", "Quantity", "Value"],
                         property.Select(x => (IReadOnlyList<string?>)[
                             $"{x.ItemNumber}. {ItemTitle(x)}",
-                            Joined(x.Color, x.Description),
+                            pseudonyms.Text(Joined(x.Color, x.Description)),
                             (string.IsNullOrWhiteSpace(x.RoleLabel) ? "Role not recorded" : x.RoleLabel)
                                 + (x.InvolvedOn is { } on ? $", {ReportPrinter.Date(on)}" : ""),
                             SerialText(x),
@@ -228,9 +245,9 @@ public sealed class PrintIncidentReportHandler(
             var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             // In the narratives' display order, as on the incident page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
-                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {n.Title}",
+                $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
                 $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}",
-                n.Content)).ToList();
+                pseudonyms.Text(n.Content)!)).ToList();
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
             printed.Add(PrintSections.Narratives);
         }
@@ -253,7 +270,8 @@ public sealed class PrintIncidentReportHandler(
                             [a.ArrestedAt.Date, occurredDate, facts.OccurredOnOfArrest(a.Id, p.Zone)], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(a.ArrestNum, a.RecordNumber),
-                            ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName) + (isJuvenile ? " (JUVENILE)" : ""),
+                            (pseudonyms.NameCell(a.NameId, ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName), a.AtTimeOfName?.DateOfBirth ?? facts.BirthOf(a.NameId))
+                                ?? ReportPrinter.PersonName(a.AtTimeOfName, a.SuspectName)) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(a.ArrestedAt, a.ArrestedAtZone, a.ArrestedAtTimeUnknown), a.Status];
                     }).ToList(), "No arrests linked."));
             }
@@ -272,7 +290,8 @@ public sealed class PrintIncidentReportHandler(
                             [c.AtTimeOfName?.DateOfBirth, facts.BirthOf(c.DefendantNameId)], [c.IssueDate.Date, occurredDate], p.AdultCriminalAge);
                         juvenile |= isJuvenile;
                         return (IReadOnlyList<string?>)[OrHash(c.CitationNum, c.RecordNumber),
-                            ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName) + (isJuvenile ? " (JUVENILE)" : ""),
+                            (pseudonyms.NameCell(c.DefendantNameId, ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName), c.AtTimeOfName?.DateOfBirth ?? facts.BirthOf(c.DefendantNameId))
+                                ?? ReportPrinter.PersonName(c.AtTimeOfName, c.DefendantName)) + (isJuvenile ? " (JUVENILE)" : ""),
                             p.WallClock(c.IssueDate, c.IssuedAtZone, c.IssuedAtTimeUnknown), c.IsIssued ? "Issued" : "Pending"];
                     }).ToList(), "No citations linked."));
             }
@@ -306,6 +325,8 @@ public sealed class PrintIncidentReportHandler(
             printed.Add(PrintSections.Case);
         }
 
+        if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
+            built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
         var reservation = await p.LogAsync(RecordOutputs.IncidentReport, "Incident", incident.Id, incident.RecordNumber,
             printed, request.Recipient, cancellationToken);
         var header = await p.HeaderAsync(reservation, request.Recipient, juvenile, cancellationToken);

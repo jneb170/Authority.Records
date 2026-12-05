@@ -103,39 +103,50 @@ internal static class ExportShapes
     /// The incidents list. Its Arrests column only for a reader who can read arrests (roadmap 1.3): the count is
     /// withheld from anyone else, so the file leaves the column out rather than print 0 for every row.
     /// </summary>
-    public static ExportShape<IncidentDto> Incidents(ExportContextHolder c, bool withArrests) => new(
+    public static ExportShape<IncidentDto> Incidents(ExportContextHolder c, bool withArrests, ExportPseudonyms ps) => new(
         RecordOutputs.IncidentList, "Incident", "incidents",
         withArrests
             ? ["Record", "Incident number", "Description", "Status", "Arrests", "Created"]
             : ["Record", "Incident number", "Description", "Status", "Created"],
         i => withArrests
-            ? [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), i.Details.Description, i.Status,
+            ? [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), ps.For(i.Id).Text(i.Details.Description), i.Status,
                i.ArrestCount?.ToString(CultureInfo.InvariantCulture), c.Value.Date(i.CreatedAtUtc)]
-            : [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), i.Details.Description, i.Status,
+            : [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), ps.For(i.Id).Text(i.Details.Description), i.Status,
                c.Value.Date(i.CreatedAtUtc)],
-        i => new ExportedRecord("Incident", i.Id, i.RecordNumber));
+        i => new ExportedRecord("Incident", i.Id, i.RecordNumber),
+        BeforeWrite: (rows, ct) => ps.LoadAsync(rows.Select(i => (i.Id, i.Id)), ct));
 
-    public static ExportShape<ArrestDto> Arrests(ExportContextHolder c, LinkedRecordFacts facts) => new(
+    public static ExportShape<ArrestDto> Arrests(ExportContextHolder c, LinkedRecordFacts facts, ExportPseudonyms ps) => new(
         RecordOutputs.ArrestList, "Arrest", "arrests",
         ["Record", "Arrest number", "Suspect", "Arrested", "Status"],
-        a => [Num(a.RecordNumber), OrHash(a.ArrestNum, a.RecordNumber), a.SuspectName, c.Value.Date(a.ArrestedAt), a.Status],
+        a => [Num(a.RecordNumber), OrHash(a.ArrestNum, a.RecordNumber),
+              ps.For(a.Id).NameCell(a.NameId, a.SuspectName, a.AtTimeOfName?.DateOfBirth ?? facts.BirthOf(a.NameId)) ?? a.SuspectName,
+              c.Value.Date(a.ArrestedAt), a.Status],
         a => new ExportedRecord("Arrest", a.Id, a.RecordNumber),
         // Juvenile status follows the age at the conduct, not at the arrest (Texas Family Code 51.02(2)): test the
         // arrest date and the primary incident's occurred date, against every date of birth known for the person.
         (a, ctx) => ctx.WasJuvenile(
             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
             [a.ArrestedAt.Date, facts.OccurredOnOfArrest(a.Id, ctx.Zone)]),
-        (rows, ct) => facts.LoadAsync(rows.Select(a => a.NameId), [], ct, rows.Select(a => a.Id)));
+        async (rows, ct) =>
+        {
+            await facts.LoadAsync(rows.Select(a => a.NameId), [], ct, rows.Select(a => a.Id));
+            await ps.LoadForArrestsAsync(rows.Select(a => a.Id), ct);
+        });
 
-    public static ExportShape<CitationDto> Citations(ExportContextHolder c, LinkedRecordFacts facts) => new(
+    public static ExportShape<CitationDto> Citations(ExportContextHolder c, LinkedRecordFacts facts, ExportPseudonyms ps) => new(
         RecordOutputs.CitationList, "Citation", "citations",
         ["Record", "Citation number", "Description", "Issue date", "Status"],
-        x => [Num(x.RecordNumber), OrHash(x.CitationNum, x.RecordNumber), x.Description, c.Value.Date(x.IssueDate),
+        x => [Num(x.RecordNumber), OrHash(x.CitationNum, x.RecordNumber), ps.For(x.Id).Text(x.Description), c.Value.Date(x.IssueDate),
               x.IsIssued ? "Issued" : "Pending"],
         x => new ExportedRecord("Citation", x.Id, x.RecordNumber),
         // A citation is written at the offense, so the issue date is the conduct date.
         (x, ctx) => ctx.WasJuvenile([x.AtTimeOfName?.DateOfBirth, facts.BirthOf(x.DefendantNameId)], [x.IssueDate.Date]),
-        (rows, ct) => facts.LoadAsync(rows.Select(x => x.DefendantNameId), [], ct));
+        async (rows, ct) =>
+        {
+            await facts.LoadAsync(rows.Select(x => x.DefendantNameId), [], ct);
+            await ps.LoadForCitationsAsync(rows.Select(x => x.Id), ct);
+        });
 
     public static ExportShape<NameDto> Names(ExportContextHolder c) => new(
         RecordOutputs.NameList, "Name", "names",
@@ -152,16 +163,17 @@ internal static class ExportShapes
         l => [Num(l.RecordNumber), LocationAddressFormatter.StreetLine(l), l.City, l.Zip, l.CommonPlaceName],
         l => new ExportedRecord("Location", l.Id, l.RecordNumber));
 
-    public static ExportShape<CaseListItemDto> Cases(ExportContextHolder c) => new(
+    public static ExportShape<CaseListItemDto> Cases(ExportContextHolder c, ExportPseudonyms ps) => new(
         RecordOutputs.CaseList, "Case", "cases",
         ["Incident record", "Incident number", "Summary", "Status", "Disposition", "Investigator", "Unit",
          "Opened", "Age (days)", "Days in status", "Last activity"],
-        k => [Num(k.IncidentRecordNumber), OrHash(k.IncidentNum, k.IncidentRecordNumber), k.IncidentSummary,
+        k => [Num(k.IncidentRecordNumber), OrHash(k.IncidentNum, k.IncidentRecordNumber), ps.For(k.Id).Text(k.IncidentSummary),
               CaseStatuses.Label(k.Status), k.Disposition is null ? null : CaseDispositions.Label(k.Disposition),
               k.PrimaryInvestigatorName ?? "Unassigned", k.AssignedUnitName, c.Value.AgencyDate(k.OpenedAtUtc),
               k.AgeDays.ToString(CultureInfo.InvariantCulture), k.DaysInStatus.ToString(CultureInfo.InvariantCulture),
               k.LastActivityAtUtc is { } last ? c.Value.AgencyDate(last) : null],
-        k => new ExportedRecord("Case", k.Id, k.IncidentRecordNumber));
+        k => new ExportedRecord("Case", k.Id, k.IncidentRecordNumber),
+        BeforeWrite: (rows, ct) => ps.LoadAsync(rows.Select(k => (k.Id, k.IncidentId)), ct));
 
     // ---- Filters in words. Never an identifier's value. ----
 
@@ -254,6 +266,49 @@ internal sealed class LinkedRecordFacts(IApplicationDbContext db)
             : null;
 }
 
+/// <summary>
+/// The victims with a pseudonym in force on the incidents an export's rows tie to (roadmap 1.19 PR 6, D26), loaded before
+/// the file is written: a row's own incident, or the incidents its arrest or citation is linked to. A cell naming such a
+/// victim prints the pseudonym, and a free-text cell has their names replaced (<see cref="PrintPseudonyms"/>), whatever
+/// the exporter can read.
+/// </summary>
+internal sealed class ExportPseudonyms(IApplicationDbContext db)
+{
+    private PrintPseudonyms _pseudonyms = PrintPseudonyms.None;
+    private IReadOnlyDictionary<Guid, List<Guid>> _incidentsOf = new Dictionary<Guid, List<Guid>>();
+
+    /// <summary>Loads the pseudonyms for rows each tied to one incident: (the row's record, its incident).</summary>
+    public async Task LoadAsync(IEnumerable<(Guid RecordId, Guid IncidentId)> rows, CancellationToken cancellationToken)
+    {
+        var incidentsOf = new Dictionary<Guid, List<Guid>>();
+        foreach (var (recordId, incidentId) in rows)
+        {
+            if (!incidentsOf.TryGetValue(recordId, out var list))
+                incidentsOf[recordId] = list = [];
+            list.Add(incidentId);
+        }
+        await LoadAsync(incidentsOf, cancellationToken);
+    }
+
+    public async Task LoadForArrestsAsync(IEnumerable<Guid> arrestIds, CancellationToken cancellationToken) =>
+        await LoadAsync(await PrintPseudonyms.IncidentsOfArrestsAsync(db, arrestIds, cancellationToken), cancellationToken);
+
+    public async Task LoadForCitationsAsync(IEnumerable<Guid> citationIds, CancellationToken cancellationToken) =>
+        await LoadAsync(await PrintPseudonyms.IncidentsOfCitationsAsync(db, citationIds, cancellationToken), cancellationToken);
+
+    private async Task LoadAsync(IReadOnlyDictionary<Guid, List<Guid>> incidentsOf, CancellationToken cancellationToken)
+    {
+        _incidentsOf = incidentsOf;
+        _pseudonyms = await PrintPseudonyms.LoadAsync(db, incidentsOf.Values.SelectMany(x => x).Select(x => (Guid?)x), cancellationToken);
+    }
+
+    /// <summary>What a row about <paramref name="recordId"/> substitutes.</summary>
+    public PseudonymSubstitution For(Guid recordId) =>
+        _pseudonyms.IsEmpty || !_incidentsOf.TryGetValue(recordId, out var incidents)
+            ? PseudonymSubstitution.Nothing
+            : _pseudonyms.For(incidents.Select(x => (Guid?)x));
+}
+
 /// <summary>Lets a shape's cells read the export context, which is only known once the export has started.</summary>
 internal sealed class ExportContextHolder
 {
@@ -285,7 +340,7 @@ public sealed class ExportIncidentListHandler(ISender sender, IApplicationDbCont
             ("incident number contains", f?.IncidentNumContains), ("status", f?.StatusContains),
             ("created from", f?.CreatedFrom), ("created to", f?.CreatedTo)) + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
-        return await Exporter.ExportAsync(ExportShapes.Incidents(Context, withArrests: Db.Access.CanReadArrests),
+        return await Exporter.ExportAsync(ExportShapes.Incidents(Context, withArrests: Db.Access.CanReadArrests, new ExportPseudonyms(Db)),
             async (s, page, ct) => (await s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct)).Page,
             description, cancellationToken);
     }
@@ -302,7 +357,7 @@ public sealed class ExportArrestListHandler(ISender sender, IApplicationDbContex
             ("suspect contains", q.SuspectContains), ("arrested from", q.ArrestedFrom), ("arrested to", q.ArrestedTo),
             ("status", q.StatusContains)) + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
-        return await Exporter.ExportAsync(ExportShapes.Arrests(Context, new LinkedRecordFacts(Db)),
+        return await Exporter.ExportAsync(ExportShapes.Arrests(Context, new LinkedRecordFacts(Db), new ExportPseudonyms(Db)),
             (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct),
             description, cancellationToken);
     }
@@ -321,7 +376,7 @@ public sealed class ExportCitationListHandler(ISender sender, IApplicationDbCont
             ("issued", q.IsIssued), ("needing correction", q.NeedsCorrection ? true : null))
             + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
-        return await Exporter.ExportAsync(ExportShapes.Citations(Context, new LinkedRecordFacts(Db)),
+        return await Exporter.ExportAsync(ExportShapes.Citations(Context, new LinkedRecordFacts(Db), new ExportPseudonyms(Db)),
             (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct),
             description, cancellationToken);
     }
@@ -389,7 +444,7 @@ public sealed class ExportCaseListHandler(ISender sender, IApplicationDbContext 
             ? [$"The cases list shows at most {CaseQueryLimit} cases; this export holds the same {CaseQueryLimit}. Narrow the queue or search to see the rest."]
             : null;
 
-        return await Exporter.ExportAllAsync(ExportShapes.Cases(Context), rows, description, cancellationToken, notes,
+        return await Exporter.ExportAllAsync(ExportShapes.Cases(Context, new ExportPseudonyms(Db)), rows, description, cancellationToken, notes,
             capped: rows.Count >= CaseQueryLimit);
     }
 }

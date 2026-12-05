@@ -336,6 +336,8 @@ public sealed class ExportReportResultHandler(
     {
         var window = request.Window ?? new DailyActivityWindow();
         var report = await sender.Send(new GetDailyActivityQuery(window.Date, window.From, window.To), cancellationToken);
+        // Roadmap 1.19 PR 6 (D26): a victim's pseudonym in force replaces their name in the file.
+        report = await DailyActivityPseudonyms.ApplyAsync(db, report, cancellationToken);
         var juveniles = await DailyActivityJuveniles.DecideAsync(db, tenant.GetAgencyId(), report, printer.Zone, printer.AdultCriminalAge, cancellationToken);
         // D15: an address only for a reader of locations; for anyone else the column is left out and named.
         var withAddresses = db.Access.CanReadLocations;
