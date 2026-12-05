@@ -143,7 +143,9 @@ internal static class RecordRestrictionStamper
                 case NarrativeLink link:
                     touched.Add(link.OwnerType, link.OwnerId, hasUser);
                     break;
-                case Narrative narrative when hasUser:
+                // Opening a narrative for editing is no more taking part than opening the report (PR 4c, review): only a
+                // narrative written or changed makes its writer a contributor to the records it is on.
+                case Narrative narrative when hasUser && !OnlyTakesTheLock(db, entry, narrative):
                     touched.Narratives.Add(narrative.Id);
                     break;
                 case Case @case:
@@ -209,8 +211,97 @@ internal static class RecordRestrictionStamper
 
         foreach (var change in changes)
             db.AuditLogReadModels.Add(AuditRow(change, userId, now));
+        AuditGrants(db, userId, now);
 
         await save(cancellationToken);
+    }
+
+    /// <summary>
+    /// A change row for each grant the pending save writes or ends (PR 4c, "grants audited"): the record, the user who gains
+    /// or loses sight of it through their part in it, and the part (author, contributor, investigator, task assignee, access
+    /// list). The action that caused it (a save, an assignment, a link, a list change) has its own row; this one says who it
+    /// let in or out. In system mode (the rebuild, the start-up backfill, the demo seeder), which restores grants rather than
+    /// gives them, one row per agency counts them by part instead, so a rebuild does not write a row for every record.
+    /// </summary>
+    private static void AuditGrants(AppDbContext db, Guid? userId, DateTime now)
+    {
+        var changed = db.ChangeTracker.Entries<RecordAccessGrant>()
+            .Where(e => e.State is EntityState.Added or EntityState.Deleted)
+            .Select(e => (Grant: e.Entity, Given: e.State == EntityState.Added))
+            .ToList();
+        if (changed.Count == 0)
+            return;
+
+        if (SystemAccess.IsActive)
+        {
+            foreach (var agency in changed.GroupBy(c => (c.Grant.JurisdictionId, c.Grant.AgencyId)))
+                db.AuditLogReadModels.Add(GrantRow(
+                    agency.Key.JurisdictionId, agency.Key.AgencyId, userId, now,
+                    "RecordAccessGrantsRestored",
+                    $"Access grants were set from the records: {agency.Count(c => c.Given)} written, {agency.Count(c => !c.Given)} ended.",
+                    new
+                    {
+                        written = agency.Where(c => c.Given).GroupBy(c => c.Grant.Reason).ToDictionary(g => g.Key.ToString(), g => g.Count()),
+                        ended = agency.Where(c => !c.Given).GroupBy(c => c.Grant.Reason).ToDictionary(g => g.Key.ToString(), g => g.Count()),
+                    },
+                    subjects: []));
+            return;
+        }
+
+        foreach (var (grant, given) in changed)
+        {
+            var type = grant.RecordType.ToLowerInvariant();
+            var part = GrantPart(grant.Reason);
+            db.AuditLogReadModels.Add(GrantRow(
+                grant.JurisdictionId, grant.AgencyId, userId, now,
+                given ? "RecordAccessGranted" : "RecordAccessGrantEnded",
+                given
+                    ? $"A user may see the {type} as its {part}, whatever its restrictions."
+                    : $"A user's sight of the {type} as its {part} ended.",
+                new { grantedUserId = grant.UserId, reason = grant.Reason.ToString() },
+                subjects: [new AuditSubject(grant.RecordType, grant.RecordId, null)]));
+        }
+    }
+
+    private static string GrantPart(RecordAccessReason reason) => reason switch
+    {
+        RecordAccessReason.Author => "author",
+        RecordAccessReason.Contributor => "contributor",
+        RecordAccessReason.Investigator => "case's investigator",
+        RecordAccessReason.TaskAssignee => "case's task assignee",
+        RecordAccessReason.AccessList => "access list's member",
+        _ => reason.ToString().ToLowerInvariant(),
+    };
+
+    private static AuditLogReadModel GrantRow(
+        Guid jurisdictionId, Guid agencyId, Guid? userId, DateTime now, string action, string message, object payload, IReadOnlyList<AuditSubject> subjects) =>
+        WithOrigin(AuditLogReadModel.CreateAccess(new AuditAccessEntry
+        {
+            Category = AuditCategories.Change,
+            ActionType = action,
+            EventType = action,
+            Outcome = AuditOutcomes.Succeeded,
+            Severity = "Information",
+            OccurredOnUtc = now,
+            JurisdictionId = jurisdictionId,
+            AgencyId = agencyId,
+            UserId = userId,
+            Source = AuditSources.System,
+            CorrelationId = AuditScope.Current?.CorrelationId,
+            Subjects = subjects,
+            Message = message,
+            Payload = System.Text.Json.JsonSerializer.Serialize(payload),
+        }, userDisplayName: null));
+
+    /// <summary>
+    /// The request's origin (source, client address, session) on a row the stamper adds: the save stamped its change rows
+    /// before the stamper ran, so its own rows would otherwise carry only the correlation id.
+    /// </summary>
+    private static AuditLogReadModel WithOrigin(AuditLogReadModel row)
+    {
+        if (AuditScope.Current is { } scope)
+            row.StampOrigin(scope.CorrelationId, scope.Source, scope.ClientAddress, scope.SessionId);
+        return row;
     }
 
     /// <summary>Every record of <paramref name="jurisdictionId"/> and <paramref name="agencyIds"/>, either null for all (the start-up backfill and the rebuild).</summary>
@@ -308,6 +399,7 @@ internal static class RecordRestrictionStamper
         foreach (var w in writers)
             await grants.EnsureAsync(w.OwnerType, w.OwnerId, w.LinkedByUserId, RecordAccessReason.Contributor, cancellationToken);
 
+        AuditGrants(db, userId: null, now);
         await save(cancellationToken);
     }
 

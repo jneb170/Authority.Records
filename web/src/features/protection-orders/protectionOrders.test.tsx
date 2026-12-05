@@ -125,6 +125,21 @@ describe('the order page', () => {
   });
 });
 
+describe('a juvenile restrained person', () => {
+  it("says their address is withheld as a juvenile's, not as a protected person's", async () => {
+    permissions = ['protection-order.read'];
+    order = { ...anOrder(), restrainedAddressWithheld: false, restrainedJuvenileDetailsWithheld: true };
+    mount(<ProtectionOrderScreen id="o1" />);
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Withheld: the restrained person was a juvenile when the order was issued/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Withheld: it is a protected person's address/)).toBeNull();
+    expect(screen.getByText(/place withheld \(a protected address, or the restrained person's/)).toBeInTheDocument();
+  });
+});
+
 describe('a failed read again', () => {
   afterEach(() => {
     readFails = null;

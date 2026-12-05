@@ -236,6 +236,64 @@ internal static class RestrictableRecords
                 $"You can {what} only for a record whose restrictions you hold the permissions for ({string.Join(", ", RestrictionCategories.Names(categories))}).");
     }
 
+    /// <summary>
+    /// Releases the record's lock when its holder may no longer see it (spec, "Categories and who qualifies": applying a
+    /// restriction releases the record's lock if its holder no longer qualifies). Run after the change is saved, so the
+    /// holder's sight is decided by the flags, grants and list that save stamped; the release is a save of its own, audited
+    /// by its lock event and by a row naming the holder. A holder who may still see the record keeps their lock.
+    /// </summary>
+    /// <remarks>
+    /// The record is read past the Visibility filter: the user whose change this is may have lost sight of it themselves
+    /// (lifting the last restriction ends a list they saw it through), and the holder's lock must still go.
+    /// </remarks>
+    public static async Task ReleaseLockIfHolderCannotSeeAsync(
+        IApplicationDbContext db, IUserRecordAccess users, RestrictableRecord record, Guid userId, CancellationToken cancellationToken)
+    {
+        (Guid? Holder, Action<Guid> Release)? target = record.RecordType switch
+        {
+            RestrictableRecordTypes.Incident => await db.Incidents.IgnoreQueryFilters([QueryFilterNames.Visibility])
+                .FirstOrDefaultAsync(r => r.Id == record.Id && r.AgencyId == record.AgencyId, cancellationToken) is { } incident
+                ? (incident.LockedByUserId, incident.ReleaseLockOfHolderWhoCannotSee) : null,
+            RestrictableRecordTypes.Arrest => await db.Arrests.IgnoreQueryFilters([QueryFilterNames.Visibility])
+                .FirstOrDefaultAsync(r => r.Id == record.Id && r.AgencyId == record.AgencyId, cancellationToken) is { } arrest
+                ? (arrest.LockedByUserId, arrest.ReleaseLockOfHolderWhoCannotSee) : null,
+            RestrictableRecordTypes.Citation => await db.Citations.IgnoreQueryFilters([QueryFilterNames.Visibility])
+                .FirstOrDefaultAsync(r => r.Id == record.Id && r.AgencyId == record.AgencyId, cancellationToken) is { } citation
+                ? (citation.LockedByUserId, citation.ReleaseLockOfHolderWhoCannotSee) : null,
+            _ => null,
+        };
+        if (target is not { Holder: { } holder } || holder == Guid.Empty)
+            return;
+
+        var access = (await users.ForAsync(record.AgencyId, holder, cancellationToken))
+            .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries);
+        var sees = record.RecordType switch
+        {
+            RestrictableRecordTypes.Incident => await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(access)
+                .AnyAsync(r => r.Id == record.Id, cancellationToken),
+            RestrictableRecordTypes.Arrest => await db.ArrestReadModels.AsNoTracking().WhereVisibleTo(access)
+                .AnyAsync(r => r.Id == record.Id, cancellationToken),
+            _ => await db.CitationReadModels.AsNoTracking().WhereVisibleTo(access)
+                .AnyAsync(r => r.Id == record.Id, cancellationToken),
+        };
+        if (sees)
+            return;
+
+        target.Value.Release(userId);
+        db.AuditLogReadModels.Add(ChangeRow(record, "RecordLockReleased",
+            $"The {record.RecordType.ToLowerInvariant()}'s lock was released: the user who held it may no longer see it.",
+            new { lockHolderUserId = holder }, userId, DateTime.UtcNow));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The holder renewed or released the lock as this ran. The change is made already and must not be answered
+            // as a conflict; the lock stays, their next save is refused as "not found", and it lapses on its own.
+        }
+    }
+
     public static Guid RequireUser(ITenantProvider tenant)
     {
         var userId = tenant.GetUserId();
@@ -306,7 +364,7 @@ public sealed class GetRecordRestrictionsHandler(
     }
 }
 
-public sealed class RestrictRecordHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<RestrictRecordCommand>
+public sealed class RestrictRecordHandler(IApplicationDbContext db, ITenantProvider tenant, IUserRecordAccess users) : IRequestHandler<RestrictRecordCommand>
 {
     public async Task Handle(RestrictRecordCommand request, CancellationToken cancellationToken)
     {
@@ -343,10 +401,11 @@ public sealed class RestrictRecordHandler(IApplicationDbContext db, ITenantProvi
             $"The {record.RecordType.ToLowerInvariant()} was marked {category}.",
             new { restriction = category.ToString(), computed = false, ledgerEntryId = entry.Id }, userId, now));
         await db.SaveChangesAsync(cancellationToken);
+        await RestrictableRecords.ReleaseLockIfHolderCannotSeeAsync(db, users, record, userId, cancellationToken);
     }
 }
 
-public sealed class LiftRecordRestrictionHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<LiftRecordRestrictionCommand>
+public sealed class LiftRecordRestrictionHandler(IApplicationDbContext db, ITenantProvider tenant, IUserRecordAccess users) : IRequestHandler<LiftRecordRestrictionCommand>
 {
     public async Task Handle(LiftRecordRestrictionCommand request, CancellationToken cancellationToken)
     {
@@ -392,13 +451,16 @@ public sealed class LiftRecordRestrictionHandler(IApplicationDbContext db, ITena
             }
         }
         await db.SaveChangesAsync(cancellationToken);
+        // The list ending with the last restriction can take a listed holder's sight of a record that is also Juvenile.
+        await RestrictableRecords.ReleaseLockIfHolderCannotSeeAsync(db, users, record, userId, cancellationToken);
     }
 }
 
 public sealed class SetRecordAccessListHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    IUserLookupService users) : IRequestHandler<SetRecordAccessListCommand>
+    IUserLookupService users,
+    IUserRecordAccess access) : IRequestHandler<SetRecordAccessListCommand>
 {
     public async Task Handle(SetRecordAccessListCommand request, CancellationToken cancellationToken)
     {
@@ -459,5 +521,6 @@ public sealed class SetRecordAccessListHandler(
                 unitsRemoved = removedUnits.Select(e => e.UnitId),
             }, userId, now));
         await db.SaveChangesAsync(cancellationToken);
+        await RestrictableRecords.ReleaseLockIfHolderCannotSeeAsync(db, access, record, userId, cancellationToken);
     }
 }

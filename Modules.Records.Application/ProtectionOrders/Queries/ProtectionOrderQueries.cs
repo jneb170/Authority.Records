@@ -136,18 +136,27 @@ public sealed class GetProtectionOrderHandlers :
             .ToList();
         var places = order.Places.Select(p => new ProtectedPlaceDescriptionDto(p.Id, p.Description)).ToList();
 
+        // The juvenile mask holds here too (roadmap 1.3, PR 4c): the confidential details are a protected person's, not the
+        // juvenile's, so the restrained address, the advisory naming it a protected person's (where the juvenile lives) and
+        // a place of service at it are left out for a reader who may not see juvenile records.
+        var agency = await ProtectionOrderAgency.ReadAsync(_db, order.AgencyId, cancellationToken);
+        var masked = await ProtectionOrderRules.MasksJuvenileAsync(_db, agency, order, cancellationToken);
+        var home = masked ? order.GetRestrainedAddress() : null;
+
         // D11: a shared residence (exclusive possession, PCO 03) is worth a second look.
         var advisories = new List<ProtectionOrderAdvisoryDto>();
-        if (order.RestrainedAddressIsProtected())
+        if (order.RestrainedAddressIsProtected() && !masked)
             advisories.Add(new("restrained-address-is-protected",
                 "The restrained person's address on the order is a protected person's address, so it is withheld from the order's " +
                 "other readers. Check the order (exclusive possession of the residence)."));
 
         var servicePlaces = order.ServiceEntries
-            .Where(e => order.MentionsProtectedAddress(e.Place))
+            .Where(e => order.MentionsProtectedAddress(e.Place)
+                        && !(home is { Street: not null } && PostalAddress.Mentions(e.Place, home)))
             .Select(e => new ProtectedServicePlaceDto(e.Id, e.Place!))
             .ToList();
-        return new ProtectionOrderConfidentialDetailsDto(order.Id, contacts, places, advisories, order.GetRestrainedAddress(), servicePlaces);
+        var restrainedAddress = masked ? null : order.GetRestrainedAddress();
+        return new ProtectionOrderConfidentialDetailsDto(order.Id, contacts, places, advisories, restrainedAddress, servicePlaces);
     }
 
     private async Task<ProtectionOrderDto?> ReadAsync(

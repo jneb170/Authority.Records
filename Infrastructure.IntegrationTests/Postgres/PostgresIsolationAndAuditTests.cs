@@ -157,7 +157,10 @@ public sealed class PostgresIsolationAndAuditTests : IDisposable
         var notices = outbox.Count(message => message.Type.Contains(nameof(RecordContentChangedDomainEvent<Citation>)));
         Assert.Equal(1, notices);
         Assert.Equal(events, outbox.Count - notices);
-        Assert.Equal(events, audit.Count);
+        // Each access grant the save writes has a row of its own (roadmap 1.3, PR 4c): the officer's part in what they created.
+        var grants = audit.Count(row => row.EventType == "RecordAccessGranted");
+        Assert.True(grants > 0, "Creating a record grants its author sight of it, and that grant is audited.");
+        Assert.Equal(events, audit.Count - grants);
         Assert.All(audit, row =>
         {
             Assert.Equal(JurisdictionOne, row.JurisdictionId);

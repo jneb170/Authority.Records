@@ -16781,6 +16781,9 @@
           "restrainedAddressWithheld": {
             "type": "boolean"
           },
+          "restrainedJuvenileDetailsWithheld": {
+            "type": "boolean"
+          },
           "serviceState": {
             "$ref": "#/components/schemas/ProtectionOrderServiceState"
           },
@@ -16825,6 +16828,7 @@
           "bradyIndicator",
           "restrainedAddress",
           "restrainedAddressWithheld",
+          "restrainedJuvenileDetailsWithheld",
           "otherTerms",
           "status",
           "expiringSoon",

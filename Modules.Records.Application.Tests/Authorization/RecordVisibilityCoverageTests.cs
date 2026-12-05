@@ -250,6 +250,9 @@ public sealed class RecordVisibilityCoverageTests
         ["CourtOrderRegister/CourtOrderCommands.cs"] = 1,
         // The "reported stolen by" notice names only the reporting agency (D36).
         ["PropertyItems/PropertyStolenNotices.cs"] = 1,
+        // A restriction's change releases the lock of a holder who may no longer see the record, even when the user making
+        // it lost sight of the record by it (PR 4c); the record is read for its lock only, and nothing of it is shown.
+        ["Restrictions/RecordRestrictionRequests.cs"] = 3,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);

@@ -27,6 +27,23 @@ internal static class ProtectionOrderRules
         "This correction removes a protected person whose address is on the order (the restrained person's address, or "
         + "a place of service), so every reader would then see it. Keep them on the order until their address is "
         + "recorded for the person who replaces them, or merge their duplicate name records instead.";
+
+    /// <summary>
+    /// The refusal of a correction by a reader the juvenile mask applies to that would lift it (roadmap 1.3, PR 4c): another
+    /// restrained person, or an issue date by which the restrained person is an adult, would show them the details withheld.
+    /// </summary>
+    public const string JuvenileMaskLiftedMessage =
+        "Saved, this order would no longer treat the restrained person as a juvenile (by this correction, or by a change to "
+        + "their date of birth since), and so would show you details withheld from you. Ask someone who may see juvenile "
+        + "records to save it.";
+
+    /// <summary>
+    /// The refusal, for a reader the juvenile mask applies to, of a correction that would show a protected person's address
+    /// (roadmap 1.3, PR 4c): <see cref="WithheldAddressShownMessage"/> would tell them the juvenile lives at a protected
+    /// person's address, which the mask withholds from them.
+    /// </summary>
+    public const string WithheldDetailsMessage =
+        "This correction changes details withheld from you on this order. Ask someone who may see juvenile records to make it.";
     private const string ForbiddenMessage = "You don't have permission to do this.";
 
     /// <summary>
@@ -144,7 +161,18 @@ internal static class ProtectionOrderRules
         return IsJuvenile(agency, order, dateOfBirth);
     }
 
-    private static bool IsJuvenile(ProtectionOrderAgency agency, ProtectionOrder order, DateTime? dateOfBirth) =>
+    /// <summary>
+    /// True when the juvenile mask applies to the reader (roadmap 1.3, PR 4c): they do not hold
+    /// <see cref="Permissions.RestrictedJuvenile"/>, and the restrained person was a juvenile on the issue date by the stored
+    /// flag or by the date of birth on their name now. Decided when read as well as when saved, so a date of birth recorded
+    /// or corrected on the name since, or a changed adult age, masks the order before its next save; either one is enough.
+    /// </summary>
+    public static async Task<bool> MasksJuvenileAsync(
+        IApplicationDbContext db, ProtectionOrderAgency agency, ProtectionOrder order, CancellationToken cancellationToken) =>
+        (db.Access.Qualifies & RecordRestrictions.Juvenile) == 0
+        && (order.RestrainedPersonIsJuvenile || await RestrainedPersonIsJuvenileAsync(db, agency, order, cancellationToken));
+
+    internal static bool IsJuvenile(ProtectionOrderAgency agency, ProtectionOrder order, DateTime? dateOfBirth) =>
         PersonAge.On(dateOfBirth, order.IssuedOn.ToDateTime(TimeOnly.MinValue)) is { } years && years < agency.AdultCriminalAge;
 
     /// <summary>

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.ProtectionOrders;
@@ -413,6 +414,168 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         var juvenileAgain = await CreateNameAsync("Roe", "Junior", dob: today.AddYears(-15).ToDateTime(TimeOnly.MinValue));
         await Send(new MergeNamesCommand(adult, juvenileAgain, [NameMergeFields.DateOfBirth], "Same person; the court has the true date of birth"));
         Assert.True(await JuvenileFlagAsync(created.Id));
+    }
+
+    [Fact]
+    public async Task A_juvenile_restrained_persons_birth_date_and_address_are_read_only_by_holders_of_restricted_juvenile()
+    {
+        var juvenile = await CreateNameAsync("Roe", "Minor", dob: AgencyToday().AddYears(-15).ToDateTime(TimeOnly.MinValue));
+        var victim = await CreateNameAsync("Doe", "Guardian");
+        ActWith(RecordsClerk);
+        var details = await DetailsAsync(juvenile, victim) with
+        {
+            RestrainedAddress = new PostalAddress("12 Elm St", "Springfield", "TX", "75002", null, null),
+        };
+        var created = await Send(new CreateProtectionOrderCommand(details,
+            new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))));
+
+        // A records clerk holds restricted.juvenile: the order reads in full.
+        var full = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.False(full.RestrainedJuvenileDetailsWithheld);
+        Assert.Equal("12 Elm St", full.RestrainedAddress!.Street);
+        Assert.NotNull(full.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained).DateOfBirth);
+
+        // A reader who does not, even one who may edit the order and read its confidential details, still has the order,
+        // its terms and the restrained person's name (Family Code 86.001), never their date of birth or address.
+        var deskOfficer = Officer.Concat([Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential]).ToHashSet(StringComparer.Ordinal);
+        Assert.DoesNotContain(Permissions.RestrictedJuvenile, deskOfficer);
+        ActWith(deskOfficer);
+        foreach (var seen in new[]
+                 {
+                     (await Send(new GetProtectionOrderByIdQuery(created.Id)))!,
+                     (await Send(new GetProtectionOrderByRecordNumberQuery(created.RecordNumber)))!,
+                 })
+        {
+            Assert.True(seen.RestrainedJuvenileDetailsWithheld);
+            Assert.Null(seen.RestrainedAddress);
+            Assert.False(seen.RestrainedAddressWithheld); // not a protected person's address: the juvenile mask withholds it
+            var restrained = seen.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
+            Assert.Null(restrained.DateOfBirth);
+            Assert.Equal("Roe, Minor", restrained.DisplayName);
+            Assert.Equal(2, seen.Conditions.Count);
+            Assert.True(seen.InForce);
+        }
+        Assert.Null((await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!.RestrainedAddress);
+
+        // An edit made from the masked view (no address in it) keeps the address; it never clears it.
+        var read = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        await Send(new UpdateProtectionOrderCommand(created.Id, await DetailsAsync(juvenile, victim) with
+        {
+            IssuingCourtName = "County Court at Law No. 2",
+            RestrainedAddress = read.RestrainedAddress,
+            Parties = read.Parties.Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId)).ToList(),
+            Places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
+        }, read.Version));
+
+        // A correction that would lift the mask for them (an adult as the restrained person, or an issue date by which the
+        // juvenile is an adult) is refused, and nothing is saved.
+        var adult = await CreateNameAsync("Roe", "Elder", dob: new DateTime(1970, 1, 1));
+        read = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        var swapped = await DetailsAsync(adult, victim) with
+        {
+            RestrainedAddress = null,
+            Parties = read.Parties.Where(p => p.Role != ProtectionOrderPartyRole.Restrained)
+                .Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId))
+                .Append(new ProtectionOrderPartyInput(null, ProtectionOrderPartyRole.Restrained, adult))
+                .ToList(),
+            Places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
+        };
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateProtectionOrderCommand(created.Id, swapped, read.Version)));
+        Assert.Equal(ProtectionOrderRules.JuvenileMaskLiftedMessage, refused.Message);
+        Assert.True((await Send(new GetProtectionOrderByIdQuery(created.Id)))!.RestrainedJuvenileDetailsWithheld);
+
+        ActWith(RecordsClerk);
+        var after = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.Equal("County Court at Law No. 2", after.IssuingCourtName);
+        Assert.Equal("12 Elm St", after.RestrainedAddress!.Street);
+        Assert.Equal("12 Elm St", (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!.RestrainedAddress!.Street);
+    }
+
+    [Fact]
+    public async Task The_juvenile_mask_follows_a_birth_date_recorded_after_the_order_and_covers_a_place_of_service_at_the_address()
+    {
+        var restrained = await CreateNameAsync("Roe", "Unknown"); // no date of birth yet: not juvenile
+        var victim = await CreateNameAsync("Doe", "Guardian");
+        ActWith(RecordsClerk);
+        var details = await DetailsAsync(restrained, victim) with
+        {
+            RestrainedAddress = new PostalAddress("12 Elm St", "Springfield", "TX", "75002", null, null),
+        };
+        var created = await Send(new CreateProtectionOrderCommand(details,
+            new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))));
+        await Send(new RecordProtectionOrderServiceCommand(created.Id,
+            new(null, ProtectionOrderServiceOutcome.Served, AgencyToday(), ServedByUserId: UserA, Place: "12 Elm St, front door")));
+
+        // Another user, who did not record the service, without restricted.juvenile: an unknown age is not juvenile.
+        ActAs(UserB, AgencyA);
+        ActWith(Officer);
+        var before = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.False(before.RestrainedJuvenileDetailsWithheld);
+        Assert.Equal("12 Elm St, front door", Assert.Single(before.History.Service).Place);
+
+        // The records unit records the restrained person's date of birth on the name: 15. The order is not saved again.
+        ActAs(UserA, AgencyA);
+        ActWith(RecordsClerk);
+        var dob = AgencyToday().AddYears(-15).ToDateTime(TimeOnly.MinValue);
+        await Send(new UpdateNameDetailsCommand(restrained, NameTypes.Person, "Roe", "Unknown", null, null, null, dob,
+            null, null, null, null, null, null, null, null, null, null, null, false, null));
+
+        ActAs(UserB, AgencyA);
+        ActWith(Officer);
+        var seen = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.True(seen.RestrainedJuvenileDetailsWithheld);
+        Assert.Null(seen.RestrainedAddress);
+        Assert.Null(seen.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained).DateOfBirth);
+        var service = Assert.Single(seen.History.Service);
+        Assert.Null(service.Place); // service at the juvenile's home would name the address withheld above
+        Assert.True(service.PlaceWithheld);
+
+        // A holder of restricted.juvenile reads them all.
+        ActWith(RecordsClerk);
+        var full = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.False(full.RestrainedJuvenileDetailsWithheld);
+        Assert.Equal("12 Elm St, front door", Assert.Single(full.History.Service).Place);
+        ActAs(UserA, AgencyA);
+    }
+
+    [Fact]
+    public async Task A_refusal_never_tells_a_masked_reader_that_the_juveniles_address_is_a_protected_persons()
+    {
+        var juvenile = await CreateNameAsync("Roe", "Minor", dob: AgencyToday().AddYears(-15).ToDateTime(TimeOnly.MinValue));
+        var victim = await CreateNameAsync("Doe", "Mother");
+        var duplicate = await CreateNameAsync("Doe", "Mother");
+        ActWith(RecordsClerk);
+        var details = await DetailsAsync(juvenile, victim) with
+        {
+            RestrainedAddress = new PostalAddress(HiddenStreet, "Springfield", "TX", "75002", null, null),
+        };
+        var created = await Send(new CreateProtectionOrderCommand(details,
+            new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(60))));
+        await AddConfidentialDetailsAsync(created.Id); // the victim's address is the restrained juvenile's: a shared home
+
+        // A reader who may edit orders and read their confidential details, but not juvenile records: the address is
+        // withheld as a juvenile's, with nothing saying it is the victim's.
+        var deskOfficer = Officer.Concat([Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential]).ToHashSet(StringComparer.Ordinal);
+        ActWith(deskOfficer);
+        var read = (await Send(new GetProtectionOrderByIdQuery(created.Id)))!;
+        Assert.True(read.RestrainedJuvenileDetailsWithheld);
+        Assert.False(read.RestrainedAddressWithheld);
+        var confidential = (await Send(new GetProtectionOrderConfidentialDetailsQuery(created.Id)))!;
+        Assert.DoesNotContain(confidential.Advisories, a => a.Code == "restrained-address-is-protected");
+        Assert.Null(confidential.RestrainedAddress);
+
+        // Replacing the victim with their duplicate would show the address; the refusal does not say whose it is.
+        var parties = read.Parties.Where(p => p.Role == ProtectionOrderPartyRole.Restrained)
+            .Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId))
+            .Append(new ProtectionOrderPartyInput(null, ProtectionOrderPartyRole.Protected, duplicate, null, null)).ToList();
+        var replaced = await DetailsAsync(juvenile, victim) with
+        {
+            RestrainedAddress = null,
+            Parties = parties,
+            Places = read.Places.Select(p => new ProtectionOrderPlaceInput(p.Id, p.Kind, p.MinimumDistance, p.DistanceUnit)).ToList(),
+        };
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateProtectionOrderCommand(created.Id, replaced, read.Version)));
+        Assert.Equal(ProtectionOrderRules.WithheldDetailsMessage, refused.Message);
     }
 
     private async Task<bool> JuvenileFlagAsync(Guid orderId)

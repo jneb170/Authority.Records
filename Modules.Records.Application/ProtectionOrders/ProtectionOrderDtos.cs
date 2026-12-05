@@ -31,6 +31,10 @@ public sealed record ProtectionOrderDto(
     // True when the restrained person's address is a protected person's (a shared home): it is withheld here and read
     // with the confidential details (D11).
     bool RestrainedAddressWithheld,
+    // True when the restrained person was a juvenile on the issue date and the reader does not hold restricted.juvenile
+    // (roadmap 1.3; Texas Family Code 58.008): their date of birth and address are withheld here and from the confidential
+    // details. The order, its terms and their name stay, since officers must have the order (Family Code 86.001).
+    bool RestrainedJuvenileDetailsWithheld,
     string? OtherTerms,
     ProtectionOrderStatus Status,
     bool ExpiringSoon,

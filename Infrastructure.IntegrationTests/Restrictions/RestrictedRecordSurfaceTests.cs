@@ -49,7 +49,7 @@ namespace Infrastructure.IntegrationTests.Restrictions;
 /// <c>restricted.juvenile</c> see it everywhere. The arrest of the juvenile is a record of its own: the contributor to
 /// the incident took no part in it, so for them it is hidden as for the outsider, while its incident stays visible.
 /// </summary>
-public sealed class RestrictedRecordSurfaceTests : MasterIndexHarness
+public sealed partial class RestrictedRecordSurfaceTests : MasterIndexHarness
 {
     private static readonly IReadOnlySet<string> Officer = RolePermissions.For(RoleNames.Officer);
     private static readonly IReadOnlySet<string> Supervisor = RolePermissions.For(RoleNames.Supervisor);

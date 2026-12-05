@@ -187,7 +187,7 @@ export function ConfidentialDetails({
         <>
           <p className={styles.note}>
             The protected people's addresses, phones, workplaces and schools, and the places' descriptions
-            {order.restrainedAddressWithheld
+            {order.restrainedAddressWithheld && !order.restrainedJuvenileDetailsWithheld
               ? ", with the restrained person's address, which is a protected person's"
               : ''}
             . {order.hasConfidentialDetails ? 'Some are recorded.' : 'None are recorded.'} Each time they are shown is

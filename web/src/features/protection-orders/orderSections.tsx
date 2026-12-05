@@ -87,9 +87,11 @@ export function OrderFacts({ order }: { order: ProtectionOrder }) {
         <Fact label="Expires">{expiryText(order.expiryKind, order.expiresOn, order.expiresAtTime)}</Fact>
         <Fact label="Received">{`${order.receivedOn}, from ${sourceLabel(order.receivedFrom).toLowerCase()}`}</Fact>
         <Fact label="Restrained person's address">
-          {order.restrainedAddressWithheld
-            ? "Withheld: it is a protected person's address. It is read with the confidential details."
-            : addressText(order.restrainedAddress)}
+          {order.restrainedJuvenileDetailsWithheld
+            ? 'Withheld: the restrained person was a juvenile when the order was issued. Only users who may see juvenile records read it.'
+            : order.restrainedAddressWithheld
+              ? "Withheld: it is a protected person's address. It is read with the confidential details."
+              : addressText(order.restrainedAddress)}
         </Fact>
         <Fact label="Other terms">{order.otherTerms}</Fact>
         {canReadIncidents && (
@@ -244,7 +246,11 @@ export function Service({ order, names }: { order: ProtectionOrder; names: Names
               {e.methodLabel && `, ${e.methodLabel.toLowerCase()}`}
               {(e.servedByUserId || e.servedByText) && `, by ${userText(names, e.servedByUserId) ?? e.servedByText}`}
               {e.placeWithheld ? (
-                <span className={styles.muted}> · place withheld (a protected address)</span>
+                <span className={styles.muted}>
+                  {order.restrainedJuvenileDetailsWithheld
+                    ? " · place withheld (a protected address, or the restrained person's while they are withheld as a juvenile's)"
+                    : ' · place withheld (a protected address)'}
+                </span>
               ) : (
                 e.place && `, at ${e.place}`
               )}
