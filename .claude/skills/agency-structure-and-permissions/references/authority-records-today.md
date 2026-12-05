@@ -39,8 +39,9 @@ gives it the merge, release or sealing duties the permission model assigns to it
 
 **Permissions (fixed catalogue; which role holds each is per-agency data).** `Permissions`
 (`Modules.Records.Application/Abstractions/Permissions.cs`) is the catalogue, named `area.action`:
-`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`/`approve`/`clear` (`approve`: approve or return a report
-submitted for review, roadmap 1.1; `clear`: the NIBRS exceptional clearance, roadmap 1.2), `arrest.approve` (the same for
+`incident.read`/`write`/`delete`/`reopen`/`archive`/`void`/`approve`/`clear` (`reopen`: reopen a closed report in one
+step, and approve or decline a request to reopen one that a writer of the report without it made, 1.1 PR 8; `approve`:
+approve or return a report submitted for review, roadmap 1.1; `clear`: the NIBRS exceptional clearance, roadmap 1.2), `arrest.approve` (the same for
 arrest reports, 1.1 PR 7, where the agency reviews them; granted by the `AddArrestReview` migration to every edited role
 holding `arrest.delete`, each grant audited), the same read, write and delete for
 arrests, citations, names and locations, `name.merge`, `records.read`/`write`/`delete` for what hangs off

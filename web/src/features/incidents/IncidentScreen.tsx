@@ -60,6 +60,7 @@ import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
 import { ReadinessPanel } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
+import { ReopenRequestSlot } from './review/ReopenRequestSlot';
 import { StateBanners } from './StateBanners';
 import { LocationPicker, locationLine, locationSub } from '../../components/LocationPicker';
 import { OffensesSection } from './OffensesSection';
@@ -518,6 +519,8 @@ function IncidentEditor({
         zone={zone}
         clock={clock}
       />
+      {/* Reopen on request (1.1 PR 8): on a closed report, for its writers and for those who may reopen reports. */}
+      <ReopenRequestSlot incident={incident} zone={zone} clock={clock} />
 
       <LockBanner
         form={formId}

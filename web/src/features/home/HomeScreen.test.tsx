@@ -11,6 +11,7 @@ const asked: string[] = [];
 let awaiting: unknown[] = [];
 let returned: unknown[] = [];
 let arrestsAwaiting: unknown[] = [];
+let reopenRequests: unknown[] = [];
 let failAwaiting = false;
 let caseCounts: Record<string, number> = {};
 let recentWork: { drafts: unknown[]; draftCount: number; recent: unknown[] } = {
@@ -73,6 +74,13 @@ vi.mock('./api', async (original) => {
       queryFn: () => {
         asked.push('arrests-awaiting');
         return Promise.resolve(page(arrestsAwaiting));
+      },
+    },
+    awaitingReopenRequestsQuery: {
+      ...actual.awaitingReopenRequestsQuery,
+      queryFn: () => {
+        asked.push('reopen-requests');
+        return Promise.resolve(page(reopenRequests));
       },
     },
     myRecentWorkQuery: {
@@ -149,6 +157,7 @@ beforeEach(() => {
   awaiting = [];
   returned = [];
   arrestsAwaiting = [];
+  reopenRequests = [];
   failAwaiting = false;
   caseCounts = {};
   recentWork = { drafts: [], draftCount: 0, recent: [] };
@@ -265,6 +274,32 @@ describe('the home page', () => {
     mount();
     const table = await screen.findByRole('grid', { name: 'Arrest reports awaiting my review' });
     expect(within(table).getByText('AR-2026-000001')).toBeInTheDocument();
+    expect(within(table).getByText('D. Reyes')).toBeInTheDocument();
+  });
+
+  it('lists the requests to reopen a closed report only for a holder of incident.reopen (1.1 PR 8)', async () => {
+    reopenRequests = [
+      {
+        requestId: 'q1',
+        incidentId: 'i9',
+        recordNumber: 10009,
+        incidentNum: '26-000009',
+        requestedByName: 'D. Reyes',
+        requestedAtUtc: '2026-11-27T15:00:00Z',
+        reason: 'The victim’s address is wrong.',
+      },
+    ];
+    const first = mount();
+    await waitFor(() => expect(asked).toContain('recent-work'));
+    expect(asked).not.toContain('reopen-requests');
+    expect(screen.queryByRole('grid', { name: 'Requests to reopen a closed report' })).not.toBeInTheDocument();
+    first.unmount();
+
+    permissions = [...everything, 'incident.reopen'];
+    mount();
+    const table = await screen.findByRole('grid', { name: 'Requests to reopen a closed report' });
+    expect(within(table).getByText('26-000009')).toBeInTheDocument();
+    expect(within(table).getByText('The victim’s address is wrong.')).toBeInTheDocument();
     expect(within(table).getByText('D. Reyes')).toBeInTheDocument();
   });
 

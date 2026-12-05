@@ -23,9 +23,11 @@ import { caseCountsQuery } from '../cases/api';
 import { workWaiting } from './workWaiting';
 import {
   awaitingArrestReviewQuery,
+  awaitingReopenRequestsQuery,
   awaitingReviewQuery,
   returnedToMeQuery,
   type ArrestReviewQueueItem,
+  type ReopenRequestQueueItem,
   type ReviewQueueItem,
 } from './api';
 import { MyRecentWork } from './MyRecentWork';
@@ -227,9 +229,9 @@ const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.record
 
 /**
  * The report review queues (roadmap 1.1), as the classic ReviewQueuesSection: reports awaiting this reviewer
- * (incident.approve), reports returned to this author (incident.write) and arrest reports awaiting this reviewer
- * (arrest.approve, 1.1 PR 7), each only for a role its route admits. The section shows only when one of them holds a
- * report, or a read failed.
+ * (incident.approve), reports returned to this author (incident.write), arrest reports awaiting this reviewer
+ * (arrest.approve, 1.1 PR 7) and requests to reopen a closed report awaiting this decider (incident.reopen, 1.1 PR 8),
+ * each only for a role its route admits. The section shows only when one of them holds a report, or a read failed.
  */
 function ReviewQueues({
   user,
@@ -249,13 +251,23 @@ function ReviewQueues({
   const returned = useQuery({ ...returnedToMeQuery, enabled: author });
   const arrestApprover = hasPermission(user, Permissions.arrestApprove);
   const arrests = useQuery({ ...awaitingArrestReviewQuery, enabled: arrestApprover });
+  const reopener = incidents && hasPermission(user, Permissions.incidentReopen);
+  const reopenRequests = useQuery({ ...awaitingReopenRequestsQuery, enabled: reopener });
   const when = (utc: string | null | undefined) =>
     utc && timeZone ? formatInstant(utcInstant(utc), timeZone, clock ?? '24h') : '—';
   const awaitingItems = awaiting.data?.items ?? [];
   const returnedItems = returned.data?.items ?? [];
   const arrestItems = arrests.data?.items ?? [];
-  const error = awaiting.error ?? returned.error ?? arrests.error;
-  if (awaitingItems.length === 0 && returnedItems.length === 0 && arrestItems.length === 0 && !error) return null;
+  const reopenItems = reopenRequests.data?.items ?? [];
+  const error = awaiting.error ?? returned.error ?? arrests.error ?? reopenRequests.error;
+  if (
+    awaitingItems.length === 0 &&
+    returnedItems.length === 0 &&
+    arrestItems.length === 0 &&
+    reopenItems.length === 0 &&
+    !error
+  )
+    return null;
 
   const awaitingColumns: DataColumn<ReviewQueueItem>[] = [
     { id: 'report', header: 'Report', isRowHeader: true, phone: 'title', cell: (i) => identifier(i) },
@@ -285,6 +297,18 @@ function ReviewQueues({
     },
     { id: 'submittedBy', header: 'Submitted by', cell: (i) => i.submittedByName || '—' },
     { id: 'submitted', header: 'Submitted', cell: (i) => when(i.submittedAtUtc) },
+  ];
+  const reopenColumns: DataColumn<ReopenRequestQueueItem>[] = [
+    {
+      id: 'report',
+      header: 'Report',
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => i.incidentNum?.trim() || `#${i.recordNumber}`,
+    },
+    { id: 'reason', header: 'Reason', cell: (i) => i.reason || '—' },
+    { id: 'requestedBy', header: 'Asked by', cell: (i) => i.requestedByName || '—' },
+    { id: 'requested', header: 'Asked', cell: (i) => when(i.requestedAtUtc) },
   ];
   return (
     <section className={styles.section} aria-labelledby="home-review-title">
@@ -320,6 +344,20 @@ function ReviewQueues({
             rows={arrestItems}
             rowKey={(i) => i.reviewId}
             rowHref={(i) => `/app/arrests/${i.arrestId}`}
+          />
+        </div>
+      )}
+      {reopenItems.length > 0 && (
+        <div className={styles.queue}>
+          <h3 className={styles.queueTitle}>
+            Requests to reopen <span className={styles.badge}>{reopenRequests.data?.totalCount}</span>
+          </h3>
+          <DataTable
+            label="Requests to reopen a closed report"
+            columns={reopenColumns}
+            rows={reopenItems}
+            rowKey={(i) => i.requestId}
+            rowHref={(i) => `/app/incidents/${i.incidentId}`}
           />
         </div>
       )}

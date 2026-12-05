@@ -6,6 +6,7 @@ import type { components } from '../../api/schema.gen';
 
 export type ReviewQueueItem = components['schemas']['ReviewQueueItemDto'];
 export type ArrestReviewQueueItem = components['schemas']['ArrestReviewQueueItemDto'];
+export type ReopenRequestQueueItem = components['schemas']['ReopenRequestQueueItemDto'];
 
 /** Rows a review queue shows on the home page, as the classic ReviewQueuesSection (its total is shown beside it). */
 export const queueRows = 10;
@@ -14,6 +15,7 @@ export const homeKeys = {
   awaiting: ['incidents', 'reviews', 'awaiting', 'home'] as const,
   returned: ['incidents', 'reviews', 'returned', 'home'] as const,
   arrestsAwaiting: ['arrests', 'reviews', 'awaiting', 'home'] as const,
+  reopenRequests: ['incidents', 'reopen-requests', 'awaiting', 'home'] as const,
 };
 
 // Each queue is read again whenever the home page is shown (refetchOnMount 'always'): Back from a report just approved,
@@ -50,6 +52,19 @@ export const awaitingArrestReviewQuery = queryOptions({
   queryFn: ({ signal }) =>
     unwrap(() =>
       api.GET('/api/v1/arrests/reviews/awaiting', { signal, params: { query: { Page: 1, PageSize: queueRows } } }),
+    ),
+});
+
+/** Requests to reopen a closed incident report that this user may decide, oldest first (incident.reopen, 1.1 PR 8). */
+export const awaitingReopenRequestsQuery = queryOptions({
+  queryKey: homeKeys.reopenRequests,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) =>
+    unwrap(() =>
+      api.GET('/api/v1/incidents/reopen-requests/awaiting', {
+        signal,
+        params: { query: { Page: 1, PageSize: queueRows } },
+      }),
     ),
 });
 
