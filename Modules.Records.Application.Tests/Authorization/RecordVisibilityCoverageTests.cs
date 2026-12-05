@@ -3,11 +3,12 @@ using System.Text.RegularExpressions;
 namespace Modules.Records.Application.Tests.Authorization;
 
 /// <summary>
-/// Roadmap 1.3, D18 and D36 (PR 4b): the two coverage tests of "Where it is enforced". Record restrictions are enforced in
+/// Roadmap 1.3, D18 and D36 (PR 4b): the coverage tests of "Where it is enforced". Record restrictions are enforced in
 /// the queries: the Visibility filter on the aggregates, and <c>WhereVisibleTo</c> on their read models, which have no
-/// global filter. Two ways round them would go unseen in a review of one handler: a bare <c>IgnoreQueryFilters()</c>,
-/// which lifts the Jurisdiction, Agency, SoftDelete and Visibility filters at once, and a read of a restrictable read model
-/// (or a case's tasks, activity or filings) that never applies <c>WhereVisibleTo</c>. Each test scans the Application
+/// global filter. Three ways round them would go unseen in a review of one handler: a bare <c>IgnoreQueryFilters()</c>,
+/// which lifts the Jurisdiction, Agency, SoftDelete and Visibility filters at once; a read of a restrictable read model
+/// (or a case's tasks, activity or filings) that never applies <c>WhereVisibleTo</c>; and a query that lifts the Visibility
+/// filter by name. Each test scans the Application
 /// layer's source, where every handler lives, and fails on a use that is not on its allow-list with the count it holds,
 /// so a new use, or one more in a file already listed, is looked at and listed with its reason.
 /// </summary>
@@ -170,6 +171,9 @@ public sealed class RecordVisibilityCoverageTests
         // The merge preview counts links per agency the way NameMergeLinkView does (D35): through WhereRestrictionsAllow
         // in a helper, and the record ids it reads come from rows filtered by it.
         ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 5,
+        // D22's access log resolves a filing an export asked for to its incident, to record the open or the refusal; what it
+        // reads goes to the audit trail only.
+        ["Common/Audit/RestrictedRecordAccessLog.cs"] = 1,
     };
 
     /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>
@@ -220,6 +224,53 @@ public sealed class RecordVisibilityCoverageTests
             + "the reason it is safe: " + string.Join(", ", unexpected));
 
         var stale = UnfilteredReadsAllowed
+            .Where(a => !found.TryGetValue(a.Key, out var count) || count < a.Value)
+            .Select(a => $"{a.Key} (listed {a.Value}, found {(found.TryGetValue(a.Key, out var c) ? c : 0)})")
+            .ToList();
+        Assert.True(stale.Count == 0, "Lower or remove these allow-list entries: " + string.Join(", ", stale));
+    }
+
+    // ---- 3. A named lift of the Visibility filter ----
+
+    /// <summary>
+    /// Every file that names <c>QueryFilterNames.Visibility</c> in code, how many times, and why: a query that lifts it reads
+    /// restricted records whatever the caller qualifies for, so it may only decide, never show (D36), or do a duty that
+    /// must reach every record (D44).
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, int> VisibilityLiftsAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        // ReadToDecide itself: incidents, arrests, citations and cases, read to decide only.
+        ["Common/Extensions/AgencyScopeExtensions.cs"] = 4,
+        // Closing an incident counts linked arrests and citations hidden from the closer, and names neither (WithheldLinkedRecords).
+        ["Incidents/Commands/CloseIncident/CloseIncidentHandler.cs"] = 2,
+        // A name merge moves the person's links on every record (D44); what the reviewer is told is counted as they see it.
+        ["Names/Merging/NameMergeLinkView.cs"] = 1,
+        // A court order's record is found to apply the order to it, whatever the clerk may see (roadmap 1.20).
+        ["CourtOrderRegister/CourtOrderCommands.cs"] = 1,
+        // The "reported stolen by" notice names only the reporting agency (D36).
+        ["PropertyItems/PropertyStolenNotices.cs"] = 1,
+    };
+
+    private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);
+
+    [Fact]
+    public void Every_named_lift_of_the_Visibility_filter_is_listed_with_its_reason()
+    {
+        var found = Sources()
+            .Select(s => (s.Path, Count: VisibilityLift.Matches(s.Code).Count))
+            .Where(s => s.Count > 0 && s.Path != "Abstractions/QueryFilterNames.cs")
+            .ToDictionary(s => s.Path, s => s.Count, StringComparer.Ordinal);
+
+        var unexpected = found
+            .Where(f => !VisibilityLiftsAllowed.TryGetValue(f.Key, out var allowed) || f.Value > allowed)
+            .Select(f => $"{f.Key} ({f.Value})")
+            .ToList();
+        Assert.True(unexpected.Count == 0,
+            "A query that lifts the Visibility filter reads restricted records whatever the caller qualifies for (roadmap 1.3). "
+            + "Use ReadToDecide for a protective check, or add the file to the allow-list with why nothing it reads is shown: "
+            + string.Join(", ", unexpected));
+
+        var stale = VisibilityLiftsAllowed
             .Where(a => !found.TryGetValue(a.Key, out var count) || count < a.Value)
             .Select(a => $"{a.Key} (listed {a.Value}, found {(found.TryGetValue(a.Key, out var c) ? c : 0)})")
             .ToList();

@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
@@ -114,11 +115,12 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         ActWith(Officer);
         Assert.Null(await Send(new GetIncidentByIdQuery(incidentId)));
         Assert.Null(await Send(new GetIncidentByRecordNumberQuery(number)));
+        // The same page asking again at once (prerender, then the circuit) is the same look (D28), as its 1.4 row is.
         Assert.Null(await Send(new GetIncidentByIdQuery(incidentId)));
 
-        // Each attempt is its own row, never coalesced, and none is an open.
+        // One row per attempt, and none is an open.
         var rows = await RowsAsync(IRestrictedRecordAccessLog.Refused);
-        Assert.Equal(3, rows.Count);
+        Assert.Equal(2, rows.Count);
         Assert.All(rows, row =>
         {
             Assert.Equal(incidentId, row.AggregateId);
@@ -196,8 +198,11 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         ActAs(Outsider, AgencyA);
         ActWith(Officer);
         Assert.Null(await Send(new GetCaseByIdQuery(caseId)));
-        var refused = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Refused));
-        Assert.Equal(caseId, refused.AggregateId);
+        Assert.Null(await Send(new GetCaseByIncidentQuery(number)));
+        var refused = await RowsAsync(IRestrictedRecordAccessLog.Refused);
+        Assert.Equal(2, refused.Count);
+        Assert.Contains(refused, r => r.RecordType == AuditSubjects.Case && r.AggregateId == caseId && r.RecordNumber == null);
+        Assert.Contains(refused, r => r.RecordType == AuditSubjects.Incident && r.AggregateId == incidentId && r.RecordNumber == number);
     }
 
     [Fact]
@@ -215,11 +220,14 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
 
         ActAs(Outsider, AgencyA);
         Assert.Null(await Send(new GetArrestByIdQuery(arrestId)));
+        Assert.Null(await Send(new GetArrestByRecordNumberQuery(arrestNumber)));
         ActAs(Holder, AgencyA);
         ActWith(Supervisor);
         Assert.NotNull(await Send(new GetArrestByIdQuery(arrestId)));
 
-        Assert.Equal(arrestId, Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Refused)).AggregateId);
+        var refused = await RowsAsync(IRestrictedRecordAccessLog.Refused);
+        Assert.Equal(2, refused.Count);
+        Assert.All(refused, r => Assert.Equal((arrestId, (long?)arrestNumber), (r.AggregateId, r.RecordNumber)));
         var opened = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened));
         Assert.Equal(AuditSubjects.Arrest, opened.RecordType);
         Assert.Equal(arrestNumber, opened.RecordNumber);
@@ -332,6 +340,25 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
             new AuditReadCoalescer());
         await outsiderLog.RecordRefusedAsync(attempt with { UserId = Outsider },
             [AuditSubject.ById(AuditSubjects.Incident, incidentId)], CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task An_open_whose_restrictions_cannot_be_read_fails()
+    {
+        var (incidentId, _) = await IncidentWithSuspectAsync(14);
+        var log = new RestrictedRecordAccessLog(new UnreadableContexts(), new FailingWriter(), new AuditReadCoalescer());
+        var attempt = new RestrictedAccessAttempt(
+            nameof(GetIncidentByIdQuery), AuditKind.View, JurisdictionId, AgencyA, UserA, AuditSources.Web, null, null, Guid.NewGuid());
+
+        await Assert.ThrowsAsync<AuditUnavailableException>(() =>
+            log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Incident, incidentId)], CancellationToken.None));
+        // An open of no record it could restrict asks nothing, and so cannot fail.
+        await log.RecordOpenedAsync(attempt, [AuditSubject.ById(AuditSubjects.Name, Guid.NewGuid())], CancellationToken.None);
+    }
+
+    private sealed class UnreadableContexts : IApplicationDbContextFactory
+    {
+        public ApplicationDbContextLease Create() => throw new InvalidOperationException("The database is unavailable.");
     }
 
     private sealed class FailingWriter : IAuditWriter

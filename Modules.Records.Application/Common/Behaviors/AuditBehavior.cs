@@ -199,11 +199,15 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         }
     }
 
-    /// <summary>A view or print of one record answered "not found": its row if that record is restricted from the user (D22).</summary>
+    /// <summary>
+    /// An open of a record its request names (a view, a print, an export by id such as a filing packet) answered "not
+    /// found": its row if that record is restricted from the user (D22). A list export names no record in its request, so
+    /// it never refuses: what the user may not see is not in it (D33).
+    /// </summary>
     private async Task RecordRestrictedRefusalAsync(
         AuditRequestRule rule, TRequest request, AuditScope scope, (Guid? JurisdictionId, Guid? AgencyId, Guid? UserId) actor)
     {
-        if (restrictedAccess is null || !rule.OpensRecord || rule.Kind == AuditKind.Export)
+        if (restrictedAccess is null || !rule.OpensRecord)
             return;
         var asked = SafeRequestSubjects(rule, request);
         if (asked.Count > 0)

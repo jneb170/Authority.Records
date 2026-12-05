@@ -89,12 +89,12 @@ public sealed class RestrictedRecordSurfaceTests : MasterIndexHarness
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
         await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, incidentId, "Report", "The suspect was found at the scene."));
         var chargeId = Guid.Empty;
-        await using (var db = CreateDb())
+        await using (var chargeDb = CreateDb())
         {
             var charge = new Charge(JurisdictionId, AgencyA, UsStates.Texas, "BURGLARY OF HABITATION", "Burglary", "A", "Property", "220",
                 OffenseLevel.SecondDegreeFelony, isCitationEligible: false, "PC", "30.02");
-            db.Charges.Add(charge);
-            await db.SaveChangesAsync();
+            chargeDb.Charges.Add(charge);
+            await chargeDb.SaveChangesAsync();
             chargeId = charge.Id;
         }
         await Send(new LinkChargeToIncidentCommand(incidentId, chargeId));

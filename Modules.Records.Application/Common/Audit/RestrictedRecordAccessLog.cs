@@ -73,12 +73,13 @@ public sealed class RestrictedRecordAccessLog(
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
     /// <summary>
-    /// The record types an open can be of: the restrictable records; the case, which follows its incident; and a release
-    /// copy (roadmap 1.19), which is drawn from its record.
+    /// The record types an open can be of: the restrictable records; the case and its prosecutor filings, which follow its
+    /// incident; and a release copy (roadmap 1.19), which is drawn from its record.
     /// </summary>
     internal static readonly IReadOnlySet<string> Candidates = new HashSet<string>(StringComparer.Ordinal)
     {
-        AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.Case, AuditSubjects.ReleaseCopy,
+        AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.Case, AuditSubjects.CaseFiling,
+        AuditSubjects.ReleaseCopy,
     };
 
     public async Task RecordOpenedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> opened, CancellationToken cancellationToken)
@@ -130,8 +131,15 @@ public sealed class RestrictedRecordAccessLog(
             if (refused.Count == 0)
                 return;
 
-            // Every refused attempt is its own row: a second try at a record one may not see is never coalesced away.
-            await writer.WriteAsync(Entry(attempt, IRestrictedRecordAccessLog.Refused, AuditOutcomes.Denied, refused), timeout.Token);
+            // One row per look (D28): a Blazor page asks twice (prerender, then the circuit), as the 1.4 "not found" row
+            // is coalesced (D18). A print or an export asked for is an act of its own, each recorded.
+            var entry = Entry(attempt, IRestrictedRecordAccessLog.Refused, AuditOutcomes.Denied, refused);
+            var key = attempt.Kind == AuditKind.View ? CoalesceKey(attempt, entry) : null;
+            if (key is not null && coalescer.IsRecent(key))
+                return;
+            await writer.WriteAsync(entry, timeout.Token);
+            if (key is not null)
+                coalescer.Remember(key);
         }
         catch (Exception exception)
         {
@@ -205,6 +213,20 @@ public sealed class RestrictedRecordAccessLog(
             // number under the type Case: the audit viewer withholds a deleted incident's number by the row's record type.
             foreach (var c in cases)
                 resolved.Add((AuditSubject.ById(AuditSubjects.Case, c.Id), c.IncidentId, AuditSubjects.Incident, null));
+        }
+
+        var filingIds = subjects.Where(s => s.RecordType == AuditSubjects.CaseFiling && s.RecordId is not null)
+            .Select(s => s.RecordId!.Value).Distinct().ToList();
+        if (filingIds.Count > 0)
+        {
+            // A prosecutor filing is part of its case, so of its incident. Read to decide and to name it in the audit
+            // trail only, in the user's agency; it carries no restriction of its own.
+            var filings = await db.CaseFilings.AsNoTracking()
+                .Where(f => f.AgencyId == agencyId && filingIds.Contains(f.Id))
+                .Select(f => new { f.Id, f.IncidentId })
+                .ToListAsync(cancellationToken);
+            foreach (var f in filings)
+                resolved.Add((AuditSubject.ById(AuditSubjects.CaseFiling, f.Id), f.IncidentId, AuditSubjects.Incident, null));
         }
 
         var copyIds = subjects.Where(s => s.RecordType == AuditSubjects.ReleaseCopy && s.RecordId is not null)
@@ -326,6 +348,6 @@ public sealed class RestrictedRecordAccessLog(
     {
         var who = $"{attempt.SessionId ?? attempt.UserId?.ToString()}@{attempt.Source}:{attempt.ClientAddress}";
         var what = string.Join('|', entry.Subjects.Select(s => $"{s.RecordType}:{s.RecordId}"));
-        return $"{IRestrictedRecordAccessLog.Opened}\n{who}\n{attempt.RequestName}\n{attempt.AgencyId}\n{what}";
+        return $"{entry.EventType}\n{who}\n{attempt.RequestName}\n{attempt.AgencyId}\n{what}";
     }
 }
