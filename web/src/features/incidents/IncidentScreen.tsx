@@ -872,7 +872,7 @@ function IncidentEditor({
         onConfirm={() => blocker.proceed?.()}
       >
         {unsaved
-          ? 'You have unsaved changes to this incident. Leaving discards them and releases the lock.'
+          ? `You have unsaved changes to this incident${nibrsDraft ? ', and a NIBRS entry or clearance you were writing' : ''}. Leaving discards them and releases the lock.`
           : `A NIBRS entry or clearance you were writing is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
       </ConfirmDialog>
     </>

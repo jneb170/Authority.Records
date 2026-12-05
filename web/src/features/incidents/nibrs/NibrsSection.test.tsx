@@ -86,7 +86,11 @@ const assault = (over: Partial<NibrsOffense['details']> = {}): NibrsOffense => (
   },
 });
 
-function show({ editing = false, permissions = writer }: { editing?: boolean; permissions?: string[] } = {}) {
+function show({
+  editing = false,
+  permissions = writer,
+  report = incident,
+}: { editing?: boolean; permissions?: string[]; report?: Incident } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onActivity = vi.fn();
   const onDraft = vi.fn();
@@ -96,7 +100,7 @@ function show({ editing = false, permissions = writer }: { editing?: boolean; pe
         NIBRS
       </h2>
       <NibrsSection
-        incident={incident}
+        incident={report}
         user={user(...permissions)}
         settings={settings}
         editing={editingNow}
@@ -112,7 +116,7 @@ function show({ editing = false, permissions = writer }: { editing?: boolean; pe
   const setEditing = (editingNow: boolean) => result.rerender(ui(editingNow));
   /** Someone else changes the report: the view is read again. */
   const reread = () => client.invalidateQueries();
-  return { ...result, onActivity, onDraft, setEditing, reread };
+  return { ...result, client, onActivity, onDraft, setEditing, reread };
 }
 
 const lockLapsed = () =>
@@ -499,12 +503,83 @@ describe('an open editor', () => {
     await editAssault();
     view = emptyNibrs();
     await reread();
-    expect(await screen.findByText(/This offense was removed meanwhile/)).toBeInTheDocument();
+    const warning = await screen.findByText(/This offense was removed meanwhile/);
+    // The field being typed in went with the entry: the warning takes the focus, not the editor's first control.
+    await waitFor(() => expect(document.activeElement?.contains(warning)).toBe(true));
     const editor = screen.getByRole('region', { name: /13A Aggravated Assault/ });
     expect(within(editor).getByRole('button', { name: /Location type/ })).toHaveTextContent('Hotel/Motel/Etc.');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     expect(await within(editor).findByText(/was removed meanwhile, so it cannot be saved/)).toBeInTheDocument();
     expect(calls.updateOffense).not.toHaveBeenCalled();
+  });
+
+  it('of a victim stays too, when the victim is removed meanwhile', async () => {
+    const victim = {
+      id: 'v-1',
+      sequenceNumber: 1,
+      sequenceLabel: '001',
+      nameDisplay: null,
+      nameRecordNumber: null,
+      details: { victimType: 'I', offenseCodes: ['13A'], age: '34' },
+    };
+    view = emptyNibrs({ offenses: [assault()], victims: [victim] });
+    const { reread } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Edit victim 001/ }));
+    const editor = screen.getByRole('region', { name: 'Edit victim' });
+    await userEvent.clear(within(editor).getByRole('textbox', { name: /Age \(DE 26\)/ }));
+    await userEvent.type(within(editor).getByRole('textbox', { name: /Age \(DE 26\)/ }), '35');
+    view = emptyNibrs({ offenses: [assault()] });
+    await reread();
+    expect(await screen.findByText(/This victim was removed meanwhile/)).toBeInTheDocument();
+    const moved = screen.getByRole('region', { name: 'Edit victim' });
+    expect(within(moved).getByRole('textbox', { name: /Age \(DE 26\)/ })).toHaveValue('35');
+    await userEvent.click(within(moved).getByRole('button', { name: 'Save' }));
+    expect(await within(moved).findByText(/was removed meanwhile, so it cannot be saved/)).toBeInTheDocument();
+    expect(calls.updateVictim).not.toHaveBeenCalled();
+  });
+
+  it('offers the officer victim type once an offense that allows it is ticked, and says so', async () => {
+    const burglary: NibrsOffense = {
+      id: 'off-2',
+      offenseCode: '220',
+      offenseName: 'Burglary/Breaking & Entering',
+      crimeAgainst: 'Property',
+      details: {},
+    };
+    view = emptyNibrs({ offenses: [assault(), burglary] });
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+    const editor = screen.getByRole('region', { name: 'Add a victim' });
+    expect(within(editor).getByText(/Law Enforcement Officer is offered once an offense/)).toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('button', { name: /Type of victim/ }));
+    expect(screen.queryByRole('option', { name: 'Law Enforcement Officer' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(within(editor).getByRole('checkbox', { name: '13A Aggravated Assault' }));
+    expect(within(editor).queryByText(/Law Enforcement Officer is offered once/)).not.toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('button', { name: /Type of victim/ }));
+    expect(await screen.findByRole('option', { name: 'Law Enforcement Officer' })).toBeInTheDocument();
+  });
+
+  it('names a linked person without linking to the record where the role cannot read names', async () => {
+    view = emptyNibrs({
+      offenses: [assault()],
+      victims: [
+        {
+          id: 'v-1',
+          sequenceNumber: 1,
+          sequenceLabel: '001',
+          nameDisplay: 'Lee, Ann',
+          nameRecordNumber: 7,
+          details: { victimType: 'I', nameId: 'name-7', offenseCodes: ['13A'] },
+        },
+      ],
+    });
+    show({ editing: true, permissions: ['incident.read', 'incident.write'] });
+    await userEvent.click(await screen.findByRole('button', { name: /Edit victim 001/ }));
+    const editor = screen.getByRole('region', { name: 'Edit victim' });
+    expect(within(editor).getByText('Lee, Ann')).toBeInTheDocument();
+    expect(within(editor).queryByRole('link', { name: 'Lee, Ann' })).not.toBeInTheDocument();
+    expect(within(editor).getByText(/cannot read the name index/)).toBeInTheDocument();
   });
 
   it("links a victim to a person in the name index, and sends the person with the victim's answers", async () => {
@@ -521,6 +596,28 @@ describe('an open editor', () => {
       nameId: 'name-9',
       offenseCodes: ['13A'],
     });
+  });
+});
+
+describe('after a change', () => {
+  it("reads an approved report again, since an amendment's first change moves it", async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const approved = { ...incident, reviewStatus: 'Approved' } as Incident;
+    const { client } = show({ editing: true, report: approved });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    await userEvent.click(await screen.findByRole('button', { name: 'Nothing known (00)' }));
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['incidents', 'detail', 'inc-1'], exact: true }),
+    );
+  });
+
+  it('leaves the report itself alone otherwise', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    const { client } = show({ editing: true });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    await userEvent.click(await screen.findByRole('button', { name: 'Nothing known (00)' }));
+    expect(await screen.findByText(/Recorded that nothing is known/)).toBeInTheDocument();
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['incidents', 'detail', 'inc-1'], exact: true });
   });
 });
 

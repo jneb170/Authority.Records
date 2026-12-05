@@ -60,6 +60,10 @@ describe('a column of selects', () => {
     expect(ids(slotOptions(['11'], 1, bias))).toEqual(['', '12']);
     // The first select of one value still offers everything, a stand-alone value included.
     expect(ids(slotOptions(['11'], 0, bias))).toEqual(['', '88', '99', '11', '12']);
+    // With more values, the first select still offers a stand-alone value, which then replaces the rest.
+    expect(ids(slotOptions(['11', '12'], 0, bias))).toEqual(['', '88', '99', '11']);
+    expect(ids(slotOptions(['11', '12'], 1, bias))).toEqual(['', '12']);
+    expect(setSlot(['11', '12'], 0, '88', bias)).toEqual(['88']);
   });
 
   it('keeps a value the offense does not allow on screen when it is the one saved', () => {

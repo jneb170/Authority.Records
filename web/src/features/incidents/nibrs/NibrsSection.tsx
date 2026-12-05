@@ -147,6 +147,11 @@ export function NibrsSection({
       queryClient.invalidateQueries({ queryKey: nibrsKey(id) }),
       queryClient.invalidateQueries({ queryKey: incidentKeys.readiness(id) }),
       queryClient.invalidateQueries({ queryKey: incidentKeys.review(id) }),
+      // An amendment's first change (the segments are under the review freeze) moves the report itself: its review
+      // status and version, which the report's own save sends back. As PeopleSection does.
+      ...(incident.reviewStatus === 'Approved'
+        ? [queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id), exact: true })]
+        : []),
     ]);
   /** A refusal while editing that concerns the lock is the lock banner's to show. */
   const shown = (e: unknown) => !(editing && e instanceof ApiProblem && e.isLockConflict);
@@ -292,10 +297,11 @@ export function NibrsSection({
         canWrite={free}
         busy={busy}
         open={open}
-        editor={(o) => (
+        editor={(o, moved) => (
           <OffenseEditor
             key={o.key}
             {...editorProps}
+            focusOnOpen={!moved}
             initial={o.typed ?? o.form}
             onSave={async (form) => {
               const details = toOffenseDetails(form, codes);
@@ -324,10 +330,11 @@ export function NibrsSection({
         canWrite={free}
         busy={busy}
         open={open}
-        editor={(o) => (
+        editor={(o, moved) => (
           <VictimEditor
             key={o.key}
             {...editorProps}
+            focusOnOpen={!moved}
             initial={o.typed ?? o.form}
             onSave={async (form) => {
               const details = toVictimDetails(form, nibrs, codes);
@@ -350,10 +357,11 @@ export function NibrsSection({
         busy={busy}
         hasUnknown={hasUnknown}
         open={open}
-        editor={(o) => (
+        editor={(o, moved) => (
           <OffenderEditor
             key={o.key}
             {...editorProps}
+            focusOnOpen={!moved}
             initial={o.typed ?? o.form}
             onSave={async (form) => {
               const details = toOffenderDetails(form);
@@ -491,7 +499,8 @@ interface BlockProps<TItem, TForm> {
   /** A change is being sent: the buttons stay, disabled. */
   busy: boolean;
   open: Open | undefined;
-  editor: (open: Extract<Open, { form: TForm }>) => ReactNode;
+  /** The editor of `open`; `moved` when it is shown away from its entry (removed meanwhile), so it takes no focus. */
+  editor: (open: Extract<Open, { form: TForm }>, moved?: boolean) => ReactNode;
   onAdd: () => void;
   onEdit: (item: TItem) => void;
   onRemove: (item: TItem) => void;
@@ -510,15 +519,25 @@ function Orphan({
   open: Open | undefined;
   kind: Open['kind'];
   ids: string[];
-  editor: (o: Open) => ReactNode;
+  editor: (o: Open, moved: boolean) => ReactNode;
 }) {
-  if (!open || open.kind !== kind || open.key === 'new' || ids.includes(open.key)) return null;
+  const warningRef = useRef<HTMLDivElement>(null);
+  const orphaned = open !== undefined && open.kind === kind && open.key !== 'new' && !ids.includes(open.key);
+  // The editor moved here from its entry, a refetch's doing: where the field being typed in took the focus with it,
+  // the warning takes it and says why; focus elsewhere on the page stays where it is.
+  useEffect(() => {
+    if (orphaned && (document.activeElement === null || document.activeElement === document.body))
+      warningRef.current?.focus();
+  }, [orphaned]);
+  if (!orphaned) return null;
   return (
     <>
-      <StatusMessage kind="warning">
-        This {kind} was removed meanwhile. What you typed stays here to copy; it can no longer be saved.
-      </StatusMessage>
-      {editor(open)}
+      <div ref={warningRef} tabIndex={-1}>
+        <StatusMessage kind="warning">
+          This {kind} was removed meanwhile. What you typed stays here to copy; it can no longer be saved.
+        </StatusMessage>
+      </div>
+      {editor(open, true)}
     </>
   );
 }
@@ -601,7 +620,7 @@ function OffensesBlock({
         open={open}
         kind="offense"
         ids={nibrs.offenses.map((o) => o.id)}
-        editor={(o) => editor(o as Extract<Open, { form: OffenseForm }>)}
+        editor={(o, moved) => editor(o as Extract<Open, { form: OffenseForm }>, moved)}
       />
       {nibrs.offenses.length === 0 && !adding ? (
         <p className={styles.muted}>No offense reported. An incident is sent to NIBRS when it has a Group A offense.</p>
@@ -700,7 +719,7 @@ function VictimsBlock({
         open={open}
         kind="victim"
         ids={nibrs.victims.map((v) => v.id)}
-        editor={(o) => editor(o as Extract<Open, { form: VictimForm }>)}
+        editor={(o, moved) => editor(o as Extract<Open, { form: VictimForm }>, moved)}
       />
       {nibrs.victims.length === 0 && !adding ? (
         <p className={styles.muted}>
@@ -796,7 +815,7 @@ function OffendersBlock({
         open={open}
         kind="offender"
         ids={nibrs.offenders.map((o) => o.id)}
-        editor={(o) => editor(o as Extract<Open, { form: OffenderForm }>)}
+        editor={(o, moved) => editor(o as Extract<Open, { form: OffenderForm }>, moved)}
       />
       {nibrs.offenders.length === 0 && !adding ? (
         <p className={styles.muted}>

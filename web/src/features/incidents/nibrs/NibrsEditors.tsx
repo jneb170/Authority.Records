@@ -14,6 +14,7 @@ import type { IncidentNibrs, NibrsCodeLists } from './api';
 import { BoxSet, CodeSelect, NameLink, PersonFields, SaveProblem, SlotColumn } from './NibrsFields';
 import {
   fieldsOf,
+  meaningOf,
   offenseLabel,
   premisesNumber,
   relatableOffenders,
@@ -44,6 +45,8 @@ export interface EditorProps<T> {
   onCancel: () => void;
   /** Input in the editor is activity on the report, renewing its lock. */
   onActivity: () => void;
+  /** Whether the first control takes the focus when the editor appears (not when it moves, its entry removed). */
+  focusOnOpen?: boolean;
   /** What the editor holds now, after each change: the section keeps it (leaving asks first, Submit waits for it). */
   onForm?: (form: T) => void;
 }
@@ -60,11 +63,13 @@ function EditorFrame({
   saving,
   onSave,
   onCancel,
+  focusOnOpen = true,
   children,
 }: {
   id: string;
   title: string;
   canSave: boolean;
+  focusOnOpen?: boolean | undefined;
   /** Why Save is not offered yet, when the form itself is not complete. */
   blocked: string | undefined;
   hotkeys: AgencySettings['hotkeys'] | undefined;
@@ -92,7 +97,8 @@ function EditorFrame({
   }, [problem]);
   useEffect(() => {
     // The first control takes the focus when the editor opens.
-    focusWhenPresent(() => ref.current?.querySelector<HTMLElement>('input, textarea, button'));
+    if (focusOnOpen) focusWhenPresent(() => ref.current?.querySelector<HTMLElement>('input, textarea, button'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on opening only
   }, []);
   return (
     <section ref={ref} className={styles.subform} aria-labelledby={`${id}-title`} id={id}>
@@ -185,6 +191,7 @@ export function OffenseEditor(props: EditorProps<OffenseForm>) {
       id={id}
       title={form.id ? `Edit offense ${offenseLabel(lists, form.code)}` : 'Add an offense'}
       canSave={canSave}
+      focusOnOpen={props.focusOnOpen}
       blocked={!form.code ? 'Choose the offense to save it.' : premisesError}
       hotkeys={hotkeys}
       problem={problem}
@@ -339,11 +346,17 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
   const f = victimFields(form, lists);
   const offenders = relatableOffenders(nibrs);
   const full = relationshipsFull(form, lists);
+  const types = victimTypeOptions(form, f, lists);
+  // The officer type follows the offenses ticked (allowsOfficerVictim): say so where an offense here would allow it.
+  const officerLater =
+    !types.some((t) => t.id === lists.rules.officerVictimType) &&
+    nibrs.offenses.some((o) => fieldsOf(lists, o.offenseCode)?.allowsOfficerVictim);
   return (
     <EditorFrame
       id={id}
       title={form.id ? 'Edit victim' : 'Add a victim'}
       canSave={canSave}
+      focusOnOpen={props.focusOnOpen}
       blocked={!form.type ? 'Choose the type of victim to save it.' : undefined}
       hotkeys={hotkeys}
       problem={problem}
@@ -357,7 +370,12 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
           id={`${id}-type`}
           label="Type of victim (DE 25)"
           isRequired
-          options={victimTypeOptions(form, f, lists)}
+          options={types}
+          description={
+            officerLater
+              ? `${meaningOf(lists.victimType, lists.rules.officerVictimType)} is offered once an offense that allows it is ticked below.`
+              : undefined
+          }
           selectedKey={form.type}
           onSelectionChange={(type) => update({ type })}
         />
@@ -509,6 +527,7 @@ export function OffenderEditor(props: EditorProps<OffenderForm>) {
       id={id}
       title={form.id ? 'Edit offender' : 'Add an offender'}
       canSave={canSave}
+      focusOnOpen={props.focusOnOpen}
       blocked={undefined}
       hotkeys={hotkeys}
       problem={problem}

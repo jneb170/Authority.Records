@@ -63,7 +63,8 @@ export function slotCount(values: readonly string[], list: NibrsCodeList): numbe
 
 /**
  * The options of one select in a column: the list's values (only `allowed`, when the offense limits them), without
- * those already chosen in another select or that cannot go with them; a later select offers no stand-alone value. The
+ * those already chosen in another select or that cannot go with them. A stand-alone value is offered in the first
+ * select, where choosing it replaces the rest (`setSlot`), and in a later one only when it is the only value. The
  * select's own value is always an option, so nothing saved disappears from the screen.
  */
 export function slotOptions(
@@ -78,7 +79,7 @@ export function slotOptions(
     (allowed === undefined || allowed.includes(code)) &&
     !others.includes(code) &&
     !others.some((o) => excludeEachOther(list, o, code)) &&
-    (others.length === 0 || !standsAlone(list, code));
+    (index === 0 || others.length === 0 || !standsAlone(list, code));
   const first = index === 0 ? 'Not set' : 'Remove this value';
   const options: Option[] = [{ id: '', label: values[index] === undefined && index > 0 ? 'Add another…' : first }];
   for (const c of list.codes)

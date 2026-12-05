@@ -206,9 +206,14 @@ export function NameLink({
         <span>Person in the name index:</span>
         {form.nameId ? (
           <>
-            <Link to="/names/$nameId" params={{ nameId: form.nameId }}>
-              {form.nameLabel ?? 'Linked name'}
-            </Link>
+            {canSearch ? (
+              <Link to="/names/$nameId" params={{ nameId: form.nameId }}>
+                {form.nameLabel ?? 'Linked name'}
+              </Link>
+            ) : (
+              // Without name.read the name record would refuse: the name is shown, not linked (as the list does).
+              <span>{form.nameLabel ?? 'Linked name'}</span>
+            )}
             {canSearch && (
               <Button variant="quiet" onPress={() => onChange(null)}>
                 <X aria-hidden="true" />
@@ -238,8 +243,8 @@ export function NameLink({
             </div>
           )}
           <p className={styles.muted}>
-            On save, a newly linked person's age, sex, race and ethnicity fill the blank fields, as of the incident
-            date.
+            Linking another person clears the age, sex, race and ethnicity here; on save, the person's record fills
+            them, as of the incident date.
           </p>
         </>
       ) : (
