@@ -41,7 +41,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the signed-in user's own work (`/me/recent-work`, the React home page)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)
 - a report's PDF or CSV (1.21 PR 5: `POST /reports/export`, in `OutputApiEndpoints` with the other prints and exports; a custom report's from 1.28 PR 7b)
-- the custom report builder (1.28: `/reports/run`, `/reports/rows`, `/reports/saved`, `/reports/code-groups`)
+- the custom report builder (1.28: `/reports/run`, `/reports/rows`, `/reports/saved`, `/reports/code-groups`, `/reports/officers`; a saved filter's charge names at `/charges/labels`)
 - the media blotter and public statistics, prepared and issued (1.21 PR 9: `/reports/public-outputs`, `/reports/issued`)
 
 ## Adding an endpoint: the checklist
