@@ -14,6 +14,7 @@ import {
   Building2,
   ChartNoAxesColumn,
   Database,
+  FileLock,
   FileWarning,
   FlaskConical,
   FileText,
@@ -94,6 +95,8 @@ export const navigation: NavSection[] = [
         andAnyOf: [Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead],
         to: '/nibrs/queue',
       },
+      // A new module: React screens only, no Blazor page (roadmap 1.19). The public information request log.
+      { label: 'Records requests', icon: icon(FileLock), anyOf: [Permissions.releaseRead], to: '/release' },
     ],
   },
   {

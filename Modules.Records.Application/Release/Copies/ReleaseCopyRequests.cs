@@ -59,7 +59,11 @@ public sealed record DiscardReleaseCopyCommand(Guid Id, Guid? ExpectedVersion, [
 [Audited(AuditKind.View, Subject = AuditSubjects.ReleaseCopy, SubjectKey = nameof(Id))]
 public sealed record GetReleaseCopyQuery(Guid Id) : IRequest<ReleaseCopyDto?>;
 
-public sealed record ReleaseMandatorySpanDto(int Start, int Length, string ReasonCode, string? Replacement);
+/// <param name="Replacement">The pseudonym that replaces a victim's name, printed in brackets; null for a withheld part.</param>
+/// <param name="PrintedCitation">What the copy prints for a withheld part (<c>[Withheld: …]</c>), as the issue prints it.</param>
+/// <param name="ReasonLabel">Why the system withholds it, for the clerk.</param>
+public sealed record ReleaseMandatorySpanDto(
+    int Start, int Length, string ReasonCode, string? Replacement, string PrintedCitation = "", string? ReasonLabel = null);
 
 public sealed record ReleaseClerkSpanDto(int Start, int Length, string ReasonCode);
 
@@ -70,6 +74,7 @@ public sealed record ReleaseClerkSpanDto(int Start, int Length, string ReasonCod
 /// Included, and the element no longer allows it (its content changed, it is now protected, or it now waits for a review
 /// or a confirmation not made): it counts as undecided and is undecided again on the next save.
 /// </param>
+/// <param name="PrintedCitation">For a withheld element, the citation the copy prints, as stored with the decision.</param>
 public sealed record ReleaseCopyElementDto(
     string Key,
     string Label,
@@ -87,7 +92,8 @@ public sealed record ReleaseCopyElementDto(
     bool Reviewed,
     IReadOnlyList<ReleaseClerkSpanDto> ClerkSpans,
     IReadOnlyList<ReleaseMandatorySpanDto> MandatorySpans,
-    bool ChangedSinceDecided);
+    bool ChangedSinceDecided,
+    string? PrintedCitation = null);
 
 public sealed record ReleaseCopySectionDto(string Title, IReadOnlyList<ReleaseCopyElementDto> Elements);
 
@@ -95,9 +101,18 @@ public sealed record ReleaseReasonDto(string Code, string Label, string PrintedC
 
 public sealed record ReleaseRequiredConfirmationDto(string Key, string Label, bool Confirmed);
 
+/// <summary>A law a victim's pseudonym may rest on in the agency's state (D13), for the workbench's "Record a pseudonym".</summary>
+public sealed record ReleasePseudonymBasisDto(string Code, string Label);
+
 /// <param name="Refusal">Why no copy of this incident can be issued (<c>release.juvenile</c>), or null.</param>
 /// <param name="Undecided">How many elements still wait for a decision; issue needs none.</param>
 /// <param name="Warnings">Notes for the clerk, such as Texas's 552.108(c-1) where a person on the report is deceased.</param>
+/// <param name="ProtectedReasonCode">
+/// The code everything withheld for a protected person carries in the agency's state: the copy does not list those items,
+/// it prints <paramref name="ProtectedLine"/> once instead (D17).
+/// </param>
+/// <param name="ProtectedLine">The one line the copy prints when anything was withheld for a protected person.</param>
+/// <param name="PseudonymBases">The laws a pseudonym may rest on in the agency's state (Texas: CCP ch. 58's subchapters).</param>
 public sealed record ReleaseCopyDto(
     Guid Id,
     Guid RequestId,
@@ -118,7 +133,10 @@ public sealed record ReleaseCopyDto(
     DateTime CreatedAtUtc,
     DateTime? IssuedAtUtc,
     DateTime? DiscardedAtUtc,
-    string Version) : IAuditSubjects
+    string Version,
+    string ProtectedReasonCode = "",
+    string ProtectedLine = "",
+    IReadOnlyList<ReleasePseudonymBasisDto>? PseudonymBases = null) : IAuditSubjects
 {
     /// <summary>The workbench shows the incident's content: the audit names it beside the copy.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, IncidentId)];
@@ -402,8 +420,10 @@ public sealed class GetReleaseCopyHandler(
                 e.IsFreeText, e.IsBasic, e.Protection.ToString(), e.ProtectionNote, e.ConfirmationKey, copy.IsConfirmed(facts),
                 decision?.Decision, decision?.ReasonCode, decision?.ReasonLabel, decision?.Note, decision?.Reviewed ?? false,
                 decision?.ClerkSpans().Select(s => new ReleaseClerkSpanDto(s.Start, s.Length, s.ReasonCode)).ToList() ?? [],
-                e.MandatorySpans.Select(s => new ReleaseMandatorySpanDto(s.Start, s.Length, s.ReasonCode, s.Replacement)).ToList(),
-                decision is not null && copy.InclusionLapsed(decision, facts));
+                e.MandatorySpans.Select(s => new ReleaseMandatorySpanDto(s.Start, s.Length, s.ReasonCode, s.Replacement,
+                    ReleaseCopyReport.Cite(state, s.ReasonCode), ReleaseReasons.Find(state, s.ReasonCode)?.Label)).ToList(),
+                decision is not null && copy.InclusionLapsed(decision, facts),
+                decision is { IsIncluded: false } ? decision.PrintedCitation : null);
         }
 
         var sections = elements.GroupBy(e => e.Section)
@@ -437,6 +457,8 @@ public sealed class GetReleaseCopyHandler(
             elements.Count(e => !decisions.TryGetValue(e.Key, out var d) || copy.InclusionLapsed(d, e.Facts)),
             warnings,
             copy.Preparers.Select(p => preparers.GetValueOrDefault(p.UserId, "Unknown user")).ToList(),
-            copy.CreatedAtUtc, copy.IssuedAtUtc, copy.DiscardedAtUtc, copy.ContentVersion.ToString());
+            copy.CreatedAtUtc, copy.IssuedAtUtc, copy.DiscardedAtUtc, copy.ContentVersion.ToString(),
+            ReleaseReasons.ProtectedFor(state).Code, ReleaseCopyReport.ProtectedLine(state),
+            VictimPseudonyms.For(state).Select(b => new ReleasePseudonymBasisDto(b, VictimPseudonyms.Label(b))).ToList());
     }
 }

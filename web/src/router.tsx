@@ -20,6 +20,7 @@ import { protectionOrderRoutes } from './features/protection-orders/routes';
 import { reportRoutes } from './features/reports/routes';
 import { analyticsRoutes } from './features/analytics/routes';
 import { propertyRoutes } from './features/property/routes';
+import { releaseRoutes } from './features/release/routes';
 import { warrantRoutes } from './features/warrants/routes';
 import { rootRoute, signInRoute, signedInRoute } from './routes/base';
 
@@ -55,6 +56,7 @@ const routeTree = rootRoute.addChildren([
     ...nibrsRoutes,
     ...reportRoutes,
     ...analyticsRoutes,
+    ...releaseRoutes,
     // Each area's routes go here, one line each.
   ]),
 ]);

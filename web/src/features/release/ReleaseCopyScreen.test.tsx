@@ -1,0 +1,238 @@
+// The workbench with the API replaced: what the law protects is locked and shown without its value; a pseudonym
+// replaces a name; the record's free text shows what the copy withholds struck through with the copy's placeholder; a
+// location waits for its confirmation; decisions, confirmations and the issue send the version read; the server's
+// refusals are shown in its words; a reader without release.prepare decides nothing; and a juvenile report is refused.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../api/problems';
+import type { ReleaseCopy } from './api';
+import { testCopy } from './testRelease';
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={`/app${to}`}>{children}</a>,
+}));
+let permissions: string[] = [];
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => ({ userId: 'me', permissions }),
+  hasPermission: (u: { permissions: string[] } | null | undefined, p: string) => !!u?.permissions.includes(p),
+}));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () => ({ data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h' }, error: null }),
+}));
+
+let copy: ReleaseCopy;
+const decideCopy = vi.fn();
+const issueCopy = vi.fn();
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  releaseCopyQuery: (id: string) => ({ queryKey: ['release', 'copy', id], queryFn: () => Promise.resolve(copy) }),
+  decideCopy: (...args: unknown[]) => decideCopy(...args) as unknown,
+  issueCopy: (...args: unknown[]) => issueCopy(...args) as unknown,
+}));
+
+const { ReleaseCopyScreen } = await import('./ReleaseCopyScreen');
+
+/** The fixture's incident number element. */
+const incidentNumber = () => {
+  const found = testCopy()
+    .sections.flatMap((s) => s.elements)
+    .find((e) => e.key === 'incident.number');
+  if (!found) throw new Error('No incident number in the fixture');
+  return found;
+};
+
+const mount = () =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ReleaseCopyScreen id={copy.id} />
+    </QueryClientProvider>,
+  );
+
+/** The row of an element, found by its label. */
+const row = (label: string) => {
+  const item = screen
+    .getAllByRole('listitem')
+    .find((li) => li.getAttribute('aria-labelledby') && within(li).queryByText(label, { selector: 'p' }));
+  if (!item) throw new Error(`No row ${label}`);
+  return item;
+};
+
+beforeEach(() => {
+  permissions = ['release.read', 'release.prepare', 'incident.read', 'records.read', 'records.pseudonym'];
+  copy = testCopy();
+  decideCopy.mockReset().mockImplementation(() => Promise.resolve(copy));
+  issueCopy.mockReset();
+});
+
+it('locks what the law protects, shows the pseudonym, and marks what the copy withholds from the free text', async () => {
+  const { container } = mount();
+  expect(await screen.findByRole('heading', { name: /Copy 1 of R-2026-000003/ })).toBeInTheDocument();
+  expect(screen.getByText(/This is the workbench, not the copy/)).toBeInTheDocument();
+
+  const details = row('Person 1, sex, race and age');
+  expect(within(details).getByText('Withheld by law')).toBeInTheDocument();
+  expect(within(details).getByText(/Its value is not shown here/)).toBeInTheDocument();
+  expect(within(details).queryByRole('button')).toBeNull();
+
+  const name = row('Person 1, name');
+  expect(within(name).getByText('Pseudonym on file')).toBeInTheDocument();
+  expect(within(name).getByText('T.S.')).toBeInTheDocument();
+
+  const description = row('Description');
+  expect(within(description).getByText('[T.S.]')).toBeInTheDocument();
+  expect(within(description).getByText("[Withheld: Gov't Code 552.101]")).toBeInTheDocument();
+  expect(within(description).getByText(/Replaced on the copy by T.S./)).toBeInTheDocument();
+  expect((await axe(container)).violations).toEqual([]);
+});
+
+it('includes a location only once it is confirmed, and sends the confirmation with the version read', async () => {
+  const u = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  const location = row('Location');
+  expect(await within(location).findByText('Location to confirm')).toBeInTheDocument();
+  expect(within(location).getByRole('button', { name: 'Include' })).toBeDisabled();
+  await u.click(within(location).getByRole('button', { name: 'Confirm the location…' }));
+  await u.click(screen.getByRole('button', { name: 'I confirm' }));
+  expect(decideCopy).toHaveBeenCalledWith(copy.id, {
+    decisions: [],
+    confirmations: [{ kind: 'Location', key: 'incident.location' }],
+    expectedVersion: 'v1',
+  });
+});
+
+it('withholds an item under the reason chosen', async () => {
+  const u = userEvent.setup();
+  copy = testCopy({
+    sections: [{ title: 'Offense report', elements: [{ ...incidentNumber(), decision: null }] }],
+  });
+  mount();
+  const number = await screen.findByText('Incident number', { selector: 'p' });
+  const item = number.closest('li') as HTMLElement;
+  await u.click(within(item).getByRole('button', { name: 'Withhold…' }));
+  await u.click(within(item).getByRole('button', { name: /Reason for withholding/ }));
+  await u.click(screen.getByRole('option', { name: 'Interference (552.108(a)(1))' }));
+  expect(within(item).getByText(/The copy prints "\[Withheld: Gov't Code 552.108\(a\)\(1\)\]"/)).toBeInTheDocument();
+  await u.click(within(item).getByRole('button', { name: 'Withhold' }));
+  expect(decideCopy).toHaveBeenCalledWith(copy.id, {
+    decisions: [
+      {
+        key: 'incident.number',
+        decision: 'Withheld',
+        reasonCode: 'TX-552.108(a)(1)',
+        note: null,
+        reviewed: false,
+        spans: null,
+      },
+    ],
+    expectedVersion: 'v1',
+  });
+});
+
+it('includes free text only after the review is confirmed, with the parts the clerk withholds', async () => {
+  const u = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  const description = row('Description');
+  await u.click(await within(description).findByRole('button', { name: 'Review and decide' }));
+  const include = within(description).getByRole('button', { name: 'Include, with the marked parts withheld' });
+  expect(include).toBeDisabled();
+  await u.type(within(description).getByRole('textbox', { name: /withhold every occurrence of/ }), 'former partner');
+  // No reason chosen yet: nothing can be withheld.
+  expect(within(description).getByRole('button', { name: 'Withhold these words' })).toBeDisabled();
+  await u.click(within(description).getByRole('button', { name: /Reason for the parts you withhold/ }));
+  await u.click(screen.getByRole('option', { name: 'Interference (552.108(a)(1))' }));
+  await u.click(within(description).getByRole('button', { name: 'Withhold these words' }));
+  expect(within(description).getByText('One part marked to withhold.')).toBeInTheDocument();
+  await u.click(within(description).getByRole('checkbox', { name: /I have read this text/ }));
+  await u.click(include);
+  expect(decideCopy).toHaveBeenCalledWith(copy.id, {
+    decisions: [
+      {
+        key: 'incident.description',
+        decision: 'Included',
+        reasonCode: null,
+        note: null,
+        reviewed: true,
+        spans: [{ start: 26, length: 14, reasonCode: 'TX-552.108(a)(1)' }],
+      },
+    ],
+    expectedVersion: 'v1',
+  });
+});
+
+it('shows a refused decision in the server’s words', async () => {
+  const u = userEvent.setup();
+  decideCopy.mockImplementation(() =>
+    Promise.reject(
+      new ApiProblem(422, {
+        code: 'release.protected',
+        detail: 'The law protects this item; it can only be withheld.',
+      }),
+    ),
+  );
+  copy = testCopy({
+    sections: [{ title: 'Offense report', elements: [{ ...incidentNumber(), decision: null }] }],
+  });
+  mount();
+  const number = await screen.findByText('Incident number', { selector: 'p' });
+  await u.click(within(number.closest('li') as HTMLElement).getByRole('button', { name: 'Include' }));
+  expect(await screen.findByText('The law protects this item; it can only be withheld.')).toBeInTheDocument();
+});
+
+it('decides nothing without release.prepare, and offers no issue without release.issue', async () => {
+  permissions = ['release.read', 'incident.read', 'records.read'];
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  expect(screen.queryByRole('button', { name: 'Include' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Withhold/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Record a pseudonym/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Issue the copy/ })).toBeNull();
+  expect(screen.getByText('Issuing needs the release.issue permission.')).toBeInTheDocument();
+});
+
+it('issues a decided copy with the version read, and shows the separation refusal in its words', async () => {
+  const u = userEvent.setup();
+  permissions = ['release.read', 'release.issue', 'incident.read', 'records.read'];
+  copy = testCopy({ undecided: 0 });
+  issueCopy.mockImplementation(() =>
+    Promise.reject(
+      new ApiProblem(422, {
+        code: 'release.separation',
+        detail: 'Someone who prepared this copy cannot issue it. Another user must issue it.',
+      }),
+    ),
+  );
+  mount();
+  await u.click(await screen.findByRole('button', { name: 'Issue the copy…' }));
+  await u.click(screen.getByRole('button', { name: 'Issue the copy' }));
+  expect(issueCopy).toHaveBeenCalledWith(copy.id, 'v1');
+  expect(
+    await screen.findByText('Someone who prepared this copy cannot issue it. Another user must issue it.'),
+  ).toBeInTheDocument();
+});
+
+it('does not offer the issue while items are undecided', async () => {
+  permissions = ['release.read', 'release.issue', 'incident.read'];
+  mount();
+  expect(await screen.findByRole('button', { name: 'Issue the copy…' })).toBeDisabled();
+  expect(screen.getByText(/3 items still wait for a decision/)).toBeInTheDocument();
+});
+
+it('explains a juvenile report’s refusal and offers no decision', async () => {
+  copy = testCopy({ refusal: 'release.juvenile' });
+  mount();
+  expect(await screen.findByRole('heading', { name: 'This report cannot be released' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Include' })).toBeNull();
+});
+
+it('offers the stored file of an issued copy', async () => {
+  copy = testCopy({ status: 'Issued', issuedAtUtc: '2026-12-02T16:00:00', undecided: 0 });
+  mount();
+  expect(await screen.findByRole('button', { name: 'Download the issued copy (PDF)' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Include' })).toBeNull();
+});

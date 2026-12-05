@@ -56,6 +56,13 @@ export const Permissions = {
   reportsBuild: 'reports.build',
   reportsOfficer: 'reports.officer',
   reportsPublic: 'reports.public',
+  // Records release (roadmap 1.19, D23): read the request log, log and work requests, prepare copies, issue them; and,
+  // in the core records module, record a victim's pseudonym and its duties.
+  releaseRead: 'release.read',
+  releaseWrite: 'release.write',
+  releasePrepare: 'release.prepare',
+  releaseIssue: 'release.issue',
+  recordsPseudonym: 'records.pseudonym',
   adminPicklists: 'admin.picklists',
   adminCharges: 'admin.charges',
   chargeSeed: 'charge.seed',

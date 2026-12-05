@@ -96,7 +96,11 @@ public sealed record ReleaseRequestDatesDto(
     int? BusinessDaysLeft,
     string? Flag);
 
+/// <summary>An incident a request names, as the request page lists it.</summary>
+public sealed record ReleaseIncidentRefDto(Guid Id, long RecordNumber, string IncidentNumber);
+
 /// <param name="IncidentIds">The incidents the request names; null when the caller cannot read incidents (never shown as none).</param>
+/// <param name="Incidents">The same incidents with their numbers, in record-number order; null with <paramref name="IncidentIds"/>.</param>
 public sealed record ReleaseRequestDto(
     Guid Id,
     string Number,
@@ -127,7 +131,8 @@ public sealed record ReleaseRequestDto(
     // D8: an issued copy withholds under a code that needs a ruling, and none is recorded as requested; the warning text.
     string? RulingNeeded = null,
     // D8: the ruling was requested after the law's date.
-    bool RulingRequestedLate = false);
+    bool RulingRequestedLate = false,
+    IReadOnlyList<ReleaseIncidentRefDto>? Incidents = null);
 
 /// <summary>The agency's nonbusiness weekdays in a range, with why each is one, for the screens' date hints.</summary>
 [RequiresPermission(Permissions.ReleaseRead)]
@@ -327,11 +332,16 @@ public sealed class GetReleaseRequestHandler(
         // Never show a hidden record type as none (rule book): no incident links at all for a caller who cannot read
         // incidents, and of the others only the incidents the caller can see.
         IReadOnlyList<Guid>? incidentIds = null;
+        IReadOnlyList<ReleaseIncidentRefDto>? incidents = null;
         if (access.CanReadIncidents)
         {
             var linked = found.RecordLinks.Where(l => l.RecordType == ReleaseCopies.IncidentRecord).Select(l => l.RecordId).ToList();
-            incidentIds = linked.Count == 0 ? [] : await db.Incidents.AsNoTracking().WhereVisibleTo(access)
-                .Where(i => linked.Contains(i.Id)).Select(i => i.Id).ToListAsync(cancellationToken);
+            incidents = linked.Count == 0 ? [] : await db.Incidents.AsNoTracking().WhereVisibleTo(access)
+                .Where(i => linked.Contains(i.Id))
+                .OrderBy(i => i.RecordNumber)
+                .Select(i => new ReleaseIncidentRefDto(i.Id, i.RecordNumber, i.IncidentNum))
+                .ToListAsync(cancellationToken);
+            incidentIds = incidents.Select(i => i.Id).ToList();
         }
         IReadOnlyList<Copies.ReleaseCopySummaryDto>? copies = null;
         if (access.CanReadIncidents)
@@ -362,7 +372,8 @@ public sealed class GetReleaseRequestHandler(
                 && state.HasPublicInformationAct
                 ? $"An issued copy withholds information under an exception that needs an Attorney General decision: request one by {clock.LawDueOn:MM/dd/yyyy} (Gov't Code 552.301(b))."
                 : null,
-            found.RulingRequestedLate);
+            found.RulingRequestedLate,
+            incidents);
     }
 }
 
