@@ -52,7 +52,8 @@ public sealed class OpenArrestHandler : IRequestHandler<OpenArrestCommand>, ITra
         if (arrest.Status == Domain.Common.RecordStatus.Draft)
         {
             var review = await Review.ArrestReviewSupport.GetPolicyAsync(_dbContext, arrest.AgencyId, cancellationToken);
-            if (arrest.OpenNeedsApproval(review.ApprovalRequired))
+            // One already waiting for review is refused by the aggregate as pending, which says what to do instead.
+            if (arrest.OpenNeedsApproval(review.ApprovalRequired) && !arrest.IsAwaitingReview)
             {
                 throw new Domain.Common.Exceptions.DomainException(
                     "arrest.review.required",

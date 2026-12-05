@@ -232,6 +232,24 @@ describe('the home page', () => {
     expect(screen.queryByRole('grid', { name: 'Arrest reports awaiting my review' })).not.toBeInTheDocument();
   });
 
+  it('shows the arrest queue to a reviewer of arrests who does not read incidents, and asks for no incident queue', async () => {
+    permissions = ['records.read', 'arrest.read', 'arrest.approve'];
+    arrestsAwaiting = [
+      {
+        reviewId: 'ar1',
+        arrestId: 'a1',
+        recordNumber: 20001,
+        arrestNum: 'AR-2026-000001',
+        submittedByName: 'D. Reyes',
+        submittedAtUtc: '2026-11-27T15:00:00Z',
+      },
+    ];
+    mount();
+    expect(await screen.findByRole('grid', { name: 'Arrest reports awaiting my review' })).toBeInTheDocument();
+    expect(asked).not.toContain('awaiting');
+    expect(asked).not.toContain('returned');
+  });
+
   it('shows the arrest reports awaiting a reviewer who may approve them, each linked to its arrest', async () => {
     permissions = [...everything, 'arrest.approve'];
     arrestsAwaiting = [

@@ -83,8 +83,14 @@ export function HomeScreen() {
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
       <AreaTiles user={user} />
-      {can(Permissions.incidentRead) && (
-        <ReviewQueues user={user} timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
+      {/* The arrest queue needs arrest.approve alone, so a reviewer of arrests who doesn't read incidents still sees it. */}
+      {(can(Permissions.incidentRead) || can(Permissions.arrestApprove)) && (
+        <ReviewQueues
+          user={user}
+          incidents={can(Permissions.incidentRead)}
+          timeZone={settings?.timeZoneId}
+          clock={settings?.timeDisplayFormat}
+        />
       )}
       {readsRecords && (
         <MyRecentWork
@@ -227,15 +233,18 @@ const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.record
  */
 function ReviewQueues({
   user,
+  incidents,
   timeZone,
   clock,
 }: {
   user: CurrentUser;
+  /** The user reads incidents: only then are the incident queues asked for. */
+  incidents: boolean;
   timeZone: string | undefined;
   clock: string | undefined;
 }) {
-  const approver = hasPermission(user, Permissions.incidentApprove);
-  const author = hasPermission(user, Permissions.incidentWrite);
+  const approver = incidents && hasPermission(user, Permissions.incidentApprove);
+  const author = incidents && hasPermission(user, Permissions.incidentWrite);
   const awaiting = useQuery({ ...awaitingReviewQuery, enabled: approver });
   const returned = useQuery({ ...returnedToMeQuery, enabled: author });
   const arrestApprover = hasPermission(user, Permissions.arrestApprove);
