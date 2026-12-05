@@ -133,7 +133,8 @@ public sealed partial class RequestAuditCoverageTests
         var handlerInterface = typeof(IRequestHandler<,>).MakeGenericType(request, response);
         var handle = request.Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false } && handlerInterface.IsAssignableFrom(t))
-            .Select(t => t.GetMethod("Handle", [request, typeof(CancellationToken)]))
+            // Through the interface map, so a handler that implements Handle explicitly is read too.
+            .Select(t => t.GetInterfaceMap(handlerInterface).TargetMethods.Single())
             .SingleOrDefault();
         var mayBeNull = Nullable.GetUnderlyingType(response) is not null
             || (handle is not null
