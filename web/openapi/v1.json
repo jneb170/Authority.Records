@@ -9338,6 +9338,20 @@
         ],
         "type": "object"
       },
+      "LiftRecordRestrictionRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "LinkPersonRequest": {
         "properties": {
           "nameId": {
@@ -18345,6 +18359,48 @@
         ],
         "type": "object"
       },
+      "RecordAccessListUnitDto": {
+        "properties": {
+          "addedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unitId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unitId",
+          "name",
+          "addedAtUtc"
+        ],
+        "type": "object"
+      },
+      "RecordAccessListUserDto": {
+        "properties": {
+          "addedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "addedAtUtc"
+        ],
+        "type": "object"
+      },
       "RecordActionDto": {
         "properties": {
           "allowed": {
@@ -18747,6 +18803,126 @@
         },
         "required": [
           "kind"
+        ],
+        "type": "object"
+      },
+      "RecordRestrictionEntryDto": {
+        "properties": {
+          "appliedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "appliedBy": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "appliedByName": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "liftReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "liftedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "liftedBy": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "liftedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "reason",
+          "appliedBy",
+          "appliedByName",
+          "appliedAtUtc",
+          "liftedBy",
+          "liftedByName",
+          "liftedAtUtc",
+          "liftReason"
+        ],
+        "type": "object"
+      },
+      "RecordRestrictionsDto": {
+        "properties": {
+          "canRestrict": {
+            "type": "boolean"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ledger": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRestrictionEntryDto"
+            },
+            "type": "array"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/RecordAccessListUnitDto"
+            },
+            "type": "array"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/RecordAccessListUserDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "categories",
+          "ledger",
+          "users",
+          "units",
+          "canRestrict"
         ],
         "type": "object"
       },
@@ -21876,6 +22052,27 @@
         ],
         "type": "object"
       },
+      "RestrictRecordRequest": {
+        "properties": {
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "reason"
+        ],
+        "type": "object"
+      },
       "ReturnReviewRequest": {
         "properties": {
           "comments": {
@@ -22554,6 +22751,35 @@
         },
         "required": [
           "unitId"
+        ],
+        "type": "object"
+      },
+      "SetRecordAccessListRequest": {
+        "properties": {
+          "unitIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "userIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "userIds",
+          "unitIds"
         ],
         "type": "object"
       },
@@ -40653,6 +40879,49 @@
         ]
       }
     },
+    "/api/v1/records/{type}/{id}/access-list": {
+      "put": {
+        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRecordAccessListRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace a record's access list: the users and units who see it whatever its restrictions",
+        "tags": [
+          "Restrictions"
+        ]
+      }
+    },
     "/api/v1/records/{type}/{id}/owning-unit": {
       "put": {
         "description": "type is incidents, arrests or citations. Needs records.write and the record type's write permission; refused (409) while another user has the record open. Audited on the record.",
@@ -40693,6 +40962,137 @@
         "summary": "Move an incident, arrest or citation to another of the agency's active units",
         "tags": [
           "Organization"
+        ]
+      }
+    },
+    "/api/v1/records/{type}/{id}/restrictions": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRestrictionsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A record's restrictions, the ledger of those people applied and lifted, and its access list",
+        "tags": [
+          "Restrictions"
+        ]
+      },
+      "post": {
+        "description": "Needs record.restrict. The caller goes on the record's access list, so it stays visible to them. A category the record already carries is refused (422, record.restriction.applied).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestrictRecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Mark a record Sensitive or Internal, with the reason",
+        "tags": [
+          "Restrictions"
+        ]
+      }
+    },
+    "/api/v1/records/{type}/{id}/restrictions/{category}/lift": {
+      "post": {
+        "description": "Needs record.restrict. The ledger keeps the entry, with who lifted it and why. A category the record does not carry is refused (422, record.restriction.not-applied).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftRecordRestrictionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Lift Sensitive or Internal from a record, with the reason",
+        "tags": [
+          "Restrictions"
         ]
       }
     },
@@ -44068,6 +44468,9 @@
     },
     {
       "name": "Users"
+    },
+    {
+      "name": "Restrictions"
     },
     {
       "name": "Agency"
