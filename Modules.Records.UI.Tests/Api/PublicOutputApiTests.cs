@@ -62,6 +62,11 @@ public sealed class PublicOutputApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal("reports.separation", Problem.Code(await Problem.ReadAsync(separation, HttpStatusCode.UnprocessableEntity)));
         var stale = await issuer.PostAsync($"/api/v1/reports/public-outputs/prepared/{id}/issue", new { expectedVersion = Guid.NewGuid() });
         Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(stale, HttpStatusCode.Conflict)));
+        // Each refused issue names the prepared output it tried to issue: an Export keeps no criteria, so nothing else would.
+        var separationRow = Assert.Single(await host.AuditRowsForAsync(preparerAccount.UserId), r => r.RequestName == "IssuePublicOutputCommand");
+        Assert.Equal((AuditOutcomes.Rejected, "PublicOutput", id), (separationRow.Outcome, separationRow.RecordType, separationRow.AggregateId));
+        var staleRow = Assert.Single(await host.AuditRowsForAsync(issuerAccount.UserId), r => r.RequestName == "IssuePublicOutputCommand");
+        Assert.Equal((AuditOutcomes.Rejected, "PublicOutput", id), (staleRow.Outcome, staleRow.RecordType, staleRow.AggregateId));
 
         var issued = await JsonAsync(await issuer.PostAsync($"/api/v1/reports/public-outputs/prepared/{id}/issue", new { expectedVersion = version }));
         var issuedId = issued.GetProperty("id").GetGuid();
@@ -70,8 +75,9 @@ public sealed class PublicOutputApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var issueRow = Assert.Single(await host.AuditRowsForAsync(issuerAccount.UserId),
             r => r.RequestName == "IssuePublicOutputCommand" && r.Outcome == AuditOutcomes.Succeeded);
         Assert.Equal((AuditOutcomes.Succeeded, AuditKind.Export.ToString()), (issueRow.Outcome, issueRow.Category));
-        // It names the output that left as well as the records it holds.
-        Assert.Equal([("Incident", incident), ("PublicOutput", issuedId)], (await NamedAsync(issueRow)).Order());
+        // It names the prepared output asked for first, then the output that left and the records it holds.
+        Assert.Equal(("PublicOutput", id), (issueRow.RecordType, issueRow.AggregateId));
+        Assert.Equal(new[] { ("Incident", incident), ("PublicOutput", id), ("PublicOutput", issuedId) }.Order(), (await NamedAsync(issueRow)).Order());
         Assert.Contains(await host.AuditRowsForAsync(issuerAccount.UserId), r => r.Message.StartsWith("Media blotter prepared for release (PDF, 1 row): Media blotter for ", StringComparison.Ordinal));
         Assert.Equal(1, await host.RecordOutputCountAsync(agency, RecordOutputs.MediaBlotter));
 
@@ -179,8 +185,11 @@ public sealed class PublicOutputApiTests(ApiTestHost host) : IClassFixture<ApiTe
             HttpStatusCode.NotFound)));
         var missing = Assert.Single(await host.AuditRowsForAsync(commandAccount.UserId), r => r.RequestName == "GetIssuedPublicOutputFileQuery");
         Assert.Equal((AuditOutcomes.NotFound, "PublicOutput", unknown), (missing.Outcome, missing.RecordType, missing.AggregateId));
-        await Problem.ReadAsync(await command.PostAsync($"/api/v1/reports/public-outputs/prepared/{Guid.NewGuid()}/issue",
+        var unprepared = Guid.NewGuid();
+        await Problem.ReadAsync(await command.PostAsync($"/api/v1/reports/public-outputs/prepared/{unprepared}/issue",
             new { expectedVersion = Guid.NewGuid() }), HttpStatusCode.NotFound);
+        var notPrepared = Assert.Single(await host.AuditRowsForAsync(commandAccount.UserId), r => r.RequestName == "IssuePublicOutputCommand");
+        Assert.Equal((AuditOutcomes.NotFound, "PublicOutput", unprepared), (notPrepared.Outcome, notPrepared.RecordType, notPrepared.AggregateId));
     }
 
     // ---------------------------------------------------------------------------------------------

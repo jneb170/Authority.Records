@@ -295,12 +295,13 @@ public sealed class GetPreparedPublicOutputsHandler(
 /// being blottered again (<c>public-output-period-open</c>, 422; <see cref="PublicPeriods"/>). With the agency's
 /// default separation, nobody who prepared it or decided a held row may issue it (<c>reports.separation</c>, 422). The PDF
 /// is drawn here, before the save, and stored as issued with its SHA-256; the output log row (kind Release), the issued
-/// output with its records or figures, and its file are saved together. Audited as an Export naming the records the
-/// blotter holds (none for statistics). A correction is a new issue, which replaces the last one of the same date, or of the
-/// same table and period.
+/// output with its records or figures, and its file are saved together. Audited as an Export naming the prepared output
+/// asked for, so a refused or not-found issue names it too (as 1.19's issue names its copy), then the issued output and the
+/// records the blotter holds (none for statistics). A correction is a new issue, which replaces the last one of the same
+/// date, or of the same table and period.
 /// </summary>
 [RequiresPermission(Permissions.ReportsPublic)]
-[Audited(AuditKind.Export)]
+[Audited(AuditKind.Export, Subject = AuditSubjects.PublicOutput, SubjectKey = nameof(Id))]
 public sealed record IssuePublicOutputCommand(Guid Id, Guid? ExpectedVersion) : IRequest<IssuedPublicOutputDto>;
 
 /// <summary>An issued output: its number, the SHA-256 of its stored file, and the records it holds (none for statistics).</summary>

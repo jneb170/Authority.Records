@@ -92,7 +92,7 @@ public static class PublicOutputApiEndpoints
                 + "blottered again, 422 reports.separation if you prepared it or decided a held row under the agency's default "
                 + "separation. The PDF is stored as issued, with its SHA-256, under an output number; a "
                 + "later issue of the same day, or the same table and period, replaces this one. Audited as an Export naming the "
-                + "records the blotter holds.");
+                + "prepared output (a refused issue too), the issued output and the records the blotter holds.");
 
         var issued = api.MapGroup("/reports/issued").WithTags("Reports");
 
