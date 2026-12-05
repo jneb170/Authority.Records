@@ -2,7 +2,8 @@
 // code lists (GET /nibrs/code-lists, nibrsCodeListsQuery): which fields an offense uses, the values an element takes,
 // how many, and which stand alone. The screen decides nothing the check decides: what is missing or inconsistent is
 // the check's findings, shown under the segments. As IncidentNibrsSection.razor does, a save sends only the fields
-// that apply to the offense and the victim's type; a field the screen no longer shows is cleared, never kept hidden.
+// that apply to the offense and the victim's type; a field the screen no longer shows is cleared, never kept hidden. A
+// value saved earlier that a field no longer allows stays on screen, marked, until the user changes it.
 import type {
   IncidentNibrs,
   NibrsCodeList,

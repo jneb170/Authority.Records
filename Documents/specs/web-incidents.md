@@ -313,12 +313,16 @@ As built (`features/incidents/nibrs/`):
   likewise. Removing asks first. A write while editing renews the lock first (`lockEvents`), and a lock refusal is the
   banner's. An editor keeps what was typed when the lock lapses or is lost, and Save waits for Modify again. The
   report's hotkeys stop inside an editor (`layout/containHotkeys.ts`, shared with the People card): Save saves the
-  editor and Escape does not release the report. An editor with unsaved input asks before leaving and holds Submit.
+  editor and Escape does not release the report; Modify goes through while the editor cannot save. A save first
+  checks the entry is still the one the editor opened (the segments carry no version), and an editor whose entry was
+  removed meanwhile stays, with a warning, to copy from. An editor with unsaved input asks before leaving and holds
+  Submit.
 - **What a field offers.** An offense shows DE 10, 11, 12 and 13 only where it uses them, offers cyberspace only where
   allowed, its weapons without those it cannot take and only 88 for 09C's bias; a victim's fields follow its type and
   the union of its offenses' rules (injury, circumstances, relationships, the officer type); relationships are to the
-  numbered offenders only. A save sends only the fields shown. What is missing or inconsistent is the check's findings,
-  listed with their source ("FBI error 221", "DPS warning T-221", "RMS check").
+  numbered offenders only. A save sends only the fields shown; a value saved earlier that the offense or the lists no
+  longer allow stays in its field, marked "not allowed here", until the user changes it. What is missing or
+  inconsistent is the check's findings, listed with their source ("FBI error 221", "DPS warning T-221", "RMS check").
 - **The administrative segment.** The ORI (or where to set it), cargo theft where the agency reports it and an offense
   uses it, "cleared by arrest", and the exceptional clearance for `incident.clear`: set, changed or removed with the
   reason and the four conditions, offered only where the view's refusals allow (the case's rule), never on a voided,
