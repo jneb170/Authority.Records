@@ -21,6 +21,8 @@
 #   DEMO_ADMIN_PASSWORD password for admin@demo.authorityrecords.dev (default Local-Admin-1!)
 #   DEMO_CREATE_LIMIT   Demo__RateLimit__MaxCreatesPerWindow (default: production default, 30/hour
 #                       per demo visitor account; raise it for heavy create testing)
+#   Demo__Visitors__MaxNewAccountsPerHour  the cap on new visitor accounts an hour (default: production
+#                       default, 120; past it every sign-in shares one account). 0 lifts it, as CI (CI set) does.
 #   DEMO_LOG_LEVEL      Logging__LogLevel__Default (default Warning, as in production)
 #   DEMO_POSTGRES       an Npgsql connection string with no database, for a
 #                       role that may create databases (CI sets it from .github/actions/test-postgres).
@@ -241,6 +243,11 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   export Demo__AdminPassword="${DEMO_ADMIN_PASSWORD:-Local-Admin-1!}"
   export Logging__LogLevel__Default="${DEMO_LOG_LEVEL:-Warning}"
   if [[ -n "${DEMO_CREATE_LIMIT:-}" ]]; then export Demo__RateLimit__MaxCreatesPerWindow="$DEMO_CREATE_LIMIT"; fi
+  # CI's end-to-end suite signs in more visitors than the hourly cap on new visitor accounts (120); past it every
+  # sign-in shares one account and the tests that need two users fail. In CI, with no cap chosen, there is none.
+  if [[ -n "${CI:-}" && -z "${Demo__Visitors__MaxNewAccountsPerHour:-}" ]]; then
+    export Demo__Visitors__MaxNewAccountsPerHour=0
+  fi
   nohup dotnet Modules.Records.UI.dll >"$WORK/app.log" 2>&1 &
   echo $! >"$WORK/app.pid"
 )

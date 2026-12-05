@@ -164,7 +164,8 @@ For create-heavy testing start with `DEMO_CREATE_LIMIT=1000 scripts/run-local-de
 For repeated or multi-user runs (an e2e spec with `--repeat-each`, several lock tests) also lift the cap on new
 visitor accounts: `Demo__Visitors__MaxNewAccountsPerHour=0 DEMO_CREATE_LIMIT=1000 scripts/run-local-demo.sh --fresh`.
 The demo makes at most 120 visitor accounts an hour; past that, every sign-in shares one account, so two "users" are
-the same user and the lock tests fail.
+the same user and the lock tests fail. The script lifts the cap by itself when `CI` is set (the end-to-end job signs in
+more visitors than that), unless the variable is given.
 
 ## Lessons learned (cloud sessions)
 
