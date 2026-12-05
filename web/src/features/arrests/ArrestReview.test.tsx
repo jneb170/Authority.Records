@@ -102,6 +102,13 @@ describe('the panel', () => {
     expect(screen.queryByRole('heading', { name: /Supervisor review/ })).not.toBeInTheDocument();
   });
 
+  it('is not shown on a draft never submitted where the agency does not review arrest reports', async () => {
+    review = baseReview({ openNeedsApproval: false }, { approvalRequired: false, reviewStatus: 'NotSubmitted' });
+    show();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('heading', { name: /Supervisor review/ })).not.toBeInTheDocument();
+  });
+
   it('submits the arrest for review', async () => {
     review = baseReview({ canSubmit: true });
     show();

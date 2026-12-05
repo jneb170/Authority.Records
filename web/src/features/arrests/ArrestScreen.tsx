@@ -36,6 +36,7 @@ import {
   arrestKeys,
   arrestLockRoutes,
   arrestQuery,
+  arrestReviewQuery,
   unlessDeleted,
   clearArrestDeleted,
   displayNamesQuery,
@@ -327,7 +328,18 @@ function ArrestEditor({
   // required), which needs the name search (name.read).
   const mayWrite = hasPermission(user, Permissions.arrestWrite);
   const canChooseArrestee = hasPermission(user, Permissions.nameRead);
-  const canEdit = mayWrite && editableStatuses.includes(arrest.status) && (Boolean(arrest.nameId) || canChooseArrestee);
+  // An arrest report waiting for supervisor review (roadmap 1.1 PR 7) is frozen: the server refuses its lock
+  // (arrest.review.pending), so Modify is not offered. The same read as the review panel's (shared cache).
+  const { data: review } = useQuery({
+    ...arrestReviewQuery(arrest.id),
+    enabled: unlessDeleted(queryClient, arrest.id),
+  });
+  const awaitingReview = review?.reviewStatus === 'Pending';
+  const canEdit =
+    mayWrite &&
+    editableStatuses.includes(arrest.status) &&
+    !awaitingReview &&
+    (Boolean(arrest.nameId) || canChooseArrestee);
   // After a version conflict, editing starts again only from the newest version (Show the newest version).
   const mayModify = canEdit && blocked !== 'version-conflict';
   const heldByOther = arrest.isLocked && arrest.lockedByUserId !== user.userId;
@@ -745,6 +757,12 @@ function ArrestEditor({
       {mayWrite && !editableStatuses.includes(arrest.status) && (
         <StatusMessage kind="info">
           This arrest is {arrest.status.toLowerCase()}, so it can no longer be edited.
+        </StatusMessage>
+      )}
+      {mayWrite && editableStatuses.includes(arrest.status) && awaitingReview && (
+        <StatusMessage kind="info">
+          This arrest report is waiting for review, so it can&rsquo;t be edited until it is approved, returned or
+          withdrawn.
         </StatusMessage>
       )}
       {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && !links.arrestee && (

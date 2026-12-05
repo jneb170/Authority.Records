@@ -53,6 +53,41 @@ public static class ArrestReviewSupport
                ?? throw new InvalidOperationException("Arrest not found.");
     }
 
+    /// <summary>
+    /// No narrative of the arrest may be open for editing when it is submitted or approved, as for an incident report
+    /// (<c>IncidentNarrativeGuard.EnsureNoReportNarrativeBeingEditedAsync</c>): once it waits for review the save-time
+    /// freeze refuses that narrative's save, renewal and release alike, so its writer's text would be lost and the lock
+    /// held until it lapses. A lock past the narrative lock timeout of the agency that took it counts as free.
+    /// </summary>
+    public static async Task EnsureNoNarrativeBeingEditedAsync(IApplicationDbContext db, Guid arrestId, string verb, CancellationToken cancellationToken)
+    {
+        var locked = await (
+                from link in db.NarrativeLinks.AsNoTracking()
+                where link.OwnerType == NarrativeOwnerTypes.Arrest && link.OwnerId == arrestId
+                join narrative in db.Narratives.AsNoTracking() on link.NarrativeId equals narrative.Id
+                where narrative.LockedByUserId != null && narrative.LockedAtUtc != null
+                select new { narrative.Title, narrative.LockedAtUtc, narrative.LockedByAgencyId })
+            .ToListAsync(cancellationToken);
+
+        foreach (var n in locked)
+        {
+            var timeout = n.LockedByAgencyId is { } agencyId
+                ? await LockTimeoutResolver.ResolveAsync(
+                    db, agencyId,
+                    ConfigurationKeys.NarrativeLockTimeoutSeconds,
+                    ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds,
+                    cancellationToken)
+                : TimeSpan.FromSeconds(ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds);
+
+            if (n.LockedAtUtc!.Value + timeout > DateTime.UtcNow)
+            {
+                throw new DomainException(
+                    "arrest.review.narrative-being-edited",
+                    $"The narrative \"{n.Title}\" is being edited. Save or cancel it, then {verb} the arrest report.");
+            }
+        }
+    }
+
     public static async Task EnsureInScopeAsync(
         IReportReviewerScope reviewerScope, Guid reviewerId, Arrest arrest, IReadOnlySet<Guid> authors, string verb, CancellationToken cancellationToken)
     {
@@ -105,6 +140,8 @@ public sealed class SubmitArrestForReviewHandler(
                 "arrest.review.not-required",
                 "This agency doesn't review arrest reports. Open the arrest instead.");
         }
+
+        await ArrestReviewSupport.EnsureNoNarrativeBeingEditedAsync(db, arrest.Id, "submit", cancellationToken);
 
         var lockTimeout = await LockTimeoutResolver.ResolveAsync(db, arrest.AgencyId, cancellationToken);
         var review = arrest.SubmitForReview(modificationContext, lockTimeout);
@@ -187,6 +224,8 @@ public sealed class ApproveArrestReportHandler(
         var policy = await ArrestReviewSupport.GetPolicyAsync(db, arrest.AgencyId, cancellationToken);
         var contributors = await ArrestReviewSupport.GetContributorsAsync(db, arrest, cancellationToken);
         await ArrestReviewSupport.EnsureInScopeAsync(reviewerScope, modificationContext.UserId, arrest, arrest.AuthorsOf(contributors), "review", cancellationToken);
+        // None can be locked while it waits, but a stale lock from before the submit could remain.
+        await ArrestReviewSupport.EnsureNoNarrativeBeingEditedAsync(db, arrest.Id, "approve", cancellationToken);
 
         arrest.ApproveReport(request.ReviewId, modificationContext, policy, lifecyclePolicy, contributors, request.Note);
         await db.SaveChangesAsync(cancellationToken);

@@ -43,6 +43,27 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     [Fact]
+    public async Task An_arrest_is_not_submitted_while_one_of_its_narratives_is_being_edited()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
+        var arrest = await CreateDraftArrestAsync(Officer);
+        ActAsOfficer();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", "Text"));
+        Guid narrativeId;
+        await using (var db = CreateDb())
+            narrativeId = await db.NarrativeLinks.Where(l => l.OwnerId == arrest.Id).Select(l => l.NarrativeId).SingleAsync();
+
+        // Frozen once submitted, the narrative's save and even its release would be refused, so the submit waits.
+        await Send(new Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock.AcquireNarrativeLockCommand(narrativeId));
+        Assert.Equal("arrest.review.narrative-being-edited",
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new SubmitArrestForReviewCommand(arrest.Id)))).Code);
+
+        await Send(new Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock.ReleaseNarrativeLockCommand(narrativeId));
+        await Send(new SubmitArrestForReviewCommand(arrest.Id));
+        Assert.Equal(ReviewStatuses.Pending, (await StoredArrestAsync(arrest.Id)).ReviewStatus);
+    }
+
+    [Fact]
     public async Task Where_arrests_are_reviewed_an_officer_cannot_open_or_approve_an_arrest()
     {
         await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);

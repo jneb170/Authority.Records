@@ -189,10 +189,13 @@ public sealed partial class Arrest
     /// <summary>
     /// Whether this arrest must be approved, or its pending review decided, before it is closed or finalized: what
     /// <see cref="Close"/> and <see cref="Finalize"/> refuse (<c>arrest.review.pending</c>, <c>arrest.review.not-approved</c>).
+    /// An open arrest awaits approval only once it was in review since it opened: returned, or changed after approval
+    /// where re-approval is required. One that is open and <see cref="ReviewStatuses.NotSubmitted"/> was opened by the
+    /// image before arrest review, during a deploy, and is treated as opened without review, never trapped.
     /// </summary>
     public bool CloseNeedsApproval(bool approvalRequiredNow) =>
         ReviewStatus == ReviewStatuses.Pending ||
-        (approvalRequiredNow && Status == RecordStatus.Open && ReviewStatuses.AwaitsApproval(ReviewStatus));
+        (approvalRequiredNow && Status == RecordStatus.Open && ReviewStatus is ReviewStatuses.Returned or ReviewStatuses.Amended);
 
     /// <summary>
     /// A change saved to the approved arrest's content after its approval (the save-time freeze calls this). Where the

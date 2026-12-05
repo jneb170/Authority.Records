@@ -30,9 +30,17 @@ import {
 } from './api';
 import styles from './ArrestReview.module.css';
 
-/** Whether the screen shows the review at all: the agency reviews arrests, or this arrest has been in review. */
+/**
+ * Whether the screen shows the review at all: the agency reviews arrests, or this arrest has been in review. A draft
+ * never submitted is NotSubmitted whatever the setting, so that status alone (review off, the default) shows nothing.
+ */
 export function showsArrestReview(review: ArrestReview | undefined): review is ArrestReview {
-  return !!review && (review.approvalRequired || review.history.length > 0 || review.reviewStatus !== 'NotRequired');
+  return (
+    !!review &&
+    (review.approvalRequired ||
+      review.history.length > 0 ||
+      (review.reviewStatus !== 'NotRequired' && review.reviewStatus !== 'NotSubmitted'))
+  );
 }
 
 /** The steps the review read allows this user, in the order the bar shows them; none to submit while `held`. */

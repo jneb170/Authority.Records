@@ -41,7 +41,8 @@ export const returnedToMeQuery = queryOptions({
 
 /**
  * Arrest reports waiting for review that this user may decide, oldest first (arrest.approve; roadmap 1.1 PR 7). Empty
- * unless the agency reviews arrest reports. A returned arrest is a draft again, so its author finds it in "My recent work".
+ * unless the agency reviews arrest reports. A returned arrest stays as it was (a draft, or open), so its author finds it
+ * under "My recent work" (their drafts, or the records they changed); the returned list is GET /arrests/reviews/returned.
  */
 export const awaitingArrestReviewQuery = queryOptions({
   queryKey: homeKeys.arrestsAwaiting,
