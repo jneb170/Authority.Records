@@ -588,7 +588,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             var text = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri}: {(int)response.StatusCode}: {text}");
             Assert.DoesNotContain(id.ToString(), text, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain(recordNumber.ToString(), text);
+            Assert.DoesNotContain(recordNumber.ToString(), Problem.WithoutTrace(text));
         }
 
         Assert.DoesNotContain(id.ToString(), await (await otherAgency.GetAsync("/api/v1/citations?pageSize=200")).Content.ReadAsStringAsync(),

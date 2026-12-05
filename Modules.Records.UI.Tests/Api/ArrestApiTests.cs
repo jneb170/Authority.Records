@@ -962,7 +962,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             var text = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{(int)response.StatusCode}: {text}");
             Assert.DoesNotContain(id.ToString(), text, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain(recordNumber.ToString(), text);
+            Assert.DoesNotContain(recordNumber.ToString(), Problem.WithoutTrace(text));
         }
 
         foreach (var response in new[]

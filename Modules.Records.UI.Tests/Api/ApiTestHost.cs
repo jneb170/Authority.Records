@@ -862,6 +862,27 @@ public static class Problem
     }
 
     public static string? Code(JsonElement problem) => problem.GetProperty("code").GetString();
+
+    /// <summary>
+    /// A response body without its <c>traceId</c>. The trace id is random hex, so a short number such as a record
+    /// number can occur in it by chance: a check that a body says nothing of a record reads this, not the raw text.
+    /// A body that is not a JSON object comes back unchanged.
+    /// </summary>
+    public static string WithoutTrace(string body)
+    {
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(body) is System.Text.Json.Nodes.JsonObject problem)
+            {
+                problem.Remove("traceId");
+                return problem.ToJsonString();
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return body;
+    }
 }
 
 /// <summary>RFC 6238 codes (HMAC-SHA1, 30-second step, 6 digits) from a base32 key, as an authenticator app computes them.</summary>
