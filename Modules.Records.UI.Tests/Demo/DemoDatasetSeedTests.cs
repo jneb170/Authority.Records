@@ -152,6 +152,12 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var roleIds = onReports.Select(v => v.RoleId).Distinct().ToList();
         Assert.DoesNotContain(await db.PicklistItems.IgnoreQueryFilters().Where(p => roleIds.Contains(p.Id)).Select(p => p.Value).ToListAsync(),
             VehicleInvolvementRoles.IsPropertyLoss);
+        // Nor does a fresh database hold either role, on or off: it gets the defaults after D24, and the
+        // SwitchOffRetiredVehicleRoles data step finds nothing there to switch off.
+        var roles = await db.PicklistItems.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.PicklistType == PicklistTypes.VehicleInvolvementRole).Select(p => p.Value).ToListAsync();
+        Assert.NotEmpty(roles);
+        Assert.DoesNotContain(roles, VehicleInvolvementRoles.IsPropertyLoss);
         Assert.Equal(4, onReports.Count);
     }
 
