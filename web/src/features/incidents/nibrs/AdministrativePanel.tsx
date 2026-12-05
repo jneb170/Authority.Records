@@ -56,6 +56,11 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);
   const lineRef = useRef<HTMLParagraphElement>(null);
+  const problemRef = useRef<HTMLDivElement>(null);
+  // A refused clearance takes the focus, at the form's top, so a keyboard or screen reader user hears why.
+  useEffect(() => {
+    if (problem !== undefined) focusWhenPresent(() => problemRef.current);
+  }, [problem]);
   const rules = lists.rules;
   const { onDraft } = props;
   useEffect(() => {
@@ -217,11 +222,13 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
                 : 'Clear the incident by exceptional means'}
           </h4>
           {problem !== undefined && (
-            <SaveProblem
-              error={problem}
-              action="Could not save the clearance"
-              onDismiss={() => setProblem(undefined)}
-            />
+            <div ref={problemRef} tabIndex={-1}>
+              <SaveProblem
+                error={problem}
+                action="Could not save the clearance"
+                onDismiss={() => setProblem(undefined)}
+              />
+            </div>
           )}
           {form.kind === 'set' && (
             <>

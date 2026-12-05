@@ -1,6 +1,7 @@
 // Keeps a screen's report-wide hotkeys from firing inside a subform that is saved by itself (a person on the report, a
 // NIBRS offense, victim or offender): Save there saves the subform, and Release, New and Modify stop there, so a key
-// pressed while typing never saves the report or releases its lock (Escape is the default Release key).
+// pressed while typing never saves the report or releases its lock (Escape is the default Release key). Modify goes
+// through only when the caller says so: while a subform cannot be saved, its note asks for Modify.
 import { useEffect, useRef, type RefObject } from 'react';
 import type { AgencySettings } from '../api/agency';
 import { leftToControl, matchesBinding } from './shortcuts';
@@ -11,10 +12,13 @@ export function useContainHotkeys(
   ref: RefObject<HTMLElement | null>,
   hotkeys: Hotkeys | undefined,
   onSave: () => void,
+  letModifyThrough = false,
 ) {
   const onSaveRef = useRef(onSave);
+  const modifyRef = useRef(letModifyThrough);
   useEffect(() => {
     onSaveRef.current = onSave;
+    modifyRef.current = letModifyThrough;
   });
   useEffect(() => {
     const el = ref.current;
@@ -28,7 +32,7 @@ export function useContainHotkeys(
       } else if (
         matchesBinding(event, hotkeys.release) ||
         matchesBinding(event, hotkeys.new) ||
-        matchesBinding(event, hotkeys.modify)
+        (matchesBinding(event, hotkeys.modify) && !modifyRef.current)
       ) {
         event.preventDefault();
         event.stopPropagation();

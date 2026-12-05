@@ -31,10 +31,18 @@ export const standsAlone = (list: NibrsCodeList, code: string) => list.standAlon
 export const excludeEachOther = (list: NibrsCodeList, a: string, b: string) =>
   list.exclusions.some((e) => (e.code === a && e.notWith.includes(b)) || (e.code === b && e.notWith.includes(a)));
 
+/**
+ * How a saved value is marked that the offense, or the victim's offenses, no longer allow (after a reclassification):
+ * kept and shown, for the user to change; the check reports it until then. Never dropped without the user seeing it.
+ */
+const notAllowed = 'not allowed here';
+
 /** The list's values as options, in the FBI's order, with "Not set" first. */
 export function singleOptions(list: NibrsCodeList, current: string, keep: (code: string) => boolean = () => true) {
   const options: Option[] = [{ id: '', label: 'Not set' }];
-  for (const c of list.codes) if (keep(c.code) || c.code === current) options.push({ id: c.code, label: c.meaning });
+  for (const c of list.codes)
+    if (keep(c.code)) options.push({ id: c.code, label: c.meaning });
+    else if (c.code === current) options.push({ id: c.code, label: `${c.meaning} (${notAllowed})` });
   if (current && !list.codes.some((c) => c.code === current)) options.push({ id: current, label: current });
   return options;
 }
@@ -72,7 +80,13 @@ export function slotOptions(
     (others.length === 0 || !standsAlone(list, code));
   const first = index === 0 ? 'Not set' : 'Remove this value';
   const options: Option[] = [{ id: '', label: values[index] === undefined && index > 0 ? 'Add another…' : first }];
-  for (const c of list.codes) if (c.code === current || offered(c.code)) options.push({ id: c.code, label: c.meaning });
+  for (const c of list.codes)
+    if (offered(c.code)) options.push({ id: c.code, label: c.meaning });
+    else if (c.code === current)
+      options.push({
+        id: c.code,
+        label: allowed === undefined || allowed.includes(c.code) ? c.meaning : `${c.meaning} (${notAllowed})`,
+      });
   if (current && !list.codes.some((c) => c.code === current)) options.push({ id: current, label: current });
   return options;
 }
@@ -93,7 +107,9 @@ export function toggleValue(values: readonly string[], code: string, on: boolean
   if (!on) return values.filter((v) => v !== code);
   if (standsAlone(list, code)) return [code];
   const kept = values.filter((v) => !standsAlone(list, v) && !excludeEachOther(list, v, code));
-  return list.codes.map((c) => c.code).filter((c) => c === code || kept.includes(c));
+  const listed = list.codes.map((c) => c.code);
+  // In the list's order; a saved value the list no longer holds is kept after them.
+  return [...listed.filter((c) => c === code || kept.includes(c)), ...kept.filter((v) => !listed.includes(v))];
 }
 
 /** Whether an unticked box is offered: not once the element holds as many values as it takes. */
@@ -180,9 +196,11 @@ export function toOffenseDetails(form: OffenseForm, lists: NibrsCodeLists): Offe
   const weapons = fields?.usesWeapons ? form.weapons.filter((w) => w.code) : [];
   return {
     attemptedCompleted: form.attemptedCompleted || null,
-    offenderSuspectedOfUsing: lists.offenderSuspectedOfUsing.codes
-      .map((c) => c.code)
-      .filter((c) => form.using.includes(c)),
+    // In the list's order; a saved value the list no longer holds is kept.
+    offenderSuspectedOfUsing: [
+      ...lists.offenderSuspectedOfUsing.codes.map((c) => c.code).filter((c) => form.using.includes(c)),
+      ...form.using.filter((c) => !lists.offenderSuspectedOfUsing.codes.some((l) => l.code === c)),
+    ],
     biasMotivations: form.bias.filter(Boolean),
     locationType: form.locationType || null,
     premisesEntered: usesPremisesEntered(fields, form.locationType)

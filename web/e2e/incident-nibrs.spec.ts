@@ -76,6 +76,10 @@ test('the NIBRS segments are added from the charges, given a victim and an offen
   await expect(victim.getByRole('button', { name: /Type of victim/ })).toContainText('Individual');
   await expect(victim.getByRole('checkbox', { name: '120 Robbery' })).toBeChecked();
   await victim.getByRole('textbox', { name: /Age \(DE 26\)/ }).fill('34');
+  // Escape is the agency's Release key: pressed inside the editor it releases nothing.
+  await victim.getByRole('textbox', { name: /Age \(DE 26\)/ }).press('Escape');
+  await expect(victim).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Release/ })).toBeVisible();
   await victim.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(nibrs.getByText('Victim saved.')).toBeVisible();
   await expect(nibrs.getByRole('heading', { name: 'Victim 001' })).toBeVisible();

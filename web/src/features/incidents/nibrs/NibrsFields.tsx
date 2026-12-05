@@ -25,11 +25,20 @@ import {
 } from './forms';
 import styles from './nibrs.module.css';
 
+/** A save the screen refuses itself: the entry changed or went since the editor opened (NibrsSection's check). */
+export class ChangedMeanwhile extends Error {}
+
 /**
  * A refused save: the validator's messages listed as it wrote them (the editors' fields are many and conditional, so
  * the messages, which name their field, are shown together), any other refusal by its code.
  */
 export function SaveProblem({ error, action, onDismiss }: { error: unknown; action: string; onDismiss: () => void }) {
+  if (error instanceof ChangedMeanwhile)
+    return (
+      <StatusMessage kind="error" title={action} dismissible onDismiss={onDismiss}>
+        <p>{error.message}</p>
+      </StatusMessage>
+    );
   if (error instanceof ApiProblem && error.code === ProblemCodes.validation) {
     const messages = Object.values(error.problem.errors ?? {}).flat();
     return (
@@ -146,6 +155,18 @@ export function BoxSet({
             onChange={(on) => onChange(toggleValue(values, c.code, on, list))}
           />
         ))}
+        {/* A saved value the lists no longer hold stays on screen, and is kept unless cleared. */}
+        {values
+          .filter((v) => !list.codes.some((c) => c.code === v))
+          .map((v) => (
+            <CheckboxField
+              key={v}
+              id={`${id}-${v}`}
+              label={`${v} (not in the current list)`}
+              isSelected
+              onChange={(on) => onChange(toggleValue(values, v, on, list))}
+            />
+          ))}
       </div>
       <p className={styles.muted}>
         Up to {list.maxValues} values.
@@ -263,6 +284,7 @@ export function PersonFields({
         label={victim ? 'Age (DE 26)' : 'Age (DE 37)'}
         value={form.age}
         onChange={(age) => onChange({ age })}
+        // NibrsAge: two characters, or four for a range (the column's size).
         maxLength={4}
         mono
         description={ageHint(lists, victim)}

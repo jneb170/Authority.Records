@@ -43,8 +43,8 @@ export interface EditorProps<T> {
   onCancel: () => void;
   /** Input in the editor is activity on the report, renewing its lock. */
   onActivity: () => void;
-  /** Whether the editor holds input that is not saved: leaving asks first, and Submit waits for it. */
-  onDirty?: (dirty: boolean) => void;
+  /** What the editor holds now, after each change: the section keeps it (leaving asks first, Submit waits for it). */
+  onForm?: (form: T) => void;
 }
 
 /** The frame every editor shares: its heading, the refusal, Save and Cancel, the hotkeys kept inside, the first focus. */
@@ -75,9 +75,20 @@ function EditorFrame({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
-  useContainHotkeys(ref, hotkeys, () => {
-    if (canSave && !blocked && !saving) onSave();
-  });
+  useContainHotkeys(
+    ref,
+    hotkeys,
+    () => {
+      if (canSave && !blocked && !saving) onSave();
+    },
+    // The note below asks for Modify while the report is not being edited: the key reaches the screen from here.
+    !canSave,
+  );
+  // A refused save takes the focus, at the editor's top, so a keyboard or screen reader user hears why.
+  const problemRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (problem !== undefined) focusWhenPresent(() => problemRef.current);
+  }, [problem]);
   useEffect(() => {
     // The first control takes the focus when the editor opens.
     focusWhenPresent(() => ref.current?.querySelector<HTMLElement>('input, textarea, button'));
@@ -85,7 +96,11 @@ function EditorFrame({
   return (
     <section ref={ref} className={styles.subform} aria-labelledby={`${id}-title`} id={id}>
       <h4 id={`${id}-title`}>{title}</h4>
-      {problem !== undefined && <SaveProblem error={problem} action="Could not save" onDismiss={onDismissProblem} />}
+      {problem !== undefined && (
+        <div ref={problemRef} tabIndex={-1}>
+          <SaveProblem error={problem} action="Could not save" onDismiss={onDismissProblem} />
+        </div>
+      )}
       {children}
       {!canSave && (
         <p className={styles.muted}>
@@ -110,12 +125,12 @@ function useEditor<T>({
   initial,
   onSave,
   onActivity,
-  onDirty,
-}: Pick<EditorProps<T>, 'initial' | 'onSave' | 'onActivity' | 'onDirty'>) {
+  onForm,
+}: Pick<EditorProps<T>, 'initial' | 'onSave' | 'onActivity' | 'onForm'>) {
   const [form, setForm] = useState<T>(initial);
   useEffect(() => {
-    onDirty?.(JSON.stringify(form) !== JSON.stringify(initial));
-  }, [form, initial, onDirty]);
+    onForm?.(form);
+  }, [form, onForm]);
   const [problem, setProblem] = useState<unknown>();
   const [saving, setSaving] = useState(false);
   const update = (change: Partial<T> | ((f: T) => T)) => {

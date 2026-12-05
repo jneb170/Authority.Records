@@ -46,6 +46,7 @@ import {
   type NibrsFinding,
 } from './api';
 import { OffenderEditor, OffenseEditor, VictimEditor } from './NibrsEditors';
+import { ChangedMeanwhile } from './NibrsFields';
 import {
   checkSummary,
   meaningOf,
@@ -82,10 +83,19 @@ export interface NibrsSectionProps {
   onDraft?: (hasInput: boolean) => void;
 }
 
+/**
+ * The editor open, if any: `base` is the entry as it was opened (entrySnapshot), empty for a new one; `form` is the form
+ * it opened with and `typed` what it holds now, kept here so an editor that moves (its entry removed meanwhile) keeps it.
+ */
 type Open =
-  | { kind: 'offense'; key: string; form: OffenseForm }
-  | { kind: 'victim'; key: string; form: VictimForm }
-  | { kind: 'offender'; key: string; form: OffenderForm };
+  | { kind: 'offense'; key: string; base: string; form: OffenseForm; typed?: OffenseForm }
+  | { kind: 'victim'; key: string; base: string; form: VictimForm; typed?: VictimForm }
+  | { kind: 'offender'; key: string; base: string; form: OffenderForm; typed?: OffenderForm };
+
+type Entry = { id: string; details: unknown; offenseCode?: string };
+
+/** What an entry's save replaces: its code and details, not the labels the view adds (a name's display can change). */
+const entrySnapshot = (entry: Entry) => JSON.stringify([entry.offenseCode ?? null, entry.details]);
 
 type Removal = { kind: 'offense' | 'victim' | 'offender'; id: string; label: string; note: string };
 
@@ -104,21 +114,29 @@ export function NibrsSection({
   const view = useQuery({ ...incidentNibrsQuery(incident.id), enabled: () => notDeleted() });
   const lists = useQuery(nibrsCodeListsQuery());
   const [open, setOpen] = useState<Open>();
-  const [dirty, setDirty] = useState(false);
-  const [done, setDone] = useState<string>();
-  const [problem, setProblem] = useState<unknown>();
+  // Each message is a new one (`n`), so it takes the focus again when it says the same as the last.
+  const [done, setDone] = useState<{ text: string; n: number }>();
+  const [problem, setProblem] = useState<{ error: unknown; n: number }>();
   const [removal, setRemoval] = useState<Removal>();
   const [busy, setBusy] = useState(false);
   const [clearanceDraft, setClearanceDraft] = useState(false);
   const doneRef = useRef<HTMLDivElement>(null);
+  const problemRef = useRef<HTMLDivElement>(null);
+  const say = (text: string) => setDone((d) => ({ text, n: (d?.n ?? 0) + 1 }));
+  const fail = (error: unknown) => setProblem((p) => ({ error, n: (p?.n ?? 0) + 1 }));
 
+  const dirty = open?.typed !== undefined && JSON.stringify(open.typed) !== JSON.stringify(open.form);
   useEffect(() => {
-    onDraft?.((open !== undefined && dirty) || clearanceDraft);
+    onDraft?.(dirty || clearanceDraft);
     return () => onDraft?.(false);
-  }, [open, dirty, clearanceDraft, onDraft]);
+  }, [dirty, clearanceDraft, onDraft]);
   useEffect(() => {
     if (done) focusWhenPresent(() => doneRef.current);
   }, [done]);
+  // A refused change says so where the focus goes: the button that was pressed may be gone or disabled.
+  useEffect(() => {
+    if (problem) focusWhenPresent(() => problemRef.current);
+  }, [problem]);
 
   const canWrite = editing && canChange;
   const id = incident.id;
@@ -141,9 +159,9 @@ export function NibrsSection({
     try {
       const result = await action();
       await refresh();
-      setDone(message(result));
+      say(message(result));
     } catch (e) {
-      if (shown(e)) setProblem(e);
+      if (shown(e)) fail(e);
       await refresh().catch(() => undefined);
     } finally {
       setBusy(false);
@@ -153,8 +171,28 @@ export function NibrsSection({
   const saved = async (text: string) => {
     await refresh();
     setOpen(undefined);
-    setDirty(false);
-    setDone(text);
+    say(text);
+  };
+
+  /**
+   * Before an entry's save replaces it: the entry as the server holds it now must be the one the editor opened on. An
+   * editor keeps what was typed through a lapsed lock, so without this a save after Modify again could put the old
+   * values over a change someone made meanwhile (frontend-conventions, "A save sends untouched fields from the newest
+   * read"). The segments carry no version of their own, so the saved fields are compared.
+   */
+  const ensureUnchanged = async (kind: Open['kind'], entryId: string, base: string) => {
+    const fresh = await queryClient.fetchQuery({ ...incidentNibrsQuery(id), staleTime: 0 });
+    const entries: readonly Entry[] =
+      kind === 'offense' ? fresh.offenses : kind === 'victim' ? fresh.victims : fresh.offenders;
+    const now = entries.find((e) => e.id === entryId);
+    if (!now)
+      throw new ChangedMeanwhile(
+        `This ${kind} was removed meanwhile, so it cannot be saved. Copy what you typed, then cancel.`,
+      );
+    if (entrySnapshot(now) !== base)
+      throw new ChangedMeanwhile(
+        `Someone changed this ${kind} since you opened it. Copy what you typed, cancel, and edit it again to start from the newest version.`,
+      );
   };
 
   // A failed refetch keeps the data on screen, and with it an open editor and what was typed in it.
@@ -164,16 +202,6 @@ export function NibrsSection({
   if (!view.data || !lists.data) return <p aria-busy="true">Loading the NIBRS report…</p>;
   const nibrs = view.data;
   const codes = lists.data;
-  // An entry being edited that the view no longer holds (removed meanwhile) has no editor to show: close it, or the
-  // section would keep its other buttons hidden and the screen would keep asking before leaving.
-  if (open && open.key !== 'new') {
-    const entries: readonly { id: string }[] =
-      open.kind === 'offense' ? nibrs.offenses : open.kind === 'victim' ? nibrs.victims : nibrs.offenders;
-    if (!entries.some((e) => e.id === open.key)) {
-      setOpen(undefined);
-      setDirty(false);
-    }
-  }
   const hasUnknown = nibrs.offenders.some((o) => o.isUnknown);
   const editorProps = {
     nibrs,
@@ -183,21 +211,20 @@ export function NibrsSection({
     canSearchNames: hasPermission(user, Permissions.nameRead),
     canCreateNames: hasPermission(user, Permissions.nameRead) && hasPermission(user, Permissions.nameWrite),
     onActivity,
-    onDirty: setDirty,
+    onForm: (typed: unknown) => setOpen((o) => (o === undefined || o.typed === typed ? o : ({ ...o, typed } as Open))),
     onCancel: () => {
       const back = open ? `nibrs-${open.kind}s` : headingId;
       setOpen(undefined);
-      setDirty(false);
       focusWhenPresent(() => document.getElementById(back));
     },
   };
   const openEditor = (next: Open) => {
     setDone(undefined);
     setProblem(undefined);
-    setDirty(false);
     setOpen(next);
   };
-  const free = canWrite && !open && !busy;
+  // While a change is being sent, the buttons stay where they are, disabled: the focus is not dropped from under them.
+  const free = canWrite && !open;
 
   return (
     <div className={styles.stack}>
@@ -211,16 +238,18 @@ export function NibrsSection({
       {done && (
         <div ref={doneRef} tabIndex={-1}>
           <StatusMessage kind="success" dismissible onDismiss={() => setDone(undefined)}>
-            {done}
+            {done.text}
           </StatusMessage>
         </div>
       )}
-      {problem !== undefined && (
-        <ProblemMessage
-          error={problem}
-          action="Could not change the NIBRS report"
-          onDismiss={() => setProblem(undefined)}
-        />
+      {problem && (
+        <div ref={problemRef} tabIndex={-1}>
+          <ProblemMessage
+            error={problem.error}
+            action="Could not change the NIBRS report"
+            onDismiss={() => setProblem(undefined)}
+          />
+        </div>
       )}
 
       {free && (nibrs.unreportedChargeCodes?.length ?? 0) > 0 && (
@@ -229,6 +258,7 @@ export function NibrsSection({
           actions={
             <Button
               variant="primary"
+              isDisabled={busy}
               onPress={() =>
                 void run(
                   () => addOffensesFromCharges(id),
@@ -260,22 +290,24 @@ export function NibrsSection({
         nibrs={nibrs}
         codes={codes}
         canWrite={free}
+        busy={busy}
         open={open}
         editor={(o) => (
           <OffenseEditor
             key={o.key}
             {...editorProps}
-            initial={o.form}
+            initial={o.typed ?? o.form}
             onSave={async (form) => {
               const details = toOffenseDetails(form, codes);
+              if (form.id) await ensureUnchanged('offense', form.id, o.base);
               if (form.id) await updateOffense(id, form.id, form.code, details);
               else await addOffense(id, form.code, details);
               await saved(`Offense ${offenseLabel(codes, form.code)} saved.`);
             }}
           />
         )}
-        onAdd={() => openEditor({ kind: 'offense', key: 'new', form: newOffenseForm(nibrs) })}
-        onEdit={(o) => openEditor({ kind: 'offense', key: o.id, form: offenseFormFrom(o) })}
+        onAdd={() => openEditor({ kind: 'offense', key: 'new', base: '', form: newOffenseForm(nibrs) })}
+        onEdit={(o) => openEditor({ kind: 'offense', key: o.id, base: entrySnapshot(o), form: offenseFormFrom(o) })}
         onRemove={(o) =>
           setRemoval({
             kind: 'offense',
@@ -290,22 +322,24 @@ export function NibrsSection({
         nibrs={nibrs}
         codes={codes}
         canWrite={free}
+        busy={busy}
         open={open}
         editor={(o) => (
           <VictimEditor
             key={o.key}
             {...editorProps}
-            initial={o.form}
+            initial={o.typed ?? o.form}
             onSave={async (form) => {
               const details = toVictimDetails(form, nibrs, codes);
+              if (form.id) await ensureUnchanged('victim', form.id, o.base);
               if (form.id) await updateVictim(id, form.id, details, form.openedNameId);
               else await addVictim(id, details);
               await saved('Victim saved.');
             }}
           />
         )}
-        onAdd={() => openEditor({ kind: 'victim', key: 'new', form: newVictimForm(nibrs, codes) })}
-        onEdit={(v) => openEditor({ kind: 'victim', key: v.id, form: victimFormFrom(v) })}
+        onAdd={() => openEditor({ kind: 'victim', key: 'new', base: '', form: newVictimForm(nibrs, codes) })}
+        onEdit={(v) => openEditor({ kind: 'victim', key: v.id, base: entrySnapshot(v), form: victimFormFrom(v) })}
         onRemove={(v) => setRemoval({ kind: 'victim', id: v.id, label: `victim ${v.sequenceLabel}`, note: '' })}
       />
 
@@ -313,29 +347,31 @@ export function NibrsSection({
         nibrs={nibrs}
         codes={codes}
         canWrite={free}
+        busy={busy}
         hasUnknown={hasUnknown}
         open={open}
         editor={(o) => (
           <OffenderEditor
             key={o.key}
             {...editorProps}
-            initial={o.form}
+            initial={o.typed ?? o.form}
             onSave={async (form) => {
               const details = toOffenderDetails(form);
+              if (form.id) await ensureUnchanged('offender', form.id, o.base);
               if (form.id) await updateOffender(id, form.id, details, form.openedNameId);
               else await addOffender(id, details);
               await saved('Offender saved.');
             }}
           />
         )}
-        onAdd={() => openEditor({ kind: 'offender', key: 'new', form: newOffenderForm() })}
+        onAdd={() => openEditor({ kind: 'offender', key: 'new', base: '', form: newOffenderForm() })}
         onUnknown={() =>
           void run(
             () => addUnknownOffender(id),
             () => 'Recorded that nothing is known about the offenders (00).',
           )
         }
-        onEdit={(o) => openEditor({ kind: 'offender', key: o.id, form: offenderFormFrom(o) })}
+        onEdit={(o) => openEditor({ kind: 'offender', key: o.id, base: entrySnapshot(o), form: offenderFormFrom(o) })}
         onRemove={(o) =>
           setRemoval({
             kind: 'offender',
@@ -378,7 +414,7 @@ export function NibrsSection({
           setClearance={async (code, date, conditionsConfirmed, reason) => {
             try {
               await setClearance(id, { code, date, conditionsConfirmed, reason });
-              setDone('Exceptional clearance saved.');
+              say('Exceptional clearance saved.');
             } finally {
               // A refusal often means the incident or its case changed: the buttons should say what is allowed now.
               await refresh();
@@ -387,7 +423,7 @@ export function NibrsSection({
           removeClearance={async (reason) => {
             try {
               await removeClearance(id, reason);
-              setDone('Exceptional clearance removed.');
+              say('Exceptional clearance removed.');
             } finally {
               await refresh();
             }
@@ -403,7 +439,9 @@ export function NibrsSection({
       <p className={styles.muted}>
         <a className={incidentStyles.secondaryLink} href={`/incidents/${incident.recordNumber}#nibrs-section`}>
           <ExternalLink aria-hidden="true" />
-          Arrestees, the Texas segments and the report's status with the state (classic view)
+          {nibrs.texas
+            ? "Arrestees, the Texas segments and the report's status with the state (classic view)"
+            : "Arrestees and the report's status with the state (classic view)"}
         </a>
       </p>
 
@@ -444,11 +482,39 @@ interface BlockProps<TItem, TForm> {
   nibrs: IncidentNibrs;
   codes: NibrsCodeLists;
   canWrite: boolean;
+  /** A change is being sent: the buttons stay, disabled. */
+  busy: boolean;
   open: Open | undefined;
   editor: (open: Extract<Open, { form: TForm }>) => ReactNode;
   onAdd: () => void;
   onEdit: (item: TItem) => void;
   onRemove: (item: TItem) => void;
+}
+
+/**
+ * The editor of an entry the view no longer holds (someone removed it meanwhile): kept on screen with what was typed,
+ * to copy, since it can no longer be saved.
+ */
+function Orphan({
+  open,
+  kind,
+  ids,
+  editor,
+}: {
+  open: Open | undefined;
+  kind: Open['kind'];
+  ids: string[];
+  editor: (o: Open) => ReactNode;
+}) {
+  if (!open || open.kind !== kind || open.key === 'new' || ids.includes(open.key)) return null;
+  return (
+    <>
+      <StatusMessage kind="warning">
+        This {kind} was removed meanwhile. What you typed stays here to copy; it can no longer be saved.
+      </StatusMessage>
+      {editor(open)}
+    </>
+  );
 }
 
 function BlockHead({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
@@ -462,16 +528,26 @@ function BlockHead({ id, title, children }: { id: string; title: string; childre
   );
 }
 
-function EntryButtons({ label, onEdit, onRemove }: { label: string; onEdit?: () => void; onRemove: () => void }) {
+function EntryButtons({
+  label,
+  busy,
+  onEdit,
+  onRemove,
+}: {
+  label: string;
+  busy: boolean;
+  onEdit?: () => void;
+  onRemove: () => void;
+}) {
   return (
     <div className={styles.actions}>
       {onEdit && (
-        <Button variant="quiet" onPress={onEdit}>
+        <Button variant="quiet" onPress={onEdit} isDisabled={busy}>
           <Pencil aria-hidden="true" />
           Edit <span className="sr-only">{label}</span>
         </Button>
       )}
-      <Button variant="quiet" onPress={onRemove}>
+      <Button variant="quiet" onPress={onRemove} isDisabled={busy}>
         <Trash2 aria-hidden="true" />
         Remove <span className="sr-only">{label}</span>
       </Button>
@@ -496,6 +572,7 @@ function OffensesBlock({
   nibrs,
   codes,
   canWrite,
+  busy,
   open,
   editor,
   onAdd,
@@ -507,13 +584,19 @@ function OffensesBlock({
     <section className={styles.block} aria-labelledby="nibrs-offenses">
       <BlockHead id="nibrs-offenses" title="Offenses">
         {canWrite && nibrs.offenses.length < codes.rules.maxOffenses && (
-          <Button onPress={onAdd}>
+          <Button onPress={onAdd} isDisabled={busy}>
             <Plus aria-hidden="true" />
             Add offense
           </Button>
         )}
       </BlockHead>
       {adding && editor(adding)}
+      <Orphan
+        open={open}
+        kind="offense"
+        ids={nibrs.offenses.map((o) => o.id)}
+        editor={(o) => editor(o as Extract<Open, { form: OffenseForm }>)}
+      />
       {nibrs.offenses.length === 0 && !adding ? (
         <p className={styles.muted}>No offense reported. An incident is sent to NIBRS when it has a Group A offense.</p>
       ) : (
@@ -558,7 +641,9 @@ function OffensesBlock({
                   )}
                   {d.premisesEntered != null && <Fact term="Rooms or units entered">{d.premisesEntered}</Fact>}
                 </dl>
-                {canWrite && <EntryButtons label={label} onEdit={() => onEdit(o)} onRemove={() => onRemove(o)} />}
+                {canWrite && (
+                  <EntryButtons label={label} busy={busy} onEdit={() => onEdit(o)} onRemove={() => onRemove(o)} />
+                )}
                 {editingThis && editor(editingThis)}
               </li>
             );
@@ -584,6 +669,7 @@ function VictimsBlock({
   nibrs,
   codes,
   canWrite,
+  busy,
   open,
   editor,
   onAdd,
@@ -597,13 +683,19 @@ function VictimsBlock({
     <section className={styles.block} aria-labelledby="nibrs-victims">
       <BlockHead id="nibrs-victims" title="Victims">
         {canWrite && nibrs.offenses.length > 0 && nibrs.victims.length < codes.rules.maxVictims && (
-          <Button onPress={onAdd}>
+          <Button onPress={onAdd} isDisabled={busy}>
             <Plus aria-hidden="true" />
             Add victim
           </Button>
         )}
       </BlockHead>
       {adding && editor(adding)}
+      <Orphan
+        open={open}
+        kind="victim"
+        ids={nibrs.victims.map((v) => v.id)}
+        editor={(o) => editor(o as Extract<Open, { form: VictimForm }>)}
+      />
       {nibrs.victims.length === 0 && !adding ? (
         <p className={styles.muted}>
           No victim entered. Every offense needs one; for a crime against society the victim is Society/Public.
@@ -649,6 +741,7 @@ function VictimsBlock({
                 {canWrite && (
                   <EntryButtons
                     label={`victim ${v.sequenceLabel}`}
+                    busy={busy}
                     onEdit={() => onEdit(v)}
                     onRemove={() => onRemove(v)}
                   />
@@ -667,6 +760,7 @@ function OffendersBlock({
   nibrs,
   codes,
   canWrite,
+  busy,
   hasUnknown,
   open,
   editor,
@@ -679,15 +773,25 @@ function OffendersBlock({
   return (
     <section className={styles.block} aria-labelledby="nibrs-offenders">
       <BlockHead id="nibrs-offenders" title="Offenders">
-        {canWrite && nibrs.offenders.length === 0 && <Button onPress={onUnknown}>Nothing known (00)</Button>}
+        {canWrite && nibrs.offenders.length === 0 && (
+          <Button onPress={onUnknown} isDisabled={busy}>
+            Nothing known (00)
+          </Button>
+        )}
         {canWrite && !hasUnknown && nibrs.offenders.length < codes.rules.maxOffenders && (
-          <Button onPress={onAdd}>
+          <Button onPress={onAdd} isDisabled={busy}>
             <Plus aria-hidden="true" />
             Add offender
           </Button>
         )}
       </BlockHead>
       {adding && editor(adding)}
+      <Orphan
+        open={open}
+        kind="offender"
+        ids={nibrs.offenders.map((o) => o.id)}
+        editor={(o) => editor(o as Extract<Open, { form: OffenderForm }>)}
+      />
       {nibrs.offenders.length === 0 && !adding ? (
         <p className={styles.muted}>
           No offender entered. Add each offender, even one who can't be described; if nothing at all is known, use
@@ -708,6 +812,7 @@ function OffendersBlock({
                 {canWrite && (
                   <EntryButtons
                     label={label}
+                    busy={busy}
                     onEdit={o.isUnknown ? undefined : () => onEdit(o)}
                     onRemove={() => onRemove(o)}
                   />

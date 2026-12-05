@@ -88,6 +88,12 @@ describe('a set of boxes', () => {
     expect(toggleValue(['A', 'D'], 'A', false, using)).toEqual(['D']);
   });
 
+  it('keeps a saved value the list no longer holds, after the listed ones, and sends it back', () => {
+    expect(toggleValue(['Z', 'D'], 'A', true, using)).toEqual(['A', 'D', 'Z']);
+    const d = toOffenseDetails({ ...newOffenseForm(emptyNibrs()), code: '13A', using: ['Z', 'D'] }, lists);
+    expect(d.offenderSuspectedOfUsing).toEqual(['D', 'Z']);
+  });
+
   it('offers no more boxes once the element holds as many values as it takes', () => {
     expect(boxOffered(['A', 'C', 'D'], 'R', using)).toBe(false);
     expect(boxOffered(['A', 'C', 'D'], 'N', using)).toBe(true);
