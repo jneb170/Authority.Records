@@ -618,3 +618,35 @@ describe('an owner that limits who edits and names its additions (the case page)
     expect(within(form).getByRole('button', { name: 'Write supplement' })).toBeInTheDocument();
   });
 });
+
+describe('a supplement under review (1.1 PR 6)', () => {
+  it('offers no Edit or Delete on a supplement waiting for review or approved, and both on one returned', async () => {
+    mock.list.mockResolvedValue([
+      narrative({ id: 'n1', title: 'Waiting', isSupplement: true, supplementReviewStatus: 'Pending' }),
+      narrative({ id: 'n2', title: 'Approved', isSupplement: true, supplementReviewStatus: 'Approved' }),
+      narrative({ id: 'n3', title: 'Returned', isSupplement: true, supplementReviewStatus: 'Returned' }),
+    ]);
+    show();
+    const list = await screen.findByRole('list', { name: 'Narratives' });
+    await within(list).findAllByText('Returned');
+    const [pending, approved, returned] = within(list).getAllByRole('listitem') as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    for (const held of [pending, approved]) {
+      expect(within(held).queryByRole('button', { name: /Edit/ })).toBeNull();
+      expect(within(held).queryByRole('button', { name: /Delete/ })).toBeNull();
+    }
+    expect(within(returned).getByRole('button', { name: /Edit/ })).toBeInTheDocument();
+    expect(within(returned).getByRole('button', { name: /Delete/ })).toBeInTheDocument();
+  });
+
+  it('shows what the owner renders under each narrative, and not under the one being edited', async () => {
+    mock.list.mockResolvedValue([narrative({ id: 'n1', title: 'Mine', isSupplement: true })]);
+    show(undefined, { renderReview: (n) => <p>Review of {n.title}</p> });
+    expect(await screen.findByText('Review of Mine')).toBeInTheDocument();
+    await openEditor();
+    expect(screen.queryByText('Review of Mine')).toBeNull();
+  });
+});

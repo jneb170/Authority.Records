@@ -113,6 +113,7 @@ agency owns, and 403 `module-switched-off` when the agency has switched Cases of
 | Case report | `POST /cases/{id}/report` (PDF; sections screening, activities, tasks, filings) — master | `records.print` + `case.read` |
 | Queue export | `POST /cases/export` (`queue`, `investigatorUserId`, `search`; CSV, 500 rows) — master | `records.export` + `case.read` |
 | Report and supplements | `GET`/`POST /incidents/{id}/narratives` (`asSupplement`), `/narratives/{id}` — master | `records.read` and `incident.read`; writing `records.write`, as the case's primary investigator or a supervisor, both with `case.work` (`IncidentNarrativeGuard`) |
+| Supplement review | `GET /incidents/{id}/supplements/{narrativeId}/review`; `POST .../review/submit`, `withdraw`, `approve`, `return` (1.1 PR 6, the review as it now stands, or 204) — master | `incident.read`; submit and withdraw `records.write` (a writer or `case.supervise`; withdraw its creator or submitter); approve and return `incident.approve` and the reviewer scope, never an author (approve by a writer only where the agency allows self-approval) |
 | The incident's arrests | `GET /incidents/{id}/arrests` — master | `arrest.read` + `incident.read` |
 | Units | `GET /units` — master | signed in |
 | The incident | `GET /incidents/by-number/{n}` (the "no case" page: its id, status, and whether it exists) — master | `incident.read` |
@@ -240,7 +241,12 @@ Page order, as the classic page:
    shared `NarrativesSection` (noun "report"), read-only in PR 3; in PR 5 the case's primary investigator
    or a supervisor (with `case.work` and `records.write`) adds a supplement ("Write supplement", default
    title "Follow-up supplement", sent with `asSupplement`) while the case is not Closed and the report is
-   Open or Closed; deleting stays on the incident.
+   Open or Closed; deleting stays on the incident. Each supplement the agency reviews (`supplementReviewStatus`
+   other than `NotRequired`; 1.1 PR 6b, `SupplementReview.tsx`) carries its review under its text, as the
+   incident editor's review slot shows the report's: its state; when it was submitted, approved (and whether by
+   its author) or returned, with the comments to fix where the read returns them; Submit, Approve, Return (asking
+   for the comments) and Withdraw as the read allows; the reason Approve or Submit is withheld; and the history.
+   While a supplement waits for review or once it is approved, the card offers no Edit or Delete on it.
 9. **Arrests on the incident** (only with `arrest.read`): number, arrestee, arrested at, linking to the
    React arrest screen. The classic page shows none; it is here because "the link back to the incident and
    its arrests" is what an investigator follows first and the filing form needs them.

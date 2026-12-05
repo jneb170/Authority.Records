@@ -9,7 +9,7 @@
 // leaves edit mode, a newer version saved meanwhile is pointed out before a save would replace it, and leaving with
 // unsaved text asks first. Nothing goes to browser storage. The record's hotkeys do not reach through a narrative: Save
 // there saves the narrative, and Release (Escape by default) does nothing.
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   useQuery,
   useQueryClient,
@@ -62,6 +62,15 @@ export function checkNarrative(v: NarrativeValues): Partial<Record<keyof Narrati
  */
 function sameText(a: NarrativeValues, b: NarrativeValues) {
   return a.title.trim() === b.title.trim() && a.content === b.content;
+}
+
+/**
+ * A supplement whose review holds its text (roadmap 1.1 PR 6): while it waits for review nobody changes or deletes it
+ * (`supplement.review.pending`), and once approved it is fixed (`incident.supplement.approved`). The list's state is
+ * a copy, so the server still decides; this only keeps Edit and Delete from a refusal the list already foretells.
+ */
+export function reviewHoldsText(n: Pick<Narrative, 'isSupplement' | 'supplementReviewStatus'>): boolean {
+  return n.isSupplement && (n.supplementReviewStatus === 'Pending' || n.supplementReviewStatus === 'Approved');
 }
 
 /** The narrative is no longer there (404): the owner's list is read again, and the editor's "deleted" banner says so. */
@@ -127,6 +136,11 @@ export interface NarrativeOwner {
   addLabel?: string;
   /** What the add form's title starts as: "Follow-up supplement" on the case page. Left out, empty. */
   defaultTitle?: string;
+  /**
+   * What the owner shows under a narrative while it is not being edited: the case page's supplement review. Left out,
+   * nothing.
+   */
+  renderReview?: (narrative: Narrative) => ReactNode;
 }
 
 export interface NarrativesSectionProps {
@@ -212,8 +226,14 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
                   narrative={n}
                   written={when(n.createdAtUtc)}
                   updated={n.updatedAtUtc !== n.createdAtUtc ? when(n.updatedAtUtc) : undefined}
-                  canEdit={isEditing && mayWrite && editingId === undefined && (owner.canEditItem?.(n) ?? true)}
-                  canDelete={isEditing && mayDelete && editingId === undefined}
+                  canEdit={
+                    isEditing &&
+                    mayWrite &&
+                    editingId === undefined &&
+                    !reviewHoldsText(n) &&
+                    (owner.canEditItem?.(n) ?? true)
+                  }
+                  canDelete={isEditing && mayDelete && editingId === undefined && !reviewHoldsText(n)}
                   owner={owner}
                   heldByOther={n.isLocked && n.lockedByUserId !== user.userId}
                   onEdit={() => setEditing(n)}
@@ -304,6 +324,7 @@ function NarrativeView({
         </p>
       </header>
       <p className={styles.narrativeText}>{narrative.content || '(no text)'}</p>
+      {owner.renderReview?.(narrative)}
       {problem !== undefined && (
         <ProblemMessage
           error={problem}

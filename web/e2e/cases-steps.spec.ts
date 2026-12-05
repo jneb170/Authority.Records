@@ -280,6 +280,75 @@ test('the work log: activity logged and struck, a task assigned and done, the fa
   noErrors();
 });
 
+test('a supplement written on the case is submitted, returned with what to fix, and approved by another supervisor', async ({
+  page,
+  browser,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const { caseId } = await newCase(page, 'supplement review');
+  await page.goto(`/app/cases/${caseId}`);
+  await toolbar(page).getByRole('button', { name: 'Screen in' }).click();
+  await choose(page, /Investigator/, /\(you/);
+  await form(page, 'Screen in').getByRole('button', { name: 'Screen in' }).click();
+  await expect(page.locator(':focus')).toContainText('Screened in and assigned.');
+
+  // The demo agency reviews supplements (the default): one written here waits to be submitted.
+  const title = `Review e2e ${Date.now()}`;
+  const write = page.getByRole('form', { name: 'Write supplement' });
+  await write.getByRole('textbox', { name: /^Title/ }).fill(title);
+  await write.getByRole('textbox', { name: /^Narrative/ }).fill('The witness called back with a plate.');
+  await write.getByRole('button', { name: 'Write supplement' }).click();
+  const supplement = page.getByRole('article', { name: new RegExp(title) });
+  const review = supplement.getByRole('region', { name: /Supplement review/ });
+  await expect(review).toContainText('Not submitted');
+  await review.getByRole('button', { name: 'Submit supplement for review' }).click();
+  await expect(page.locator(':focus')).toContainText('Supplement submitted for review.');
+  await expect(review).toContainText(/Submitted .*Its text cannot change/);
+  // While it waits, nobody changes it: no Edit.
+  await expect(supplement.getByRole('button', { name: /Edit/ })).toHaveCount(0);
+
+  // Another supervisor returns it with what to fix.
+  const reviewer = await secondSupervisor(browser);
+  const reviewerErrors = watchForErrors(reviewer);
+  await reviewer.goto(`/app/cases/${caseId}`);
+  const theirs = reviewer
+    .getByRole('article', { name: new RegExp(title) })
+    .getByRole('region', { name: /Supplement review/ });
+  await theirs.getByRole('button', { name: 'Return supplement' }).click();
+  const dialog = reviewer.getByRole('alertdialog', { name: 'Return this supplement?' });
+  await expect(dialog.getByRole('textbox', { name: /What must be fixed/ })).toBeFocused();
+  await dialog.getByRole('textbox', { name: /What must be fixed/ }).fill('Add when the witness called.');
+  await dialog.getByRole('button', { name: 'Return' }).click();
+  await expect(reviewer.locator(':focus')).toContainText('Supplement returned to its writer.');
+
+  // Its writer sees what to fix, can change it again, and submits it again.
+  await page.reload();
+  await expect(review).toContainText('Add when the witness called.');
+  await expect(supplement.getByRole('button', { name: /Edit/ })).toBeVisible();
+  await review.getByRole('button', { name: 'Submit supplement for review' }).click();
+  await expect(page.locator(':focus')).toContainText('Supplement submitted for review.');
+
+  // The reviewer approves it; it is fixed from then on, and the history shows both rounds.
+  await reviewer.reload();
+  await theirs.getByRole('button', { name: 'Approve supplement' }).click();
+  await reviewer
+    .getByRole('alertdialog', { name: 'Approve this supplement?' })
+    .getByRole('button', { name: 'Confirm approval' })
+    .click();
+  await expect(reviewer.locator(':focus')).toContainText('Supplement approved.');
+  await expect(theirs).toContainText('A correction is a new supplement.');
+  await theirs.getByText('Review history (2)').click();
+  await expect(theirs.getByRole('table')).toContainText('Add when the witness called.');
+  reviewerErrors();
+  await reviewer.context().close();
+
+  await page.reload();
+  await expect(review).toContainText('Approved');
+  await expect(supplement.getByRole('button', { name: /Edit/ })).toHaveCount(0);
+  noErrors();
+});
+
 test('a filing: started from the arrest, filed with the certification, and accepted', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
