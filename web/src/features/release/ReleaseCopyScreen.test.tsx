@@ -4,7 +4,7 @@
 // refusals are shown in its words; a reader without release.prepare decides nothing; and a juvenile report is refused.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -334,4 +334,144 @@ it('offers no pseudonym for a suspect', async () => {
   await screen.findByRole('heading', { name: /Copy 1/ });
   expect(within(row('Person 1, name')).queryByRole('button', { name: /Record a pseudonym/ })).toBeNull();
   expect(within(row('Person 2, name')).getByRole('button', { name: /Record a pseudonym/ })).toBeInTheDocument();
+});
+
+it('records a protected item the clerk had withheld under a reason of their own, and holds the issue until then', async () => {
+  const u = userEvent.setup();
+  permissions = [...permissions, 'release.issue'];
+  copy = testCopy({
+    undecided: 0,
+    sections: [
+      {
+        title: 'Persons',
+        elements: [
+          {
+            ...incidentNumber(),
+            key: 'person.aaaa.contact',
+            label: 'Person 1, address and phone',
+            value: null,
+            protection: 'Withheld',
+            decision: 'Withheld',
+            reasonCode: 'TX-552.108(a)(1)',
+          },
+        ],
+      },
+    ],
+  });
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  expect(screen.getByRole('button', { name: 'Issue the copy…' })).toBeDisabled();
+  expect(screen.getByText(/1 item still waits for a decision/)).toBeInTheDocument();
+  const contact = row('Person 1, address and phone');
+  expect(within(contact).getByText('Not recorded yet')).toBeInTheDocument();
+  await u.click(within(contact).getByRole('button', { name: 'Record it as withheld' }));
+  expect(decideCopy).toHaveBeenCalledWith(copy.id, {
+    decisions: [
+      {
+        key: 'person.aaaa.contact',
+        decision: 'Withheld',
+        reasonCode: 'TX-PROTECTED',
+        note: null,
+        reviewed: false,
+        spans: null,
+      },
+    ],
+    expectedVersion: 'v1',
+  });
+});
+
+it('keeps the review open, with the parts marked, when the save is refused', async () => {
+  const u = userEvent.setup();
+  decideCopy.mockImplementation(() =>
+    Promise.reject(new ApiProblem(409, { code: 'concurrency', detail: 'Someone saved this copy meanwhile.' })),
+  );
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  const description = row('Description');
+  await u.click(within(description).getByRole('button', { name: 'Review and decide' }));
+  await u.click(within(description).getByRole('button', { name: /Reason for the parts you withhold/ }));
+  await u.click(screen.getByRole('option', { name: 'Interference (552.108(a)(1))' }));
+  await u.type(within(description).getByRole('textbox', { name: /withhold every occurrence of/ }), 'former partner');
+  await u.click(within(description).getByRole('button', { name: 'Withhold these words' }));
+  const reviewed = within(description).getByRole('checkbox', { name: /I have read this text/ });
+  await u.click(reviewed);
+  await u.click(within(description).getByRole('button', { name: 'Include, with the marked parts withheld' }));
+  expect(await screen.findByText('Someone saved this copy meanwhile.')).toBeInTheDocument();
+  expect(within(description).getByRole('list', { name: 'Parts you withhold' })).toHaveTextContent('former partner');
+  expect(reviewed).toBeChecked();
+});
+
+it('needs the note for a part withheld under a reason that names its law', async () => {
+  const u = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  const description = row('Description');
+  await u.click(within(description).getByRole('button', { name: 'Review and decide' }));
+  await u.click(within(description).getByRole('button', { name: /Reason for the parts you withhold/ }));
+  await u.click(screen.getByRole('option', { name: 'Other exception (name it in the note)' }));
+  await u.type(within(description).getByRole('textbox', { name: /withhold every occurrence of/ }), 'followed her home');
+  await u.click(within(description).getByRole('button', { name: 'Withhold these words' }));
+  await u.click(within(description).getByRole('checkbox', { name: /I have read this text/ }));
+  const include = within(description).getByRole('button', { name: 'Include, with the marked parts withheld' });
+  expect(include).toBeDisabled();
+  await u.type(within(description).getByRole('textbox', { name: /The law relied on/ }), "Gov't Code 552.101");
+  expect(include).toBeEnabled();
+});
+
+it('holds the issue while a person’s age waits to be confirmed', async () => {
+  permissions = ['release.read', 'release.issue', 'incident.read', 'records.read'];
+  copy = testCopy({
+    undecided: 0,
+    requiredConfirmations: [{ key: 'arrest.bbbb', label: 'Arrest 1, the arrested person', confirmed: false }],
+  });
+  mount();
+  expect(await screen.findByRole('button', { name: 'Issue the copy…' })).toBeDisabled();
+  expect(screen.getByText(/1 person's age is still to be confirmed/)).toBeInTheDocument();
+});
+
+it('mentions no Attorney General outside a state with a ruling step', async () => {
+  const u = userEvent.setup();
+  copy = testCopy({
+    hasRulingStep: false,
+    sections: [{ title: 'Offense report', elements: [{ ...incidentNumber(), decision: null }] }],
+  });
+  mount();
+  const number = await screen.findByText('Incident number', { selector: 'p' });
+  const item = number.closest('li') as HTMLElement;
+  await u.click(within(item).getByRole('button', { name: 'Withhold…' }));
+  await u.click(within(item).getByRole('button', { name: /Reason for withholding/ }));
+  await u.click(screen.getByRole('option', { name: 'Interference (552.108(a)(1))' }));
+  expect(screen.queryByText(/Attorney General/)).toBeNull();
+});
+
+it('withholds the text the mouse selected, at its offsets in the record text, past the marks between', async () => {
+  const u = userEvent.setup();
+  mount();
+  await screen.findByRole('heading', { name: /Copy 1/ });
+  const description = row('Description');
+  await u.click(within(description).getByRole('button', { name: 'Review and decide' }));
+  await u.click(within(description).getByRole('button', { name: /Reason for the parts you withhold/ }));
+  await u.click(screen.getByRole('option', { name: 'Interference (552.108(a)(1))' }));
+  // The review's own copy of the text (the row shows it too): select "former partner" in it, past the [T.S.] mark.
+  const texts = within(description).getAllByText(/reports a former partner/);
+  const node = texts[texts.length - 1]?.firstChild;
+  if (!node?.textContent) throw new Error('No text node');
+  const at = node.textContent.indexOf('former partner');
+  const range = document.createRange();
+  range.setStart(node, at);
+  range.setEnd(node, at + 'former partner'.length);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  // A virtual click keeps the selection, as a mouse press on the button does.
+  fireEvent.click(within(description).getByRole('button', { name: 'Withhold the selected text' }));
+  const parts = await within(description).findByRole('list', { name: 'Parts you withhold' });
+  expect(parts).toHaveTextContent('“former partner” under Interference (552.108(a)(1))');
+  await u.click(within(description).getByRole('checkbox', { name: /I have read this text/ }));
+  await u.click(within(description).getByRole('button', { name: 'Include, with the marked parts withheld' }));
+  expect(decideCopy).toHaveBeenCalledWith(
+    copy.id,
+    expect.objectContaining({
+      decisions: [expect.objectContaining({ spans: [{ start: 26, length: 14, reasonCode: 'TX-552.108(a)(1)' }] })],
+    }),
+  );
 });

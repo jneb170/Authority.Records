@@ -192,4 +192,35 @@ describe('the request', () => {
     expect(screen.getByText(/Prosecutor notified of the pseudonym/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Record a duty' })).toBeInTheDocument();
   });
+
+  it('lists a copy of an incident the request no longer names', async () => {
+    request = testRequest({
+      copies: [
+        {
+          id: 'copy-9',
+          sequence: 2,
+          kind: 'Report',
+          status: 'Issued',
+          incidentId: '99999999-9999-4999-8999-999999999999',
+          recordNumber: 10001,
+          createdAtUtc: '2026-12-01T15:00:00',
+          issuedAtUtc: '2026-12-02T15:00:00',
+        },
+      ],
+    });
+    mount();
+    const others = await screen.findByRole('list', { name: 'Copies of incidents the request no longer names' });
+    expect(others).toHaveTextContent('Copy 2: Release copy of the report');
+    expect(others).toHaveTextContent('of incident record 10001');
+  });
+
+  it('offers a closed request only a note and reopening', async () => {
+    request = testRequest({ status: 'Closed', statusLabel: 'Closed', disposition: 'ReleasedInFull' });
+    mount();
+    expect(await screen.findByRole('button', { name: 'Add a note' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Assign to me|Unassign/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Correct details' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Prepare basic information' })).toBeNull();
+  });
 });

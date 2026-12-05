@@ -67,6 +67,7 @@ function offsetIn(container: HTMLElement, node: Node, offset: number): number | 
 export function FreeTextReview({
   element,
   reasons,
+  hasRulingStep,
   canDecide,
   isSaving,
   onInclude,
@@ -74,9 +75,11 @@ export function FreeTextReview({
 }: {
   element: ReleaseCopyElement;
   reasons: readonly ReleaseReason[];
+  /** The agency's state has a ruling step (Texas: an Attorney General decision); only then is one mentioned. */
+  hasRulingStep: boolean;
   canDecide: boolean;
   isSaving: boolean;
-  onInclude: (spans: ReleaseSpanInput[], reviewed: boolean, note: string | undefined) => void;
+  onInclude: (spans: ReleaseSpanInput[], reviewed: boolean, note: string | undefined) => Promise<void>;
   onWithhold: () => void;
 }) {
   const text = element.value ?? '';
@@ -152,7 +155,9 @@ export function FreeTextReview({
               onSelectionChange={setReason}
               placeholder="Choose…"
               description={
-                chosen?.needsRuling ? 'Withholding under this exception needs an Attorney General decision.' : undefined
+                hasRulingStep && chosen?.needsRuling
+                  ? 'Withholding under this exception needs an Attorney General decision.'
+                  : undefined
               }
             />
             <div className={styles.actions}>
@@ -229,9 +234,10 @@ export function FreeTextReview({
           <div className={styles.actions}>
             <Button
               variant="primary"
-              isDisabled={!reviewed}
+              // A part withheld under a reason that names its law needs the note (ReleaseCopy.Decide, release.note).
+              isDisabled={!reviewed || (needsNote && !note.trim())}
               isPending={isSaving}
-              onPress={() => onInclude(spans, reviewed, needsNote ? note : undefined)}
+              onPress={() => void onInclude(spans, reviewed, needsNote ? note.trim() : undefined)}
             >
               Include, with the marked parts withheld
             </Button>

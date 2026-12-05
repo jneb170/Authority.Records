@@ -10,6 +10,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { AlertTriangle, ClipboardPen, FilePlus2, Lock, LockOpen, Pencil, UserCheck, UserMinus } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
+import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -97,6 +98,26 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
     await queryClient.invalidateQueries({ queryKey: ['release', 'list'] });
   };
 
+  /**
+   * A refusal because someone saved the request meanwhile (409 `concurrency`): the request is read again, so the next
+   * step starts from its newest version. The refusal itself is shown where the step was taken.
+   */
+  const rereadOnConflict = async (e: unknown) => {
+    if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency)
+      await queryClient.invalidateQueries({ queryKey: releaseKeys.request(request.id) });
+  };
+  /** Sends a step and, when it is refused as stale, reads the request again before the dialog shows the refusal. */
+  const sending =
+    <T,>(send: (body: T) => Promise<void>) =>
+    async (body: T) => {
+      try {
+        await send(body);
+      } catch (e) {
+        await rereadOnConflict(e);
+        throw e;
+      }
+    };
+
   const assign = useMutation({
     mutationFn: (userId: string | null) => assignRequest(request.id, { userId, expectedVersion: request.version }),
     onMutate: () => setProblem(undefined),
@@ -104,7 +125,10 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
       await changed(next);
       setNotice(userId ? 'The request is assigned to you.' : 'The request is no longer assigned to anyone.');
     },
-    onError: (e) => setProblem({ error: e, action: 'Could not change the assignment' }),
+    onError: async (e) => {
+      setProblem({ error: e, action: 'Could not change the assignment' });
+      await rereadOnConflict(e);
+    },
   });
 
   const prepare = useMutation({
@@ -143,27 +167,29 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
           canWrite &&
           !editing && (
             <>
-              {!closed && (
-                <Button onPress={() => setDialog({ kind: 'step' })}>
-                  <ClipboardPen aria-hidden="true" />
-                  Record a step
-                </Button>
-              )}
-              {assignedToMe ? (
-                <Button onPress={() => assign.mutate(null)} isPending={assign.isPending}>
-                  <UserMinus aria-hidden="true" />
-                  Unassign
-                </Button>
-              ) : (
-                <Button onPress={() => assign.mutate(user.userId)} isPending={assign.isPending}>
-                  <UserCheck aria-hidden="true" />
-                  Assign to me
-                </Button>
-              )}
-              <Button onPress={() => setEditing(true)}>
-                <Pencil aria-hidden="true" />
-                Correct details
+              {/* A closed request takes a note only; assigning and correcting wait until it is reopened. */}
+              <Button onPress={() => setDialog({ kind: 'step' })}>
+                <ClipboardPen aria-hidden="true" />
+                {closed ? 'Add a note' : 'Record a step'}
               </Button>
+              {!closed &&
+                (assignedToMe ? (
+                  <Button onPress={() => assign.mutate(null)} isPending={assign.isPending}>
+                    <UserMinus aria-hidden="true" />
+                    Unassign
+                  </Button>
+                ) : (
+                  <Button onPress={() => assign.mutate(user.userId)} isPending={assign.isPending}>
+                    <UserCheck aria-hidden="true" />
+                    Assign to me
+                  </Button>
+                ))}
+              {!closed && (
+                <Button onPress={() => setEditing(true)}>
+                  <Pencil aria-hidden="true" />
+                  Correct details
+                </Button>
+              )}
               {closed ? (
                 <Button variant="primary" onPress={() => setDialog({ kind: 'reopen' })}>
                   <LockOpen aria-hidden="true" />
@@ -204,6 +230,7 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
             request={request}
             timeZone={timeZone}
             canPickIncidents={hasPermission(user, Permissions.incidentRead)}
+            onConflict={rereadOnConflict}
             onDone={async (next) => {
               if (next) {
                 await changed(next);
@@ -273,22 +300,23 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
       {dialog?.kind === 'step' && (
         <RecordStepDialog
           request={request}
+          closed={closed}
           today={today}
-          onSend={async (body) => {
+          onSend={sending(async (body) => {
             const next = await recordStep(request.id, body);
             await changed(next);
             setNotice('The step is recorded.');
-          }}
+          })}
           onClose={() => setDialog(undefined)}
         />
       )}
       {dialog?.kind === 'close' && (
         <CloseDialog
           request={request}
-          onSend={async (body) => {
+          onSend={sending(async (body) => {
             await changed(await closeRequest(request.id, body));
             setNotice('The request is closed.');
-          }}
+          })}
           onClose={() => setDialog(undefined)}
         />
       )}
@@ -298,10 +326,10 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
           label="Why it is reopened"
           submitLabel="Reopen the request"
           version={request.version}
-          onSend={async (body) => {
+          onSend={sending(async (body) => {
             await changed(await reopenRequest(request.id, body));
             setNotice('The request is open again.');
-          }}
+          })}
           onClose={() => setDialog(undefined)}
         />
       )}
@@ -312,7 +340,14 @@ function RequestView({ request, timeZone, clock }: { request: ReleaseRequest; ti
           version={dialog.version}
           today={today}
           onSend={async (body) => {
-            await recordDuty(dialog.pseudonymId, body);
+            try {
+              await recordDuty(dialog.pseudonymId, body);
+            } catch (e) {
+              // A pseudonym changed meanwhile: its newest version is read, for the next try.
+              if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency)
+                await queryClient.invalidateQueries({ queryKey: releaseKeys.pseudonyms(dialog.incidentId) });
+              throw e;
+            }
             await queryClient.invalidateQueries({ queryKey: releaseKeys.pseudonyms(dialog.incidentId) });
             setNotice('The duty is recorded.');
           }}
@@ -427,6 +462,10 @@ function IncidentsCard({
 }) {
   const incidents = request.incidents ?? [];
   const copies = request.copies ?? [];
+  // Copies of an incident the request no longer names (a correction took it off): still the request's, and an issued
+  // one is the record of what left, so they stay listed.
+  const named = new Set(incidents.map((i) => i.id));
+  const others = copies.filter((c) => !named.has(c.incidentId));
   return (
     <section className={styles.card} aria-labelledby="release-incidents">
       <h2 id="release-incidents" className={styles.cardTitle}>
@@ -512,6 +551,29 @@ function IncidentsCard({
             );
           })}
         </ul>
+      )}
+      {others.length > 0 && (
+        <>
+          <h3 className={styles.subTitle}>Copies of incidents the request no longer names</h3>
+          <ul className={styles.list} aria-label="Copies of incidents the request no longer names">
+            {others.map((c) => (
+              <li key={c.id} className={styles.copyRow}>
+                <span>
+                  <Link to="/release/copies/$copyId" params={{ copyId: c.id }}>
+                    Copy {c.sequence}: {copyKindLabel(c.kind)}
+                  </Link>{' '}
+                  <span className={styles.muted}>
+                    of incident record {c.recordNumber},{' '}
+                    {c.issuedAtUtc
+                      ? `issued ${formatInstant(utcInstant(c.issuedAtUtc), timeZone, clock)}`
+                      : `started ${formatInstant(utcInstant(c.createdAtUtc), timeZone, clock)}`}
+                  </span>
+                </span>
+                <CopyStatusBadge status={c.status} />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );
@@ -612,11 +674,14 @@ function CorrectionForm({
   request,
   timeZone,
   canPickIncidents,
+  onConflict,
   onDone,
 }: {
   request: ReleaseRequest;
   timeZone: string;
   canPickIncidents: boolean;
+  /** A refusal as stale: the request is read again (the form keeps what was typed). */
+  onConflict: (e: unknown) => Promise<void>;
   onDone: (next: ReleaseRequest | undefined) => Promise<void>;
 }) {
   const schema = useMemo(() => requestSchema(timeZone), [timeZone]);
@@ -633,12 +698,13 @@ function CorrectionForm({
     setProblem(undefined);
     setUnplaced([]);
     try {
-      const next = await correctRequest(request.id, toUpdateBody(values, timeZone, version));
+      const next = await correctRequest(request.id, toUpdateBody(values, timeZone, version, request));
       await onDone(next && typeof next === 'object' && 'id' in next ? (next as ReleaseRequest) : undefined);
     } catch (e) {
       const { handled, unplaced: rest } = applyServerErrors(e, form, serverField);
       if (handled) setUnplaced(rest);
       else setProblem(e);
+      await onConflict(e);
     }
   });
   return (

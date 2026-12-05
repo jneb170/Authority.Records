@@ -59,6 +59,17 @@ public sealed class DemoReleaseTests(DemoDatasetSeedTests.SeededHost host) : ICl
         var name = copy.GetProperty("sections").EnumerateArray().SelectMany(s => s.GetProperty("elements").EnumerateArray())
             .Single(e => e.GetProperty("key").GetString()!.EndsWith(".name", StringComparison.Ordinal));
         Assert.Equal(("Pseudonym", DemoRelease.Pseudonym), (name.GetProperty("protection").GetString(), name.GetProperty("value").GetString()));
+        // The reads the screens use (1.19 PR 5): the request's incident by its number, Texas's ruling step and protected line,
+        // and the victim's name in the description replaced by her pseudonym under the printed citation.
+        Assert.Equal(copy.GetProperty("incidentNumber").GetString(),
+            Assert.Single(media.Value.GetProperty("incidents").EnumerateArray()).GetProperty("incidentNumber").GetString());
+        Assert.True(copy.GetProperty("hasRulingStep").GetBoolean());
+        Assert.Equal("Information confidential by law was withheld (Gov't Code 552.101).", copy.GetProperty("protectedLine").GetString());
+        Assert.Equal(4, copy.GetProperty("pseudonymBases").GetArrayLength());
+        var description = copy.GetProperty("sections").EnumerateArray().SelectMany(s => s.GetProperty("elements").EnumerateArray())
+            .Single(e => e.GetProperty("key").GetString() == "incident.description");
+        Assert.Contains(description.GetProperty("mandatorySpans").EnumerateArray(), s =>
+            s.GetProperty("replacement").GetString() == DemoRelease.Pseudonym && s.GetProperty("printedCitation").GetString() == "Gov't Code 552.101");
 
         // The pseudonym's prosecutor notice is still to be done (CCP ch. 58, subch. D); the copy of the form was given.
         var pseudonym = Assert.Single((await JsonAsync(await visitor.GetAsync($"/api/v1/incidents/{incidentId}/pseudonyms"))).EnumerateArray());

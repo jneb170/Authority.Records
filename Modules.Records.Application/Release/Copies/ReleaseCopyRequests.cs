@@ -113,6 +113,10 @@ public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 /// </param>
 /// <param name="ProtectedLine">The one line the copy prints when anything was withheld for a protected person.</param>
 /// <param name="PseudonymBases">The laws a pseudonym may rest on in the agency's state (Texas: CCP ch. 58's subchapters).</param>
+/// <param name="HasRulingStep">
+/// The agency's state has a ruling step (Texas: an Attorney General decision, Gov't Code 552.301): only then does
+/// withholding under a reason that <c>needsRuling</c> call for one (D8).
+/// </param>
 public sealed record ReleaseCopyDto(
     Guid Id,
     Guid RequestId,
@@ -136,7 +140,8 @@ public sealed record ReleaseCopyDto(
     string Version,
     string ProtectedReasonCode = "",
     string ProtectedLine = "",
-    IReadOnlyList<ReleasePseudonymBasisDto>? PseudonymBases = null) : IAuditSubjects
+    IReadOnlyList<ReleasePseudonymBasisDto>? PseudonymBases = null,
+    bool HasRulingStep = false) : IAuditSubjects
 {
     /// <summary>The workbench shows the incident's content: the audit names it beside the copy.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, IncidentId)];
@@ -459,6 +464,7 @@ public sealed class GetReleaseCopyHandler(
             copy.Preparers.Select(p => preparers.GetValueOrDefault(p.UserId, "Unknown user")).ToList(),
             copy.CreatedAtUtc, copy.IssuedAtUtc, copy.DiscardedAtUtc, copy.ContentVersion.ToString(),
             ReleaseReasons.ProtectedFor(state).Code, ReleaseCopyReport.ProtectedLine(state),
-            VictimPseudonyms.For(state).Select(b => new ReleasePseudonymBasisDto(b, VictimPseudonyms.Label(b))).ToList());
+            VictimPseudonyms.For(state).Select(b => new ReleasePseudonymBasisDto(b, VictimPseudonyms.Label(b))).ToList(),
+            state.HasPublicInformationAct);
     }
 }

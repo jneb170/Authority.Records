@@ -138,6 +138,7 @@ export function testCopy(over: Partial<ReleaseCopy> = {}): ReleaseCopy {
     protectedReasonCode: 'TX-PROTECTED',
     protectedLine: "Information confidential by law was withheld (Gov't Code 552.101).",
     pseudonymBases: [{ code: 'StalkingRecordingIndecentAssault', label: 'Stalking victim (CCP ch. 58, subch. D)' }],
+    hasRulingStep: true,
     ...over,
   };
 }

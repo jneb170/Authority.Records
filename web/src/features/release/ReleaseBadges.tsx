@@ -43,13 +43,20 @@ export function CopyStatusBadge({ status }: { status: string }) {
  * Where an element of a copy stands, in the words the copy's reader needs: what the law fixes first (a protected item
  * can only be withheld; a pseudonym replaces a name), then the clerk's decision, or that one is still needed.
  */
-export function ElementStateBadges({ element }: { element: ReleaseCopyElement }) {
+export function ElementStateBadges({
+  element,
+  protectedReasonCode,
+}: {
+  element: ReleaseCopyElement;
+  /** The protection's own code: a protected item withheld under another is not recorded yet. */
+  protectedReasonCode: string;
+}) {
   const badges: { key: string; className: string | undefined; icon: ReactNode; text: string }[] = [];
   switch (element.protection) {
     case 'Withheld':
       badges.push({ key: 'p', className: styles.danger, icon: <Lock aria-hidden="true" />, text: 'Withheld by law' });
-      // Protected since the copy was decided: undecided until a save records the protection (ReleaseCopy.Recheck).
-      if (!isDecided(element))
+      // Protected since the copy was decided: not recorded until a save writes the protection (ReleaseCopy.Recheck).
+      if (!isDecided(element) || element.reasonCode !== protectedReasonCode)
         badges.push({
           key: 'd',
           className: styles.attention,

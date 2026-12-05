@@ -99,8 +99,10 @@ export function PseudonymDialog({
         />
         {problem !== undefined && <ProblemMessage error={problem} action="Could not record the pseudonym" />}
         <p className={styles.note}>
-          Only for a victim, a reporting party or a witness who chose one on the form the law provides. Every copy that
-          leaves shows the pseudonym in place of the name; screens inside the agency show both.
+          Only for a person on the report who is not an offender (a victim, reporting party, witness, parent or
+          guardian, owner, driver, passenger, deceased or missing person) and who chose one on the form the law
+          provides. Every copy that leaves shows the pseudonym in place of the name; screens inside the agency show
+          both.
         </p>
         <FormTextField
           formId={formId}

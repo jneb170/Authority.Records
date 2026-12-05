@@ -34,7 +34,8 @@ import {
   type ReleaseDecision,
   type ReleaseSpanInput,
 } from './api';
-import { CopyElementRow, involvementOf, type ElementActions } from './CopyElementRow';
+import { CopyElementRow, involvementOf, protectionNotRecorded, type ElementActions } from './CopyElementRow';
+import { isDecided } from './copyText';
 import { CopyPreview } from './CopyPreview';
 import { PseudonymDialog } from './PseudonymDialog';
 import { CopyStatusBadge } from './ReleaseBadges';
@@ -117,9 +118,19 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
     },
   });
 
+  /** Saves decisions, answering whether the server took them (its refusal is shown by the mutation). */
+  const save = async (body: Parameters<typeof decide.mutateAsync>[0]) => {
+    try {
+      await decide.mutateAsync(body);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const actions: ElementActions = {
     include: (e: ReleaseCopyElement, spans?: ReleaseSpanInput[], reviewed?: boolean, note?: string) =>
-      decide.mutate({
+      save({
         decisions: [
           {
             key: e.key,
@@ -132,13 +143,13 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
         ],
       }),
     withhold: (e: ReleaseCopyElement, reasonCode: string, note: string | undefined) =>
-      decide.mutate({
+      save({
         decisions: [{ key: e.key, decision: 'Withheld', reasonCode, note: note ?? null, reviewed: false, spans: null }],
       }),
     confirm: (kind, key) => decide.mutate({ decisions: [], confirmations: [{ kind, key }] }),
     // The server withholds a protected element under the protection's own reason whatever is sent (ReleaseCopy.Decide).
     recordProtected: (e: ReleaseCopyElement) =>
-      decide.mutate({
+      save({
         decisions: [
           {
             key: e.key,
@@ -150,7 +161,7 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
           },
         ],
       }),
-    recordPseudonym: canPseudonym ? (involvementId, label) => setPseudonymFor({ involvementId, label }) : undefined,
+    recordPseudonym: (involvementId, label) => setPseudonymFor({ involvementId, label }),
   };
 
   const preparedByText = copy.preparedBy.length > 0 ? copy.preparedBy.join(', ') : 'nobody yet';
@@ -227,6 +238,12 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
           </StatusMessage>
         ))}
 
+        {copy.status === 'Issued' && (
+          <StatusMessage kind="info" title="What left is the issued file">
+            The items below show the record as it stands today, not as it was issued. The stored PDF, downloaded above,
+            is exactly what left.
+          </StatusMessage>
+        )}
         <IssuePanel
           copy={copy}
           canIssue={canIssue}
@@ -278,6 +295,9 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
                 <CopyElementRow
                   key={e.key}
                   isSuspect={suspects.has(involvementOf(e.key) ?? '')}
+                  protectedReasonCode={copy.protectedReasonCode}
+                  hasRulingStep={copy.hasRulingStep}
+                  canRecordPseudonym={canPseudonym && draft && !copy.refusal}
                   element={e}
                   reasons={copy.reasons}
                   canDecide={canDecide}
@@ -289,7 +309,7 @@ function Workbench({ copy, timeZone, clock }: { copy: ReleaseCopy; timeZone: str
           </section>
         ))}
 
-        <CopyPreview copy={copy} />
+        {copy.status === 'Draft' && <CopyPreview copy={copy} />}
       </div>
 
       <ConfirmDialog
@@ -381,6 +401,13 @@ function IssuePanel({
   isIssuing: boolean;
   onIssue: () => void;
 }) {
+  // What the server will refuse at issue that the read's undecided count leaves out: an age still to confirm, and a
+  // protected item withheld under the clerk's own reason (EnsureIssuable).
+  const agesOutstanding = copy.requiredConfirmations.filter((c) => !c.confirmed).length;
+  const protectionsOutstanding = copy.sections
+    .flatMap((s) => s.elements)
+    .filter((e) => isDecided(e) && protectionNotRecorded(e, copy.protectedReasonCode)).length;
+  const waiting = copy.undecided + protectionsOutstanding;
   if (copy.status === 'Discarded')
     return (
       <StatusMessage kind="info" title="This copy was discarded">
@@ -445,9 +472,11 @@ function IssuePanel({
         Issue
       </h2>
       <p>
-        {copy.undecided === 0
+        {waiting === 0
           ? 'Every item is decided.'
-          : `${copy.undecided} ${copy.undecided === 1 ? 'item still waits' : 'items still wait'} for a decision.`}{' '}
+          : `${waiting} ${waiting === 1 ? 'item still waits' : 'items still wait'} for a decision.`}{' '}
+        {agesOutstanding > 0 &&
+          `${agesOutstanding} ${agesOutstanding === 1 ? "person's age is" : "people's ages are"} still to be confirmed. `}
         Prepared by {preparedByText}. Unless the agency&apos;s release separation setting allows it, nobody who prepared
         a copy may issue it: a second person reviews and issues, and the server refuses otherwise.
       </p>
@@ -456,7 +485,7 @@ function IssuePanel({
           variant="primary"
           onPress={onIssue}
           isPending={isIssuing}
-          isDisabled={copy.undecided > 0 || Boolean(copy.refusal)}
+          isDisabled={waiting > 0 || agesOutstanding > 0 || Boolean(copy.refusal)}
         >
           <FileCheck2 aria-hidden="true" />
           Issue the copy…

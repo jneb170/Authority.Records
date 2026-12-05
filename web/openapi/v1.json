@@ -18650,6 +18650,10 @@
               "string"
             ]
           },
+          "hasRulingStep": {
+            "default": false,
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "type": "string"

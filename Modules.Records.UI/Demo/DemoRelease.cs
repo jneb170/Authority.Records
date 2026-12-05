@@ -55,6 +55,9 @@ internal static class DemoRelease
 
     internal const string Pseudonym = "M.V.";
 
+    /// <summary>How many days before the seeding day the stalking was reported, and the victim's form arrived the next day.</summary>
+    private const int OccurredDaysAgo = 20;
+
     /// <summary>The requesters, by whom the seeded requests are found again.</summary>
     internal const string MediaRequester = "Avery Quill";
     internal const string InsurerRequester = "Rowan Pike";
@@ -190,15 +193,16 @@ internal static class DemoRelease
                 await sender.Send(new SaveIncidentPageCommand(
                     id, details with { IncidentNum = incident.IncidentNum },
                     LocationId: locationId,
-                    // An evening nine days ago, on the agency's clock.
-                    OccurredOn: TimeZoneInfo.ConvertTimeToUtc(Today().AddDays(-9).ToDateTime(new TimeOnly(18, 40)), Zone),
+                    // An evening twenty days ago, on the agency's clock: before the form and both requests, which arrive at
+                    // most fifteen calendar days ago (nine business days, a holiday week included).
+                    OccurredOn: TimeZoneInfo.ConvertTimeToUtc(Today().AddDays(-OccurredDaysAgo).ToDateTime(new TimeOnly(18, 40)), Zone),
                     ChargeIdsToAdd: stalking is { } toAdd && !charged ? [toAdd] : null));
             }
 
             if (!await db.NarrativeLinks.AnyAsync(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == id))
                 await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, "Initial report",
                     "I (Ofc. M. Chen #231) met the complainant, Marisol Venn, who reports that her former partner, Garrick Tolliver, has " +
-                    "followed her from work to the bus stop at 14th St and H Ave on at least four evenings since the 20th, and has sent " +
+                    "followed her from work to the bus stop at 14th St and H Ave on at least four evenings in the past two weeks, and has sent " +
                     "messages saying he is watching her. She is afraid for her safety. She can be reached at 972-555-0188.\n\n" +
                     "She was given the crime victim information and chose a pseudonym on the form provided. Screenshots of the messages " +
                     "were collected. The report is forwarded to investigations for follow-up."));
@@ -226,17 +230,21 @@ internal static class DemoRelease
             .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId))
             .FirstOrDefaultAsync();
 
-    /// <summary>The victim's pseudonym (subch. D brings two duties): the copy of the form given to her, the prosecutor's notice outstanding.</summary>
+    /// <summary>
+    /// The victim's pseudonym (subch. D brings two duties): the copy of the form given to her, the prosecutor's notice
+    /// outstanding. A pseudonym already there gets the given copy if a start failed before recording it.
+    /// </summary>
     private static async Task EnsurePseudonymAsync(IServiceProvider sp, AppDbContext db, Guid victimInvolvementId)
     {
-        if (await db.VictimPseudonyms.AsNoTracking().AnyAsync(p => p.InvolvementId == victimInvolvementId && p.WithdrawnAtUtc == null))
-            return;
         var sender = sp.GetRequiredService<ISender>();
-        var formReceivedOn = Today().AddDays(-8);
-        var id = await sender.Send(new RecordVictimPseudonymCommand(
+        var formReceivedOn = Today().AddDays(1 - OccurredDaysAgo);
+        var existing = await db.VictimPseudonyms.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.InvolvementId == victimInvolvementId && p.WithdrawnAtUtc == null);
+        var id = existing?.Id ?? await sender.Send(new RecordVictimPseudonymCommand(
             victimInvolvementId, Pseudonym, VictimPseudonyms.StalkingRecordingIndecentAssault, null, formReceivedOn));
-        await sender.Send(new RecordPseudonymDutyCommand(id, null, VictimPseudonyms.VictimGivenCopy, formReceivedOn,
-            "Given to the victim when she completed the form."));
+        if (existing is null || existing.DutiesDone.All(d => d.Duty != VictimPseudonyms.VictimGivenCopy))
+            await sender.Send(new RecordPseudonymDutyCommand(id, null, VictimPseudonyms.VictimGivenCopy,
+                existing?.FormReceivedOn ?? formReceivedOn, "Given to the victim when she completed the form."));
     }
 
     /// <summary>
@@ -256,23 +264,24 @@ internal static class DemoRelease
         {
             mediaId = (await sender.Send(new LogReleaseRequestCommand(
                 MediaRequester, "Demo County Courier", "newsdesk@example.com", ReleaseRequests.Media, ReleaseRequests.Email,
-                "Basic information about the stalking reported near 14th St and H Ave last week.",
+                "Basic information about the stalking reported near 14th St and H Ave.",
                 ReceivedAt(settings, businessDaysAgo: 8), null, [stalkingId], null))).Id;
-            await AssignAsync(sender, db, mediaId.Value, clerkId);
         }
+        await AssignAsync(sender, db, mediaId.Value, clerkId);
 
         // An insurer's request for the car break-in report: due a business day sooner, nothing prepared yet.
-        if (await RequestIdAsync(db, agencyId, InsurerRequester) is null)
+        var insurerId = await RequestIdAsync(db, agencyId, InsurerRequester);
+        if (insurerId is null)
         {
             var carBreakIn = await db.Incidents.AsNoTracking()
                 .Where(i => i.AgencyId == agencyId && i.IncidentNum == CarBreakInNumber)
                 .Select(i => (Guid?)i.Id).FirstOrDefaultAsync();
-            var insurerId = (await sender.Send(new LogReleaseRequestCommand(
+            insurerId = (await sender.Send(new LogReleaseRequestCommand(
                 InsurerRequester, "Example Mutual Insurance", "claims@example.com", ReleaseRequests.Insurer, ReleaseRequests.Portal,
                 "The police report of the theft from our insured's vehicle at an apartment lot on E 15th St, for a claim.",
                 ReceivedAt(settings, businessDaysAgo: 9), null, carBreakIn is { } id ? [id] : null, null))).Id;
-            await AssignAsync(sender, db, insurerId, clerkId);
         }
+        await AssignAsync(sender, db, insurerId.Value, clerkId);
 
         // The clerk prepares the basic information copy and decides every item, so a visitor (not its preparer) can issue it.
         var copyId = await db.ReleaseCopies.AsNoTracking().Where(c => c.RequestId == mediaId).Select(c => (Guid?)c.Id).FirstOrDefaultAsync()
@@ -311,10 +320,13 @@ internal static class DemoRelease
             .Select(r => (Guid?)r.Id)
             .FirstOrDefaultAsync();
 
+    /// <summary>Assigns a seeded request to the clerk unless it is assigned already (a visitor's choice stays).</summary>
     private static async Task AssignAsync(ISender sender, AppDbContext db, Guid requestId, Guid userId)
     {
-        var version = await db.ReleaseRequests.AsNoTracking().Where(r => r.Id == requestId).Select(r => r.ContentVersion).SingleAsync();
-        await sender.Send(new AssignReleaseRequestCommand(requestId, version, userId));
+        var request = await db.ReleaseRequests.AsNoTracking().Where(r => r.Id == requestId)
+            .Select(r => new { r.ContentVersion, r.AssignedToUserId, r.Status }).SingleAsync();
+        if (request.AssignedToUserId is null && request.Status != ReleaseRequests.Closed)
+            await sender.Send(new AssignReleaseRequestCommand(requestId, request.ContentVersion, userId));
     }
 
     /// <summary>A morning <paramref name="businessDaysAgo"/> business days before today on the agency's calendar, as a UTC instant.</summary>

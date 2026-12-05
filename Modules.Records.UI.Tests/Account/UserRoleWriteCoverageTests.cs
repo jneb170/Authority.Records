@@ -21,6 +21,7 @@ public sealed partial class UserRoleWriteCoverageTests
         ["Modules.Records.UI/Setup/SuperUserBootstrapper.cs"] = "Start-up: the first Super account on a fresh database, from the host's configuration, once.",
         ["Modules.Records.UI/Demo/DemoSeeder.cs"] = "Demo seeding: the demo agency's accounts, at start-up.",
         ["Modules.Records.UI/Demo/DemoCases.cs"] = "Demo seeding: the demo investigators, at start-up.",
+        ["Modules.Records.UI/Demo/DemoRelease.cs"] = "Demo seeding: the demo records clerk (Records role, no password), at start-up.",
         ["Modules.Records.UI/Demo/DemoVisitorAccounts.cs"] = "Demo visitors: never more than the demo account they copy, never Super.",
     };
 

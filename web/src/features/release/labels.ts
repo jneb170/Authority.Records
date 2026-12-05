@@ -113,8 +113,8 @@ export const stepKinds = [
 export type StepKind = (typeof stepKinds)[number];
 
 /**
- * A step's words. `law` is true where the agency's state has a ruling step (the server's labels cite Texas's Gov't
- * Code then); the choices here stay plain, and the entry the server writes carries the citation.
+ * A step's words, plain for every state: the entry the server writes carries the state's citation where its law has
+ * one (ReleaseRequests.EntryLabel).
  */
 export function stepLabel(kind: StepKind): string {
   switch (kind) {

@@ -3,7 +3,7 @@
 // Modules.Records.Application/Release/Requests/ReleaseRequestCommands.cs); the server works out every date and stays
 // the authority. The requester's details go only in the body, never in a URL, and the audit trail omits them.
 import { z } from 'zod';
-import { resolveLocal, toLocalInput, toOffsetIso, utcInstant } from '../../time/zonedTime';
+import { offsetMinutes, resolveLocal, toLocalInput, toOffsetIso, utcInstant } from '../../time/zonedTime';
 import { serverFieldKey } from '../../components/form';
 import type { LogReleaseRequestBody, ReleaseRequest, UpdateReleaseRequestBody } from './api';
 
@@ -141,13 +141,26 @@ export function toUpdateBody(
   v: RequestFormValues,
   timeZone: string,
   expectedVersion: string,
+  original?: Pick<ReleaseRequest, 'receivedAtUtc'>,
 ): UpdateReleaseRequestBody {
   return {
     ...toLogBody(v, timeZone),
-    receivedAt: receivedIso(v.receivedAt, timeZone) ?? '',
+    receivedAt: untouchedReceipt(v, timeZone, original) ?? receivedIso(v.receivedAt, timeZone) ?? '',
     incidentIds: v.incidents.map((i) => i.id),
     expectedVersion,
   } satisfies UpdateReleaseRequestBody;
+}
+
+/**
+ * The received instant as the request has it, to the second, when the clerk left the field as the form showed it: the
+ * field holds minutes only, and a time in a repeated hour would otherwise move to the earlier one.
+ */
+function untouchedReceipt(v: RequestFormValues, timeZone: string, original?: Pick<ReleaseRequest, 'receivedAtUtc'>) {
+  if (!original) return undefined;
+  const instant = utcInstant(original.receivedAtUtc);
+  return v.receivedAt === toLocalInput(instant, timeZone)
+    ? toOffsetIso(instant, offsetMinutes(timeZone, instant))
+    : undefined;
 }
 
 /** The validator's property names, as the form's fields. */

@@ -12,17 +12,28 @@ import { FreeTextReview, MarkedText } from './FreeTextReview';
 import { ElementStateBadges } from './ReleaseBadges';
 import styles from './release.module.css';
 
+/** Each save answers whether it was taken, so a form stays open, with what was typed, after a refusal. */
 export interface ElementActions {
-  include: (element: ReleaseCopyElement, spans?: ReleaseSpanInput[], reviewed?: boolean, note?: string) => void;
-  withhold: (element: ReleaseCopyElement, reasonCode: string, note: string | undefined) => void;
+  include: (
+    element: ReleaseCopyElement,
+    spans?: ReleaseSpanInput[],
+    reviewed?: boolean,
+    note?: string,
+  ) => Promise<boolean>;
+  withhold: (element: ReleaseCopyElement, reasonCode: string, note: string | undefined) => Promise<boolean>;
   /**
-   * Records a protected element as withheld: one the law began to protect after the copy was decided has no decision
-   * stored until a save writes the protection's (ReleaseCopy.Recheck), and counts as undecided until then.
+   * Records a protected element as withheld under the protection's reason. One the law began to protect after it was
+   * decided has no such decision until a save writes it (ReleaseCopy.Recheck): undecided when it had none or was
+   * included, and refused at issue (`release.changed`) when the clerk had withheld it under a reason of their own.
    */
-  recordProtected: (element: ReleaseCopyElement) => void;
+  recordProtected: (element: ReleaseCopyElement) => Promise<boolean>;
   confirm: (kind: 'Age' | 'Location', key: string) => void;
   recordPseudonym?: (involvementId: string, label: string) => void;
 }
+
+/** A protected element whose stored decision is not the protection's own: the issue refuses it until it is recorded. */
+export const protectionNotRecorded = (e: ReleaseCopyElement, protectedReasonCode: string) =>
+  e.protection === 'Withheld' && (!isDecided(e) || e.reasonCode !== protectedReasonCode);
 
 /** "person.{involvementId}.name" → the involvement, for "Record a pseudonym". */
 export const involvementOf = (key: string) => /^person\.([0-9a-f-]{36})\.name$/i.exec(key)?.[1];
@@ -33,6 +44,9 @@ export function CopyElementRow({
   canDecide,
   isSaving,
   actions,
+  protectedReasonCode,
+  hasRulingStep,
+  canRecordPseudonym = false,
   isSuspect = false,
 }: {
   element: ReleaseCopyElement;
@@ -41,6 +55,12 @@ export function CopyElementRow({
   canDecide: boolean;
   isSaving: boolean;
   actions: ElementActions;
+  /** The code the protection withholds under in the agency's state (the read's `protectedReasonCode`). */
+  protectedReasonCode: string;
+  /** The agency's state has a ruling step (Texas: an Attorney General decision); only then is one mentioned. */
+  hasRulingStep: boolean;
+  /** records.pseudonym with records.read, on a draft copy: the server needs no release permission for it. */
+  canRecordPseudonym?: boolean;
   /** The person is on the report as a suspect: no pseudonym is offered (the server refuses an offender's role). */
   isSuspect?: boolean;
 }) {
@@ -51,8 +71,10 @@ export function CopyElementRow({
   const locked = p === 'Withheld' || p === 'Unreadable';
   const needsConfirmation = (p === 'NeedsAgeConfirmation' || p === 'NeedsLocationConfirmation') && !element.confirmed;
   const decide = canDecide && !locked;
-  const protectedPending = canDecide && p === 'Withheld' && !isDecided(element);
+  const protectedPending = canDecide && protectionNotRecorded(element, protectedReasonCode);
   const involvement = isSuspect ? undefined : involvementOf(element.key);
+  const offerPseudonym =
+    canRecordPseudonym && Boolean(involvement) && p !== 'Pseudonym' && Boolean(actions.recordPseudonym);
   const confirmationKey = element.confirmationKey;
   const labelId = `element-${element.key}`;
 
@@ -74,13 +96,13 @@ export function CopyElementRow({
         )}
       </div>
       <div className={styles.elementState}>
-        <ElementStateBadges element={element} />
+        <ElementStateBadges element={element} protectedReasonCode={protectedReasonCode} />
       </div>
-      {(decide || protectedPending || (canDecide && involvement && p !== 'Pseudonym' && actions.recordPseudonym)) && (
+      {(decide || protectedPending || offerPseudonym) && (
         <div className={styles.elementDetail}>
           <div className={styles.actions}>
             {protectedPending && (
-              <Button variant="primary" onPress={() => actions.recordProtected(element)} isDisabled={isSaving}>
+              <Button variant="primary" onPress={() => void actions.recordProtected(element)} isDisabled={isSaving}>
                 <Ban aria-hidden="true" />
                 Record it as withheld
               </Button>
@@ -94,7 +116,7 @@ export function CopyElementRow({
             {decide && !element.isFreeText && (
               <Button
                 variant="primary"
-                onPress={() => actions.include(element)}
+                onPress={() => void actions.include(element)}
                 isDisabled={
                   needsConfirmation || isSaving || (element.decision === 'Included' && !element.changedSinceDecided)
                 }
@@ -115,7 +137,7 @@ export function CopyElementRow({
                 Withhold…
               </Button>
             )}
-            {canDecide && involvement && p !== 'Pseudonym' && actions.recordPseudonym && (
+            {offerPseudonym && involvement && (
               <Button variant="quiet" onPress={() => actions.recordPseudonym?.(involvement, element.label)}>
                 <UserRoundX aria-hidden="true" />
                 Record a pseudonym…
@@ -125,24 +147,28 @@ export function CopyElementRow({
           {withholding && (
             <WithholdForm
               reasons={reasons}
+              hasRulingStep={hasRulingStep}
               initial={element.decision === 'Withheld' ? element.reasonCode : undefined}
               isSaving={isSaving}
               onCancel={() => setWithholding(false)}
-              onWithhold={(code, note) => {
-                actions.withhold(element, code, note);
-                setWithholding(false);
+              onWithhold={async (code, note) => {
+                // Closed only once the server took it: a refusal keeps the reason and note on screen.
+                if (await actions.withhold(element, code, note)) setWithholding(false);
               }}
             />
           )}
           {reviewing && (
             <FreeTextReview
+              // A new text starts a new review: the parts and the "I have read" tick were for the text as it was.
+              key={element.value ?? ''}
               element={element}
               reasons={reasons}
+              hasRulingStep={hasRulingStep}
               canDecide={decide}
               isSaving={isSaving}
-              onInclude={(spans, reviewed, note) => {
-                actions.include(element, spans, reviewed, note);
-                setReviewing(false);
+              onInclude={async (spans, reviewed, note) => {
+                // Closed only once the server took it: a refusal keeps the parts marked and the note on screen.
+                if (await actions.include(element, spans, reviewed, note)) setReviewing(false);
               }}
               onWithhold={() => {
                 setReviewing(false);
@@ -185,9 +211,18 @@ function Value({ element, reasons }: { element: ReleaseCopyElement; reasons: rea
         </span>
       );
     case 'Pseudonym':
-      return (
+      // The pseudonym, never the name; what the copy holds follows the decision.
+      return !isDecided(element) ? (
+        <span>
+          A pseudonym is on file: <strong>{element.value}</strong>. Included, the copy shows it in place of the name.
+        </span>
+      ) : element.decision === 'Included' ? (
         <span>
           The copy shows the pseudonym <strong>{element.value}</strong> in place of the name.
+        </span>
+      ) : (
+        <span className={styles.withheldText}>
+          The pseudonym <strong>{element.value}</strong> is on file; the copy withholds this item.
         </span>
       );
   }
@@ -221,16 +256,18 @@ function Value({ element, reasons }: { element: ReleaseCopyElement; reasons: rea
 
 function WithholdForm({
   reasons,
+  hasRulingStep,
   initial,
   isSaving,
   onCancel,
   onWithhold,
 }: {
   reasons: readonly ReleaseReason[];
+  hasRulingStep: boolean;
   initial: string | null | undefined;
   isSaving: boolean;
   onCancel: () => void;
-  onWithhold: (code: string, note: string | undefined) => void;
+  onWithhold: (code: string, note: string | undefined) => Promise<void>;
 }) {
   const [code, setCode] = useState(initial ?? '');
   const [note, setNote] = useState('');
@@ -251,7 +288,7 @@ function WithholdForm({
         placeholder="Choose…"
         description={
           reason
-            ? `The copy prints "[Withheld: ${reason.printedCitation}]".${reason.needsRuling ? ' Withholding under it needs an Attorney General decision.' : ''}`
+            ? `The copy prints "[Withheld: ${reason.printedCitation}]".${hasRulingStep && reason.needsRuling ? ' Withholding under it needs an Attorney General decision.' : ''}`
             : undefined
         }
       />
@@ -272,7 +309,7 @@ function WithholdForm({
           onPress={() => {
             if (!code) return setError('Choose a reason.');
             if (reason?.needsNote && !note.trim()) return setError('Name the law relied on.');
-            onWithhold(code, note.trim() || undefined);
+            void onWithhold(code, note.trim() || undefined);
           }}
         >
           Withhold

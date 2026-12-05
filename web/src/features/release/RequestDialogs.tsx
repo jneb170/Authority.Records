@@ -176,11 +176,14 @@ const stepLabels: Record<keyof StepValues, string> = {
 
 export function RecordStepDialog({
   request,
+  closed,
   today,
   onSend,
   onClose,
 }: {
   request: ReleaseRequest;
+  /** A closed request takes a note only (ReleaseRequest.RecordStep). */
+  closed: boolean;
   /** The agency's today ("2026-12-05"), the default date. */
   today: string;
   onSend: (body: RecordStepBody) => Promise<unknown>;
@@ -191,7 +194,14 @@ export function RecordStepDialog({
   const [version] = useState(request.version);
   const form = useForm<StepValues>({
     resolver: zodResolver(stepSchema),
-    defaultValues: { kind: '', onDate: today, note: '', method: '', consequenceStated: false, restartClock: false },
+    defaultValues: {
+      kind: closed ? 'Note' : '',
+      onDate: today,
+      note: '',
+      method: '',
+      consequenceStated: false,
+      restartClock: false,
+    },
     shouldFocusError: false,
   });
   const kind = useWatch({ control: form.control, name: 'kind' }) as StepKind | '';
@@ -202,8 +212,19 @@ export function RecordStepDialog({
   });
   // Which steps the request's status allows: the clarification answer only while one is awaited; the others while open.
   const awaiting = request.status === 'AwaitingClarification';
+  const rulingAsked = request.status === 'RulingRequested';
   const options = stepKinds
-    .filter((k) => (k === 'ClarificationAnswered' ? awaiting : k === 'ClarificationSent' ? !awaiting : true))
+    .filter((k) =>
+      closed
+        ? k === 'Note'
+        : k === 'ClarificationAnswered'
+          ? awaiting
+          : k === 'ClarificationSent'
+            ? !awaiting
+            : k === 'RulingRequested'
+              ? !rulingAsked
+              : true,
+    )
     .map((k) => ({ id: k, label: stepLabel(k) }));
   const submit = form.handleSubmit((v) =>
     send(
@@ -221,7 +242,7 @@ export function RecordStepDialog({
     ),
   );
   return (
-    <FormDialog isOpen title="Record a step" onCancel={onClose}>
+    <FormDialog isOpen title={closed ? 'Add a note' : 'Record a step'} onCancel={onClose}>
       <DialogForm
         formId={formId}
         label="Record a step"
@@ -247,7 +268,12 @@ export function RecordStepDialog({
               control={form.control}
               label="How it was sent"
               options={clarificationMethods}
-              description="The request counts as withdrawn for want of an answer only when it went by certified mail, or by e-mail for a request that came by e-mail, and said so."
+              description={
+                // Texas's rule (Gov't Code 552.222(e) to (g)); a state with no such rule never lets a request lapse.
+                request.lawName
+                  ? 'The request counts as withdrawn for want of an answer only when it went by certified mail, or by e-mail for a request that came by e-mail, and said so.'
+                  : undefined
+              }
             />
             <BoolField
               control={form.control}
