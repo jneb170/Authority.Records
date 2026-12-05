@@ -56,9 +56,11 @@ public sealed class UpdateProtectionOrderHandler : IRequestHandler<UpdateProtect
         order.EnsureVersion(request.ExpectedVersion, "protection order");
         var agency = await ProtectionOrderAgency.ReadAsync(_db, order.AgencyId, cancellationToken);
 
-        // The order's own view withholds a restrained address that is a protected person's (D11), so an edit made from
-        // it sends none: that keeps the stored address, never clears it. Replacing it with another address still works.
-        var input = request.Details.RestrainedAddress is null && order.RestrainedAddressIsProtected()
+        // The order's own view withholds a restrained address that is a protected person's (D11), or a juvenile's from a
+        // reader who may not see juvenile records (roadmap 1.3), so an edit made from it sends none: that keeps the stored
+        // address, never clears it. Replacing it with another address still works.
+        var input = request.Details.RestrainedAddress is null
+                    && (order.RestrainedAddressIsProtected() || ProtectionOrderPresenter.MasksJuvenile(order, _db.Access))
             ? request.Details with { RestrainedAddress = order.GetRestrainedAddress() }
             : request.Details;
         var (details, typeValue) = await ProtectionOrderRules.ResolveAsync(_db, _tenant, agency, input, order, cancellationToken);

@@ -88,6 +88,8 @@ export interface OrderFieldsProps {
   isCreate: boolean;
   /** The order's view withholds the restrained person's address (a protected person's); it is changed with the confidential details. */
   restrainedAddressWithheld?: boolean;
+  /** The restrained person was a juvenile and the reader may not see juvenile records: their address is withheld. */
+  restrainedJuvenileDetailsWithheld?: boolean;
   onActivity?: () => void;
 }
 
@@ -98,6 +100,7 @@ export function OrderFields({
   isReadOnly,
   isCreate,
   restrainedAddressWithheld,
+  restrainedJuvenileDetailsWithheld,
   onActivity,
 }: OrderFieldsProps) {
   const { control, watch, setValue, formState } = form;
@@ -229,7 +232,12 @@ export function OrderFields({
           </div>
         )}
         <h3 className={styles.subTitle}>Their address, as on the order</h3>
-        {restrainedAddressWithheld ? (
+        {restrainedJuvenileDetailsWithheld ? (
+          <p className={styles.note}>
+            Withheld: the restrained person was a juvenile when the order was issued, and only users who may see
+            juvenile records read it. This correction keeps it as it is; it cannot be changed here.
+          </p>
+        ) : restrainedAddressWithheld ? (
           <p className={styles.note}>
             Withheld: it is a protected person's address. This correction keeps it as it is; it cannot be changed here.
           </p>

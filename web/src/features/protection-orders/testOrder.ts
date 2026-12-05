@@ -26,6 +26,7 @@ export function anOrder(overrides: Partial<ProtectionOrder> = {}): ProtectionOrd
     bradyIndicator: 'NotDetermined',
     restrainedAddress: null,
     restrainedAddressWithheld: true,
+    restrainedJuvenileDetailsWithheld: false,
     otherTerms: null,
     status: 'InEffect',
     expiringSoon: false,

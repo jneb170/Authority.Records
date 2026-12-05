@@ -135,7 +135,11 @@ export function OrderEditor({
         try {
           const updated = await saveProtectionOrder(
             order.id,
-            toDetails(values, order.restrainedAddressWithheld, order.restrainedAddress),
+            toDetails(
+              values,
+              order.restrainedAddressWithheld || order.restrainedJuvenileDetailsWithheld,
+              order.restrainedAddress,
+            ),
             baseVersion.current,
           );
           const readBack = updated && typeof updated === 'object' && 'id' in updated;
@@ -261,6 +265,7 @@ export function OrderEditor({
               isReadOnly={!editing}
               isCreate={false}
               restrainedAddressWithheld={order.restrainedAddressWithheld}
+              restrainedJuvenileDetailsWithheld={order.restrainedJuvenileDetailsWithheld}
               onActivity={() => lock.noteActivity()}
             />
           </Form>

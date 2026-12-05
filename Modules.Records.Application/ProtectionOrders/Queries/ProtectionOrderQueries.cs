@@ -147,7 +147,9 @@ public sealed class GetProtectionOrderHandlers :
             .Where(e => order.MentionsProtectedAddress(e.Place))
             .Select(e => new ProtectedServicePlaceDto(e.Id, e.Place!))
             .ToList();
-        return new ProtectionOrderConfidentialDetailsDto(order.Id, contacts, places, advisories, order.GetRestrainedAddress(), servicePlaces);
+        // The juvenile mask holds here too: the confidential details are a protected person's, not the juvenile's.
+        var restrainedAddress = ProtectionOrderPresenter.MasksJuvenile(order, _db.Access) ? null : order.GetRestrainedAddress();
+        return new ProtectionOrderConfidentialDetailsDto(order.Id, contacts, places, advisories, restrainedAddress, servicePlaces);
     }
 
     private async Task<ProtectionOrderDto?> ReadAsync(

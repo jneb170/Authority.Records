@@ -21,6 +21,7 @@ internal sealed class ProtectionOrderPresenter
     private readonly ProtectionOrderAgency _agency;
     private readonly DateOnly _today;
     private readonly Guid _viewerId;
+    private readonly bool _seesJuveniles;
 
     private ProtectionOrderPresenter(
         IReadOnlyDictionary<Guid, (string Value, string Label)> picklist,
@@ -29,7 +30,8 @@ internal sealed class ProtectionOrderPresenter
         LinkedRecords links,
         ProtectionOrderAgency agency,
         DateOnly today,
-        Guid viewerId)
+        Guid viewerId,
+        bool seesJuveniles)
     {
         _picklist = picklist;
         _names = names;
@@ -38,7 +40,19 @@ internal sealed class ProtectionOrderPresenter
         _agency = agency;
         _today = today;
         _viewerId = viewerId;
+        _seesJuveniles = seesJuveniles;
     }
+
+    /// <summary>
+    /// The juvenile mask (roadmap 1.3, "Protection orders are never hidden because a party is a juvenile"): a restrained
+    /// person who was a juvenile on the issue date keeps their date of birth and address from a reader who does not hold
+    /// <see cref="Permissions.RestrictedJuvenile"/>. The order itself, its terms and their name stay visible.
+    /// </summary>
+    public bool MasksJuvenile(ProtectionOrder order) => order.RestrainedPersonIsJuvenile && !_seesJuveniles;
+
+    /// <summary>The same rule for a reader known only by their access (the confidential details' handler).</summary>
+    public static bool MasksJuvenile(ProtectionOrder order, RecordAccess access) =>
+        order.RestrainedPersonIsJuvenile && (access.Qualifies & RecordRestrictions.Juvenile) == 0;
 
     public DateOnly Today => _today;
 
@@ -91,7 +105,9 @@ internal sealed class ProtectionOrderPresenter
         }
 
         var links = await LinkedRecords.LoadAsync(db, orders, cancellationToken);
-        return new ProtectionOrderPresenter(picklist, names, activeNameOf, links, agency, agency.Today(nowUtc), db.Access.UserId);
+        var access = db.Access;
+        return new ProtectionOrderPresenter(picklist, names, activeNameOf, links, agency, agency.Today(nowUtc), access.UserId,
+            (access.Qualifies & RecordRestrictions.Juvenile) != 0);
     }
 
     public string? ValueOf(Guid picklistId) => _picklist.TryGetValue(picklistId, out var item) ? item.Value : null;
@@ -116,6 +132,7 @@ internal sealed class ProtectionOrderPresenter
     public ProtectionOrderDto ToDto(ProtectionOrder order)
     {
         var (status, soon) = StatusOf(order);
+        var masked = MasksJuvenile(order);
         return new ProtectionOrderDto(
             order.Id,
             order.RecordNumber,
@@ -134,8 +151,9 @@ internal sealed class ProtectionOrderPresenter
             order.ReceivedOn,
             order.ReceivedFrom,
             order.BradyIndicator,
-            order.RestrainedAddressIsProtected() ? null : order.GetRestrainedAddress(),
+            order.RestrainedAddressIsProtected() || masked ? null : order.GetRestrainedAddress(),
             order.RestrainedAddressIsProtected(),
+            masked,
             order.OtherTerms,
             status,
             soon,
@@ -143,7 +161,7 @@ internal sealed class ProtectionOrderPresenter
             SentenceFor(order),
             order.Parties
                 .OrderBy(p => p.Role == ProtectionOrderPartyRole.Restrained ? 0 : 1)
-                .Select(ToPartyDto)
+                .Select(p => ToPartyDto(p, masked && p.Role == ProtectionOrderPartyRole.Restrained))
                 .ToList(),
             order.Conditions.Select(c => new ProtectionOrderConditionDto(
                 c.ConditionId,
@@ -264,7 +282,7 @@ internal sealed class ProtectionOrderPresenter
             order.LatestCustodyNotice() is { } custody ? CustodyOf(custody) : null);
     }
 
-    private ProtectionOrderPartyDto ToPartyDto(ProtectionOrderParty party)
+    private ProtectionOrderPartyDto ToPartyDto(ProtectionOrderParty party, bool withholdBirth)
     {
         _names.TryGetValue(party.NameId, out var name);
         return new ProtectionOrderPartyDto(
@@ -273,7 +291,7 @@ internal sealed class ProtectionOrderPresenter
             party.NameId,
             name?.RecordNumber,
             name?.DisplayName,
-            name?.DateOfBirth,
+            withholdBirth ? null : name?.DateOfBirth,
             party.NameAsOnOrder,
             party.RelationshipId,
             party.RelationshipId is { } relationshipId ? Label(relationshipId) : null,
