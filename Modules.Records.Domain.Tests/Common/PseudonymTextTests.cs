@@ -59,6 +59,14 @@ public sealed class PseudonymTextTests
     }
 
     [Fact]
+    public void A_lone_initial_is_never_an_exact_term()
+    {
+        var text = PseudonymText.Substitute("Officer J. Doe took it.", [new ProtectedTerm("J.", IsPhone: false, "A.B.", IsExact: true)]);
+
+        Assert.Equal("Officer J. Doe took it.", text);
+    }
+
+    [Fact]
     public void Text_with_no_term_comes_back_unchanged()
     {
         Assert.Equal("Nothing here.", PseudonymText.Substitute("Nothing here.", [Name("Alma")]));

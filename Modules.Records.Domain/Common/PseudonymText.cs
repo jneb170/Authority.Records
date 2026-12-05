@@ -10,8 +10,8 @@ namespace Modules.Records.Domain.Common;
 /// pseudonym, or "Name withheld" where the caller may not see it) in brackets,
 /// and their recorded phone numbers and street line become <see cref="Withheld"/>, found as a release copy finds them
 /// (<see cref="ReleaseSpanFinder"/>). Nothing else in the text is touched: an internal copy keeps the identifiers a
-/// release copy withholds. It errs toward substituting (a suspect who shares the victim's first name is substituted too)
-/// and cannot find a nickname, a misspelling or a description that identifies the victim.
+/// release copy withholds. Which terms it gets is the caller's choice (the internal prints leave out a name word someone
+/// else on the record carries); it cannot find a nickname, a misspelling or a description that identifies the victim.
 /// </summary>
 public static class PseudonymText
 {

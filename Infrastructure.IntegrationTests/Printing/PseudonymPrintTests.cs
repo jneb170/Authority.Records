@@ -497,6 +497,17 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Particles_suffixes_and_initials_of_the_victims_name_leave_ordinary_words_alone()
+    {
+        var victim = await CreateNameAsync("Van Der Berg", "Alma", Adult);
+        var (incidentId, _, involvements) = await PeopleAsync("A.B.", "A white van parked near the Van Buren building. Officer J. Doe and a Class III weapon. Alma Van Der Berg left; Berg returned.",
+            (victim, "Victim"));
+
+        Assert.Equal("A white van parked near the Van Buren building. Officer J. Doe and a Class III weapon. [A.B.] left; [A.B.] returned.",
+            await NarrativeAsync(incidentId));
+    }
+
+    [Fact]
     public async Task Someone_unlinked_from_the_report_does_not_keep_the_victims_surname_in_the_text()
     {
         var (incidentId, _, involvements) = await PeopleAsync("A.B.", "Ms. Pseudovictim said a man followed her.",

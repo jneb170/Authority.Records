@@ -372,8 +372,9 @@ internal sealed class PrintPseudonyms
     /// <summary>
     /// The victim's full names, first name first and surname first ("Garcia, Maria"), and each part of the name alone
     /// unless someone else on the record carries it (<paramref name="shared"/>); a part of two or more words ("Garcia
-    /// Lopez", "Mary Ann", "Smithson-Jones") also each word of three letters or more, on the same terms. Each is matched
-    /// whole (<see cref="ProtectedTerm.IsExact"/>), so "Smithson-Jones" never replaces a suspect's "Smithson".
+    /// Lopez", "Smithson-Jones") also each word of four letters or more that is not a particle or suffix
+    /// (<see cref="NotNameWords"/>), on the same terms. Each is matched whole (<see cref="ProtectedTerm.IsExact"/>), so
+    /// "Smithson-Jones" never replaces a suspect's "Smithson", and an initial ("J.") is never a term of its own.
     /// </summary>
     private static void AddName(List<ProtectedTerm> terms, string? last, string? first, string? middle, string replacement, IReadOnlySet<string> shared)
     {
@@ -383,14 +384,24 @@ internal sealed class PrintPseudonyms
         foreach (var part in new[] { last, first, middle })
         {
             var words = Words(part).ToList();
-            if (string.IsNullOrWhiteSpace(part) || words.All(shared.Contains))
+            if (string.IsNullOrWhiteSpace(part) || words.All(shared.Contains) || part.Trim().Trim('.').Length < 2)
                 continue;
             terms.Add(new ProtectedTerm(part.Trim(), IsPhone: false, replacement, IsExact: true));
             if (words.Count > 1)
-                foreach (var word in words.Where(w => w.Length >= 3 && !shared.Contains(w)))
+                foreach (var word in words.Where(w => w.Length >= 4 && !NotNameWords.Contains(w) && !shared.Contains(w)))
                     terms.Add(new ProtectedTerm(word, IsPhone: false, replacement, IsExact: true));
         }
     }
+
+    /// <summary>
+    /// Words of a compound name part that are never a term alone, because they are also ordinary words or name to nobody in
+    /// particular: particles ("Van Der", "Del", "De La", "Santa") and suffixes ("Jr", "III"). Only words of four letters or
+    /// more are looked at, so the shorter ones ("Rio", "Ann") are not terms either.
+    /// </summary>
+    private static readonly IReadOnlySet<string> NotNameWords = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "SANTA", "SANTO", "SAINT", "VANDER", "VANDE", "DELLA", "DELLE", "DELLO", "BINTI", "MAC", "JUNIOR", "SENIOR",
+    };
 
     /// <summary>A name in one form for comparing a row's printed name: its words, upper case, single spaces.</summary>
     internal static string NameKey(string value) => string.Join(' ', Words(value));

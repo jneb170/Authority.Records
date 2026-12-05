@@ -145,7 +145,8 @@ public static class ReleaseSpanFinder
     {
         var parts = term.Split(',').Select(p => p.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
             .Where(p => p.Length > 0).ToArray();
-        if (parts.Length == 0 || (parts.Length == 1 && parts[0].Length == 1 && parts[0][0].Length < 2))
+        // A lone initial ("J." or "J") is too short to look for: it would match every other initial.
+        if (parts.Length == 0 || (parts.Length == 1 && parts[0].Length == 1 && parts[0][0].Trim('.').Length < 2))
             yield break;
         var body = string.Join(@"\s*,\s*", parts.Select(words => string.Join(@"\s+", words.Select(Regex.Escape))));
         yield return new Regex($@"(?<![\p{{L}}\p{{N}}]){body}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
