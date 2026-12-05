@@ -238,6 +238,7 @@ public static class RecordsApi
         api.MapMyWorkApi();
         api.MapReportApi();
         api.MapPublicOutputApi();
+        api.MapReleaseApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)

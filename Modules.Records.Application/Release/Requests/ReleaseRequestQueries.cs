@@ -193,8 +193,13 @@ internal static class ReleaseRequestClock
     /// <item>A certified date until a copy is issued after it; a clarification's withdrawal date while it waits.</item>
     /// </list>
     /// </summary>
-    public static (DateOnly? DueOn, DateOnly? RulingDueOn, DateOnly? NextDate, string? Kind, int? DaysLeft, string? Flag) Now(
-        ReleaseRequest r, ReleaseSettings settings, DateOnly today)
+    /// <returns>
+    /// The due date, the ruling submission date, the law's decision date (<c>LawDueOn</c>, Texas 552.301(b)) and production
+    /// date (<c>ProductionDueOn</c>, 552.221(d)) as they stand today, and the next date with its kind, business days left
+    /// and flag.
+    /// </returns>
+    public static (DateOnly? DueOn, DateOnly? RulingDueOn, DateOnly? NextDate, string? Kind, int? DaysLeft, string? Flag,
+        DateOnly? LawDueOn, DateOnly? ProductionDueOn) Now(ReleaseRequest r, ReleaseSettings settings, DateOnly today)
     {
         var policy = settings.Policy;
         var lawDue = Earlier(r.StatutoryDueOn, r.StatutoryDueOn is null ? null : policy.StatutoryDueOn(r.ClockStartsOn));
@@ -202,7 +207,7 @@ internal static class ReleaseRequestClock
         var due = Earlier(r.DueOn, Earlier(Earlier(lawDue, production), Earlier(r.TargetDueOn, r.DueOnSetByHand)));
         var ruling = r.RulingSubmissionDueOn is null ? null : Earlier(r.RulingSubmissionDueOn, policy.RulingSubmissionDueOn(r.ClockStartsOn));
         if (r.IsClosed)
-            return (due, ruling, null, null, null, null);
+            return (due, ruling, null, null, null, null, lawDue, production);
 
         bool Has(params string[] kinds) => r.Entries.Any(e => kinds.Contains(e.Kind));
         var rulingAsked = r.RulingWasRequested;
@@ -224,13 +229,13 @@ internal static class ReleaseRequestClock
         };
         var next = candidates.Where(c => c.Date is not null).OrderBy(c => c.Date).FirstOrDefault();
         if (next.Date is not { } date)
-            return (due, ruling, null, null, null, null);
+            return (due, ruling, null, null, null, null, lawDue, production);
 
         var left = settings.Calendar.BusinessDaysUntil(today, date);
         var flag = date < today ? ReleaseDueWindows.Overdue
             : settings.DueSoonBusinessDays > 0 && left <= settings.DueSoonBusinessDays ? ReleaseDueWindows.DueSoon
             : null;
-        return (due, ruling, date, next.Kind, left, flag);
+        return (due, ruling, date, next.Kind, left, flag, lawDue, production);
     }
 }
 
@@ -281,7 +286,10 @@ public sealed class GetReleaseRequestsHandler(
         var pageRows = ordered.Skip((page - 1) * request.PageSize).Take(request.PageSize).ToList();
 
         var assigneeIds = pageRows.Select(x => x.Request.AssignedToUserId).OfType<Guid>().Distinct().ToList();
-        IReadOnlyDictionary<Guid, string> names = assigneeIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetDisplayNamesAsync(assigneeIds, cancellationToken);
+        // Names only, never the e-mail address a user with no name set would fall back to.
+        IReadOnlyDictionary<Guid, string> names = assigneeIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await users.GetNamesInJurisdictionAsync(assigneeIds, tenant.GetJurisdictionId(), cancellationToken);
 
         var items = pageRows.Select(x => new ReleaseRequestListItemDto(
             x.Request.Id, x.Request.DisplayNumber, x.Request.ReceivedOn, x.Request.Status,
@@ -312,7 +320,9 @@ public sealed class GetReleaseRequestHandler(
 
         var userIds = found.Entries.Select(e => e.ByUserId).Append(found.AssignedToUserId ?? Guid.Empty)
             .Where(id => id != Guid.Empty).Distinct().ToList();
-        IReadOnlyDictionary<Guid, string> names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetDisplayNamesAsync(userIds, cancellationToken);
+        IReadOnlyDictionary<Guid, string> names = userIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await users.GetNamesInJurisdictionAsync(userIds, tenant.GetJurisdictionId(), cancellationToken);
 
         // Never show a hidden record type as none (rule book): no incident links at all for a caller who cannot read
         // incidents, and of the others only the incidents the caller can see.
@@ -338,9 +348,9 @@ public sealed class GetReleaseRequestHandler(
             found.ClosedAtUtc, found.AssignedToUserId,
             found.AssignedToUserId is { } a ? names.GetValueOrDefault(a) : null,
             new ReleaseRequestDatesDto(
-                clock.DueOn, found.StatutoryDueOn, state.PublicRecordsDecisionCitation,
+                clock.DueOn, clock.LawDueOn, state.PublicRecordsDecisionCitation,
                 found.OriginalStatutoryDueOn != found.StatutoryDueOn ? found.OriginalStatutoryDueOn : null,
-                found.ProductionDueOn, state.PublicRecordsProductionCitation, found.DueOnSetByHand, found.TargetDueOn, clock.RulingDueOn,
+                clock.ProductionDueOn, state.PublicRecordsProductionCitation, found.DueOnSetByHand, found.TargetDueOn, clock.RulingDueOn,
                 state.PublicRecordsRulingSubmissionCitation, found.ProductionPromisedOn, found.ClarificationSentOn,
                 found.ClarificationMethod, found.ClarificationWithdrawalOn, found.ClockStartsOn, clock.NextDate, clock.Kind,
                 clock.DaysLeft, clock.Flag),
@@ -350,7 +360,7 @@ public sealed class GetReleaseRequestHandler(
             found.RulingOutstanding(await db.ReleaseCopies.AsNoTracking().ReadToDecide(db.Access)
                 .AnyAsync(c => c.RequestId == found.Id && c.Status == ReleaseCopies.Issued && c.WithholdsUnderRuling, cancellationToken))
                 && state.HasPublicInformationAct
-                ? $"An issued copy withholds information under an exception that needs an Attorney General decision: request one by {found.StatutoryDueOn:MM/dd/yyyy} (Gov't Code 552.301(b))."
+                ? $"An issued copy withholds information under an exception that needs an Attorney General decision: request one by {clock.LawDueOn:MM/dd/yyyy} (Gov't Code 552.301(b))."
                 : null,
             found.RulingRequestedLate);
     }

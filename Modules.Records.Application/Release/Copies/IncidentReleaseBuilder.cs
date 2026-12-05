@@ -93,6 +93,18 @@ public sealed class IncidentReleaseBuilder(
     IAgencyModules modules)
 {
     public const string OffenseReport = "Offense report";
+
+    /// <summary>
+    /// Staff members' names as a public copy may print them: names only, so a user with no name set is "Unknown", never the
+    /// e-mail address the display-name lookup falls back to (which an internal print may show).
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> StaffNamesAsync(IEnumerable<Guid> userIds, CancellationToken cancellationToken)
+    {
+        var ids = userIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        return ids.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await users.GetNamesInJurisdictionAsync(ids, tenant.GetJurisdictionId(), cancellationToken);
+    }
     public const string Persons = "Persons";
     public const string Arrests = "Arrests";
     public const string Narratives = "Narratives";
@@ -123,7 +135,7 @@ public sealed class IncidentReleaseBuilder(
             basic: true));
         elements.Add(await LocationAsync(incident, protections, p, cancellationToken));
         elements.Add(await OffensesAsync(incident.Id, p, cancellationToken));
-        var authors = await p.NamesAsync([incident.CreatedBy], cancellationToken);
+        var authors = await StaffNamesAsync([incident.CreatedBy], cancellationToken);
         elements.Add(Plain("incident.officer", OffenseReport, "Reporting officer", authors.GetValueOrDefault(incident.CreatedBy, "Unknown"), basic: true));
         elements.Add(new ReleaseElement("incident.description", OffenseReport, "Description",
             string.IsNullOrWhiteSpace(incident.Details.Description) ? "None entered." : incident.Details.Description,
@@ -149,7 +161,7 @@ public sealed class IncidentReleaseBuilder(
         if (p.Can(Permissions.RecordsRead))
         {
             var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id), cancellationToken);
-            var names = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
+            var names = await StaffNamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             var (narrative, supplement) = (0, 0);
             foreach (var n in narratives)
             {

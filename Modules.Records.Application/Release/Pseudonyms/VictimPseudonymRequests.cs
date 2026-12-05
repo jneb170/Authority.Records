@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Release.Requests;
@@ -20,7 +21,7 @@ namespace Modules.Records.Application.Release.Pseudonyms;
 [RequiresPermission(Permissions.RecordsPseudonym)]
 [Audited(AuditKind.Change)]
 public sealed record RecordVictimPseudonymCommand(
-    Guid InvolvementId, string Pseudonym, string Basis, string? BasisCitation, DateOnly FormReceivedOn) : IRequest<Guid>;
+    Guid InvolvementId, string Pseudonym, string Basis, string? BasisCitation, DateOnly FormReceivedOn) : IRequest<Guid>, IRateLimitedCommand;
 
 /// <summary>Withdraws a pseudonym recorded in error.</summary>
 [RequiresPermission(Permissions.RecordsPseudonym)]
@@ -31,7 +32,7 @@ public sealed record WithdrawVictimPseudonymCommand(Guid Id, Guid? ExpectedVersi
 [RequiresPermission(Permissions.RecordsPseudonym)]
 [Audited(AuditKind.Change)]
 public sealed record RecordPseudonymDutyCommand(
-    Guid Id, Guid? ExpectedVersion, string Duty, DateOnly OnDate, [property: AuditRedact(AuditMask.Omit)] string? Note) : IRequest;
+    Guid Id, Guid? ExpectedVersion, string Duty, DateOnly OnDate, [property: AuditRedact(AuditMask.Omit)] string? Note) : IRequest, IRateLimitedCommand;
 
 /// <summary>The pseudonyms in force on an incident's persons, with their outstanding duties.</summary>
 [RequiresPermission(Permissions.RecordsRead)]
@@ -119,6 +120,8 @@ public sealed class RecordVictimPseudonymHandler(
     IApplicationDbContext db, ITenantProvider tenant, IAgencyTimeZoneProvider zones, ICurrentUserContext currentUser)
     : IRequestHandler<RecordVictimPseudonymCommand, Guid>
 {
+    private const string AlreadyRecorded = "This person already has a pseudonym. Withdraw it first to record another.";
+
     public async Task<Guid> Handle(RecordVictimPseudonymCommand request, CancellationToken cancellationToken)
     {
         var agencyId = RequestRules.RequireAgency(tenant);
@@ -143,7 +146,7 @@ public sealed class RecordVictimPseudonymHandler(
             throw new InvalidOperationException("A pseudonym is recorded for a victim, a reporting party or a witness, not for a suspect, an arrestee or a role the agency defined.");
 
         if (await db.VictimPseudonyms.AnyAsync(p => p.InvolvementId == involvement.Id && p.WithdrawnAtUtc == null, cancellationToken))
-            throw new InvalidOperationException("This person already has a pseudonym. Withdraw it first to record another.");
+            throw new InvalidOperationException(AlreadyRecorded);
 
         // Every name the person is known by, from the report's copy and the name record (read to decide: whatever the
         // caller can read, deleted and merged names included), so the pseudonym cannot give the true name away.
@@ -172,7 +175,19 @@ public sealed class RecordVictimPseudonymHandler(
             involvement.NameId, request.Pseudonym, request.Basis, request.BasisCitation, request.FormReceivedOn,
             RequestRules.Today(zones, agencyId, now), VictimPseudonyms.For(state), names, tenant.GetUserId(), now);
         db.VictimPseudonyms.Add(pseudonym);
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            // Two pseudonyms recorded for the person at once: the unique index on the one in force refused the second,
+            // which is answered as a repeat is.
+            if (await db.VictimPseudonyms.AsNoTracking()
+                    .AnyAsync(p => p.InvolvementId == involvement.Id && p.WithdrawnAtUtc == null && p.Id != pseudonym.Id, cancellationToken))
+                throw new InvalidOperationException(AlreadyRecorded, ex);
+            throw;
+        }
         return pseudonym.Id;
     }
 }
