@@ -1,3 +1,4 @@
+using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -1441,6 +1442,37 @@ public static class SettingsCatalog
                 $"HotSpotMinimumCount must be a whole number between {ConfigurationKeys.MinHotSpotMinimumCount} and {ConfigurationKeys.MaxHotSpotMinimumCount}."),
             // HotSpotSettings.MinimumCount: a whole number in range, otherwise the default.
             ResolveWith = (stored, _state) => Modules.Records.Application.Reports.Queries.HotSpotSettings.MinimumCount(stored).ToString(),
+        },
+
+        // ---- Maintenance notice (2.9) ----
+        new()
+        {
+            Key = ConfigurationKeys.MaintenanceNoticeMessage,
+            Area = SettingAreas.Notices,
+            Title = "Maintenance notice",
+            Description = $"A message shown as a banner to everyone signed in to your agency until the time below, for example \"The system restarts for an update at 9:07 UTC; save your work first.\" At most {ConfigurationKeys.MaxMaintenanceNoticeLength} characters. Unset, no banner. Reset it after the maintenance.",
+            Kind = SettingKind.Text,
+            MaxLength = ConfigurationKeys.MaxMaintenanceNoticeLength,
+            UnsetMeans = "No banner",
+            DefaultFor = _ => null,
+            ToCanonical = Trim,
+            Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxMaintenanceNoticeLength ? null
+                : $"MaintenanceNoticeMessage is the text of the banner, from 1 to {ConfigurationKeys.MaxMaintenanceNoticeLength} characters. Reset the setting to remove the banner.",
+            ResolveWith = (stored, _state) => MaintenanceNotice.Message(stored),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.MaintenanceNoticeAtUtc,
+            Area = SettingAreas.Notices,
+            Title = "Maintenance time (UTC)",
+            Description = "When the maintenance begins, as a UTC date and time such as 2026-12-07T09:07:00Z. The banner shows until then and the notice has no effect without it.",
+            Kind = SettingKind.Text,
+            UnsetMeans = "No banner",
+            DefaultFor = _ => null,
+            ToCanonical = v => MaintenanceNotice.TryParseAt(v, out var at) ? MaintenanceNotice.Canonical(at) : v.Trim(),
+            Check = v => MaintenanceNotice.TryParseAt(v, out _) ? null
+                : "MaintenanceNoticeAtUtc must be a UTC date and time, for example 2026-12-07T09:07:00Z. Reset the setting to remove the banner.",
+            ResolveWith = (stored, _state) => MaintenanceNotice.TryParseAt(stored, out var at) ? MaintenanceNotice.Canonical(at) : null,
         },
 
         // ---- System: written by the application, never by an administrator ----

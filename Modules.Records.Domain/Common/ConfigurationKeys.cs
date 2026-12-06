@@ -577,6 +577,18 @@ public static class ConfigurationKeys
     /// </summary>
     public const string PrintHeaderText = "PrintHeaderText";
 
+    /// <summary>
+    /// The notice a maintenance banner shows signed-in users until <see cref="MaintenanceNoticeAtUtc"/> (roadmap 2.9), for
+    /// example "The system restarts for an update at 9:07 UTC." Unset or empty: no banner. At most
+    /// <see cref="MaxMaintenanceNoticeLength"/> characters.
+    /// </summary>
+    public const string MaintenanceNoticeMessage = "MaintenanceNoticeMessage";
+
+    /// <summary>When the maintenance the notice announces begins, a UTC instant such as <c>2026-12-07T09:07:00Z</c>. The banner shows until then.</summary>
+    public const string MaintenanceNoticeAtUtc = "MaintenanceNoticeAtUtc";
+
+    public const int MaxMaintenanceNoticeLength = 300;
+
     public const int MaxPrintHeaderTextLength = 120;
 
     /// <summary>

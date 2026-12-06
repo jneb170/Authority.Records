@@ -168,6 +168,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<PinnedRecord> PinnedRecords => Set<PinnedRecord>();
 
+    public DbSet<UserHotkeyOverride> UserHotkeyOverrides => Set<UserHotkeyOverride>();
+
     // Never AsNoTracking here: these sets are read inside other queries' WHERE, and EF Core applies AsNoTracking found
     // anywhere in a query to the whole query, so a command's tracked record would stop being saved.
 
@@ -1329,6 +1331,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<PinnedRecord>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<PinnedRecord>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // The shortcuts each user set for themselves (roadmap 5.3): the same filters by hand.
+        modelBuilder.Entity<UserHotkeyOverride>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<UserHotkeyOverride>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // The report facts, their queue and their state (roadmap 1.21): not AggregateRoots, so the jurisdiction and agency

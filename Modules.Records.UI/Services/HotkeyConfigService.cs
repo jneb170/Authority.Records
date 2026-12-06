@@ -1,49 +1,43 @@
-using Modules.Records.Domain.Abstractions;
+using MediatR;
+using Modules.Records.Application.Configurations.Queries.GetClientSettings;
+using Modules.Records.Application.Hotkeys;
 
 namespace Modules.Records.UI.Services;
 
 public sealed class HotkeyConfigService : IHotkeyConfigService
 {
-    private readonly IJurisdictionConfigurationRepository _repo;
-    private readonly ITenantProvider _tenantProvider;
+    private readonly ISender _sender;
 
     // Lazy<Task<T>> ensures only ONE DB call is ever made, even if multiple
     // components call GetBindingsAsync() concurrently before the first completes.
-    private Lazy<Task<HotkeyBindings>>? _lazy;
+    private Lazy<Task<MyHotkeysDto?>>? _lazy;
 
-    public HotkeyConfigService(
-        IJurisdictionConfigurationRepository repo,
-        ITenantProvider tenantProvider)
-    {
-        _repo = repo;
-        _tenantProvider = tenantProvider;
-    }
+    public HotkeyConfigService(ISender sender) => _sender = sender;
 
-    public Task<HotkeyBindings> GetBindingsAsync()
+    public async Task<HotkeyBindings> GetBindingsAsync() => ToBindings((await LoadedAsync())?.Effective);
+
+    public async Task<HotkeyBindings> GetAgencyBindingsAsync() => ToBindings((await LoadedAsync())?.Agency);
+
+    private Task<MyHotkeysDto?> LoadedAsync()
     {
-        _lazy ??= new Lazy<Task<HotkeyBindings>>(LoadAsync);
+        _lazy ??= new Lazy<Task<MyHotkeysDto?>>(LoadAsync);
         return _lazy.Value;
     }
 
-    private async Task<HotkeyBindings> LoadAsync()
+    private static HotkeyBindings ToBindings(ClientHotkeysDto? keys) =>
+        keys is null ? HotkeyBindings.Default : new HotkeyBindings(keys.New, keys.Modify, keys.Save, keys.Release);
+
+    // The jurisdiction's shortcuts, and the signed-in user's own in place of any they set (roadmap 5.3): the same answer the
+    // React app reads. Null when it cannot be read: the defaults apply.
+    private async Task<MyHotkeysDto?> LoadAsync()
     {
         try
         {
-            var jurisdictionId = _tenantProvider.GetJurisdictionId();
-            if (jurisdictionId == Guid.Empty)
-                return HotkeyBindings.Default;
-
-            var config = await _repo.GetByJurisdictionIdAsync(jurisdictionId, CancellationToken.None);
-
-            return new HotkeyBindings(
-                New:     config?.HotkeyNew     ?? HotkeyBindings.Default.New,
-                Modify:  config?.HotkeyModify  ?? HotkeyBindings.Default.Modify,
-                Save:    config?.HotkeySave    ?? HotkeyBindings.Default.Save,
-                Release: config?.HotkeyRelease ?? HotkeyBindings.Default.Release);
+            return await _sender.Send(new GetMyHotkeysQuery());
         }
         catch
         {
-            return HotkeyBindings.Default;
+            return null;
         }
     }
 
