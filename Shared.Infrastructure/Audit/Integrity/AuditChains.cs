@@ -85,7 +85,7 @@ internal static class AuditIntegrityRows
 /// Records a break once (roadmap 1.4 PR 5, "Breaks"): in <c>AuditChainBreaks</c> in the accounts database, as a
 /// critical log entry, and as a <see cref="IntegrityActions.BreakDetected"/> row in the records database. A break found
 /// again by a later run is known and reported no more; one row deleted at a chain's end is first a deleted tail and, once
-/// the chain grows past it, missing rows at the same place, which is the same break.
+/// the chain grows past it, missing rows at the same place, which is the same break (as is a deleted chain that grows again).
 /// </summary>
 public sealed class AuditBreakReporter(
     IServiceScopeFactory scopes, AuditKeyRing keys, TimeProvider time, ILogger<AuditBreakReporter> logger)
@@ -100,8 +100,9 @@ public sealed class AuditBreakReporter(
         await using (var scope = scopes.CreateAsyncScope())
         {
             var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-            var sameKinds = kind is AuditBreakKinds.MissingRows or AuditBreakKinds.DeletedTail
-                ? new[] { AuditBreakKinds.MissingRows, AuditBreakKinds.DeletedTail }
+            // A deleted chain that grows again is missing rows from its first entry: the same break, at the same place.
+            var sameKinds = kind is AuditBreakKinds.MissingRows or AuditBreakKinds.DeletedTail or AuditBreakKinds.DeletedChain
+                ? new[] { AuditBreakKinds.MissingRows, AuditBreakKinds.DeletedTail, AuditBreakKinds.DeletedChain }
                 : [kind];
             if (await auth.AuditChainBreaks.AnyAsync(
                     b => b.ChainId == chainId && b.Epoch == epoch && b.Sequence == sequence && sameKinds.Contains(b.Kind),

@@ -408,7 +408,9 @@ generated key; it is never stored, and changing it keeps the earlier rows verifi
 readable (a generated one, or the same configured one). A rollback to an image from before 1.4 PR 5a writes audit rows
 with no MAC; once the new image returns, the sealer seals them as unauthenticated inserts and reports each, which is
 expected after such a rollback. The nightly reset sets the records database aside and the app creates a new one, which
-starts a new epoch (an `EpochStarted` row), so a reset reports nothing. `deploy.sh undo-reset` puts the set-aside
+holds nothing once migrated and so starts a new epoch (an `EpochStarted` row): a reset reports nothing, even when its
+first start stops before the app is up. Changing `Audit__IntegrityKey` to another key starts a new epoch too, and the
+rows the earlier key sealed are then reported once per run as `KeyUnavailable`. `deploy.sh undo-reset` puts the set-aside
 records database back while the accounts database keeps the reset's epoch: the verifier then reports the put-back
 chains against the reset's heads (altered rows, deleted tails). That is what a records database restored on its own
 looks like, so it is expected after an undo; acknowledging breaks arrives with 1.4 PR 5e. Known limits: both databases sit in one PostgreSQL cluster under one role, so the heads

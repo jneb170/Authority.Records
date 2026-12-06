@@ -164,8 +164,8 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     }
 
     /// <summary>Startup's step: the key ring and the epoch.</summary>
-    public Task<AuditEpoch?> StartAsync(bool recordsDatabaseCreated = false) =>
-        Services.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseCreated, CancellationToken.None);
+    public Task<AuditEpoch?> StartAsync(bool recordsDatabaseEmpty = false) =>
+        Services.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseEmpty, CancellationToken.None);
 
     /// <summary>Seals until nothing is left.</summary>
     public async Task SealAllAsync()

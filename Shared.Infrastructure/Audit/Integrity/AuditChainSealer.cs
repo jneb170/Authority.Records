@@ -67,7 +67,7 @@ public sealed class AuditChainSealer(
         if (epoch.Number == 0)
         {
             // Startup begins the first epoch before the host runs; a host that skipped it seals nothing until it does.
-            await epochs.EnsureAsync(recordsDatabaseCreated: false, cancellationToken);
+            await epochs.EnsureAsync(recordsDatabaseEmpty: false, cancellationToken);
             epoch = await epochs.CurrentAsync(cancellationToken);
         }
 
@@ -97,14 +97,26 @@ public sealed class AuditChainSealer(
             return 0;
         var subjects = await AuditIntegrityReads.SubjectsAsync(db, batch.Select(r => r.Id).ToList(), cancellationToken);
 
+        // A key another process made since this one last read the ring must not be taken for a forgery, which the seal
+        // below would make permanent: one fresh read of the ring per batch that names a key this process has not seen.
+        foreach (var keyId in batch.Where(r => r.RowMac is not null).Select(r => r.RowMacKeyId).Distinct())
+        {
+            if ((await keys.FindAsync(keyId, cancellationToken)).State == AuditKeyState.Unknown)
+            {
+                await keys.FindAsync(keyId, refreshNow: true, cancellationToken);
+                break;
+            }
+        }
+
         var tails = new Dictionary<string, (long Sequence, string? Hash)>(StringComparer.Ordinal);
+        var alteredHeads = new Dictionary<string, long>(StringComparer.Ordinal);
         var seals = new List<Seal>(batch.Count);
         var found = new List<(string ChainId, long Sequence, string Detail)>();
         foreach (var row in batch)
         {
             var chainId = AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId);
             if (!tails.TryGetValue(chainId, out var tail))
-                tail = await TailAsync(db, auth, chainId, epoch.Number, cancellationToken);
+                tail = await TailAsync(db, auth, chainId, epoch.Number, alteredHeads, cancellationToken);
 
             var (flag, recomputed, digest, mac, macKeyId, problem) = await CheckAsync(
                 row, subjects.GetValueOrDefault(row.Id, []), legacyBefore, key, cancellationToken);
@@ -120,7 +132,12 @@ public sealed class AuditChainSealer(
         if (!await ApplyAsync(db, seals, cancellationToken))
             return 0;
 
-        await MoveHeadsAsync(auth, tails, epoch.Number, key, cancellationToken);
+        await MoveHeadsAsync(auth, tails, alteredHeads, epoch.Number, key, cancellationToken);
+        // A head that failed its MAC was replaced above, so a forged one cannot stay ahead of its chain and hide a
+        // deleted tail from then on; what it was is reported here, under the sequence the verifier would report it at.
+        foreach (var (chainId, sequence) in alteredHeads)
+            await breaks.ReportAsync(chainId, epoch.Number, sequence, AuditBreakKinds.AlteredHead,
+                "Its head in the accounts database does not match its MAC.", cancellationToken);
         foreach (var (chainId, sequence, detail) in found)
             await breaks.ReportAsync(chainId, epoch.Number, sequence, AuditBreakKinds.UnauthenticatedInsert, detail, cancellationToken);
         return batch.Count;
@@ -162,9 +179,14 @@ public sealed class AuditChainSealer(
         return (AuditSealFlags.Unauthenticated, true, digest, key.Mac(AuditCanonical.Row(row, digest, key.Id)), key.Id, problem);
     }
 
-    /// <summary>Where a chain continues: its last sealed row, or its head in this epoch when that is further on.</summary>
+    /// <summary>
+    /// Where a chain continues: its last sealed row, or its head in this epoch when that is further on. A head whose MAC
+    /// fails is not trusted, and is noted in <paramref name="alteredHeads"/> (with the sequence it claims), so it is
+    /// replaced and reported once the batch is written.
+    /// </summary>
     private async Task<(long Sequence, string? Hash)> TailAsync(
-        AppDbContext db, AuthDbContext auth, string chainId, int epoch, CancellationToken cancellationToken)
+        AppDbContext db, AuthDbContext auth, string chainId, int epoch, Dictionary<string, long> alteredHeads,
+        CancellationToken cancellationToken)
     {
         var last = await db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.ChainId == chainId && r.ChainSequence != null)
@@ -174,8 +196,12 @@ public sealed class AuditChainSealer(
         var head = await auth.AuditChainHeads.AsNoTracking()
             .FirstOrDefaultAsync(h => h.ChainId == chainId && h.Epoch == epoch, cancellationToken);
 
-        // A head whose MAC fails is not trusted here; the verifier reports it.
-        if (head is not null && head.Sequence > (last?.ChainSequence ?? 0) && await HeadVerifiesAsync(head, cancellationToken))
+        if (head is not null && !await HeadVerifiesAsync(head, cancellationToken))
+        {
+            alteredHeads[chainId] = head.Sequence;
+            head = null;
+        }
+        if (head is not null && head.Sequence > (last?.ChainSequence ?? 0))
             return (head.Sequence, head.Hash);
         return (last?.ChainSequence ?? 0, last?.Hash);
     }
@@ -242,10 +268,13 @@ public sealed class AuditChainSealer(
         return false;
     }
 
-    /// <summary>Moves each chain's head in this epoch to its last row. Logged, not thrown: a head left behind is caught up next batch.</summary>
+    /// <summary>
+    /// Moves each chain's head in this epoch to its last row, and replaces one that failed its MAC wherever it claimed to
+    /// be. Logged, not thrown: a head left behind is caught up next batch.
+    /// </summary>
     private async Task MoveHeadsAsync(
-        AuthDbContext auth, Dictionary<string, (long Sequence, string? Hash)> tails, int epoch, AuditIntegrityKey key,
-        CancellationToken cancellationToken)
+        AuthDbContext auth, Dictionary<string, (long Sequence, string? Hash)> tails, Dictionary<string, long> alteredHeads,
+        int epoch, AuditIntegrityKey key, CancellationToken cancellationToken)
     {
         try
         {
@@ -260,7 +289,9 @@ public sealed class AuditChainSealer(
                     head = AuditChainHead.Create(chainId, epoch);
                     auth.AuditChainHeads.Add(head);
                 }
-                if (sequence >= head.Sequence)
+                // Read again here: another sealer may have moved, and signed, the head since this batch read it.
+                if (sequence >= head.Sequence
+                    || (alteredHeads.ContainsKey(chainId) && !await HeadVerifiesAsync(head, cancellationToken)))
                     head.MoveTo(sequence, hash!, now, key);
             }
             await auth.SaveChangesAsync(cancellationToken);

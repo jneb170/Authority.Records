@@ -70,8 +70,11 @@ public static class AuditEpochReasons
     /// <summary>The first epoch of an installation, or of one whose records were there before integrity began.</summary>
     public const string IntegrityStarted = "IntegrityStarted";
 
-    /// <summary>The records database was created afresh (the demo's reset, a restore onto an empty database).</summary>
-    public const string RecordsDatabaseCreated = "RecordsDatabaseCreated";
+    /// <summary>
+    /// The records database held no row at all at a start (created afresh by the demo's reset, or a restore onto an empty
+    /// database), and the epoch before had heads.
+    /// </summary>
+    public const string RecordsDatabaseEmpty = "RecordsDatabaseEmpty";
 
     /// <summary>The current integrity key could not be read (the Data Protection keys were lost), so a new one began.</summary>
     public const string KeyUnavailable = "KeyUnavailable";

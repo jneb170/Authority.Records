@@ -22,7 +22,7 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _h = await AuditIntegrityHarness.SqliteAsync();
-        await _h.StartAsync(recordsDatabaseCreated: true);
+        await _h.StartAsync(recordsDatabaseEmpty: true);
     }
 
     public async Task DisposeAsync() => await _h.DisposeAsync();
@@ -333,8 +333,8 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
         // The demo's reset: an empty records database, the same accounts database.
         await _h.RecreateRecordsDatabaseAsync();
         await _h.RestartAsync();
-        var epoch = await _h.StartAsync(recordsDatabaseCreated: true);
-        Assert.Equal((2, AuditEpochReasons.RecordsDatabaseCreated), (epoch!.Number, epoch.Reason));
+        var epoch = await _h.StartAsync(recordsDatabaseEmpty: true);
+        Assert.Equal((2, AuditEpochReasons.RecordsDatabaseEmpty), (epoch!.Number, epoch.Reason));
         Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.EpochStarted));
 
         var next = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
@@ -348,6 +348,85 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_empty_records_database_under_an_epoch_that_sealed_nothing_keeps_that_epoch()
+    {
+        // A start over an empty database that stopped before writing anything, then started again: nothing to lose.
+        await _h.RestartAsync();
+        Assert.Null(await _h.StartAsync(recordsDatabaseEmpty: true));
+        Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.EpochStarted));
+    }
+
+    [Fact]
+    public async Task A_forged_head_is_replaced_by_the_next_batch_so_a_tail_deleted_later_is_still_found()
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditChainHeads.Where(h => h.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA))
+                .ExecuteUpdateAsync(s => s.SetProperty(h => h.Sequence, 1_000_000));
+
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+
+        // The sealer did not continue from the forged head, reported it, and signed the true one in its place.
+        Assert.Contains(await _h.BreaksAsync(), b => b.Kind == AuditBreakKinds.AlteredHead && b.Sequence == 1_000_000);
+        await using (var auth = _h.RawAccounts())
+            Assert.Equal(3, (await auth.AuditChainHeads.SingleAsync(h => h.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA))).Sequence);
+
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA) && r.ChainSequence == 3).ExecuteDeleteAsync();
+        await _h.VerifyAsync();
+        Assert.Contains(await _h.BreaksAsync(), b => b.Kind == AuditBreakKinds.DeletedTail && b.Sequence == 3);
+    }
+
+    [Fact]
+    public async Task Changing_a_configured_key_starts_a_new_epoch_and_the_new_epoch_verifies()
+    {
+        var first = new byte[32];
+        Random.Shared.NextBytes(first);
+        _h.Settings[AuditKeyRing.IntegrityKeySetting] = Convert.ToBase64String(first);
+        await _h.RestartAsync();
+        await _h.StartAsync();
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+
+        var second = new byte[32];
+        Random.Shared.NextBytes(second);
+        _h.Settings[AuditKeyRing.IntegrityKeySetting] = Convert.ToBase64String(second);
+        await _h.RestartAsync();
+        var epoch = await _h.StartAsync();
+        Assert.Equal(AuditEpochReasons.KeyUnavailable, epoch!.Reason);
+
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        await _h.VerifyAsync(full: true);
+
+        // The new epoch, its heads and its progress check out; only the rows the first key MAC'd cannot be checked.
+        var found = await _h.BreaksAsync();
+        Assert.DoesNotContain(found, b => b.Kind == AuditBreakKinds.AlteredHead);
+        Assert.Contains(found, b => b.Kind == AuditBreakKinds.KeyUnavailable);
+    }
+
+    [Fact]
+    public async Task Rows_naming_a_key_the_accounts_database_no_longer_has_are_one_break_not_one_each()
+    {
+        for (var i = 0; i < 5; i++)
+            await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+
+        // The accounts database restored from before the key was made: the key's row is gone.
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditKeys.ExecuteDeleteAsync();
+        await _h.RestartAsync();
+        await _h.StartAsync();
+        await _h.VerifyAsync(full: true);
+
+        var chain = (await _h.BreaksAsync()).Where(b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA)).ToList();
+        Assert.Single(chain, b => b.Kind == AuditBreakKinds.AlteredRow);
+    }
+
+    [Fact]
     public async Task Emptying_the_records_database_without_recreating_it_is_every_chain_deleted()
     {
         await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
@@ -357,7 +436,7 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
         await using (var db = _h.RawRecords())
             await db.AuditLogReadModels.ExecuteDeleteAsync();
         await _h.RestartAsync();
-        Assert.Null(await _h.StartAsync(recordsDatabaseCreated: false));
+        Assert.Null(await _h.StartAsync(recordsDatabaseEmpty: false));
 
         await _h.VerifyAsync();
         Assert.Equal(2, (await _h.BreaksAsync()).Count(b => b.Kind == AuditBreakKinds.DeletedChain));
@@ -457,7 +536,7 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
             await (what switch
             {
                 "head" => auth.AuditChainHeads.ExecuteUpdateAsync(s => s.SetProperty(h => h.Sequence, 1)),
-                "epoch" => auth.AuditEpochs.ExecuteUpdateAsync(s => s.SetProperty(e => e.Reason, AuditEpochReasons.RecordsDatabaseCreated)),
+                "epoch" => auth.AuditEpochs.ExecuteUpdateAsync(s => s.SetProperty(e => e.Reason, AuditEpochReasons.RecordsDatabaseEmpty)),
                 _ => auth.AuditChainVerifications.ExecuteUpdateAsync(s => s.SetProperty(v => v.FullVerifiedUtc, DateTime.UtcNow.AddYears(1))),
             });
         }

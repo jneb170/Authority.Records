@@ -167,6 +167,20 @@ public sealed class PostgresDatabaseStartupTests
         Assert.Equal(host.Migrations<AuthDbContext>(), await host.ScalarAsync(host.AuthName, "SELECT count(*)::text FROM \"__EFMigrationsHistory\""));
     }
 
+    // Roadmap 1.4 PR 5a: whether the records database holds nothing decides whether the audit chain heads move to a new
+    // epoch. It is read on every start, so a start that stopped after creating the database is not forgotten by the next.
+    [PostgresFact]
+    public async Task EachStart_SaysWhetherTheRecordsDatabaseHoldsNothing()
+    {
+        await using var host = new ImportingStart();
+
+        Assert.True(await host.PrepareAsync());
+        Assert.True(await host.PrepareAsync());
+
+        await host.AddAuditRowAsync();
+        Assert.False(await host.PrepareAsync());
+    }
+
     // A first migration that failed leaves only the (empty) history table: the next start migrates, rather than
     // taking it for a database EnsureCreated built and refusing it.
     [PostgresFact]
@@ -286,6 +300,20 @@ public sealed class PostgresDatabaseStartupTests
         public string AuthName { get; }
 
         public Task StartAsync() => PostgresDatabaseStartup.PrepareAsync(_services, _configuration, NullLogger.Instance);
+
+        /// <summary>A start, answering whether the records database holds nothing once migrated.</summary>
+        public Task<bool> PrepareAsync() => PostgresDatabaseStartup.PrepareAsync(_services, _configuration, NullLogger.Instance);
+
+        /// <summary>One change row in the records database, as anything the app writes would leave.</summary>
+        public async Task AddAuditRowAsync()
+        {
+            using var scope = _services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AuditLogReadModels.Add(Modules.Records.Application.ReadModels.AuditLogReadModel.Create(
+                Guid.NewGuid(), Guid.NewGuid(), "SomethingHappened", "Information", DateTime.UtcNow, null, Guid.Empty, 0,
+                "Setting", "Changed", null, "A setting changed.", "{}"));
+            await db.SaveChangesAsync();
+        }
 
         /// <summary>How many migrations a context's set holds, as the history table's count reads: a start applies them all.</summary>
         public string Migrations<TContext>() where TContext : DbContext

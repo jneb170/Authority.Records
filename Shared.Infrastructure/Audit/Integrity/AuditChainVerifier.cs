@@ -144,13 +144,15 @@ public sealed class AuditChainVerifier(
             First = (await rows.MinAsync(r => r.ChainSequence, cancellationToken))!.Value,
             Last = (await rows.MaxAsync(r => r.ChainSequence, cancellationToken))!.Value,
         };
+        // Distinct sequences, so a shared one cannot make up for a missing one in the count below.
+        var distinct = await rows.Select(r => r.ChainSequence).Distinct().LongCountAsync(cancellationToken);
         // A chain with no gap starts at its first entry and has one row per sequence up to its last: anything else sends
         // the daily run back to the start, so a deleted row is found the next day, not only at the weekly check.
-        var unbroken = stats.First == 1 && count == stats.Last - stats.First + 1;
+        var unbroken = stats.First == 1 && count == distinct && distinct == stats.Last - stats.First + 1;
 
         // More rows than sequences: two share one, which the unique index forbids, so it was dropped to insert one. The
         // paging below, by sequence, can step over one that falls at a page's edge, so they are found here.
-        if (count > stats.Last - stats.First + 1)
+        if (count > distinct)
         {
             var shared = await rows.GroupBy(r => r.ChainSequence).Where(g => g.Count() > 1).Select(g => g.Key!.Value)
                 .OrderBy(x => x).Take(100).ToListAsync(cancellationToken);
@@ -171,6 +173,7 @@ public sealed class AuditChainVerifier(
         var lastSequence = full ? 0 : progress!.VerifiedSequence;
         var lastHash = full ? null : progress!.VerifiedHash;
         var unavailableRun = false;
+        var unknownRun = false;
         while (true)
         {
             var from = expected;
@@ -197,9 +200,10 @@ public sealed class AuditChainVerifier(
                     await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} does not continue from the entry before it.", AuditBreakKinds.AlteredRow, cancellationToken);
                 }
 
-                var (unavailable, hashChecks) = await CheckRowAsync(
-                    run, chainId, row, subjects.GetValueOrDefault(row.Id, []), unavailableRun, cancellationToken);
+                var (unavailable, unknown, hashChecks) = await CheckRowAsync(
+                    run, chainId, row, subjects.GetValueOrDefault(row.Id, []), unavailableRun, unknownRun, cancellationToken);
                 unavailableRun = unavailable;
+                unknownRun = unknown;
                 if (head is not null && sequence == head.Sequence && !AuditCanonical.Same(row.Hash, head.Hash))
                     await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} differs from the chain's head in the accounts database.", AuditBreakKinds.AlteredRow, cancellationToken);
 
@@ -248,15 +252,17 @@ public sealed class AuditChainVerifier(
     }
 
     /// <summary>
-    /// Checks one sealed row. Returns whether its key cannot be read (so it is in a run of such rows), and whether its chain
-    /// hash checked out or could not be checked for want of its key.
+    /// Checks one sealed row. Returns whether its key cannot be read (so it is in a run of such rows), whether it names a key
+    /// this installation does not have (likewise), and whether its chain hash checked out or could not be checked for want
+    /// of its key.
     /// </summary>
-    private async Task<(bool Unavailable, bool HashChecks)> CheckRowAsync(
+    private async Task<(bool Unavailable, bool Unknown, bool HashChecks)> CheckRowAsync(
         Run run, string chainId, AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, bool unavailableRun,
-        CancellationToken cancellationToken)
+        bool unknownRun, CancellationToken cancellationToken)
     {
         var sequence = row.ChainSequence!.Value;
         var unavailable = false;
+        var unknown = false;
 
         if (row.SealFlag == AuditSealFlags.Unauthenticated)
             await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} reached the sealer without a valid MAC.", AuditBreakKinds.UnauthenticatedInsert, cancellationToken);
@@ -270,7 +276,9 @@ public sealed class AuditChainVerifier(
         var (macState, macKey) = await keys.FindAsync(row.RowMacKeyId, cancellationToken);
         if (macState == AuditKeyState.Unavailable)
             unavailable = true;
-        else if (macState == AuditKeyState.Unknown || row.ContentDigest is null
+        else if (macState == AuditKeyState.Unknown)
+            unknown = true;
+        else if (row.ContentDigest is null
                  || !macKey!.Verifies(AuditCanonical.Row(row, row.ContentDigest, row.RowMacKeyId!.Value), row.RowMac))
             await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} does not match its MAC.", AuditBreakKinds.AlteredRow, cancellationToken);
 
@@ -280,8 +288,12 @@ public sealed class AuditChainVerifier(
         {
             unavailable = true;
         }
-        else if (hashState == AuditKeyState.Unknown
-                 || !hashKey!.Verifies(AuditCanonical.Chain(chainId, sequence, row.PreviousHash, row.RowMac, row.RowMacKeyId, row.SealFlag, row.HashKeyId!.Value), row.Hash))
+        else if (hashState == AuditKeyState.Unknown)
+        {
+            unknown = true;
+            hashChecks = false;
+        }
+        else if (!hashKey!.Verifies(AuditCanonical.Chain(chainId, sequence, row.PreviousHash, row.RowMac, row.RowMacKeyId, row.SealFlag, row.HashKeyId!.Value), row.Hash))
         {
             hashChecks = false;
             await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} does not match its chain hash.", AuditBreakKinds.AlteredRow, cancellationToken);
@@ -290,7 +302,11 @@ public sealed class AuditChainVerifier(
         // One report per run of rows whose key is gone, at its first entry.
         if (unavailable && !unavailableRun)
             await FoundAsync(run, chainId, sequence, $"Entries from {sequence} were MAC'd with a key that cannot be read now.", AuditBreakKinds.KeyUnavailable, cancellationToken);
-        return (unavailable, hashChecks);
+        // Likewise for rows naming a key this installation does not have (forged, or an accounts database restored from
+        // before the key was made): one break for the run, not one for every row of it.
+        if (unknown && !unknownRun)
+            await FoundAsync(run, chainId, sequence, $"Entries from {sequence} name an integrity key this installation does not have.", AuditBreakKinds.AlteredRow, cancellationToken);
+        return (unavailable, unknown, hashChecks);
     }
 
     private async Task FoundAsync(Run run, string chainId, long sequence, string detail, string kind, CancellationToken cancellationToken)

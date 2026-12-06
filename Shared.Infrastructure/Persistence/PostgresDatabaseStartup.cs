@@ -41,8 +41,8 @@ public static class PostgresDatabaseStartup
     // A connection refused before the server listens, or one it ends while starting or shutting down.
     private static readonly string[] StartingUpStates = { "57P03", "57P01", "53300" };
 
-    /// <returns>Whether the records database was created, or had no table, before this start (roadmap 1.4 PR 5: the audit
-    /// chain heads then move to a new epoch).</returns>
+    /// <returns>Whether the records database holds no row in any table once migrated (roadmap 1.4 PR 5: the audit chain heads
+    /// then move to a new epoch). Read at every start, so a start that stopped after creating it is not forgotten.</returns>
     public static async Task<bool> PrepareAsync(
         IServiceProvider services,
         IConfiguration configuration,
@@ -73,8 +73,9 @@ public static class PostgresDatabaseStartup
         var records = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
 
-        var recordsCreated = await CreateOrMigrateAsync(records, app.Database!, accounts, logger, cancellationToken);
+        await CreateOrMigrateAsync(records, app.Database!, accounts, logger, cancellationToken);
         await CreateOrMigrateAsync(accounts, auth.Database!, records, logger, cancellationToken);
+        var recordsEmpty = await HoldsNoRowsAsync(records, cancellationToken);
 
         // The demo's accounts, once, from its SQLite file (PR 4), and only while neither database holds a row: at the
         // cutover, or on any start after one that failed before the seeder ran, since a failed import commits nothing
@@ -87,7 +88,7 @@ public static class PostgresDatabaseStartup
             await LegacyAuthImport.RunIfNeededAsync(configuration, accounts, databasesAreEmpty: empty, logger, cancellationToken);
         }
 
-        return recordsCreated;
+        return recordsEmpty;
     }
 
     /// <summary>
@@ -243,8 +244,7 @@ public static class PostgresDatabaseStartup
         _ => false,
     };
 
-    /// <returns>Whether the database was new: missing, or with no table but EF's history.</returns>
-    private static async Task<bool> CreateOrMigrateAsync(
+    private static async Task CreateOrMigrateAsync(
         DbContext db, string database, DbContext other, ILogger logger, CancellationToken cancellationToken)
     {
         var context = db.GetType().Name;
@@ -255,8 +255,7 @@ public static class PostgresDatabaseStartup
             throw new InvalidOperationException($"{context} has no PostgreSQL migrations, so its database cannot be built.");
         }
 
-        var isNew = await IsNewAsync(db, cancellationToken);
-        if (!isNew)
+        if (!await IsNewAsync(db, cancellationToken))
         {
             var applied = (await db.Database.GetAppliedMigrationsAsync(cancellationToken)).ToList();
             if (applied.Count == 0)
@@ -293,7 +292,6 @@ public static class PostgresDatabaseStartup
         await db.Database.MigrateAsync(cancellationToken);
         await RequireTheModelsTablesAsync(db, database, cancellationToken);
         logger.LogInformation("PostgreSQL database {Database} ({Context}) is migrated.", database, context);
-        return isNew;
     }
 
     /// <summary>

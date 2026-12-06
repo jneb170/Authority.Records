@@ -16,11 +16,13 @@ public sealed record AuditEpochState(int Number, bool MacValid, DateTime? Legacy
 
 /// <summary>
 /// The epochs of the chain heads (roadmap 1.4 PR 5, "Epochs"). The demo's nightly reset starts on an empty records
-/// database and keeps the accounts one, and a restore can do the same: on a start where the records database's
-/// migrations ran from nothing, the heads move to a new epoch, so the new chains are not reported as the old ones deleted.
-/// A whole deleted database cannot be hidden this way, because every record in it is gone too; rows deleted out of a
-/// database that still exists are a break, not a new epoch. A new epoch also begins when the current key could not be
-/// read and a new one was made, and the first when integrity began.
+/// database and keeps the accounts one, and a restore can do the same: on a start where the records database holds no row
+/// at all once migrated, and the current epoch has heads, the heads move to a new epoch, so the new chains are not
+/// reported as the old ones deleted. Whether the database holds anything is read at every start, not remembered from the
+/// start that created it, so a start that stopped between migrating a new database and this step does not leave the next
+/// one comparing it with the old heads. A whole deleted database cannot be hidden this way, because every record in it is
+/// gone too; rows deleted out of a database that still holds anything are a break, not a new epoch. A new epoch also
+/// begins when the current key could not be read and a new one was made, and the first when integrity began.
 /// </summary>
 public sealed class AuditEpochService(
     IServiceScopeFactory scopes, AuditKeyRing keys, TimeProvider time, ILogger<AuditEpochService> logger)
@@ -55,11 +57,12 @@ public sealed class AuditEpochService(
     }
 
     /// <summary>
-    /// Starts the first epoch, or a new one when <paramref name="recordsDatabaseCreated"/> or the key ring replaced a key it
-    /// could not read, and writes its <see cref="IntegrityActions.EpochStarted"/> row. Called once at startup, after both
+    /// Starts the first epoch, or a new one when the records database is empty (<paramref name="recordsDatabaseEmpty"/>:
+    /// no row in any table once migrated) and the current epoch has heads, or when the key ring replaced a key it could
+    /// not read; and writes its <see cref="IntegrityActions.EpochStarted"/> row. Called once at startup, after both
     /// databases are migrated and before anything else writes.
     /// </summary>
-    public async Task<AuditEpoch?> EnsureAsync(bool recordsDatabaseCreated, CancellationToken cancellationToken)
+    public async Task<AuditEpoch?> EnsureAsync(bool recordsDatabaseEmpty, CancellationToken cancellationToken)
     {
         var key = await keys.EnsureLoadedAsync(cancellationToken);
         var now = time.GetUtcNow().UtcDateTime;
@@ -71,8 +74,11 @@ public sealed class AuditEpochService(
             var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             previous = await auth.AuditEpochs.AsNoTracking().OrderByDescending(e => e.Number).FirstOrDefaultAsync(cancellationToken);
 
+            // An empty records database under an epoch that sealed nothing yet loses nothing: no new epoch for it.
+            var emptied = recordsDatabaseEmpty && previous is not null
+                && await auth.AuditChainHeads.AnyAsync(h => h.Epoch == previous.Number, cancellationToken);
             string? reason = previous is null ? AuditEpochReasons.IntegrityStarted
-                : recordsDatabaseCreated ? AuditEpochReasons.RecordsDatabaseCreated
+                : emptied ? AuditEpochReasons.RecordsDatabaseEmpty
                 : keys.ReplacedUnavailableKey ? AuditEpochReasons.KeyUnavailable
                 : null;
             if (reason is null)
@@ -81,7 +87,7 @@ public sealed class AuditEpochService(
             // Rows saved before integrity began have no MAC; they are sealed as legacy until the sealer has found them
             // all. A first epoch over an empty records database has none, so its window is closed from the start.
             DateTime? legacyBefore = null;
-            if (previous is null && !recordsDatabaseCreated)
+            if (previous is null && !recordsDatabaseEmpty)
             {
                 var app = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 if (await app.Set<AuditLogReadModel>().AnyAsync(r => r.RowMac == null && r.ChainSequence == null, cancellationToken))
@@ -97,13 +103,13 @@ public sealed class AuditEpochService(
 
         // A new installation's first epoch moved nothing; every other start of an epoch is written in the records
         // database too, in the system's chain, so the trail itself says when and why its heads moved.
-        if (previous is not null || !recordsDatabaseCreated)
+        if (previous is not null || !recordsDatabaseEmpty)
         {
             await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.EpochStarted, Writer, "Warning", null, null,
                 started.Reason switch
                 {
-                    AuditEpochReasons.RecordsDatabaseCreated =>
-                        $"Audit integrity epoch {started.Number} began: the records database was created afresh. The chain heads of epoch {previous?.Number} are kept.",
+                    AuditEpochReasons.RecordsDatabaseEmpty =>
+                        $"Audit integrity epoch {started.Number} began: the records database was empty (created afresh). The chain heads of epoch {previous?.Number} are kept.",
                     AuditEpochReasons.KeyUnavailable =>
                         $"Audit integrity epoch {started.Number} began: the integrity key could not be read, so a new one was made. Entries sealed with the old key can no longer be verified.",
                     _ => started.LegacyBeforeUtc is null
@@ -127,6 +133,7 @@ public sealed class AuditEpochService(
 /// <summary>Startup's step for audit integrity: the key ring, then the epoch, before anything else writes.</summary>
 public static class AuditIntegrityStartup
 {
-    public static async Task RunAsync(IServiceProvider services, bool recordsDatabaseCreated, CancellationToken cancellationToken = default) =>
-        await services.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseCreated, cancellationToken);
+    /// <param name="recordsDatabaseEmpty">Whether the records database holds no row in any table, once migrated.</param>
+    public static async Task RunAsync(IServiceProvider services, bool recordsDatabaseEmpty, CancellationToken cancellationToken = default) =>
+        await services.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseEmpty, cancellationToken);
 }

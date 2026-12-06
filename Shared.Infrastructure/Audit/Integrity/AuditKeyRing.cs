@@ -94,13 +94,21 @@ public sealed class AuditKeyRing(
     /// The key a row or a head names, if this ring can read it. A key id this process has not seen is looked for again in
     /// the accounts database, at most once a minute, so a key another process made since is not taken for a forgery.
     /// </summary>
-    public async ValueTask<(AuditKeyState State, AuditIntegrityKey? Key)> FindAsync(Guid? id, CancellationToken cancellationToken = default)
+    public ValueTask<(AuditKeyState State, AuditIntegrityKey? Key)> FindAsync(Guid? id, CancellationToken cancellationToken = default) =>
+        FindAsync(id, refreshNow: false, cancellationToken);
+
+    /// <summary>
+    /// As <see cref="FindAsync(Guid?, CancellationToken)"/>; with <paramref name="refreshNow"/>, a key id this process has
+    /// not seen is looked for in the accounts database at once, for a decision that cannot be undone (the sealer's).
+    /// </summary>
+    public async ValueTask<(AuditKeyState State, AuditIntegrityKey? Key)> FindAsync(
+        Guid? id, bool refreshNow, CancellationToken cancellationToken = default)
     {
         if (id is null)
             return (AuditKeyState.Unknown, null);
         var loaded = _loaded ?? await LoadAsync(cancellationToken);
-        if (!loaded.Keys.ContainsKey(id.Value) && time.GetUtcNow() - _refreshedAt >= RefreshEvery)
-            loaded = await RefreshAsync(cancellationToken);
+        if (!loaded.Keys.ContainsKey(id.Value) && (refreshNow || time.GetUtcNow() - _refreshedAt >= RefreshEvery))
+            loaded = await RefreshAsync(refreshNow, cancellationToken);
         if (!loaded.Keys.TryGetValue(id.Value, out var key))
             return (AuditKeyState.Unknown, null);
         return key is null ? (AuditKeyState.Unavailable, null) : (AuditKeyState.Available, key);
@@ -110,13 +118,13 @@ public sealed class AuditKeyRing(
     private DateTimeOffset _refreshedAt = DateTimeOffset.MinValue;
 
     /// <summary>Reads the stored keys again, keeping this process's current key.</summary>
-    private async Task<Loaded> RefreshAsync(CancellationToken cancellationToken)
+    private async Task<Loaded> RefreshAsync(bool force, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var loaded = _loaded!;
-            if (time.GetUtcNow() - _refreshedAt < RefreshEvery)
+            if (!force && time.GetUtcNow() - _refreshedAt < RefreshEvery)
                 return loaded;
             _refreshedAt = time.GetUtcNow();
 
@@ -193,9 +201,14 @@ public sealed class AuditKeyRing(
         {
             // A configured key that is not the current one becomes current; the earlier key is kept, retired, so its
             // rows still verify. Configuring a key used before adds a row of its own, so each period keeps its history.
+            // A current key this host cannot read (another configured key, or a generated one whose Data Protection key
+            // is gone) leaves the epoch, the heads and the verifier's progress it MAC'd unverifiable: startup begins a new
+            // epoch, as when a generated key is replaced.
+            var replacesUnreadable = current is not null && currentKey is null;
             var row = AuditKey.Configured(AuditKeyPurposes.Integrity, KeyCheck(configured), now);
             currentKey = new AuditIntegrityKey(row.Id, configured);
             await ReplaceCurrentAsync(db, current, row, now, cancellationToken);
+            ReplacedUnavailableKey |= replacesUnreadable;
             keys[row.Id] = currentKey;
             logger.LogInformation("The audit integrity key is the one configured in {Setting} (key {KeyId}).", IntegrityKeySetting, row.Id);
         }
