@@ -4,11 +4,14 @@
     var key = 'ar.theme';
     var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
+    var memory = null; // the choice for this page when storage is blocked
+
     function read() {
         try {
             var v = window.localStorage.getItem(key);
+            if (v === null && memory !== null) v = memory;
             return v === 'light' || v === 'dark' ? v : 'system';
-        } catch (e) { return 'system'; }
+        } catch (e) { return memory === 'light' || memory === 'dark' ? memory : 'system'; }
     }
 
     function apply() {
@@ -26,6 +29,13 @@
         if (sel && sel.value !== read()) sel.value = read();
     }
 
+    // Paper is always light: pages printed from the normal layout flip to light for the print dialog.
+    window.addEventListener('beforeprint', function () {
+        document.documentElement.setAttribute('data-theme', 'light');
+        document.documentElement.setAttribute('data-bs-theme', 'light');
+    });
+    window.addEventListener('afterprint', apply);
+
     apply();
     if (media && media.addEventListener) media.addEventListener('change', function () { if (read() === 'system') apply(); });
     window.addEventListener('storage', function (e) { if (e.key === key) { apply(); sync(); } });
@@ -34,6 +44,7 @@
     document.addEventListener('change', function (e) {
         var t = e.target;
         if (!(t instanceof Element) || t.id !== 'theme-selector') return;
+        memory = t.value;
         try { window.localStorage.setItem(key, t.value); } catch (err) { /* blocked: lasts for this page only */ }
         apply();
     });

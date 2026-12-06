@@ -525,7 +525,7 @@ html, body {
     color: var(--ar-muted);
     background:
         radial-gradient(circle at top left, rgba(201,162,39,.18), transparent 35%),
-        linear-gradient(180deg, rgba(241,244,248,.95), rgba(229,234,241,.95));
+        linear-gradient(180deg, var(--ar-surface-alt), var(--ar-neutral-bg));
     font-size: 1.4rem;
 }
 
@@ -889,14 +889,14 @@ h1:focus-visible,
     height: 36px;
     background: none;
     border: none;
-    color: var(--ar-navy);
+    color: var(--ar-ink);
     font-size: 1.2rem;
     cursor: pointer;
     flex-shrink: 0;
     border-radius: var(--ar-radius);
     padding: 0;
 }
-.hamburger-btn:hover { background-color: #f0f2f5; }
+.hamburger-btn:hover { background-color: var(--ar-tint); }
 
 .top-header-context {
     display: flex;
@@ -1151,7 +1151,7 @@ h1:focus-visible,
     padding: 1.4rem 1.5rem;
     background:
         radial-gradient(circle at top right, rgba(201,162,39,.16), transparent 28%),
-        linear-gradient(180deg, rgba(255,255,255,.96), rgba(247,248,251,.98));
+        linear-gradient(180deg, var(--ar-surface), var(--ar-surface-alt));
     border: 1px solid var(--ar-line);
     border-radius: 1.25rem;
     box-shadow: var(--ar-shell-shadow);
@@ -3324,6 +3324,24 @@ kbd.shortcut-hint {
     }
 }
 
+/* Bootstrap 5.3.0 keeps .bg-light at #f8f9fa in dark mode. */
+:root[data-theme="dark"] .bg-light {
+    background-color: var(--ar-surface-alt) !important;
+}
+
+/* The not-found page reuses the sign-in card, which stays light in both themes. */
+:root[data-theme="dark"] .ar-auth-card {
+    color-scheme: light;
+    --bs-body-color: #1f3047;
+    --bs-link-color: #0a58ca;
+    --bs-link-hover-color: #084298;
+    --bs-secondary-rgb: 92, 99, 106;
+    --ar-ink: #1f3047;
+    --ar-muted: #56657a;
+    --ar-link: #0a58ca;
+    --ar-link-hover: #084298;
+}
+
 /* Bootstrap's dark mode leaves the dark outline button dark-on-dark. */
 :root[data-theme="dark"] .btn-outline-dark {
     --bs-btn-color: var(--ar-ink);
@@ -3345,5 +3363,11 @@ kbd.shortcut-hint {
         --ar-info-ink: #18457b; --ar-info-bg: #edf4ff; --ar-neutral-bg: #eef2f7; --ar-danger-ink: #b42318;
         --ar-danger: #b42318; --ar-danger-bg: #fff5f5; --ar-success-ink: #17603a; --ar-success: #17603a;
         --ar-success-bg: #e9f7ef; --ar-warn-ink: #8a5300; --ar-warn-bg: #fff5df;
+    }
+    /* Bootstrap's own dark variables would otherwise print light grey on white. */
+    :root[data-bs-theme="dark"] {
+        color-scheme: light;
+        --bs-body-color: #212529; --bs-body-bg: #fff; --bs-emphasis-color: #000; --bs-secondary-color: rgba(33,37,41,.75);
+        --bs-border-color: #dee2e6; --bs-tertiary-bg: #f8f9fa; --bs-secondary-bg: #e9ecef;
     }
 }
