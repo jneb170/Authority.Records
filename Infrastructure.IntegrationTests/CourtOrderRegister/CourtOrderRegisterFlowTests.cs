@@ -57,6 +57,19 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
 
     private async Task<CourtOrderDto> GetAsync(Guid id) => (await Send(new GetCourtOrderQuery(id)))!;
 
+    /// <summary>
+    /// Sets aside, as someone else's, every candidate the caller can open that is still undecided (D8, PR 3): these flows put
+    /// in the scope only the records they name, and the search also proposes, for one, the incident an arrest is linked to.
+    /// </summary>
+    private async Task DecideTheRestAsync(Guid id)
+    {
+        var candidates = (await Send(new GetCourtOrderCandidatesQuery(id)))!;
+        var undecided = candidates.Candidates.Where(c => c.Decision == GetCourtOrderCandidatesHandler.Undecided)
+            .Select(c => new CourtOrderCandidateRef(c.RecordType, c.RecordId)).ToList();
+        if (undecided.Count > 0)
+            await Send(new SetAsideCourtOrderCandidatesCommand(id, null, undecided, CourtOrders.DifferentPerson));
+    }
+
     [Fact]
     public async Task A_logged_order_is_numbered_dated_and_read_back_and_its_trail_holds_nothing_of_the_person()
     {
@@ -81,7 +94,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         Assert.Equal(logged.Id, listed.Id);
         Assert.False(listed.DueIsStatutory);
         // A list by kind names every order it showed, so its row must not keep the kind.
-        Assert.Single((await Send(new GetCourtOrdersQuery(KindCode: CourtOrderKinds.TexasExpunction))).Items);
+        Assert.Single((await Send(new GetCourtOrdersQuery())).Items, i => i.KindCode == CourtOrderKinds.TexasExpunction);
 
         // D25: the outbox and the audit trail outlive the order, so they never carry the subject, the court, the cause
         // number, a matter or the tracking number: only the order's number.
@@ -260,6 +273,9 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             [typeof(AddCourtOrderScopeLineCommand)] = Permissions.CourtOrderWrite,
             [typeof(ChangeCourtOrderScopeLineCommand)] = Permissions.CourtOrderWrite,
             [typeof(RemoveCourtOrderScopeLineCommand)] = Permissions.CourtOrderWrite,
+            [typeof(GetCourtOrderCandidatesQuery)] = Permissions.CourtOrderWrite,
+            [typeof(SetAsideCourtOrderCandidatesCommand)] = Permissions.CourtOrderWrite,
+            [typeof(RemoveCourtOrderSetAsideCommand)] = Permissions.CourtOrderWrite,
             [typeof(DeclareCourtOrderScopeCompleteCommand)] = Permissions.CourtOrderWrite,
             [typeof(ReopenCourtOrderScopeCommand)] = Permissions.CourtOrderWrite,
             [typeof(HoldCourtOrderCommand)] = Permissions.CourtOrderWrite,
@@ -301,6 +317,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
 
         // And someone who works the order cannot confirm it.
         ActWith(new HashSet<string>(Clerk.Except([Permissions.CourtOrderConfirm])));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         var scoped = await GetAsync(logged.Id);
         ActAs(Supervisor, AgencyA);
@@ -348,6 +365,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var caseLine = all.ScopeLines.Single(l => l.RecordType == CourtOrders.CaseRecord).Id;
         var nameLine = all.ScopeLines.Single(l => l.RecordType == CourtOrders.NameRecord).Id;
         var incidentLine = all.ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord).Id;
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
 
         // The order page and the confirmation hold the same line: hidden from a reader without the type's read, who
@@ -380,6 +398,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var logged = await LogAsync();
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Retain, null, "Paragraph 6 names the co-defendant.", true));
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Obliterate, nameId, "Shared report."));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         var asClerk = await GetAsync(logged.Id);
         var arrestLineId = asClerk.ScopeLines.Single(l => l.RecordType == CourtOrders.ArrestRecord).Id;
@@ -461,6 +480,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
             InvolvementOwnerTypes.Incident, incidentId, nameId, roleId));
         var logged = await LogAsync(CourtOrderKinds.TexasJuvenileSealing);
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incidentId, CourtOrders.Seal));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
 
         // A clerk who took no part and does not hold restricted.juvenile: the record is not found, the line is hidden.
@@ -525,6 +545,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var (arrestId, _) = await ArrestAsync();
         var logged = await LogAsync();
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Remove));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
 
         await Send(new HoldCourtOrderCommand(logged.Id, null, CourtOrders.AdviserReview));
@@ -533,6 +554,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var own = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, version)));
         Assert.Equal("court-order.second-person", own.Code);
         await Send(new ReopenCourtOrderScopeCommand(logged.Id, null));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         version = Guid.Parse((await GetAsync(logged.Id)).ScopeVersion);
         own = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, version)));
@@ -542,12 +564,14 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         // judged the scope against the order as it now reads, so the correction opened it again.
         ActAs(Supervisor, AgencyA);
         await Send(new ReopenCourtOrderScopeCommand(logged.Id, null));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         var read = await GetAsync(logged.Id);
         ActAs(UserA, AgencyA);
         Assert.True((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
+        // The person written as the order writes them (a middle initial): what the order says changed, the person did not.
         await Send(new UpdateCourtOrderCommand(
-            logged.Id, null, Court, CauseNumber, "Example", null, null, "Someone Else", new DateOnly(1990, 4, 12), null, false, null));
+            logged.Id, null, Court, CauseNumber, "Example", null, null, "Marlowe J. Quillfeather", new DateOnly(1990, 4, 12), null, false, null));
         var alone = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(read.ScopeVersion))));
         Assert.Equal("court-order.status", alone.Code);
         var opened = await GetAsync(logged.Id);
@@ -556,6 +580,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         Assert.Single(opened.ScopeLines);
 
         // Declared against the corrected order by one person and confirmed by another.
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         ActAs(Supervisor, AgencyA);
         await Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse((await GetAsync(logged.Id)).ScopeVersion)));
@@ -563,7 +588,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         // After the confirmation the same kind of correction opens it again; the day it became final does not.
         ActAs(UserA, AgencyA);
         await Send(new UpdateCourtOrderCommand(
-            logged.Id, null, Court, CauseNumber, "Example", null, Today, "Someone Else", new DateOnly(1990, 4, 12), null, false, null));
+            logged.Id, null, Court, CauseNumber, "Example", null, Today, "Marlowe J. Quillfeather", new DateOnly(1990, 4, 12), null, false, null));
         Assert.Equal(CourtOrders.Confirmed, (await GetAsync(logged.Id)).Status);
         await Send(new UpdateCourtOrderCommand(
             logged.Id, null, Court, CauseNumber, "Example", null, Today, SubjectName, new DateOnly(1990, 4, 12), null, false, null));
@@ -607,6 +632,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var (arrestId, _) = await ArrestAsync();
         var logged = await LogAsync();
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Remove));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         Assert.False((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
 
@@ -651,6 +677,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var (arrestId, _) = await ArrestAsync();
         var logged = await LogAsync();
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Remove));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
 
         var scoped = await GetAsync(logged.Id);
@@ -688,6 +715,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var (arrestId, _) = await ArrestAsync();
         var logged = await LogAsync();
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Remove));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CourtOrderConfirmation, CourtOrders.SameUserMayConfirm));
@@ -765,7 +793,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
 
         Assert.Equal(new DateOnly(2026, 12, 28), logged.DueOn);
         Assert.Equal("Government Code sec. 411.075(d)", logged.DueBasis);
-        var listed = (await Send(new GetCourtOrdersQuery(KindCode: CourtOrderKinds.TexasNondisclosure))).Items.Single();
+        var listed = (await Send(new GetCourtOrdersQuery())).Items.Single(i => i.KindCode == CourtOrderKinds.TexasNondisclosure);
         Assert.True(listed.DueIsStatutory);
 
         // The agency's target does not move a statutory date; the clerk can only bring it forward.
@@ -793,6 +821,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
 
         // Once the scope is declared neither answer is open any more, so the date is no longer shown.
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrestId, CourtOrders.Seal));
+        await DecideTheRestAsync(logged.Id);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         var scoped = await GetAsync(logged.Id);
         Assert.Equal(CourtOrders.Scoped, scoped.Status);

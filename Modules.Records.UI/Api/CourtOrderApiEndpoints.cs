@@ -1,0 +1,469 @@
+using MediatR;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// The court order register over HTTP (roadmap 1.20 and 3.3, PR 3; <c>Documents/specs/3.3-sealing-and-expunction.md</c>,
+/// "API Changes"): the queue, an order as received with its matters, the records the search proposes for it, the scope a
+/// clerk declares and a second person confirms, holds, and closing without an effect. Each endpoint sends one MediatR
+/// request and decides nothing: who may see and work the register, which records a caller may put on an order, the
+/// two-person rules, the dates, and what the audit trail keeps are the requests'. Nothing here changes a record: carrying
+/// an order out is a later slice.
+/// </summary>
+/// <remarks>
+/// <para><b>Who.</b> <c>court-order.read</c> reads the queue and an order; <c>court-order.write</c> logs, corrects, finds
+/// candidates, scopes, holds and proposes a close; <c>court-order.confirm</c> confirms a scope or a close. All four are
+/// restricted access (the Records role holds them by default; the administrator does not). An order is found only by
+/// holders of <c>court-order.read</c>, so every change needs it too (404 without it). A record put on an order, set aside
+/// from it, or shown among its candidates needs its type's read and the record in the caller's reach (1.3's restrictions);
+/// the register's read does not open the records an order names: a line or a set-aside the caller cannot open is counted,
+/// nothing of it shown. The module is core and cannot be switched off.</para>
+/// <para><b>Errors.</b> A caller without the permission a route needs is a 403 before anything is read. An order the
+/// caller cannot see, in another agency, or a change sent without the register's read, is a 404. A record
+/// the body names that the caller cannot open, or that is not there, is a 422 that does not tell the two apart. A change sent
+/// with an older <c>expectedVersion</c> is a 409 <c>concurrency</c>. A refusal is a 422 with the domain's code:
+/// <c>court-order.kind</c>, <c>court-order.date</c>, <c>court-order.status</c>, <c>court-order.hold</c>,
+/// <c>court-order.disposition</c>, <c>court-order.note</c>, <c>court-order.person</c>, <c>court-order.record</c>,
+/// <c>court-order.set-aside</c>, <c>court-order.matter</c>, <c>court-order.scope</c>, <c>court-order.scope.stale</c>,
+/// <c>court-order.scope.unreadable</c>, <c>court-order.second-person</c>, <c>court-order.candidates-undecided</c>. No
+/// refusal names a person, a record number or a record type (D25).</para>
+/// <para><b>Contracts.</b> Every code (kinds, statuses, senders, methods, dispositions, reasons) is a string. The bodies
+/// live here, not in <c>ApiContracts.cs</c>, as the other areas added since 1.18 keep theirs, each named after the command it
+/// builds. The subject's name and date of birth travel only in the bodies of the log and the correction and in an order's
+/// read, never in a URL; the audit trail omits them, the court, the cause number, every note and every record an order
+/// reaches (D21, D25).</para>
+/// </remarks>
+public static class CourtOrderApiEndpoints
+{
+    private const string GetRouteName = "api.v1.court-orders.get";
+
+    public static RouteGroupBuilder MapCourtOrderApi(this RouteGroupBuilder api)
+    {
+        var orders = api.MapGroup("/court-orders").WithTags("Court orders");
+
+        orders.MapGet("/", ListAsync).Produces<PagedResult<CourtOrderListItemDto>>()
+            .WithSummary("The court order queue: one page of the agency's orders, the soonest date first")
+            .WithDescription($"Needs court-order.read. status may be given more than once ({List(CourtOrders.Statuses)}); left out, "
+                + $"every order with work still to do ({List(CourtOrders.OpenStatuses)}). There is no kind filter: the trail names "
+                + "every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its "
+                + "kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the "
+                + "agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. "
+                + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Audited as a List naming "
+                + "the orders.");
+
+        orders.MapGet("/kinds", KindsAsync).Produces<IReadOnlyList<CourtOrderKindDto>>()
+            .WithSummary("The kinds of court order the agency's state offers, with the law each rests on and how its date is counted")
+            .WithDescription("Needs court-order.read. A Texas agency is offered the Texas statutes' kinds and the generic ones; any "
+                + "other agency only the generic ones, which cite no statute (the clerk types the authority the order cites: "
+                + "needsAuthority).");
+
+        orders.MapPost("/", LogAsync).Produces<LoggedCourtOrder>(StatusCodes.Status201Created)
+            .WithSummary("Log a court order, or a petition notice that came before one; 201 with its id, number and date")
+            .WithDescription($"Needs court-order.write and court-order.read. kindCode is one GET /court-orders/kinds lists (another is "
+                + "a 422 court-order.kind). subjectName is the person as the order states it; the driver licence and social "
+                + "security numbers on the order are not stored (search the name index with them). receivedOn, receivedFrom "
+                + $"({List(CourtOrders.Senders)}) and receivedBy ({List(CourtOrders.Methods)}) are given together; left out, the entry "
+                + "is a petition notice (Noticed) with no date until the order arrives (POST /court-orders/{id}/receipt). court is "
+                + "required unless the state repository sent the order's information on. returnOnly marks an order to destroy "
+                + "records entered under a provision that does not allow obliteration. The date is worked out from the receipt "
+                + "and stored with its basis. A refused entry takes no number.");
+
+        orders.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<CourtOrderDto>()
+            .WithSummary("One court order: as received, its matters, its scope, what was set aside, and where it stands")
+            .WithDescription("Needs court-order.read. A scope line or a set-aside whose record you could not have put on the order "
+                + "(its type's read, the record in your reach, and the read of name records where a line names a person) has "
+                + "readable false and nothing of it but its id and who added it. canBeConfirmedByCaller and "
+                + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
+                + "not say whether you hold court-order.confirm. Audited as a view of the order.");
+
+        orders.MapPut("/{id:guid}", UpdateAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Correct an order's details as received; 200 with the order")
+            .WithDescription("Needs court-order.write. Replaces every field it carries: a field left out is cleared. The kind never "
+                + "changes. A correction to what the order says (the person, the court and cause, the county, the day signed, "
+                + "the law cited, return-only) takes a declared or confirmed scope back to Received; the day it became final and "
+                + "a hearing date do not. expectedVersion is the version you read.");
+
+        orders.MapPost("/{id:guid}/receipt", ReceiptAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record when and how the order arrived, or correct it; 200 with the order")
+            .WithDescription("Needs court-order.write. After a petition notice, or after the court was told the order could not be "
+                + "matched (CannotIdentify), this records the order's arrival and the order is Received; otherwise it corrects the "
+                + "receipt. The dates are worked out again from it; a date set by hand is kept only while it still fits.");
+
+        orders.MapPost("/{id:guid}/due-date", DueDateAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Set the date the order is worked to by hand; 200 with the order")
+            .WithDescription("Needs court-order.write. An agency target moves to any date from the day of receipt, with a note "
+                + "saying why; a date the law sets can only be brought forward (422 court-order.date).");
+
+        orders.MapPost("/{id:guid}/matters", AddMatterAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
+            .WithSummary("Add a matter the order lists; 201 with its id")
+            .WithDescription("Needs court-order.write. A matter is what is charged or alleged, its arrest or conduct date and offense "
+                + "date, the case or cause number, the arresting agency as written and the state tracking number. It opens a "
+                + "declared or confirmed scope again. Read the order for its new version.");
+
+        orders.MapDelete("/{id:guid}/matters/{matterId:guid}", RemoveMatterAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take a matter off the order; 200 with the order")
+            .WithDescription("Needs court-order.write. expectedVersion (query) is the version you read. A matter that is not on the "
+                + "order is a 422 court-order.matter.");
+
+        orders.MapGet("/{id:guid}/candidates", CandidatesAsync).Produces<CourtOrderCandidatesDto>()
+            .WithSummary("The records the search proposes for the order, each with why it matched and how it is decided")
+            .WithDescription("Needs court-order.write and court-order.read. From the subject's name and date of birth and the "
+                + "matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the "
+                + "name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to "
+                + "them; and the reports the person is on in any role. Deleted records are proposed too. Each has its reasons "
+                + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it "
+                + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
+                + "Undecided). A record you cannot open is counted in hiddenCount, never shown; a sealed record is neither shown "
+                + "nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
+                + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
+                + "every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record "
+                + "whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose "
+                + "removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it "
+                + "under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.");
+
+        orders.MapPost("/{id:guid}/scope", AddScopeLineAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
+            .WithSummary("Put a record in the order's scope with what is to happen to it; 201 with the line's id")
+            .WithDescription($"Needs court-order.write. recordType is one of {List(CourtOrders.RecordTypes)}; the record must be one "
+                + "you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's "
+                + $"effect allows on the record ({List(CourtOrders.Dispositions)}; the candidates list each record's). "
+                + "personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is "
+                + "required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable), and on any line "
+                + "that needs the adviser's instruction (a known juvenile's record under a Texas expunction; removing whole a "
+                + "report that concerns someone else; removing an arrest, a citation or a name record that is not the person's): "
+                + "422 court-order.note says which, and the scope is not declared or confirmed while a line lacks one it needs. retainClosed says whether a retained "
+                + "record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.");
+
+        orders.MapPut("/{id:guid}/scope/{lineId:guid}", ChangeScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Change what is to happen to a record in the scope; 200 with the order")
+            .WithDescription("Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). "
+                + "Replaces the line's disposition, person, note and retainClosed.");
+
+        orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take a record out of the scope; 200 with the order")
+            .WithDescription("Needs court-order.write and the line's record readable by you, unless the record no longer exists at "
+                + "all. expectedVersion (query) is the version you read.");
+
+        orders.MapPost("/{id:guid}/set-aside", SetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record that the order does not cover these candidates, with one reason; 200 with the order")
+            .WithDescription($"Needs court-order.write. records are up to {CourtOrders.MaxSetAsidesPerRequest} candidates (recordType "
+                + "Arrest, Citation, Incident or Case, and recordId), each one the search proposes for the order now (otherwise a "
+                + "422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or "
+                + "Other, the last two with a note. A record in the scope is refused until it is taken out. It opens a declared "
+                + "or confirmed scope again, as a change to the scope does.");
+
+        orders.MapDelete("/{id:guid}/set-aside/{setAsideId:guid}", RemoveSetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take a set-aside back, so its record is undecided again; 200 with the order")
+            .WithDescription("Needs court-order.write and the record readable by you, unless it no longer exists. expectedVersion "
+                + "(query) is the version you read.");
+
+        orders.MapPost("/{id:guid}/scope/complete", DeclareScopeCompleteAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Declare the scope complete; 200 with the order")
+            .WithDescription("Needs court-order.write. The order is Received, has at least one line and one matter, and every "
+                + "candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), "
+                + "and no line lacks the adviser's instruction it needs now (422 court-order.note).");
+
+        orders.MapPost("/{id:guid}/scope/reopen", ReopenScopeAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Open a scope that was declared complete or confirmed; 200 with the order");
+
+        orders.MapPost("/{id:guid}/confirm", ConfirmScopeAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Confirm the scope as read: the second person; 200 with the order")
+            .WithDescription("Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion "
+                + "as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, "
+                + "for the person who declared it complete unless the agency allows the same user to confirm "
+                + "(court-order.second-person), when the scope holds a record you cannot open, in it or set aside "
+                + "(court-order.scope.unreadable), and while a candidate entered since is undecided.");
+
+        orders.MapPost("/{id:guid}/hold", HoldAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Put the order on hold: it cannot be confirmed or carried out, and its date keeps counting; 200 with the order")
+            .WithDescription($"Needs court-order.write. reason is one of {List(CourtOrders.HoldReasons)}; Other needs a note.");
+
+        orders.MapPost("/{id:guid}/release-hold", ReleaseHoldAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Release the order's hold; 200 with the order");
+
+        orders.MapPost("/{id:guid}/close", ProposeCloseAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Propose closing the order without an effect; a second person confirms it; 200 with the order")
+            .WithDescription($"Needs court-order.write. outcome is one of {List(CourtOrders.ClosingOutcomes)}. NoRecords and "
+                + "CannotIdentify need a received order with no line in its scope and every candidate set aside "
+                + "(court-order.candidates-undecided); Withdrawn needs a note and nothing carried out, and a petition notice that "
+                + "never became an order is withdrawn at once.");
+
+        orders.MapPost("/{id:guid}/close/confirm", ConfirmCloseAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Confirm the proposed close as read: the second person; 200 with the order")
+            .WithDescription("Needs court-order.confirm and court-order.read. outcome is the proposed outcome as you read it and "
+                + "version the order's version (both required): a proposal made again since is refused. Refused for the "
+                + "proposer unless the agency allows it, when the order holds a record you cannot open, and while a candidate "
+                + "entered since the proposal is undecided.");
+
+        orders.MapPost("/{id:guid}/close/cancel", CancelCloseAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take back a proposed close; 200 with the order");
+
+        return orders;
+    }
+
+    // ----- Reads ------------------------------------------------------------------------------------------------------
+
+    private static Task<PagedResult<CourtOrderListItemDto>> ListAsync(
+        [AsParameters] CourtOrderListParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetCourtOrdersQuery(
+            parameters.Status is { Length: > 0 } statuses ? statuses : null,
+            parameters.Page ?? 1,
+            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+
+    private static Task<IReadOnlyList<CourtOrderKindDto>> KindsAsync(ISender sender, CancellationToken ct) =>
+        sender.Send(new GetCourtOrderKindsQuery(), ct);
+
+    private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetCourtOrderQuery(id), ct) is { } found ? TypedResults.Ok(found) : OrderNotFound();
+
+    private static async Task<IResult> CandidatesAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetCourtOrderCandidatesQuery(id), ct) is { } found ? TypedResults.Ok(found) : OrderNotFound();
+
+    // ----- The order ----------------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> LogAsync(
+        LogCourtOrderBody body, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
+    {
+        var logged = await sender.Send(body.ToCommand(), ct);
+        return TypedResults.Created(links.GetPathByName(http, GetRouteName, new { id = logged.Id }), logged);
+    }
+
+    private static Task<IResult> UpdateAsync(Guid id, UpdateCourtOrderBody body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, body.ToCommand(id), sender, ct);
+
+    private static Task<IResult> ReceiptAsync(Guid id, RecordCourtOrderReceiptBody body, ISender sender, CancellationToken ct)
+    {
+        // The command takes a date, so a missing one is named here rather than refused as a day that has not come.
+        if (body.ReceivedOn is not { } receivedOn)
+            return Task.FromResult(ApiProblems.Invalid(nameof(RecordCourtOrderReceiptCommand.ReceivedOn), "Give the day the order was received (receivedOn)."));
+        return ChangeAsync(id, new RecordCourtOrderReceiptCommand(
+            id, body.ExpectedVersion, receivedOn, body.ReceivedFrom ?? string.Empty, body.ReceivedBy ?? string.Empty), sender, ct);
+    }
+
+    private static Task<IResult> DueDateAsync(Guid id, SetCourtOrderDueDateBody body, ISender sender, CancellationToken ct)
+    {
+        if (body.DueOn is not { } dueOn)
+            return Task.FromResult(ApiProblems.Invalid(nameof(SetCourtOrderDueDateCommand.DueOn), "Give the date (dueOn)."));
+        return ChangeAsync(id, new SetCourtOrderDueDateCommand(id, body.ExpectedVersion, dueOn, body.Note), sender, ct);
+    }
+
+    private static async Task<IResult> AddMatterAsync(Guid id, AddCourtOrderMatterBody body, ISender sender, CancellationToken ct)
+    {
+        var matterId = await sender.Send(new AddCourtOrderMatterCommand(id, body.ExpectedVersion, body.ToInput()), ct);
+        return TypedResults.Created((string?)null, new CreatedItemResponse(matterId));
+    }
+
+    private static Task<IResult> RemoveMatterAsync(Guid id, Guid matterId, Guid? expectedVersion, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new RemoveCourtOrderMatterCommand(id, expectedVersion, matterId), sender, ct);
+
+    // ----- The scope ----------------------------------------------------------------------------------------------------
+
+    private static async Task<IResult> AddScopeLineAsync(Guid id, AddCourtOrderScopeLineBody body, ISender sender, CancellationToken ct)
+    {
+        Guid lineId;
+        try
+        {
+            lineId = await sender.Send(new AddCourtOrderScopeLineCommand(
+                id, body.ExpectedVersion, body.RecordType ?? string.Empty, body.RecordId ?? Guid.Empty, body.Disposition ?? string.Empty,
+                body.PersonNameId, body.Note, body.RetainClosed), ct);
+        }
+        catch (InvalidOperationException ex) when (ReferencedRecord(ex) is { } referenced)
+        {
+            return referenced; // the record or the person the body names
+        }
+        return TypedResults.Created((string?)null, new CreatedItemResponse(lineId));
+    }
+
+    private static Task<IResult> ChangeScopeLineAsync(Guid id, Guid lineId, ChangeCourtOrderScopeLineBody body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new ChangeCourtOrderScopeLineCommand(
+            id, body.ExpectedVersion, lineId, body.Disposition ?? string.Empty, body.PersonNameId, body.Note, body.RetainClosed), sender, ct);
+
+    private static Task<IResult> RemoveScopeLineAsync(Guid id, Guid lineId, Guid? expectedVersion, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new RemoveCourtOrderScopeLineCommand(id, expectedVersion, lineId), sender, ct);
+
+    private static Task<IResult> SetAsideAsync(Guid id, SetAsideCourtOrderCandidatesBody body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new SetAsideCourtOrderCandidatesCommand(
+            id, body.ExpectedVersion,
+            (body.Records ?? []).Select(r => new CourtOrderCandidateRef(r?.RecordType ?? string.Empty, r?.RecordId ?? Guid.Empty)).ToList(),
+            body.Reason ?? string.Empty, body.Note), sender, ct);
+
+    private static Task<IResult> RemoveSetAsideAsync(Guid id, Guid setAsideId, Guid? expectedVersion, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new RemoveCourtOrderSetAsideCommand(id, expectedVersion, setAsideId), sender, ct);
+
+    private static Task<IResult> DeclareScopeCompleteAsync(Guid id, CourtOrderVersionBody? body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new DeclareCourtOrderScopeCompleteCommand(id, body?.ExpectedVersion), sender, ct);
+
+    private static Task<IResult> ReopenScopeAsync(Guid id, CourtOrderVersionBody? body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new ReopenCourtOrderScopeCommand(id, body?.ExpectedVersion), sender, ct);
+
+    private static Task<IResult> ConfirmScopeAsync(Guid id, ConfirmCourtOrderScopeBody body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new ConfirmCourtOrderScopeCommand(id, body.ScopeVersion ?? Guid.Empty), sender, ct);
+
+    // ----- Holds and closing --------------------------------------------------------------------------------------------
+
+    private static Task<IResult> HoldAsync(Guid id, HoldCourtOrderBody body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new HoldCourtOrderCommand(id, body.ExpectedVersion, body.Reason ?? string.Empty, body.Note), sender, ct);
+
+    private static Task<IResult> ReleaseHoldAsync(Guid id, CourtOrderVersionBody? body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new ReleaseCourtOrderHoldCommand(id, body?.ExpectedVersion), sender, ct);
+
+    private static Task<IResult> ProposeCloseAsync(Guid id, ProposeCourtOrderCloseBody body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new ProposeCourtOrderCloseCommand(id, body.ExpectedVersion, body.Outcome ?? string.Empty, body.Note), sender, ct);
+
+    private static Task<IResult> ConfirmCloseAsync(Guid id, ConfirmCourtOrderCloseBody body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new ConfirmCourtOrderCloseCommand(id, body.Outcome ?? string.Empty, body.Version ?? Guid.Empty), sender, ct);
+
+    private static Task<IResult> CancelCloseAsync(Guid id, CourtOrderVersionBody? body, ISender sender, CancellationToken ct) =>
+        ChangeAsync(id, new CancelCourtOrderCloseCommand(id, body?.ExpectedVersion), sender, ct);
+
+    /// <summary>
+    /// A change to an order: 200 with the order read back (its new version and status). The order is found only by holders
+    /// of <c>court-order.read</c>, so a change without it is the 404 <see cref="ApiProblems"/> gives "Court order record not
+    /// found."; a record the body names, or the record of the line or set-aside the route names, that the caller cannot open
+    /// is a 422 (<see cref="ReferencedRecord"/>). The 204 is the API's answer for a read-back that is refused
+    /// (<see cref="ApiRecordWrites.ReadBackAsync"/>).
+    /// </summary>
+    private static async Task<IResult> ChangeAsync(Guid id, IBaseRequest command, ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            await sender.Send(command, ct);
+        }
+        catch (InvalidOperationException ex) when (ReferencedRecord(ex) is { } referenced)
+        {
+            return referenced;
+        }
+        return await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetCourtOrderQuery(id), ct)) is { } changed
+            ? TypedResults.Ok(changed)
+            : TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// A record other than the order that is not there or not the caller's to open ("Record not found."): a 422, so a client
+    /// does not take the order for gone, and one answer for both, so the register cannot tell anyone that a record exists.
+    /// The order's own not found stays the 404.
+    /// </summary>
+    private static IResult? ReferencedRecord(InvalidOperationException exception) =>
+        RequestExceptionClassifier.NotFoundRecordType(exception.Message) == "court order"
+            ? null
+            : ApiProblems.ForReferencedRecord(exception);
+
+    private static string List(IEnumerable<string> values) => string.Join(", ", values);
+
+    // The handlers' own refusal says "Court order record not found.": the same words here.
+    private static IResult OrderNotFound() => ApiProblems.NotFound("court order");
+}
+
+/// <summary>The queue's filters and page as query string values. Every one is optional; none carries typed text.</summary>
+/// <param name="Status">Any of the statuses; repeat the parameter for more than one. Left out: every open status.</param>
+/// <param name="Page">1-based. A page past the last returns the last page.</param>
+/// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record CourtOrderListParameters(string[]? Status = null, int? Page = null, int? PageSize = null);
+
+/// <summary>A matter as the order lists it, in a body.</summary>
+public sealed record CourtOrderMatterBody(
+    string? Description, DateOnly? ArrestOrConductOn = null, DateOnly? OffenseOn = null, string? CaseNumber = null,
+    string? ArrestingAgency = null, string? StateTrackingNumber = null)
+{
+    public CourtOrderMatterInput ToInput() =>
+        new(Description ?? string.Empty, ArrestOrConductOn, OffenseOn, CaseNumber, ArrestingAgency, StateTrackingNumber);
+}
+
+/// <summary>The body of <c>POST /court-orders</c>.</summary>
+/// <param name="ReceivedOn">The agency calendar day the order arrived; left out with the two below for a petition notice.</param>
+/// <param name="HearingOn">A petition notice's hearing date.</param>
+public sealed record LogCourtOrderBody(
+    string? KindCode,
+    string? SubjectName,
+    string? Court = null,
+    string? CauseNumber = null,
+    string? County = null,
+    DateOnly? SignedOn = null,
+    DateOnly? FinalOn = null,
+    DateOnly? SubjectDateOfBirth = null,
+    string? Authority = null,
+    bool ReturnOnly = false,
+    DateOnly? ReceivedOn = null,
+    string? ReceivedFrom = null,
+    string? ReceivedBy = null,
+    DateOnly? HearingOn = null,
+    IReadOnlyList<CourtOrderMatterBody>? Matters = null)
+{
+    public LogCourtOrderCommand ToCommand() => new(
+        KindCode ?? string.Empty, Court, CauseNumber, County, SignedOn, FinalOn, SubjectName ?? string.Empty, SubjectDateOfBirth,
+        Authority, ReturnOnly, ReceivedOn, ReceivedFrom, ReceivedBy, HearingOn,
+        Matters?.Select(m => (m ?? new CourtOrderMatterBody(null)).ToInput()).ToList());
+}
+
+/// <summary>The body of <c>PUT /court-orders/{id}</c>: every detail (a field left out is cleared) and the version read.</summary>
+public sealed record UpdateCourtOrderBody(
+    string? SubjectName,
+    string? Court = null,
+    string? CauseNumber = null,
+    string? County = null,
+    DateOnly? SignedOn = null,
+    DateOnly? FinalOn = null,
+    DateOnly? SubjectDateOfBirth = null,
+    string? Authority = null,
+    bool ReturnOnly = false,
+    DateOnly? HearingOn = null,
+    Guid? ExpectedVersion = null)
+{
+    public UpdateCourtOrderCommand ToCommand(Guid id) => new(
+        id, ExpectedVersion, Court, CauseNumber, County, SignedOn, FinalOn, SubjectName ?? string.Empty, SubjectDateOfBirth,
+        Authority, ReturnOnly, HearingOn);
+}
+
+/// <summary>The body of <c>POST /court-orders/{id}/receipt</c>. <paramref name="ReceivedOn"/> is required.</summary>
+public sealed record RecordCourtOrderReceiptBody(DateOnly? ReceivedOn, string? ReceivedFrom, string? ReceivedBy, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /court-orders/{id}/due-date</c>. <paramref name="DueOn"/> is required.</summary>
+public sealed record SetCourtOrderDueDateBody(DateOnly? DueOn, string? Note = null, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /court-orders/{id}/matters</c>: the matter, and the version read.</summary>
+public sealed record AddCourtOrderMatterBody(
+    string? Description, DateOnly? ArrestOrConductOn = null, DateOnly? OffenseOn = null, string? CaseNumber = null,
+    string? ArrestingAgency = null, string? StateTrackingNumber = null, Guid? ExpectedVersion = null)
+{
+    public CourtOrderMatterInput ToInput() =>
+        new(Description ?? string.Empty, ArrestOrConductOn, OffenseOn, CaseNumber, ArrestingAgency, StateTrackingNumber);
+}
+
+/// <summary>The body of <c>POST /court-orders/{id}/scope</c>.</summary>
+/// <param name="RecordType">Arrest, Citation, Incident, Case or Name.</param>
+/// <param name="PersonNameId">The person, for Obliterate, ReIdentify, and Restrict on an incident or case.</param>
+/// <param name="RetainClosed">For Retain: true when the retained record is closed to ordinary use.</param>
+public sealed record AddCourtOrderScopeLineBody(
+    string? RecordType, Guid? RecordId, string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null,
+    Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>PUT /court-orders/{id}/scope/{lineId}</c>: the line's decision, replaced whole.</summary>
+public sealed record ChangeCourtOrderScopeLineBody(
+    string? Disposition, Guid? PersonNameId = null, string? Note = null, bool? RetainClosed = null, Guid? ExpectedVersion = null);
+
+/// <summary>A candidate named in a body.</summary>
+public sealed record CourtOrderCandidateBody(string? RecordType, Guid? RecordId);
+
+/// <summary>The body of <c>POST /court-orders/{id}/set-aside</c>.</summary>
+/// <param name="Reason">DifferentPerson, NotCoveredByOrder or Other.</param>
+public sealed record SetAsideCourtOrderCandidatesBody(
+    IReadOnlyList<CourtOrderCandidateBody?>? Records, string? Reason, string? Note = null, Guid? ExpectedVersion = null);
+
+/// <summary>The body of a step that takes nothing but the version read; it may be left out.</summary>
+public sealed record CourtOrderVersionBody(Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /court-orders/{id}/confirm</c>: the scope version as read (required).</summary>
+public sealed record ConfirmCourtOrderScopeBody(Guid? ScopeVersion);
+
+/// <summary>The body of <c>POST /court-orders/{id}/hold</c>.</summary>
+public sealed record HoldCourtOrderBody(string? Reason, string? Note = null, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /court-orders/{id}/close</c>.</summary>
+/// <param name="Outcome">NoRecords, CannotIdentify or Withdrawn.</param>
+public sealed record ProposeCourtOrderCloseBody(string? Outcome, string? Note = null, Guid? ExpectedVersion = null);
+
+/// <summary>The body of <c>POST /court-orders/{id}/close/confirm</c>: the outcome and the order's version as read (both required).</summary>
+public sealed record ConfirmCourtOrderCloseBody(string? Outcome, Guid? Version);
