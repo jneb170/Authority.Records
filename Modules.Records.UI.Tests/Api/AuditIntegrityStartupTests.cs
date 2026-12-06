@@ -1,0 +1,40 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
+using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// Roadmap 1.4 PR 5a through the real host: <c>Program</c> loads the audit key ring and starts the first epoch after
+/// migrating and before anything else writes, and every audit row the host writes from then on (here, the account rows of
+/// a new user) carries a MAC made with that key.
+/// </summary>
+public sealed class AuditIntegrityStartupTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    [Fact]
+    public async Task The_host_starts_with_its_audit_key_and_first_epoch_and_MACs_every_row_it_writes()
+    {
+        await host.CreateUserAsync(RoleNames.Officer);
+
+        using var scope = host.Services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var key = Assert.Single(await auth.AuditKeys.AsNoTracking().ToListAsync());
+        Assert.Equal((AuditKeyPurposes.Integrity, AuditKeySources.Generated, (DateTime?)null), (key.Purpose, key.Source, key.RetiredUtc));
+        var epoch = Assert.Single(await auth.AuditEpochs.AsNoTracking().ToListAsync());
+        // A new installation: nothing was there before integrity, so no legacy window and no EpochStarted row.
+        Assert.Equal((1, AuditEpochReasons.IntegrityStarted, false), (epoch.Number, epoch.Reason, epoch.LegacyWindowOpen));
+
+        var app = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await app.AuditLogReadModels.AsNoTracking().ToListAsync();
+        Assert.Contains(rows, r => r.Category == AuditCategories.Account);
+        Assert.All(rows, r =>
+        {
+            Assert.Matches("^[0-9a-f]{64}$", r.RowMac!);
+            Assert.Equal(key.Id, r.RowMacKeyId);
+        });
+        Assert.DoesNotContain(rows, r => r.Category == AuditCategories.Integrity);
+    }
+}

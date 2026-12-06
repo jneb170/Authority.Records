@@ -210,6 +210,36 @@ public sealed class AccessAuditFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task An_integrity_row_is_kept_but_shown_to_no_audit_reader_yet()
+    {
+        // D20: what the trail's own protection found (a break, an epoch) is for audit.manage holders (PR 5c).
+        await using (var db = Db())
+        {
+            db.AuditLogReadModels.Add(AuditLogReadModel.CreateAccess(new AuditAccessEntry
+            {
+                Category = AuditCategories.Integrity,
+                ActionType = IntegrityActions.BreakDetected,
+                EventType = "AuditIntegrity",
+                Outcome = AuditOutcomes.Succeeded,
+                Severity = "Critical",
+                OccurredOnUtc = DateTime.UtcNow,
+                JurisdictionId = _jurisdictionId,
+                AgencyId = _agencyId,
+                Source = AuditSources.System,
+                Message = "Audit integrity break (missing rows) at entry 3 of the agency's access log.",
+            }, userDisplayName: null));
+            await db.SaveChangesAsync();
+        }
+        await using var viewer = Build(services => services.AddScoped<IUserLookupService, NoUserNames>());
+
+        var everything = await SendWith(viewer, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditCategories.Integrity)));
+
+        Assert.Single(await AccessRowsAsync(AuditCategories.Integrity));
+        Assert.Empty(everything.Items);
+        Assert.DoesNotContain(IntegrityActions.BreakDetected, everything.AvailableActionTypes);
+    }
+
+    [Fact]
     public async Task A_read_is_refused_when_its_row_cannot_be_written()
     {
         var recordNumber = await CreateIncidentAsync();
