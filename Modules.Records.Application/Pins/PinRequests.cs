@@ -139,6 +139,10 @@ public sealed class IsRecordPinnedHandler(IApplicationDbContext db, ITenantProvi
 
 public sealed class PinRecordHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<PinRecordCommand>
 {
+    // A fresh read: the context that failed to save still holds the row it tried to add.
+    private Task<bool> AlreadyPinnedAsync(Guid me, Guid agencyId, Guid recordId, CancellationToken cancellationToken) =>
+        db.PinnedRecords.AsNoTracking().AnyAsync(p => p.UserId == me && p.AgencyId == agencyId && p.RecordId == recordId, cancellationToken);
+
     public async Task Handle(PinRecordCommand request, CancellationToken cancellationToken)
     {
         var me = tenant.GetUserId();
@@ -171,7 +175,16 @@ public sealed class PinRecordHandler(IApplicationDbContext db, ITenantProvider t
 
         db.PinnedRecords.Add(new PinnedRecord(
             tenant.GetJurisdictionId(), agencyId, me, request.RecordType, request.RecordId, DateTime.UtcNow));
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // The same user pinned it from another tab at the same moment: it is pinned, as asked. Anything else is a failure.
+            if (!await AlreadyPinnedAsync(me, agencyId, request.RecordId, cancellationToken))
+                throw;
+        }
     }
 }
 

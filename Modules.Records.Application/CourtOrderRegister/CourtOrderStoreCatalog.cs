@@ -120,6 +120,9 @@ public static class CourtOrderStoreCatalog
         // The records each user changed (roadmap 2.2, the home page's "My recent work"): each row is one incident's,
         // arrest's, citation's or name record's, by RecordType and RecordId, and goes with it, for the same reason.
         new("UserRecordChanges", CourtOrderStoreClass.PartOf),
+        // The records each user pinned (roadmap 5.5): a type, an id and a time, no text. A pin is a bookmark of one record
+        // and goes with it; the pinned list never shows a record its reader may not see, so a sealed one is already absent.
+        new("PinnedRecords", CourtOrderStoreClass.PartOf),
         new("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments"),
         new("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason"),
         // Requests to reopen the closed report (roadmap 1.1 PR 8): the reason asked with and a decline's reason.
