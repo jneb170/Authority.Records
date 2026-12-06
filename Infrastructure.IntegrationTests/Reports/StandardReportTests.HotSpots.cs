@@ -200,4 +200,55 @@ public sealed partial class StandardReportTests
         Assert.Equal(500, (cell.North - cell.South) * HotSpotGrid.MetersPerDegree, 0);
         Assert.Equal(500, (cell.East - cell.West) * HotSpotGrid.MetersPerDegree * Math.Cos(46 * Math.PI / 180), 0);
     }
+
+    [Fact]
+    public async Task Arrests_and_citations_are_counted_only_when_asked_for_and_the_result_then_carries_the_caveat()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        var today = AgencyToday();
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        // Three incidents at one place today, and an arrest and a citation made there today.
+        await MoveIncidentsAsync(mapped, today, f.I1, f.I2);
+        await using (var db = CreateDb())
+        {
+            await db.ArrestFacts.Where(x => x.ArrestId == f.A1).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.ArrestDate, today).SetProperty(x => x.ArrestYear, today.Year).SetProperty(x => x.ArrestMonth, today.Month)
+                .SetProperty(x => x.ArrestDay, today.DayNumber).SetProperty(x => x.LocationId, (Guid?)mapped));
+            await db.CitationFacts.Where(x => x.IssueDate == new DateOnly(2026, 3, 3)).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.IssueDate, today).SetProperty(x => x.IssueYear, today.Year).SetProperty(x => x.IssueMonth, today.Month)
+                .SetProperty(x => x.IssueDay, today.DayNumber).SetProperty(x => x.LocationId, (Guid?)mapped));
+        }
+
+        ActWith(Officer);
+        // The default is incidents only, with no caveat about police-initiated activity.
+        var incidents = await Send(new GetAnalyticsHotSpotsQuery());
+        Assert.Equal(3, Assert.Single(incidents.Cells).Count);
+        Assert.False(incidents.IncludesArrests);
+        Assert.False(incidents.IncludesCitations);
+        Assert.DoesNotContain("police-initiated", incidents.HowCounted);
+        Assert.Contains("counts the reportable incidents you may open", incidents.HowCounted);
+
+        var arrests = await Send(new GetAnalyticsHotSpotsQuery(IncludeArrests: true));
+        Assert.Equal(4, Assert.Single(arrests.Cells).Count);
+        Assert.True(arrests.IncludesArrests);
+        Assert.Contains("reportable incidents and arrests", arrests.HowCounted);
+        Assert.Contains("police-initiated", arrests.HowCounted);
+
+        var citations = await Send(new GetAnalyticsHotSpotsQuery(IncludeCitations: true));
+        Assert.Equal(4, Assert.Single(citations.Cells).Count);
+        Assert.True(citations.IncludesCitations);
+        Assert.Contains("police-initiated", citations.HowCounted);
+
+        var both = await Send(new GetAnalyticsHotSpotsQuery(true, true));
+        Assert.Equal(5, Assert.Single(both.Cells).Count);
+        Assert.Contains("reportable incidents, arrests and citations", both.HowCounted);
+
+        // A type not asked for is not named as withheld; one asked for and not readable is.
+        ActWith(Without(Officer, Permissions.ArrestRead));
+        Assert.Empty((await Send(new GetAnalyticsHotSpotsQuery())).NotIncluded);
+        var withheld = await Send(new GetAnalyticsHotSpotsQuery(IncludeArrests: true));
+        Assert.Contains(withheld.NotIncluded, n => n.What == "Arrests");
+        Assert.Equal(3, Assert.Single(withheld.Cells).Count);
+    }
 }

@@ -26,7 +26,8 @@ export const analyticsKeys = {
   all: ['analytics'] as const,
   summary: (period: AnalyticsPeriod) => ['analytics', 'summary', period] as const,
   map: (window: AnalyticsMapWindow) => ['analytics', 'map', window] as const,
-  hotSpots: ['analytics', 'hot-spots'] as const,
+  hotSpots: (includeArrests: boolean, includeCitations: boolean) =>
+    ['analytics', 'hot-spots', includeArrests, includeCitations] as const,
 };
 
 export const analyticsSummaryQuery = (period: AnalyticsPeriod) =>
@@ -49,13 +50,20 @@ export const analyticsMapQuery = (window: AnalyticsMapWindow) =>
 
 /**
  * The map's hot-spot layer (roadmap 2.8): counts of the records the reader may open, in squares of the agency's size,
- * with the squares under the agency's minimum left out by the server. Audited as a Report, so, like the others, it is read
+ * of incidents, and of arrests and citations when asked for (they are police-initiated), with the squares under the
+ * agency's minimum left out by the server. Audited as a Report, so, like the others, it is read
  * only when the heat map is switched on and again when the user asks.
  */
-export const analyticsHotSpotsQuery = (enabled: boolean) =>
+export const analyticsHotSpotsQuery = (enabled: boolean, includeArrests = false, includeCitations = false) =>
   queryOptions({
-    queryKey: analyticsKeys.hotSpots,
-    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/analytics/hot-spots', { signal })),
+    queryKey: analyticsKeys.hotSpots(includeArrests, includeCitations),
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/analytics/hot-spots', {
+          signal,
+          params: { query: { includeArrests, includeCitations } },
+        }),
+      ),
     enabled,
     ...askedFor,
   });

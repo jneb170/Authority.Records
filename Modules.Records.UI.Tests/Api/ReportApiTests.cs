@@ -95,7 +95,13 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal(5, hot.GetProperty("minimumCount").GetInt32());
         Assert.Contains("over the last 28 days", hot.GetProperty("howCounted").GetString());
         Assert.DoesNotContain("recordId", hot.GetRawText());
-        var hotRow = Assert.Single(await host.AuditRowsForAsync(account.UserId), r => r.RequestName == "GetAnalyticsHotSpotsQuery");
+        Assert.False(hot.GetProperty("includesArrests").GetBoolean());
+        Assert.DoesNotContain("police-initiated", hot.GetProperty("howCounted").GetString());
+        var withArrests = await JsonAsync(await supervisor.GetAsync("/api/v1/analytics/hot-spots?includeArrests=true&includeCitations=true"));
+        Assert.True(withArrests.GetProperty("includesArrests").GetBoolean());
+        Assert.True(withArrests.GetProperty("includesCitations").GetBoolean());
+        Assert.Contains("police-initiated", withArrests.GetProperty("howCounted").GetString());
+        var hotRow = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == "GetAnalyticsHotSpotsQuery").OrderBy(r => r.OccurredOnUtc).First();
         Assert.Equal(AuditKind.Report.ToString(), hotRow.Category);
         Assert.Equal(AuditOutcomes.Succeeded, hotRow.Outcome);
         Assert.Empty(await NamedAsync(hotRow));

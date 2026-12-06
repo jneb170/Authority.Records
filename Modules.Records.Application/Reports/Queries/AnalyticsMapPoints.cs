@@ -13,6 +13,16 @@ namespace Modules.Records.Application.Reports.Queries;
 internal sealed record AnalyticsMapPoint(
     string Type, Guid Id, long Number, Guid? LocationId, DateTime When, DateOnly Date, DateTime? AtUtc, bool Estimated);
 
+/// <summary>The record types the analytics map's points reader reads.</summary>
+[Flags]
+internal enum AnalyticsMapTypes
+{
+    Incidents = 1,
+    Arrests = 2,
+    Citations = 4,
+    All = Incidents | Arrests | Citations,
+}
+
 /// <summary>
 /// The records the analytics map (roadmap 1.21, D21) and its hot-spot layer (roadmap 2.8) draw from: each reportable
 /// incident, arrest and citation in the date ranges that the reader may open, read from the report facts by the lists' own
@@ -24,6 +34,7 @@ internal static class AnalyticsMapPoints
     /// <param name="ranges">The agency days to read; the facts' own-zone dates.</param>
     /// <param name="hoursSince">For the last 24 hours: only a record with a time entered, at or after this instant. Null for none.</param>
     /// <param name="requireLocation">True to read only records with a location; false to read the rest too, to count them.</param>
+    /// <param name="types">The record types to read; a type left out is neither read nor named as withheld.</param>
     public static async Task<(List<AnalyticsMapPoint> Points, List<ReportWithheld> NotIncluded)> ReadAsync(
         IApplicationDbContext db,
         RecordAccess access,
@@ -31,13 +42,14 @@ internal static class AnalyticsMapPoints
         IReadOnlyList<ReportDateRange> ranges,
         DateTime? hoursSince,
         bool requireLocation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AnalyticsMapTypes types = AnalyticsMapTypes.All)
     {
         var hours = hoursSince is not null;
         var since = hoursSince ?? default;
         var points = new List<AnalyticsMapPoint>();
         var notIncluded = new List<ReportWithheld>();
-        if (access.CanReadIncidents)
+        if ((types & AnalyticsMapTypes.Incidents) != 0 && access.CanReadIncidents)
         {
             var incidents = db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, access)
                 .Where(FactRows.InRanges<IncidentFact>(f => f.OccurredDay, ranges));
@@ -50,11 +62,11 @@ internal static class AnalyticsMapPoints
                 points.Add(new(AuditSubjects.Incident, f.IncidentId, f.RecordNumber, f.LocationId, f.OccurredAtUtc ?? f.EnteredAtUtc,
                     f.OccurredDate, f.OccurredHour != null ? f.OccurredAtUtc : null, f.OccurredEstimated));
         }
-        else
+        else if ((types & AnalyticsMapTypes.Incidents) != 0)
         {
             notIncluded.Add(ReportLabels.Withheld("Incidents", Permissions.IncidentRead));
         }
-        if (access.CanReadArrests)
+        if ((types & AnalyticsMapTypes.Arrests) != 0 && access.CanReadArrests)
         {
             var arrests = db.ArrestFacts.AsNoTracking().WhereArrestVisibleTo(db, access)
                 .Where(FactRows.InRanges<ArrestFact>(f => f.ArrestDay, ranges));
@@ -66,11 +78,11 @@ internal static class AnalyticsMapPoints
                 points.Add(new(AuditSubjects.Arrest, f.ArrestId, f.RecordNumber, f.LocationId, f.ArrestedAtUtc ?? Midnight(f.ArrestDate, run),
                     f.ArrestDate, f.ArrestHour != null ? f.ArrestedAtUtc : null, false));
         }
-        else
+        else if ((types & AnalyticsMapTypes.Arrests) != 0)
         {
             notIncluded.Add(ReportLabels.Withheld("Arrests", Permissions.ArrestRead));
         }
-        if (access.CanReadCitations)
+        if ((types & AnalyticsMapTypes.Citations) != 0 && access.CanReadCitations)
         {
             var citations = db.CitationFacts.AsNoTracking().WhereCitationVisibleTo(db, access)
                 .Where(FactRows.InRanges<CitationFact>(f => f.IssueDay, ranges));
@@ -82,7 +94,7 @@ internal static class AnalyticsMapPoints
                 points.Add(new(AuditSubjects.Citation, f.CitationId, f.RecordNumber, f.LocationId, f.IssuedAtUtc ?? Midnight(f.IssueDate, run),
                     f.IssueDate, f.IssueHour != null ? f.IssuedAtUtc : null, false));
         }
-        else
+        else if ((types & AnalyticsMapTypes.Citations) != 0)
         {
             notIncluded.Add(ReportLabels.Withheld("Citations", Permissions.CitationRead));
         }

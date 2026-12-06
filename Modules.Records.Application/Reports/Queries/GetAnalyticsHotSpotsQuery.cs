@@ -14,7 +14,9 @@ namespace Modules.Records.Application.Reports.Queries;
 
 /// <summary>
 /// The analytics map's hot-spot layer (roadmap 2.8): the reportable incidents, arrests and citations the reader may open,
-/// counted in the squares of a grid, the squares holding too few left out. It counts the records of <see cref="AnalyticsMapPoints"/>
+/// counted in the squares of a grid, the squares holding too few left out. It counts incidents; arrests and citations are
+/// counted only when asked for (owner ruling, 6 December 2026: police-initiated activity shows where police were, so they
+/// are opt-in, and the result carries that caveat when either is on). It counts the records of <see cref="AnalyticsMapPoints"/>
 /// (the map's own rule, so a juvenile, sensitive, internal or sealed record the reader cannot open never adds to a square)
 /// and shows a count, never a record: no record, identifier or coordinate of a record leaves the server, only each shown
 /// square's edges and its count. The square's size, the window's length and the fewest records a square may show are the
@@ -24,7 +26,7 @@ namespace Modules.Records.Application.Reports.Queries;
 /// </summary>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.Report)]
-public sealed record GetAnalyticsHotSpotsQuery : IRequest<AnalyticsHotSpotsDto>
+public sealed record GetAnalyticsHotSpotsQuery(bool IncludeArrests = false, bool IncludeCitations = false) : IRequest<AnalyticsHotSpotsDto>
 {
     /// <summary>The key the layer's audit rows name.</summary>
     public const string Key = "analytics-hot-spots";
@@ -45,6 +47,8 @@ public sealed record HotSpotCell(double South, double West, double North, double
 /// <param name="CellsSuppressed">How many squares held records but fewer than the minimum, and are not in <see cref="Cells"/>.</param>
 /// <param name="RecordsInCells">The records inside the shown squares.</param>
 /// <param name="RecordsWithoutCoordinates">Records in the window with no place on the map (no location, or a location with no coordinates).</param>
+/// <param name="IncludesArrests">Arrests are counted as well as incidents.</param>
+/// <param name="IncludesCitations">Citations are counted as well as incidents.</param>
 /// <param name="Unit">What one count is: "records, one each".</param>
 /// <param name="DateField">Which date places a record in the window.</param>
 /// <param name="HowCounted">What is counted and how to read it, as the screen states it.</param>
@@ -59,6 +63,8 @@ public sealed record AnalyticsHotSpotsDto(
     int CellsSuppressed,
     int RecordsInCells,
     int RecordsWithoutCoordinates,
+    bool IncludesArrests,
+    bool IncludesCitations,
     string Unit,
     string DateField,
     string HowCounted,
@@ -81,6 +87,11 @@ public sealed class GetAnalyticsHotSpotsHandler(
 
     public const string DateFieldText = "Each record's own date: when an incident occurred (else was entered), an arrest was made or a citation was issued";
 
+    /// <summary>Shown whenever arrests or citations are counted: they are police-initiated, so they show where officers acted.</summary>
+    public const string PoliceInitiatedCaveat =
+        "Arrests and citations are police-initiated: they show where police were as much as where harm occurred, so read a hot spot " +
+        "that counts them as where activity was recorded, not as a measure of risk.";
+
     public async Task<AnalyticsHotSpotsDto> Handle(GetAnalyticsHotSpotsQuery request, CancellationToken cancellationToken)
     {
         var access = db.Access;
@@ -96,11 +107,14 @@ public sealed class GetAnalyticsHotSpotsHandler(
                 new ReportParameters { Relative = ReportRelativePeriod.Last7Days }, now, cancellationToken);
             var today = run.Period.Today;
             var range = new ReportDateRange(today.AddDays(1 - days), today);
+            var types = AnalyticsMapTypes.Incidents
+                | (request.IncludeArrests ? AnalyticsMapTypes.Arrests : 0)
+                | (request.IncludeCitations ? AnalyticsMapTypes.Citations : 0);
             List<AnalyticsMapPoint> points;
             List<ReportWithheld> notIncluded;
             try
             {
-                (points, notIncluded) = await AnalyticsMapPoints.ReadAsync(db, access, run, [range], null, requireLocation: false, cancellationToken);
+                (points, notIncluded) = await AnalyticsMapPoints.ReadAsync(db, access, run, [range], null, requireLocation: false, cancellationToken, types);
             }
             catch (ReportTooLargeException)
             {
@@ -163,14 +177,24 @@ public sealed class GetAnalyticsHotSpotsHandler(
             return new AnalyticsHotSpotsDto(
                 cellMeters, days, range.From, range.To, now, run.Readiness == ReportFactsStatus.Refreshing,
                 minimum, counts.Count - shown.Count, shown.Sum(c => c.Count), withoutCoordinates,
-                UnitText, DateFieldText, HowCountedText(cellMeters, days, minimum), shown, notIncluded);
+                request.IncludeArrests, request.IncludeCitations,
+                UnitText, DateFieldText, HowCountedText(cellMeters, days, minimum, request.IncludeArrests, request.IncludeCitations), shown, notIncluded);
         });
     }
 
     /// <summary>What the layer counts and how to read it (police-analytics skill: say the unit, the date and the window).</summary>
-    private static string HowCountedText(int cellMeters, int days, int minimum) =>
-        $"Each square is about {cellMeters:N0} metres on a side and counts the reportable incidents, arrests and citations you may open, " +
-        $"by each record's own date, over the last {days:N0} days. A square with fewer than {minimum:N0} records is left out. " +
-        "Arrests and citations show where officers acted as much as where harm occurred, so read a hot spot as where activity was " +
-        "recorded, not as a measure of risk. A location entered as a default point, such as a station, can look like a hot spot.";
+    private static string HowCountedText(int cellMeters, int days, int minimum, bool arrests, bool citations)
+    {
+        var counted = (arrests, citations) switch
+        {
+            (true, true) => "reportable incidents, arrests and citations",
+            (true, false) => "reportable incidents and arrests",
+            (false, true) => "reportable incidents and citations",
+            _ => "reportable incidents",
+        };
+        return $"Each square is about {cellMeters:N0} metres on a side and counts the {counted} you may open, " +
+               $"by each record's own date, over the last {days:N0} days. A square with fewer than {minimum:N0} records is left out. " +
+               (arrests || citations ? PoliceInitiatedCaveat + " " : "") +
+               "A location entered as a default point, such as a station, can look like a hot spot.";
+    }
 }

@@ -194,7 +194,10 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   // The heat map (roadmap 2.8): its own read, made only once it is switched on, since each read is audited. It needs
   // none of the points, so while it is on they are not read, and a points map too large to show does not hide it.
   const [heat, setHeat] = useState(false);
-  const hot = useQuery(analyticsHotSpotsQuery(heat));
+  // Incidents only, unless arrests or citations are added: they are police-initiated, so they show where police were.
+  const [withArrests, setWithArrests] = useState(false);
+  const [withCitations, setWithCitations] = useState(false);
+  const hot = useQuery(analyticsHotSpotsQuery(heat, withArrests, withCitations));
   const map = useQuery({ ...analyticsMapQuery(window), enabled: !heat });
   // The window of the records on screen: the previous one's stay, marked busy, while another's are read.
   const shownWindow = map.data?.window ?? window;
@@ -289,10 +292,17 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
         }}
       />
       {heat && (
-        <p className={styles.note}>
-          The heat map counts every record type you may open, over the agency's own window, so the layers and the window
-          do not apply to it.
-        </p>
+        <>
+          <fieldset className={styles.layers}>
+            <legend>Also count</legend>
+            <CheckboxField label="Arrests" isSelected={withArrests} onChange={setWithArrests} />
+            <CheckboxField label="Citations" isSelected={withCitations} onChange={setWithCitations} />
+          </fieldset>
+          <p className={styles.note}>
+            The heat map counts incidents you may open over the agency's own window, and arrests or citations too when
+            ticked, so the layers and the window above do not apply to it.
+          </p>
+        </>
       )}
       {!heat && map.error ? (
         <ProblemMessage error={map.error} action="Could not load the activity map" />

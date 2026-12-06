@@ -101,12 +101,15 @@ public static class ReportApiEndpoints
                 + "never mapped. from and to are the agency days the window covers. refreshing is true while the figures are being refreshed. "
                 + "Audited as a List naming every record mapped.");
 
-        analytics.MapGet("/hot-spots", (ISender sender, CancellationToken ct) => sender.Send(new GetAnalyticsHotSpotsQuery(), ct))
+        analytics.MapGet("/hot-spots", (bool? includeArrests, bool? includeCitations, ISender sender, CancellationToken ct) =>
+                sender.Send(new GetAnalyticsHotSpotsQuery(includeArrests ?? false, includeCitations ?? false), ct))
             .Produces<AnalyticsHotSpotsDto>()
             .WithSummary("The analytics map's hot-spot layer: counts of the records you may open, in the squares of a grid")
-            .WithDescription("Needs reports.run and location.read. Counts the reportable incidents, arrests and citations you may open (drafts "
-                + "and voided records never; a juvenile, sensitive, internal or sealed record you cannot open never adds to a square), by each "
-                + "record's own date, over the agency's window (setting HotSpotWindowDays, ending today), in squares of the agency's size "
+            .WithDescription("Needs reports.run and location.read. Counts the reportable incidents you may open, and the arrests and citations too when includeArrests "
+                + "or includeCitations is true (both false by default: they are police-initiated, so they show where police were, and the "
+                + "result then carries that caveat in howCounted). Drafts "
+                + "and voided records are never counted, and a juvenile, sensitive, internal or sealed record you cannot open never adds to a square. "
+                + "Each record is placed by its own date, over the agency's window (setting HotSpotWindowDays, ending today), in squares of the agency's size "
                 + "(HotSpotCellMeters). A square holding fewer records than HotSpotMinimumCount (never below 3) is left out and counted in "
                 + "cellsSuppressed; no total of the records read is returned. cells hold each shown square's edges and its count; no record, "
                 + "identifier or coordinate of a record is returned. recordsWithoutCoordinates counts records in the window with no place on "

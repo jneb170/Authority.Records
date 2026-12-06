@@ -155,7 +155,9 @@ const hotSpots: AnalyticsHotSpots = {
   recordsWithoutCoordinates: 2,
   unit: 'Records, one each',
   dateField: "Each record's own date: when an incident occurred, an arrest was made or a citation was issued",
-  howCounted: 'Each square is about 250 metres on a side and counts the reportable records you may open.',
+  includesArrests: false,
+  includesCitations: false,
+  howCounted: 'Each square is about 250 metres on a side and counts the reportable incidents you may open.',
   notIncluded: [],
   cells: [
     { south: 33.01, west: -96.71, north: 33.0122, east: -96.7077, count: 12 },
@@ -165,6 +167,7 @@ const hotSpots: AnalyticsHotSpots = {
 
 const mapsAsked: string[] = [];
 let hotAsked = 0;
+const hotFlags: boolean[][] = [];
 let mapFails = false;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -172,10 +175,11 @@ vi.mock('./api', async (original) => ({
     queryKey: ['analytics', 'summary', period],
     queryFn: () => Promise.resolve(summary),
   }),
-  analyticsHotSpotsQuery: (enabled: boolean) => ({
-    queryKey: ['analytics', 'hot-spots'],
+  analyticsHotSpotsQuery: (enabled: boolean, includeArrests = false, includeCitations = false) => ({
+    queryKey: ['analytics', 'hot-spots', includeArrests, includeCitations],
     queryFn: () => {
       hotAsked += 1;
+      hotFlags.push([includeArrests, includeCitations]);
       return Promise.resolve(hotSpots);
     },
     enabled,
@@ -206,6 +210,7 @@ beforeEach(() => {
   permissions = ['reports.run', 'location.read'];
   mapsAsked.length = 0;
   hotAsked = 0;
+  hotFlags.length = 0;
   mapFails = false;
   navigate.mockClear();
 });
@@ -312,4 +317,25 @@ it('keeps the heat map available when the points map cannot load, and Refresh th
   await user.click(screen.getAllByRole('button', { name: 'Refresh' }).at(-1) as HTMLElement);
   await vi.waitFor(() => expect(hotAsked).toBe(2));
   expect(mapsAsked.length).toBe(pointsAsked);
+});
+
+it('counts incidents only by default, and asks for arrests or citations only when they are ticked', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('grid', { name: /Records on the activity map/ });
+  await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  expect(hotFlags).toEqual([[false, false]]);
+  expect(screen.getByRole('checkbox', { name: 'Arrests' })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Citations' })).not.toBeChecked();
+
+  await user.click(screen.getByRole('checkbox', { name: 'Arrests' }));
+  await vi.waitFor(() =>
+    expect(hotFlags).toEqual([
+      [false, false],
+      [true, false],
+    ]),
+  );
+  await user.click(screen.getByRole('checkbox', { name: 'Citations' }));
+  await vi.waitFor(() => expect(hotFlags.at(-1)).toEqual([true, true]));
 });
