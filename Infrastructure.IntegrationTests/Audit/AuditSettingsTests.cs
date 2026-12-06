@@ -236,12 +236,15 @@ public sealed class AuditSettingsTests : IDisposable
         var commandSees = await Send(_command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)));
         var managerSees = await Send(_admin, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)));
 
+        var attempt = Assert.Single(await RowsAsync(AuditCategories.AuditRead), r => r.RequestName == nameof(SetAuditSettingsCommand));
+        Assert.Equal("Managed the audit log (SetAuditSettings).", attempt.Message);
+        var change = Assert.Single(await RowsAsync(AuditCategories.Change), r => r.Message.Contains(ConfigurationKeys.AuditPurgeSuspended));
+        Assert.DoesNotContain(commandSees.Items, i => i.Id == attempt.Id || i.Id == change.Id);
         Assert.DoesNotContain(commandSees.Items, i => i.Message.Contains(ConfigurationKeys.AuditPurgeSuspended));
-        Assert.DoesNotContain(commandSees.Items, i => i.Payload.Contains(nameof(SetAuditSettingsCommand)));
         // An ordinary setting's change is still every audit reader's.
         Assert.Contains(commandSees.Items, i => i.Message.Contains(ConfigurationKeys.LockTimeoutSeconds));
-        Assert.Contains(managerSees.Items, i => i.Message.Contains(ConfigurationKeys.AuditPurgeSuspended));
-        Assert.Contains(managerSees.Items, i => i.ActionType == nameof(AuditKind.AuditRead));
+        Assert.Contains(managerSees.Items, i => i.Id == attempt.Id);
+        Assert.Contains(managerSees.Items, i => i.Id == change.Id);
     }
 
     [Fact]

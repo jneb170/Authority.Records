@@ -226,7 +226,10 @@ public static class SettingAreas
     public const string Reports = "Reports";
     public const string Maps = "Maps";
 
-    /// <summary>The audit log's own settings (<see cref="SettingScope.Audit"/>), shown with the audit log, not on the settings page.</summary>
+    /// <summary>
+    /// The audit log's own settings (<see cref="SettingScope.Audit"/>): never on the settings page; read through
+    /// <c>GetAuditSettingsQuery</c>, which no screen shows yet (roadmap 1.4 PR 6's audit viewer is the place).
+    /// </summary>
     public const string Audit = "Audit";
 
     public const string System = "System";
