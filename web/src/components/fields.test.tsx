@@ -51,6 +51,12 @@ describe('CheckboxField descriptions', () => {
     );
   });
 
+  it('drops the description once the error clears', () => {
+    const { rerender } = render(<CheckboxField label="Certify" error="Required." />);
+    rerender(<CheckboxField label="Certify" />);
+    expect(screen.getByRole('checkbox', { name: 'Certify' })).not.toHaveAttribute('aria-describedby');
+  });
+
   it('has no aria-describedby when there is nothing to describe', () => {
     render(<CheckboxField label="Commercial vehicle" />);
     const box = screen.getByRole('checkbox', { name: 'Commercial vehicle' });
