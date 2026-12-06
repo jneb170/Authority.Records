@@ -425,6 +425,7 @@ switched off for this agency" when the agency has switched the module off.
 | Print | Links to the classic print page (`/texas-print`) | It loads the logged PDF once and gates on the state; no `/api/v1` print route yet |
 | State-specific fields | Shown only where the API says the state has them | `StateProfile` decides, never a check for "TX" on the client |
 | Charges and defendant on create | One POST (since #382) | The create contract takes them; one press for the officer, and nothing left half saved |
+| Violation flags | Shown to every agency, as neutral driving facts. Each state's printed form chooses which boxes to print (the owner, 6 December 2026) | The flags describe what happened, not a state's form. A follow-up adds a description slot (`aria-describedby`) to the shared `CheckboxField` |
 | Void | Not built | The domain has no void; voids need a reason and supervisor approval (`rms-data-entry`), which is a roadmap item, not a screen |
 
 ## API gaps
