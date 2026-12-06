@@ -10,15 +10,18 @@ public sealed class GetJurisdictionAuditLogsHandler : IRequestHandler<GetJurisdi
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
     private readonly IUserLookupService _userLookupService;
+    private readonly ICurrentUserContext? _currentUser;
 
     public GetJurisdictionAuditLogsHandler(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
-        IUserLookupService userLookupService)
+        IUserLookupService userLookupService,
+        ICurrentUserContext? currentUser = null)
     {
         _db = db;
         _tenantProvider = tenantProvider;
         _userLookupService = userLookupService;
+        _currentUser = currentUser;
     }
 
     public Task<AuditLogQueryResult> Handle(
@@ -43,6 +46,11 @@ public sealed class GetJurisdictionAuditLogsHandler : IRequestHandler<GetJurisdi
             .Where(x => x.JurisdictionId == jurisdictionId)
             .Where(x => x.AgencyId == null || x.AgencyId == agencyId);
 
-        return AuditLogQueryExecutor.ExecuteAsync(_db, query, scopedRequest, _userLookupService, cancellationToken, linkAccess: _db.Access);
+        // Audit-read and integrity rows, and the audit settings' history, for those who manage the log (D20); none without a
+        // user to ask.
+        var managesAudit = _currentUser?.HasPermission(Permissions.AuditManage) == true;
+
+        return AuditLogQueryExecutor.ExecuteAsync(
+            _db, query, scopedRequest, _userLookupService, managesAudit, cancellationToken, linkAccess: _db.Access);
     }
 }

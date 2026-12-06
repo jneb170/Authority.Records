@@ -237,11 +237,25 @@ public static class Permissions
 
     public const string AuditRead = "audit.read";
 
+    /// <summary>
+    /// Manage the audit log (roadmap 1.4, D20; CJIS AU-9(4)): its settings (retention, the purge suspension, recording
+    /// reference reads), and see who read the log and what its integrity checks found. Admin only by default, not Command:
+    /// someone whose use of the system is being looked into must not see who is looking, nor change how long the trail is kept.
+    /// </summary>
+    public const string AuditManage = "audit.manage";
+
     /// <summary>Generate fake records. Refused outside demo mode whoever holds it.</summary>
     public const string DemoTestData = "demo.test-data";
 
     // Jurisdiction-level powers of the Super role, outside any agency.
     public const string SuperAuditRead = "super.audit-read";
+
+    /// <summary>
+    /// <see cref="AuditManage"/> for the audit trail outside any one agency (D20): see who read the log and what its integrity
+    /// checks found across the jurisdictions, and, from a later part of roadmap 1.4, acknowledge breaks and alerts in the
+    /// shared <c>records:</c> and <c>access:system</c> chains.
+    /// </summary>
+    public const string SuperAuditManage = "super.audit-manage";
     public const string SuperJurisdictions = "super.jurisdictions";
 
     /// <summary>
@@ -279,9 +293,9 @@ public static class Permissions
         CaseRead, CaseWork, CaseSupervise,
         ChargeRead, ChargeSeed, PicklistRead, ConfigRead,
         AdminCharges, AdminPicklists, AdminCodeTables, AdminConfig, AdminNameIndex, AdminMaintenance, AdminUsers, AdminAgencies, AdminRoles, AdminOrg,
-        AuditRead,
+        AuditRead, AuditManage,
         DemoTestData,
-        SuperAuditRead, SuperJurisdictions, AgencySetUp,
+        SuperAuditRead, SuperAuditManage, SuperJurisdictions, AgencySetUp,
     ];
 
     /// <summary>The permissions an agency may give its roles: every one but the jurisdiction-level ones.</summary>

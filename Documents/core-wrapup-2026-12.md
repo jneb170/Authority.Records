@@ -148,7 +148,27 @@ The owner answered "All as recommended" on the open questions of specs 1.5 and 1
 
 The owner answered "All as recommended" on the ten open questions of spec 1.11 (`Documents/specs/1.11-evidence-custody.md`, "Owner decisions"): keeping an item and disposing of one need a second person; both the case officer and the prosecutor sign off by default, and a destruction needs a witness; loosening an evidence control waits 30 days; the demo Supervisor also gets `evidence.custody`; the Records role is custodian until 1.3 PR 6; an expunction order deals with the physical evidence first and overrides a statutory floor only where it expressly directs it (ask the agency's legal adviser before 3.3 PR 4); a stolen item goes back to its owner with the prosecutor's sign-off, and in Texas a court order where ownership is contested or it came from a pawnshop; labels are 4 × 2 in, Code 128. 1.11 is re-sized from L to XL (13 build PRs). The roadmap and the dependency plan state XL; the schedule's unit numbers in the dependency plan are not recomputed.
 
+## Owner decisions (6 December, 19:27 UTC)
+
+The owner answered "As recommended" (13:27 CST) on the open questions of #542 (1.4 PR 5c) and #530 (1.3 PR 5 third part).
+
+- **1.4 PR 5c (#542)** (`Documents/specs/1.4-complete-audit.md`, "Owner decisions"):
+  - an agency's edited Admin role gets `audit.manage` through an `EditedRoleGrant`-style data step, in a follow-up PR after
+    5c, of its own (never with another 1.4 PR; Opus 5.5 `xhigh`);
+  - PR 5d wires `AuditRecordReferenceReads` into `AuditBehavior` (or a small PR right after 5d);
+  - the shared `records:` chain's Integrity rows stay as built (shown to every agency's audit managers in the jurisdiction),
+    and PR 5e decides whether agency readers get only a status;
+  - PR 6 adds an "Audit settings" section to the integrity panel, and `GET` and `PUT /api/v1/audit/settings` over the same
+    requests.
+- **1.3 PR 5 third part (#530):**
+  - Officer, Investigator, and an agency's edited Supervisor, Admin and Records roles cannot move records until 1.3 PR 6's
+    data step grants `records.route`. Accepted: it fails closed.
+  - `records.read` and `records.export` stay agency-wide only.
+
 ## Queued from the 6 December decisions
+
+- **1.4 PR 5c follow-up:** `audit.manage` for each edited Admin role, through an owner-approved data step (above). Opus 5.5
+  `xhigh`, a PR of its own.
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).

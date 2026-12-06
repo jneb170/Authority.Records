@@ -10,7 +10,9 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Admin.Queries.GetAuditSettings;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Cases.Commands.FileCase;
@@ -101,6 +103,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     private const string OfficerEmail = "sweep.officer@query-sweep.example";
 
     private const string SuperEmail = "sweep.super@query-sweep.example";
+
+    /// <summary>A Command member: reads the audit log without managing it (roadmap 1.4 PR 5c, D20).</summary>
+    private const string CommandEmail = "sweep.command@query-sweep.example";
 
     private static readonly bool[] BothWays = [false, true];
 
@@ -455,6 +460,15 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             Assert.NotEmpty((await SendAsync(AdminEmail, new GetJurisdictionAuditLogsQuery(request))).Items);
             runs++;
         }
+
+        // A reader who does not manage the log (Command): the audit-read and integrity rows and the audit settings' history are
+        // left out through a subquery on the settings (roadmap 1.4 PR 5c, D20). The audit settings themselves are a manager's.
+        await EnsureAccountAsync(CommandEmail, RoleNames.Command, enrolMfa: false);
+        var forCommand = await SendAsync(CommandEmail, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)));
+        Assert.NotEmpty(forCommand.Items);
+        Assert.DoesNotContain(forCommand.Items, i => i.ActionType == nameof(AuditKind.AuditRead));
+        Assert.Equal(3, (await SendAsync(AdminEmail, new GetAuditSettingsQuery())).Settings.Count);
+        runs += 2;
 
         // The Super log runs the same filters and sorts over every jurisdiction, in three scopes.
         await EnsureAccountAsync(SuperEmail, RoleNames.Super, enrolMfa: false);

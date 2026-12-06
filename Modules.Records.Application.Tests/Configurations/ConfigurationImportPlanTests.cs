@@ -63,6 +63,27 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void An_audit_setting_is_never_imported_nor_reset_by_an_import()
+    {
+        // Roadmap 1.4 PR 5c (D20): only an audit manager changes the audit settings, through the audit settings command. An
+        // export never holds one, so a file that does was edited; one that leaves it out says nothing about it.
+        var preview = Plan(
+            Document((ConfigurationKeys.AuditAccessRetentionDays, "365"), (ConfigurationKeys.AuditPurgeSuspended, "false")),
+            Stored((ConfigurationKeys.AuditAccessRetentionDays, "3650"), (ConfigurationKeys.AuditPurgeSuspended, "true"),
+                (ConfigurationKeys.AuditRecordReferenceReads, "true")));
+
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.AuditAccessRetentionDays).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.AuditPurgeSuspended).Kind);
+        // The preview takes admin.config only: it never shows the agency's value of an audit setting, which takes
+        // audit.manage to read (a hand-made file naming AuditPurgeSuspended must not tell the importer a hold is on).
+        Assert.Null(Row(preview, ConfigurationKeys.AuditPurgeSuspended).CurrentValue);
+        Assert.Null(Row(preview, ConfigurationKeys.AuditAccessRetentionDays).CurrentValue);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.AuditRecordReferenceReads);
+        Assert.DoesNotContain(preview.Rows, r => r.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault
+            && r.Key.StartsWith("Audit", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_file_exported_before_print_sections_were_stored_as_those_left_out_imports_its_kept_lists_converted()
     {
         // A file from before #424's option 3 lists the sections kept. Each list is imported under its new key as the
@@ -217,6 +238,8 @@ public sealed class ConfigurationImportPlanTests
     {
         var a = Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "21")));
         Assert.Equal(a, Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "21"), (ConfigurationKeys.ReadModelRebuildSchedule, "x"))));
+        // The audit settings are not the import's either (roadmap 1.4 PR 5c).
+        Assert.Equal(a, Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "21"), (ConfigurationKeys.AuditPurgeSuspended, "true"))));
         Assert.NotEqual(a, Fingerprint(Stored((ConfigurationKeys.CaseStalledAfterDays, "22"))));
         // The file and the choice of state and time zone are part of what the preview showed.
         var stored = Stored((ConfigurationKeys.CaseStalledAfterDays, "21"));

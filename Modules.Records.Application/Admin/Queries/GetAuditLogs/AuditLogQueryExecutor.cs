@@ -14,16 +14,15 @@ internal static class AuditLogQueryExecutor
         IQueryable<AuditLogReadModel> query,
         AuditLogSearchRequest request,
         IUserLookupService userLookupService,
+        bool managesAudit,
         CancellationToken cancellationToken,
         RecordAccess? linkAccess = null)
     {
         var pageNumber = Math.Max(1, request.PageNumber);
         var pageSize = Math.Clamp(request.PageSize, 10, 200);
 
-        // Who read the audit log, and what for, and what the trail's own protection found, are shown only to those who
-        // may oversee its readers (D20, CJIS AU-9(4)): holders of audit.manage, which a later part of the 1.4 spec's PR 5
-        // adds. Until then no search shows those rows; they are kept.
-        query = query.Where(x => x.Category != AuditCategories.AuditRead && x.Category != AuditCategories.Integrity);
+        if (!managesAudit)
+            query = WithoutAuditManagement(db, query);
 
         // The category first, so the filter lists offer only what the chosen view can show (roadmap 1.4).
         query = ApplyCategory(query, request.Category);
@@ -124,6 +123,27 @@ internal static class AuditLogQueryExecutor
             availableSeverities,
             availableRecordTypes,
             availableActionTypes);
+    }
+
+    /// <summary>
+    /// The rows only those who manage the audit log see (roadmap 1.4, D20; CJIS AU-9(4)): who read the log and what for
+    /// (<see cref="AuditCategories.AuditRead"/>, refused attempts and changes of the audit settings included), what the
+    /// trail's own protection found (<see cref="AuditCategories.Integrity"/>), and the change rows of the audit settings
+    /// themselves (<see cref="AuditSettings"/>), whose history would tell a reader that removing entries was suspended. A
+    /// reader of the log whose use of the system is looked into does not learn from it who looks, or that anyone does.
+    /// </summary>
+    private static IQueryable<AuditLogReadModel> WithoutAuditManagement(IApplicationDbContext db, IQueryable<AuditLogReadModel> query)
+    {
+        var keys = AuditSettings.Keys.ToList();
+        // Every jurisdiction's audit setting rows, reset ones included: the Super log reads across jurisdictions, and a row's
+        // change history stays with it after a reset. Only their ids are read.
+        var auditSettingRows = db.AgencyConfigurations
+            .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.SoftDelete])
+            .Where(c => keys.Contains(c.Key))
+            .Select(c => c.Id);
+        return query.Where(x => x.Category != AuditCategories.AuditRead
+            && x.Category != AuditCategories.Integrity
+            && !(x.Category == AuditCategories.Change && auditSettingRows.Contains(x.AggregateId)));
     }
 
     /// <summary>

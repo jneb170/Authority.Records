@@ -55,7 +55,9 @@ module `court-orders`; Records holds all four and nobody else does, the administ
 restricted access, because the register names people a court has ordered the agency to forget or to shield), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
-`audit.read`, `demo.test-data`, `super.audit-read` and `super.jurisdictions` for the Super role, and
+`audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin
+only by default, not Command), `demo.test-data`, `super.audit-read`, `super.audit-manage` (the same for the Super log)
+and `super.jurisdictions` for the Super role, and
 `jurisdiction.agency-setup` (1.26) for a jurisdiction admin: the Admin role of a user with no home agency,
 whatever agency they are working in (`RolePermissions.IsGrantedInJurisdiction`). The jurisdiction-level ones
 (`Permissions.IsJurisdictionLevel`: `super.*` and `jurisdiction.*`) are in no module and no agency role.

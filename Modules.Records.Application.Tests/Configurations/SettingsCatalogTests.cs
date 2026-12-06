@@ -297,6 +297,11 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.PublicOutputPreparerRoles, "none" }, { ConfigurationKeys.PublicOutputPreparerRoles, "Command,Janitor" },
         { ConfigurationKeys.PublicStatisticsRestrictedRecords, null }, { ConfigurationKeys.PublicStatisticsRestrictedRecords, " LeaveOut " },
         { ConfigurationKeys.PublicStatisticsRestrictedRecords, "Hide" },
+        // The audit log's own settings (roadmap 1.4 PR 5c): never a retention under the CJIS year.
+        { ConfigurationKeys.AuditAccessRetentionDays, null }, { ConfigurationKeys.AuditAccessRetentionDays, " 0730 " },
+        { ConfigurationKeys.AuditAccessRetentionDays, "364" }, { ConfigurationKeys.AuditAccessRetentionDays, "36501" }, { ConfigurationKeys.AuditAccessRetentionDays, "x" },
+        { ConfigurationKeys.AuditPurgeSuspended, null }, { ConfigurationKeys.AuditPurgeSuspended, " True " }, { ConfigurationKeys.AuditPurgeSuspended, "yes" },
+        { ConfigurationKeys.AuditRecordReferenceReads, null }, { ConfigurationKeys.AuditRecordReferenceReads, "TRUE" }, { ConfigurationKeys.AuditRecordReferenceReads, "1" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -325,7 +330,7 @@ public sealed class SettingsCatalogTests
             .Concat(SharedParseValues().Select(row => (string)row[0]))
             .Concat(FormatKeys)
             .ToHashSet(StringComparer.Ordinal);
-        var missing = SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
+        var missing = SettingsCatalog.All.Where(d => d.Scope != SettingScope.System && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
         Assert.True(missing.Count == 0,
             "Add a reader test for these settings (StoredValues, SharedParseValues or RecordNumberFormatReaderTests): " + string.Join(", ", missing));
     }
@@ -483,6 +488,12 @@ public sealed class SettingsCatalogTests
                 return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicStatisticsCountRestricted
                     ? ReportSettingValues.CountRestricted
                     : ReportSettingValues.LeaveRestrictedOut;
+            case ConfigurationKeys.AuditAccessRetentionDays:
+                return (await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).AccessRetentionDays.ToString();
+            case ConfigurationKeys.AuditPurgeSuspended:
+                return Modules.Records.Application.Admin.AuditSettingValues.Of((await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).PurgeSuspended);
+            case ConfigurationKeys.AuditRecordReferenceReads:
+                return Modules.Records.Application.Admin.AuditSettingValues.Of((await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).RecordReferenceReads);
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
     }
@@ -507,6 +518,12 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.SealedWarrantNotice, " Hidden " }, { ConfigurationKeys.SealedWarrantNotice, "Shown" },
         { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
         { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
+        { ConfigurationKeys.HotSpotCellMeters, null }, { ConfigurationKeys.HotSpotCellMeters, " 500 " },
+        { ConfigurationKeys.HotSpotCellMeters, "99" }, { ConfigurationKeys.HotSpotCellMeters, "2001" }, { ConfigurationKeys.HotSpotCellMeters, "wide" },
+        { ConfigurationKeys.HotSpotWindowDays, null }, { ConfigurationKeys.HotSpotWindowDays, "90" },
+        { ConfigurationKeys.HotSpotWindowDays, "6" }, { ConfigurationKeys.HotSpotWindowDays, "181" },
+        { ConfigurationKeys.HotSpotMinimumCount, null }, { ConfigurationKeys.HotSpotMinimumCount, "10" },
+        { ConfigurationKeys.HotSpotMinimumCount, "2" }, { ConfigurationKeys.HotSpotMinimumCount, "1" }, { ConfigurationKeys.HotSpotMinimumCount, "101" },
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
         { ConfigurationKeys.JuvenileRestrictionRoles, null }, { ConfigurationKeys.JuvenileRestrictionRoles, "Suspect,Arrestee" },
         { ConfigurationKeys.JuvenileRestrictionRoles, " Victim " }, { ConfigurationKeys.JuvenileRestrictionRoles, "Runaway,Suspect" },
@@ -539,6 +556,12 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.SealedWarrantNotice:
                 Assert.Equal(Modules.Records.Application.Warrants.WarrantSettings.SealedNotice(stored), resolved); break;
             case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
+            case ConfigurationKeys.HotSpotCellMeters:
+                Assert.Equal(Modules.Records.Application.Reports.Queries.HotSpotSettings.CellMeters(stored).ToString(), resolved); break;
+            case ConfigurationKeys.HotSpotWindowDays:
+                Assert.Equal(Modules.Records.Application.Reports.Queries.HotSpotSettings.WindowDays(stored).ToString(), resolved); break;
+            case ConfigurationKeys.HotSpotMinimumCount:
+                Assert.Equal(Modules.Records.Application.Reports.Queries.HotSpotSettings.MinimumCount(stored).ToString(), resolved); break;
             // Read by the restriction stamper in the persistence layer (roadmap 1.3), which always keeps the floor.
             case ConfigurationKeys.JuvenileRestrictionRoles:
                 Assert.Equal(ConfigurationKeys.JuvenileRestrictionRolesFrom(stored).Order(StringComparer.Ordinal), resolved!.Split(','));
@@ -589,6 +612,25 @@ public sealed class SettingsCatalogTests
         Assert.False(Accepts(ConfigurationKeys.ReadModelRebuildLastRunUtc, "2026-11-26T00:00:00Z"));
     }
 
+    [Fact]
+    public void The_audit_settings_are_refused_by_every_agency_settings_command()
+    {
+        // Roadmap 1.4 PR 5c (D20): only SetAuditSettingsCommand, under audit.manage, writes them.
+        var audit = SettingsCatalog.All.Where(d => d.Scope == SettingScope.Audit).Select(d => d.Key).ToList();
+        Assert.Equal(Modules.Records.Application.Admin.AuditSettings.Keys, audit);
+        Assert.All(audit, key =>
+        {
+            Assert.False(Accepts(key, SettingsCatalog.Get(key).Default(StateProfile.Texas)!));
+            Assert.False(new ResetAgencySettingCommandValidator().Validate(new ResetAgencySettingCommand(key)).IsValid);
+            Assert.False(new DeleteAgencyConfigurationCommandValidator()
+                .Validate(new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand(key)).IsValid);
+            Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AuditManage, SettingsCatalog.Get(key).Permission);
+        });
+        // The CJIS floor (AU-11) and the default of three years.
+        var retention = SettingsCatalog.Get(ConfigurationKeys.AuditAccessRetentionDays);
+        Assert.Equal((365, 36500, "1095"), (retention.MinimumFor(StateProfile.Texas), retention.Maximum, retention.Default(StateProfile.Texas)));
+    }
+
     [Theory]
     [InlineData("TX", "16", false)]
     [InlineData("TX", "17", true)]
@@ -610,6 +652,29 @@ public sealed class SettingsCatalogTests
         var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             handler.Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AdultCriminalAge, "16"), CancellationToken.None));
         Assert.Contains("at least 17", error.Message);
+    }
+
+    [Fact]
+    public async Task The_agency_settings_handlers_refuse_an_audit_setting_even_past_their_validators()
+    {
+        // Roadmap 1.4 PR 5c (D20): a path that sends a handler the command without its validator still cannot write one.
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var tenant = new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid());
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AuditPurgeSuspended, "true"));
+        await db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles())
+            .Handle(new SetAgencyConfigurationCommand(ConfigurationKeys.AuditPurgeSuspended, "false"), CancellationToken.None));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => new ResetAgencySettingHandler(db, tenant)
+            .Handle(new ResetAgencySettingCommand(ConfigurationKeys.AuditPurgeSuspended), CancellationToken.None));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationHandler(db, tenant)
+                .Handle(new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand(
+                    ConfigurationKeys.AuditPurgeSuspended), CancellationToken.None));
+
+        var row = Assert.Single(db.AgencyConfigurations.Where(c => c.AgencyId == agencyId));
+        Assert.Equal(("true", false), (row.Value, row.IsDeleted));
     }
 
     [Fact]

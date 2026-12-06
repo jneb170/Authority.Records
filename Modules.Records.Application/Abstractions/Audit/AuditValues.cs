@@ -14,7 +14,10 @@ public static class AuditCategories
     public const string Account = "Account";
     public const string Integrity = "Integrity";
 
-    /// <summary>A read of the audit log itself (<see cref="AuditKind.AuditRead"/>).</summary>
+    /// <summary>
+    /// A read of the audit log itself, or a change of its settings (<see cref="AuditKind.AuditRead"/>): shown only to those who
+    /// manage the log (roadmap 1.4, D20).
+    /// </summary>
     public const string AuditRead = nameof(AuditKind.AuditRead);
 
     public static string Of(AuditKind kind) => kind == AuditKind.Change ? Command : kind.ToString();
