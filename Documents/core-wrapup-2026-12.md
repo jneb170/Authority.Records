@@ -165,6 +165,15 @@ The owner answered "As recommended" (13:27 CST) on the open questions of #542 (1
     data step grants `records.route`. Accepted: it fails closed.
   - `records.read` and `records.export` stay agency-wide only.
 
+## Owner decisions (6 December, 20:30 UTC)
+
+The owner answered "All as recommended" on the seven open questions of spec 1.10N (`Documents/specs/1.10N-nibrs-property-segment.md`, "Owner decisions"), and on two points of the core wrap-up.
+
+- **1.10N:** re-sized from M to L (seven build PRs; the schedule's unit numbers are not recomputed). All-attempted property offenses with nothing recorded report None without asking, and Unknown is an override. Unfounded offenses (DE 7 U) count as completed for the property rules until DPS says otherwise.
+- **1.10N, drugs and DPS:** past three drug types, the two reported first come from the `NibrsDrugPriority` agency setting (default by state; Texas ranks P third for fentanyl) plus the clerk's per-incident choice. The DPS readings (T2 blank on a drug-only Segment 8, T-847 read as T-825, X for three drug types in four entries) are built as read, and DPS is asked together with the unfounded question before 1G.3. The projection version stays 1, with a pinned test proving unchanged bytes. For descriptions whose value the FBI fixes, the FBI value is reported with a warning.
+- **2.2 (#543):** the open-locks time stays "Last active" (no first-taken column). The remaining record types (locations, narratives, property, vehicles, protection orders, warrants) follow in a Sonnet follow-up PR.
+- **2.6 (#545):** approval is not a checklist item (the review panel owns it). The incident `ReadinessPanel` moved onto the shared `ReadinessChecklist` in a follow-up.
+
 ## Queued from the 6 December decisions
 
 - **1.4 PR 5c follow-up:** `audit.manage` for each edited Admin role, through an owner-approved data step (above). Opus 5.5

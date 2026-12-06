@@ -58,11 +58,12 @@ import {
   type SnapshotField,
 } from './arrestForm';
 import { PicklistField } from './PicklistField';
-import { ArresteePicker } from './ArresteePicker';
+import { ArresteePicker, arresteeSearchId } from './ArresteePicker';
 import { IncidentLinks } from './IncidentLinks';
 import { dropHandover, peekHandover } from './handover';
 import { hasLinkChanges, noLinks, reconcileLinks, type StagedLinks } from './links';
 import { ArrestActions } from './ArrestActions';
+import { ArrestReadiness } from './ArrestReadiness';
 import { ArrestReviewPanel } from './ArrestReview';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { ArrestCharges } from './ArrestCharges';
@@ -792,6 +793,19 @@ function ArrestEditor({
           release: showBinding(bindings?.release),
         }}
       />
+
+      {mayWrite && editableStatuses.includes(arrest.status) && (
+        <ArrestReadiness
+          arrestId={arrest.id}
+          targets={{
+            Arrestee: [arresteeSearchId, 'arrest-sec-details'],
+            ArrestDate: [fieldId(formId, 'arrestedAt'), 'arrest-sec-details'],
+            ArrestType: [fieldId(formId, 'arrestTypeId'), 'arrest-sec-details'],
+            // The actions card is absent while editing, under review, or for a role with no action: the details card always is.
+            Finalized: ['arrest-sec-actions', 'arrest-sec-details'],
+          }}
+        />
+      )}
 
       <ErrorSummary
         formId={formId}

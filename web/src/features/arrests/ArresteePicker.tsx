@@ -35,7 +35,9 @@ export function nameLabel(n: Pick<NameResult, 'lastOrBusinessName' | 'firstName'
   return given ? `${n.lastOrBusinessName}, ${given}` : n.lastOrBusinessName;
 }
 
-const searchId = 'arrest-arrestee-search';
+/** The arrestee search's id: the completeness checklist (ArrestReadiness) moves the focus here. */
+export const arresteeSearchId = 'arrest-arrestee-search';
+const searchId = arresteeSearchId;
 
 export function ArresteePicker({ current, staged, editing, onChoose, onUndo, onActivity }: ArresteePickerProps) {
   const [announcement, say] = useAnnouncement();

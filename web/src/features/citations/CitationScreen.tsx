@@ -23,6 +23,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { Form } from '../../components/form';
+import { FieldLink } from '../../components/ReadinessChecklist';
 import { formatWallClock, formatWallDate } from '../../time/wallClock';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
@@ -41,6 +42,7 @@ import {
   type Citation,
 } from './api';
 import { citationFormId, useCitationEditing } from './CitationEditing';
+import { issueTargets } from './issueTargets';
 import { Facts, LocationFact, sections } from './CitationParts';
 import styles from './citations.module.css';
 
@@ -605,7 +607,9 @@ function IssueChecklist({
           not valid&rdquo;. Correct it, or deal with it as your agency&rsquo;s procedure says.
           <ul className={styles.checklist}>
             {problems.map((p) => (
-              <li key={p.code}>{p.message}</li>
+              <li key={p.code}>
+                <FieldLink targets={issueTargets(p.code)}>{p.message}</FieldLink>
+              </li>
             ))}
           </ul>
         </StatusMessage>
@@ -614,7 +618,9 @@ function IssueChecklist({
           Before this citation can be issued:
           <ul className={styles.checklist}>
             {problems.map((p) => (
-              <li key={p.code}>{p.message}</li>
+              <li key={p.code}>
+                <FieldLink targets={issueTargets(p.code)}>{p.message}</FieldLink>
+              </li>
             ))}
           </ul>
         </StatusMessage>
@@ -625,7 +631,9 @@ function IssueChecklist({
         <StatusMessage kind="warning">
           <ul className={styles.checklist}>
             {warnings.map((w) => (
-              <li key={w.code}>{w.message}</li>
+              <li key={w.code}>
+                <FieldLink targets={issueTargets(w.code)}>{w.message}</FieldLink>
+              </li>
             ))}
           </ul>
         </StatusMessage>

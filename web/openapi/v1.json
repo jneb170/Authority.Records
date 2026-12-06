@@ -1289,6 +1289,27 @@
         },
         "type": "object"
       },
+      "ArrestReadinessDto": {
+        "properties": {
+          "isComplete": {
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "missingText": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "missing",
+          "missingText"
+        ],
+        "type": "object"
+      },
       "ArrestReviewActionsDto": {
         "properties": {
           "canApprove": {
@@ -33302,6 +33323,38 @@
           }
         },
         "summary": "Open a draft arrest",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/readiness": {
+      "get": {
+        "description": "`missing` holds item codes in display order: Arrestee, ArrestDate, ArrestType, Finalized. Each is a requirement the close policy or the save already enforces; nothing new is required.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestReadinessDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the arrest still lacks that the rules in force require (roadmap 2.6)",
         "tags": [
           "Arrests"
         ]

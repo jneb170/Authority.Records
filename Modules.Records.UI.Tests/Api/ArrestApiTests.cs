@@ -955,6 +955,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             await otherAgency.GetAsync($"/api/v1/arrests/{id}"),
             await otherAgency.GetAsync($"/api/v1/arrests/by-number/{recordNumber}"),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/charges"),
+            await otherAgency.GetAsync($"/api/v1/arrests/{id}/readiness"),
             await otherAgency.PostAsync($"/api/v1/arrests/{id}/lock"),
             await otherAgency.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }),
         })
@@ -1028,6 +1029,32 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
+    public async Task Readiness_ListsWhatTheRulesInForceRequire_AndIsAuditedAsAViewOfTheArrest()
+    {
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var officer = await host.SignedInAsync(account);
+        var id = await CreateArrestAsync(officer);
+
+        var complete = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/readiness"));
+        Assert.True(complete.GetProperty("isComplete").GetBoolean());
+        Assert.Empty(complete.GetProperty("missing").EnumerateArray());
+
+        // The agency now requires an arrest type, as the save does: the checklist names it.
+        await host.SetPicklistRequiredAsync(agency, PicklistTypes.ArrestType);
+        var missing = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/readiness"));
+        Assert.False(missing.GetProperty("isComplete").GetBoolean());
+        Assert.Equal(["ArrestType"], missing.GetProperty("missing").EnumerateArray().Select(m => m.GetString()));
+        Assert.Equal("an arrest type", missing.GetProperty("missingText").GetString());
+
+        var written = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == "GetArrestReadinessQuery").ToList();
+        Assert.NotEmpty(written);
+        Assert.All(written, r => Assert.Equal(("View", id), (r.Category, r.AggregateId)));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/readiness")).StatusCode);
+    }
+
+    [Fact]
     public async Task OpenApiDocument_DescribesTheArrestRoutes_AndTheTimeOnTheClock()
     {
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
@@ -1038,7 +1065,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         {
             "/api/v1/arrests", "/api/v1/arrests/{id}", "/api/v1/arrests/by-number/{recordNumber}", "/api/v1/arrests/{id}/restore",
             "/api/v1/arrests/{id}/open", "/api/v1/arrests/{id}/finalize", "/api/v1/arrests/{id}/close", "/api/v1/arrests/{id}/archive",
-            "/api/v1/arrests/{id}/lock", "/api/v1/arrests/{id}/lock/renew", "/api/v1/arrests/{id}/lock/take-over",
+            "/api/v1/arrests/{id}/readiness", "/api/v1/arrests/{id}/lock", "/api/v1/arrests/{id}/lock/renew", "/api/v1/arrests/{id}/lock/take-over",
             "/api/v1/arrests/{id}/charges", "/api/v1/arrests/{id}/incidents", "/api/v1/arrests/{id}/narratives", "/api/v1/incidents/{id}/arrests",
         })
             Assert.True(paths.TryGetProperty(path, out _), path);

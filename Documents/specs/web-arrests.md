@@ -132,6 +132,7 @@ offense date, warrant), or restore.
 | Read | `GET /arrests/{id}`, `GET /arrests/by-number/{n}` | `arrest.read` |
 | Create | `POST /arrests` (name, arrested at, incident record numbers, arrest #, primary incident, location, zone, choice, time unknown) | `arrest.write` |
 | Save | `PUT /arrests/{id}`: every field, the snapshot, incident and charge adds and removes. Needs the caller's lock past Draft; a Draft nobody has locked saves without it (`DefaultAuthorizationPolicy.EnsureCanModify`, `Arrest.UpdateDetails`). Refused on a Closed or Archived arrest (`record.closed.modify`) | `arrest.write` |
+| Completeness checklist (roadmap 2.6) | `GET /arrests/{id}/readiness` | `arrest.read` |
 | Lifecycle | `POST /arrests/{id}/open`, `/finalize`, `/close`, `/archive` | `arrest.write` |
 | Delete and restore | `DELETE /arrests/{id}`, `POST /arrests/{id}/restore` | `arrest.delete` |
 | Lock | `POST /lock`, `/lock/renew`, `DELETE /lock`, `POST /lock/take-over`. A Closed or Archived arrest cannot be locked or taken over (`record.closed.lock`) | `arrest.write` |
