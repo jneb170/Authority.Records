@@ -9,13 +9,16 @@ public sealed class GetSuperAuditLogsHandler : IRequestHandler<GetSuperAuditLogs
 {
     private readonly IApplicationDbContext _db;
     private readonly IUserLookupService _userLookupService;
+    private readonly ICurrentUserContext? _currentUser;
 
     public GetSuperAuditLogsHandler(
         IApplicationDbContext db,
-        IUserLookupService userLookupService)
+        IUserLookupService userLookupService,
+        ICurrentUserContext? currentUser = null)
     {
         _db = db;
         _userLookupService = userLookupService;
+        _currentUser = currentUser;
     }
 
     public Task<AuditLogQueryResult> Handle(
@@ -35,6 +38,9 @@ public sealed class GetSuperAuditLogsHandler : IRequestHandler<GetSuperAuditLogs
             _ => query
         };
 
-        return AuditLogQueryExecutor.ExecuteAsync(_db, query, request.Request, _userLookupService, cancellationToken);
+        // Super manages the trail outside any one agency with super.audit-manage (D20), as an agency's audit managers do theirs.
+        var managesAudit = _currentUser?.HasPermission(Permissions.SuperAuditManage) == true;
+
+        return AuditLogQueryExecutor.ExecuteAsync(_db, query, request.Request, _userLookupService, managesAudit, cancellationToken);
     }
 }

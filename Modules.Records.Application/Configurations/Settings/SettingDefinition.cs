@@ -29,6 +29,14 @@ public enum SettingScope
 
     /// <summary>Written by the application, not by an administrator: not shown, not exported, refused by the set command.</summary>
     System,
+
+    /// <summary>
+    /// The audit log's own settings (roadmap 1.4, D20; CJIS AU-9(4)): written only by <c>SetAuditSettingsCommand</c>, which
+    /// needs <see cref="Permissions.AuditManage"/>, and read by <c>GetAuditSettingsQuery</c>. Not on the agency settings
+    /// page, never exported or imported, and refused by the agency settings commands (set, reset, delete) whatever the
+    /// caller holds, so changing one is always an audit-read row only audit managers see.
+    /// </summary>
+    Audit,
 }
 
 /// <summary>One allowed value of a <see cref="SettingKind.Choice"/> or <see cref="SettingKind.ChoiceList"/> setting.</summary>
@@ -231,8 +239,15 @@ public static class SettingAreas
     public const string Reports = "Reports";
     public const string Maps = "Maps";
     public const string Notices = "Notices";
+
+    /// <summary>
+    /// The audit log's own settings (<see cref="SettingScope.Audit"/>): never on the settings page; read through
+    /// <c>GetAuditSettingsQuery</c>, which no screen shows yet (roadmap 1.4 PR 6's audit viewer is the place).
+    /// </summary>
+    public const string Audit = "Audit";
+
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Reports, Maps, Notices, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Reports, Maps, Notices, Audit, System];
 }

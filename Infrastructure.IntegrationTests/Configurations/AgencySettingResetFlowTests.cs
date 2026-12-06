@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Infrastructure.IntegrationTests.Common;
@@ -89,6 +90,8 @@ public sealed class AgencySettingResetFlowTests : IDisposable
         Assert.NotNull(lockTimeout.Problem);
 
         Assert.DoesNotContain(ConfigurationKeys.ReadModelRebuildSchedule, settings.Keys);
+        // The audit log's settings are an audit manager's, read and changed with the audit settings (roadmap 1.4 PR 5c).
+        Assert.DoesNotContain(settings.Keys, k => SettingsCatalog.Find(k)?.Scope == SettingScope.Audit);
         Assert.Equal("RetiredKey", Assert.Single(view.UnrecognisedKeys).Key);
         // Every setting is the administrator's, except those that need a stricter permission as well: what readers
         // without the sealed-warrant permission see of sealed warrants (roadmap 1.16) is changed only by one who holds

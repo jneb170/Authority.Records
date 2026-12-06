@@ -1,3 +1,4 @@
+using Modules.Records.Application.Admin;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -21,6 +22,11 @@ public sealed class GetAgencyConfigurationHandler
     public async Task<AgencyConfigurationDto?> Handle(
         GetAgencyConfigurationQuery request, CancellationToken cancellationToken)
     {
+        // An audit setting is read only with audit.manage, through GetAuditSettingsQuery (roadmap 1.4, D20): whether removing
+        // the agency's access entries is suspended would tell a reader being looked into that someone looks.
+        if (AuditSettings.Keys.Contains(request.Key))
+            return null;
+
         var agencyId = _tenantProvider.GetAgencyId();
 
         return await _dbContext.AgencyConfigurations

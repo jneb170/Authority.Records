@@ -1,3 +1,4 @@
+using Modules.Records.Application.Admin;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -22,10 +23,12 @@ public sealed class GetAgencyConfigurationsHandler
         GetAgencyConfigurationsQuery request, CancellationToken cancellationToken)
     {
         var agencyId = _tenantProvider.GetAgencyId();
+        // Not the audit settings: they are read only with audit.manage, through GetAuditSettingsQuery (roadmap 1.4, D20).
+        var auditKeys = AuditSettings.Keys.ToList();
 
         return await _dbContext.AgencyConfigurations
             .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId)
+            .Where(c => c.AgencyId == agencyId && !auditKeys.Contains(c.Key))
             .OrderBy(c => c.Key)
             .Select(c => new AgencyConfigurationDto(c.Id, c.Key, c.Value, c.ModifiedAt))
             .ToListAsync(cancellationToken);

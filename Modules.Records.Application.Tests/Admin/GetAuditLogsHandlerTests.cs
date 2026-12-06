@@ -150,6 +150,50 @@ public sealed class GetAuditLogsHandlerTests
         Assert.Equal(matchingIncidentId, result.Items[0].AggregateId);
     }
 
+    [Fact]
+    public async Task SuperHandler_Shows_Audit_Reads_And_Integrity_Rows_Only_To_A_Holder_Of_Super_Audit_Manage()
+    {
+        // Roadmap 1.4, D20: who read the log and what the trail's own protection found are for those who manage it.
+        await using var db = AuditLogTestDbContext.Create();
+        db.AuditLogReadModels.AddRange(
+            CreateAuditLog(jurisdictionId: Guid.NewGuid(), recordType: "Incident", actionType: "Created"),
+            CreateAccessLog(Modules.Records.Application.Abstractions.Audit.AuditCategories.AuditRead),
+            CreateAccessLog(Modules.Records.Application.Abstractions.Audit.AuditCategories.Integrity));
+        await db.SaveChangesAsync(CancellationToken.None);
+        var query = new GetSuperAuditLogsQuery(new AuditLogSearchRequest());
+
+        var withoutUser = await new GetSuperAuditLogsHandler(db, new FakeUserLookupService()).Handle(query, CancellationToken.None);
+        var super = await new GetSuperAuditLogsHandler(db, new FakeUserLookupService(), new RolesUser(RoleNames.Super)).Handle(query, CancellationToken.None);
+        // An agency's audit manager holds audit.manage, not super.audit-manage.
+        var admin = await new GetSuperAuditLogsHandler(db, new FakeUserLookupService(), new RolesUser(RoleNames.Admin)).Handle(query, CancellationToken.None);
+
+        Assert.Equal("Incident", Assert.Single(withoutUser.Items).RecordType);
+        Assert.Equal(3, super.Items.Count);
+        Assert.Equal("Incident", Assert.Single(admin.Items).RecordType);
+    }
+
+    private static AuditLogReadModel CreateAccessLog(string category) =>
+        AuditLogReadModel.CreateAccess(new Modules.Records.Application.Abstractions.Audit.AuditAccessEntry
+        {
+            Category = category,
+            ActionType = category,
+            EventType = category,
+            Outcome = Modules.Records.Application.Abstractions.Audit.AuditOutcomes.Succeeded,
+            Severity = AuditLogSeverities.Information,
+            OccurredOnUtc = DateTime.UtcNow,
+            Source = Modules.Records.Application.Abstractions.Audit.AuditSources.System,
+            Message = $"{category} row.",
+        }, userDisplayName: null);
+
+    private sealed class RolesUser(params string[] roles) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => roles.Contains(roleName);
+        public bool HasPermission(string permission) => Permissions.IsJurisdictionLevel(permission)
+            ? RolePermissions.IsGrantedInJurisdiction(permission, Guid.Empty, IsInRole)
+            : RolePermissions.IsGranted(permission, IsInRole);
+        public bool IsDemoUser => false;
+    }
+
     private static AuditLogReadModel CreateAuditLog(
         Guid? jurisdictionId,
         string recordType,
@@ -263,7 +307,7 @@ public sealed class GetAuditLogsHandlerTests
         public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => throw new NotImplementedException();
         public DbSet<IncidentArrestLinkReadModel> IncidentArrestLinkReadModels => throw new NotImplementedException();
         public DbSet<IncidentCitationLinkReadModel> IncidentCitationLinkReadModels => throw new NotImplementedException();
-        public DbSet<AgencyConfiguration> AgencyConfigurations => throw new NotImplementedException();
+        public DbSet<AgencyConfiguration> AgencyConfigurations => Set<AgencyConfiguration>();
         public DbSet<AgencyRole> AgencyRoles => throw new NotImplementedException();
         public DbSet<AgencyModule> AgencyModules => throw new NotImplementedException();
         public DbSet<Modules.Records.Domain.Entities.Organization.OrgUnit> OrgUnits => throw new NotImplementedException();
