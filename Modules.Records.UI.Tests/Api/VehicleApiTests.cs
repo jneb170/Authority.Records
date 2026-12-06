@@ -93,6 +93,9 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         // Neither the VIN nor the plate is written in clear in the audit trail.
         Assert.Equal(0, await host.AuditRowsContainingAsync(vin));
         Assert.Equal(0, await host.AuditRowsContainingAsync(plate));
+        // Nor the fragments the searches were sent.
+        Assert.Equal(0, await host.AuditRowsContainingAsync(plate[..5]));
+        Assert.Equal(0, await host.AuditRowsContainingAsync(vin[^6..]));
     }
 
     [Fact]
@@ -373,6 +376,43 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         // The former holder is told who took it.
         var lost = await Problem.ReadAsync(await holding.PostAsync($"/api/v1/vehicles/{id}/lock/renew"), HttpStatusCode.Conflict);
         Assert.Equal("Needed now", lost.GetProperty("takenOver").GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task WithoutNameOrPropertyRead_PeopleAndPropertyAreWithheld_NotShownAsNone()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateVehicleAsync(officer, NewVin());
+        var owner = await CreatePersonAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/vehicles/{id}/persons",
+            new { nameId = owner, role = VehiclePersonRoles.RegisteredOwner, basis = VehiclePersonBases.Registration }), HttpStatusCode.Created);
+        var incident = await CreateIncidentAsync(officer);
+
+        var noNames = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noNames, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.NameRead and not Permissions.PropertyRead).ToArray());
+        using var reader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noNames));
+        var otherIncident = await CreateIncidentAsync(reader);
+
+        var read = await JsonAsync(await reader.GetAsync($"/api/v1/vehicles/{id}"));
+        Assert.Equal(JsonValueKind.Null, read.GetProperty("personLinks").ValueKind);
+        Assert.DoesNotContain(owner.ToString(), read.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await reader.GetAsync($"/api/v1/vehicles/{id}/reports")))
+            .GetProperty("propertyInvolvements").ValueKind);
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(await reader.GetAsync($"/api/v1/incidents/{otherIncident}/vehicles")))
+            .GetProperty("propertyVehicles").ValueKind);
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await reader.GetAsync($"/api/v1/vehicles?personNameId={owner}"), HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await reader.PostAsync($"/api/v1/vehicles/{id}/persons",
+            new { nameId = owner, role = VehiclePersonRoles.Lessee, basis = VehiclePersonBases.Registration }), HttpStatusCode.Forbidden)));
+
+        // With both, the same reads show them.
+        Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/vehicles/{id}"))).GetProperty("personLinks").EnumerateArray());
+        Assert.Equal(JsonValueKind.Array, (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incident}/vehicles")))
+            .GetProperty("propertyVehicles").ValueKind);
+        Assert.Equal(id, Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/vehicles?personNameId={owner}")))
+            .GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
     }
 
     [Fact]

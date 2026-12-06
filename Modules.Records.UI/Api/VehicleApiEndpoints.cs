@@ -85,7 +85,7 @@ public static class VehicleApiEndpoints
 
         vehicles.MapPost("/", CreateAsync).Produces<CreateVehicleResult>(StatusCodes.Status201Created)
             .WithSummary("Add a vehicle to the index, with its first plate if one is given (201 with its id, record number and cross-references)")
-            .WithDescription("details.vinState (Known, Unknown or None) is required (400 bad-request). A VIN that fails the standard checks is a 422 (vehicle.vin-warning) with the warning codes; send it "
+            .WithDescription("details.vinState (Known or Unknown) is required (400 bad-request). A VIN that fails the standard checks is a 422 (vehicle.vin-warning) with the warning codes; send it "
                 + "again with vinOverrideReason to keep it as entered. A strong match, or a VIN another vehicle already has, is a "
                 + "409 (vehicle.possible-duplicate) listing the candidates under the agency's VehicleDuplicateMatch and "
                 + "VehicleDuplicateVinMatch settings; send again naming every candidate in reviewedMatchVehicleIds, and with "
@@ -594,7 +594,7 @@ public sealed record UpdateVehicleRequest(
 /// (D1): left out, it would bind as Unknown and clear the VIN, so a body without it is a 400 <c>bad-request</c> and
 /// nothing is saved. Every other field left out is cleared, as on every save.
 /// </summary>
-/// <param name="VinState">Known, Unknown or None.</param>
+/// <param name="VinState">Known or Unknown.</param>
 /// <param name="Features">Free text: anything that tells the vehicle apart (dents, stickers, aftermarket parts).</param>
 public sealed record VehicleDetailsRequest(
     [property: JsonRequired] string VinState,
