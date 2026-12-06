@@ -1453,7 +1453,7 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.MaintenanceNoticeMessage,
             Area = SettingAreas.Notices,
             Title = "Maintenance notice",
-            Description = $"A message shown as a banner to everyone signed in to your agency until the time below, for example \"The system restarts for an update at 9:07 UTC; save your work first.\" At most {ConfigurationKeys.MaxMaintenanceNoticeLength} characters. Unset, no banner. Reset it after the maintenance.",
+            Description = $"A message shown as a banner to everyone signed in to your agency until the time below, for example \"The system restarts for an update; save your work first.\" The banner shows the scheduled time in your agency's time zone, so the message need not repeat it. At most {ConfigurationKeys.MaxMaintenanceNoticeLength} characters. Unset, no banner. Reset it after the maintenance.",
             Kind = SettingKind.Text,
             MaxLength = ConfigurationKeys.MaxMaintenanceNoticeLength,
             UnsetMeans = "No banner",
