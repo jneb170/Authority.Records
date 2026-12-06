@@ -36,10 +36,11 @@ internal static class ReportRefusal
 {
     /// <summary>
     /// A switched-off module is the agency's choice, and says so (<see cref="ModuleSwitchedOffException"/>); otherwise the
-    /// refusal names the permission the reader lacks.
+    /// refusal names the permission the reader lacks, or, when <paramref name="heldNarrower"/>, says they hold it for some
+    /// records only and the report needs it agency-wide (roadmap 1.3, PR 5).
     /// </summary>
-    public static UnauthorizedAccessException Needs(IAgencyModules modules, Guid agencyId, string permission) =>
+    public static UnauthorizedAccessException Needs(IAgencyModules modules, Guid agencyId, string permission, bool heldNarrower = false) =>
         PermissionRefusal.For(modules, agencyId, permission) is ModuleSwitchedOffException off
             ? off
-            : new ReportNeedsPermissionException(permission);
+            : new ReportNeedsPermissionException(permission, agencyWide: heldNarrower);
 }

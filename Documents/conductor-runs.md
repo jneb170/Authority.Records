@@ -47,8 +47,20 @@ Add them after the line, separated by commas.
 | `reset at end` | after that deploy, reset the demo data |
 | `queue: …` | run these items first, for example `queue: 1.3, 1.19 PR 6` |
 | `no merge` | leave green PRs for the owner to merge |
+| `lean` | token-saving mode: fewer Opus sessions, no extra review rounds, the conductor watches CI (see below) |
 
 **Examples:**
 - **"Run 3/5"**: new work for 3 hours, then finish; nothing past 5 hours.
 - **"Run 2/4, Opus 1, deploy at end"**: one Opus session at a time; deploy when done.
 - **"Run 0/2"**: start nothing new; finish what is running within 2 hours.
+- **"Run 3/5, lean"**: as "Run 3/5", with the token-saving rules below.
+
+### `lean`: token-saving mode
+
+The owner turned this on for the open-ended run of 6 December 2026. Quality rules don't change. Only the number of Opus sessions, the number of review rounds and who watches CI change.
+1. At most two Opus sessions at once. One builds; the other alternates build and spec work. Sonnet sessions as needed.
+2. Effort strictly by the `next-steps` skill: `xhigh` only for its `xhigh` list (access control, audit, legal documents, NIBRS, migrations on existing data, the HTTP API and so on); `high` for screens and indexes. Sonnet for docs, test-only fixes (tests added for code that already exists, no product code changed) and test-gap follow-ups.
+3. Review rounds stay as "Rounds and reviewers by risk" in the `ship` skill sets them. The conductor asks for no extra rounds. `security-review` is skipped where no access, audit or input-handling code changes.
+4. Size each work item to one PR. Bundle small follow-ups that share an area and a risk level.
+5. Briefs name the exact files and sections to read, not "read the skill".
+6. Children push, mark the PR ready, send the conductor the PR number and full head SHA, then end their turn without waiting on CI. The conductor checks CI and wakes a child only when CI fails.
