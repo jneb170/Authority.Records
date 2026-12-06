@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.Common.Queries.GetMyRecentWork;
+using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Pins;
 using Modules.Records.Domain.Entities;
 
@@ -62,6 +63,26 @@ public static class MyWorkApiEndpoints
             .WithSummary("Unpin a record")
             .WithDescription("Needs records.read. 204 whether or not the record was pinned.");
 
+        // The user's own keyboard shortcuts (roadmap 5.3). Whose comes from the session only; a user changes only their own.
+        me.MapGet("/hotkeys", (ISender sender, CancellationToken ct) => sender.Send(new GetMyHotkeysQuery(), ct))
+            .Produces<MyHotkeysDto>()
+            .WithSummary("Your keyboard shortcuts")
+            .WithDescription("Needs config.read, which every role holds. agency: the agency's shortcuts, which a reset goes back to. overrides: "
+                + "the ones you set for yourself, null for an action you have not changed. effective: what applies to you, and what "
+                + "/agency/settings reports as hotkeys.");
+
+        me.MapPut("/hotkeys", (SetMyHotkeysRequest body, ISender sender, CancellationToken ct) =>
+                sender.Send(new SetMyHotkeysCommand(body.New, body.Modify, body.Save, body.Release), ct))
+            .Produces<MyHotkeysDto>()
+            .WithSummary("Set your keyboard shortcuts")
+            .WithDescription("Needs config.read. Sets all four at once: a value is your own shortcut for that action, null or empty goes back "
+                + "to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 "
+                + "(validation, on the field) for something that is not a shortcut, one the browser keeps for itself, or one two of your "
+                + "shortcuts would share. Returns what GET returns.");
+
         return me;
     }
 }
+
+/// <summary>The shortcut the user wants for each action; null or empty goes back to the agency's.</summary>
+public sealed record SetMyHotkeysRequest(string? New, string? Modify, string? Save, string? Release);

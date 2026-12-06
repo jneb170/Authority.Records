@@ -263,7 +263,7 @@ else
         try
         {
             HotkeyConfig.InvalidateCache();
-            _current = await HotkeyConfig.GetBindingsAsync();
+            _current = await HotkeyConfig.GetAgencyBindingsAsync();
             _pendingNew     = _current.New;
             _pendingModify  = _current.Modify;
             _pendingSave    = _current.Save;

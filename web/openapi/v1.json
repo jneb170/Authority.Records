@@ -12054,6 +12054,60 @@
         ],
         "type": "object"
       },
+      "MyHotkeyOverridesDto": {
+        "properties": {
+          "modify": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "new": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "release": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "save": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "new",
+          "modify",
+          "save",
+          "release"
+        ],
+        "type": "object"
+      },
+      "MyHotkeysDto": {
+        "properties": {
+          "agency": {
+            "$ref": "#/components/schemas/ClientHotkeysDto"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/ClientHotkeysDto"
+          },
+          "overrides": {
+            "$ref": "#/components/schemas/MyHotkeyOverridesDto"
+          }
+        },
+        "required": [
+          "agency",
+          "overrides",
+          "effective"
+        ],
+        "type": "object"
+      },
       "MyPinsDto": {
         "properties": {
           "items": {
@@ -25425,6 +25479,41 @@
           "limited",
           "unitIds",
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "SetMyHotkeysRequest": {
+        "properties": {
+          "modify": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "new": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "release": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "save": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "new",
+          "modify",
+          "save",
+          "release"
         ],
         "type": "object"
       },
@@ -41498,6 +41587,56 @@
         "summary": "Restore a deleted location",
         "tags": [
           "Locations"
+        ]
+      }
+    },
+    "/api/v1/me/hotkeys": {
+      "get": {
+        "description": "Needs config.read, which every role holds. agency: the agency's shortcuts, which a reset goes back to. overrides: the ones you set for yourself, null for an action you have not changed. effective: what applies to you, and what /agency/settings reports as hotkeys.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyHotkeysDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your keyboard shortcuts",
+        "tags": [
+          "My work"
+        ]
+      },
+      "put": {
+        "description": "Needs config.read. Sets all four at once: a value is your own shortcut for that action, null or empty goes back to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 (validation, on the field) for something that is not a shortcut, one the browser keeps for itself, or one two of your shortcuts would share. Returns what GET returns.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMyHotkeysRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyHotkeysDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Set your keyboard shortcuts",
+        "tags": [
+          "My work"
         ]
       }
     },

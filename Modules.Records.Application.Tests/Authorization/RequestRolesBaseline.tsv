@@ -144,6 +144,8 @@ Modules.Records.Application.Configurations.Setup.SetUpAgencyCommand	Admin	-
 Modules.Records.Application.Configurations.Transfer.ExportAgencyConfigurationQuery	Admin	administration
 Modules.Records.Application.Configurations.Transfer.ImportAgencyConfigurationCommand	Admin	administration
 Modules.Records.Application.Configurations.Transfer.PreviewAgencyConfigurationImportQuery	Admin	administration
+Modules.Records.Application.Hotkeys.GetMyHotkeysQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
+Modules.Records.Application.Hotkeys.SetMyHotkeysCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Incidents.Commands.AcquireIncidentLock.AcquireIncidentLockCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Commands.ArchiveIncident.ArchiveIncidentCommand	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Commands.CloseIncident.CloseIncidentCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
