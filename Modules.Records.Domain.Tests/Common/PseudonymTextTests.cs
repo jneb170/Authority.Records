@@ -67,6 +67,103 @@ public sealed class PseudonymTextTests
     }
 
     [Fact]
+    public void A_shared_surname_is_withheld_alone_and_kept_inside_the_other_persons_full_name()
+    {
+        // Roadmap 1.27, the owner's ruling on #508: the suspect John Smith shares the victim's surname.
+        var terms = new ProtectedTerm[]
+        {
+            new("Mary Smith", IsPhone: false, "A.B.", IsExact: true),
+            new("Smith, Mary", IsPhone: false, "A.B.", IsExact: true),
+            new("Mary", IsPhone: false, "A.B.", IsExact: true),
+            new("Smith", IsPhone: false, null, IsExact: true, IsShared: true),
+        };
+        string[] kept = ["John Smith", "John Q Smith", "Smith, John"];
+
+        var text = PseudonymText.Substitute(
+            "John Q Smith struck Mary Smith. Ms. Smith called 911; SMITH, JOHN fled. Smith, Mary was treated. Mary left.", terms, kept);
+
+        Assert.Equal(
+            $"John Q Smith struck [A.B.]. Ms. {PseudonymText.Withheld} called 911; SMITH, JOHN fled. [A.B.] was treated. [A.B.] left.", text);
+    }
+
+    [Fact]
+    public void A_shared_word_with_no_kept_names_is_withheld_everywhere_and_never_given_the_pseudonym()
+    {
+        var terms = new ProtectedTerm[]
+        {
+            new("Smith", IsPhone: false, null, IsExact: true, IsShared: true),
+            new("Smith", IsPhone: false, "K.S.", IsExact: true),
+        };
+
+        Assert.Equal($"Mr. {PseudonymText.Withheld} left.", PseudonymText.Substitute("Mr. Smith left.", terms));
+    }
+
+    [Theory]
+    [InlineData("born June 1, 1980.")]
+    [InlineData("born june 1 1980.")]
+    [InlineData("born Jun. 1st, 1980.")]
+    [InlineData("born JUN 01 1980.")]
+    [InlineData("born 1 June 1980.")]
+    [InlineData("born 1st of June, 1980.")]
+    [InlineData("born 06/01/1980.")]
+    [InlineData("born 6-1-80.")]
+    [InlineData("born 06.01.1980.")]
+    [InlineData("born 1980-06-01.")]
+    [InlineData("born 1980/6/1.")]
+    public void A_date_of_birth_is_withheld_in_figures_and_in_words(string written)
+    {
+        var text = PseudonymText.Substitute(written, [new ProtectedTerm("1980-06-01", IsPhone: false, null, IsDate: true)]);
+
+        Assert.Equal($"born {PseudonymText.Withheld}.", text);
+    }
+
+    [Theory]
+    [InlineData("June 1, 1981")]
+    [InlineData("June 11, 1980")]
+    [InlineData("July 1, 1980")]
+    [InlineData("06/01/1981")]
+    [InlineData("06/01/1980/2")]
+    [InlineData("16/01/1980")]
+    [InlineData("06/01-1980")]
+    [InlineData("in 1980, on June 1")]
+    public void Another_date_or_a_part_of_the_date_of_birth_is_not_touched(string written)
+    {
+        var terms = new[] { new ProtectedTerm("1980-06-01", IsPhone: false, null, IsDate: true) };
+
+        Assert.Equal(written, PseudonymText.Substitute(written, terms));
+    }
+
+    [Theory]
+    [InlineData("4418 Larkspur Lane")]
+    [InlineData("4418 larkspur ln.")]
+    [InlineData("4418 North Larkspur Ln")]
+    [InlineData("4418 Larkspur")]
+    [InlineData("4418 Larkspur Ln, Apartment 2")]
+    public void A_street_line_is_withheld_in_its_other_written_forms(string written)
+    {
+        var terms = new[] { new ProtectedTerm("4418 N Larkspur Ln Apt 2", IsPhone: false, null) };
+
+        Assert.DoesNotContain("Larkspur", PseudonymText.Substitute($"Went to {written} at noon.", terms), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_street_line_needs_its_house_number_and_its_street_name()
+    {
+        var terms = new[] { new ProtectedTerm("12 1st St", IsPhone: false, null) };
+
+        Assert.Equal($"At {PseudonymText.Withheld} and 12 Elm St; 12 St; First Street.",
+            PseudonymText.Substitute("At 12 First Street and 12 Elm St; 12 St; First Street.", terms));
+    }
+
+    [Fact]
+    public void A_phone_with_its_area_code_in_brackets_leaves_no_bracket_behind()
+    {
+        var text = PseudonymText.Substitute("Call (512) 555-0147 now.", [new ProtectedTerm("512-555-0147", IsPhone: true, null)]);
+
+        Assert.Equal($"Call {PseudonymText.Withheld} now.", text);
+    }
+
+    [Fact]
     public void Text_with_no_term_comes_back_unchanged()
     {
         Assert.Equal("Nothing here.", PseudonymText.Substitute("Nothing here.", [Name("Alma")]));

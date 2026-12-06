@@ -18,9 +18,21 @@ public sealed record ReleaseSpan(int Start, int Length, string ReasonCode, strin
 /// <param name="Replacement">The pseudonym, for a pseudonym victim's names; null otherwise.</param>
 /// <param name="IsExact">
 /// Matched as written, word for word (any case, any run of spaces, a comma with or without spaces), and never by its
-/// parts: a hyphenated word or a date is not split. The internal prints' names and dates (roadmap 1.19 PR 6).
+/// parts: a hyphenated word is not split. The internal prints' names (roadmap 1.19 PR 6).
 /// </param>
-public sealed record ProtectedTerm(string Text, bool IsPhone, string? Replacement, bool IsExact = false);
+/// <param name="IsDate">
+/// <paramref name="Text"/> is a date of birth, <c>yyyy-MM-dd</c>, found whole in the forms a narrative writes it: month,
+/// day and year with slashes, hyphens or dots (leading zeros either way, a two- or four-digit year), year first, and in
+/// words ("June 1, 1980", "Jun. 1st 1980", "1 June 1980", "the 1st of June, 1980"); never by its parts (roadmap 1.27).
+/// </param>
+/// <param name="IsShared">
+/// A word of the victim's name that someone else on the record also carries (a suspect who shares her surname). It is
+/// replaced by <see cref="PseudonymText.Withheld"/>, never the pseudonym, so the other person's acts are not put on the
+/// pseudonym, and it is kept where it is part of one of that person's full names (<see cref="PseudonymText.Substitute"/>'s
+/// kept phrases). Roadmap 1.27, the owner's ruling on #508.
+/// </param>
+public sealed record ProtectedTerm(
+    string Text, bool IsPhone, string? Replacement, bool IsExact = false, bool IsDate = false, bool IsShared = false);
 
 /// <summary>
 /// Finds what a release copy must withhold from a free text whatever the clerk decides (D15): every whole-word,
@@ -137,11 +149,12 @@ public static class ReleaseSpanFinder
     /// </summary>
     public static IEnumerable<Regex> TermPatterns(ProtectedTerm term) =>
         term.IsPhone ? PhonePatterns(term.Text)
+        : term.IsDate ? DatePatterns(term.Text)
         : term.IsExact ? ExactPattern(FoldApostrophes(term.Text))
         : NamePatterns(FoldApostrophes(term.Text));
 
     /// <summary>A term word for word, as <see cref="ProtectedTerm.IsExact"/> says; nothing for a term too short to look for.</summary>
-    private static IEnumerable<Regex> ExactPattern(string term)
+    public static IEnumerable<Regex> ExactPattern(string term)
     {
         var parts = term.Split(',').Select(p => p.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
             .Where(p => p.Length > 0).ToArray();
@@ -159,7 +172,8 @@ public static class ReleaseSpanFinder
     /// <summary>
     /// A name or street line as whole words, any case, any run of spaces or commas between them, a word's closing full
     /// stop optional ("Ln." also matches "Ln,"); and each part of a one-word hyphenated name on its own ("Garcia-Lopez"
-    /// also matches "Garcia"). Nothing for a term too short to look for.
+    /// also matches "Garcia"). A street line (its first word starts with a digit, the house number) is also found in its
+    /// other written forms (<see cref="StreetPattern"/>). Nothing for a term too short to look for.
     /// </summary>
     private static IEnumerable<Regex> NamePatterns(string term)
     {
@@ -167,11 +181,120 @@ public static class ReleaseSpanFinder
             .Select(w => w.Trim('.')).Where(w => w.Length > 0).ToArray();
         if (words.Length == 0 || (words.Length == 1 && words[0].Length < 2))
             yield break;
+        if (words.Length > 1 && char.IsAsciiDigit(words[0][0]))
+        {
+            yield return StreetPattern(words);
+            yield break;
+        }
         yield return WholeWords(words);
         if (words.Length == 1 && words[0].Contains('-'))
             foreach (var part in words[0].Split('-', StringSplitOptions.RemoveEmptyEntries).Where(p => p.Length >= 2))
                 yield return WholeWords([part]);
     }
+
+    /// <summary>
+    /// A street line in the forms it is written (roadmap 1.27, the owner's ruling on #508): each street type, direction,
+    /// ordinal and unit word also as its other form ("Ln" and "Lane", "N" and "North", "1st" and "First", "Apt" and
+    /// "Apartment"); a direction, a closing street type and a unit with what follows it may be left out ("4418 Larkspur"
+    /// finds "4418 N Larkspur Ln Apt 2"'s house). The house number and at least one other word are always needed.
+    /// </summary>
+    private static Regex StreetPattern(string[] words)
+    {
+        const string Gap = @"\.?[\s,]+";
+        var unitAt = Array.FindIndex(words, 1, w => UnitWords.Contains(w.ToUpperInvariant()));
+        var end = unitAt < 0 ? words.Length : unitAt;
+        if (end < 2)
+            return WholeWords(words);
+        // Optional: a direction anywhere, and the street type closing the street, but only while another word is left.
+        var optional = new bool[end];
+        for (var i = 1; i < end; i++)
+            optional[i] = Directions.ContainsKey(words[i].ToUpperInvariant())
+                || (i == end - 1 && StreetTypes.ContainsKey(words[i].ToUpperInvariant()));
+        if (Enumerable.Range(1, end - 1).All(i => optional[i]))
+            Array.Clear(optional);
+
+        var body = new StringBuilder(Forms(words[0]));
+        for (var i = 1; i < end; i++)
+        {
+            var piece = Gap + Forms(words[i]);
+            body.Append(optional[i] ? $"(?:{piece})?" : piece);
+        }
+        if (unitAt >= 0)
+            body.Append("(?:").Append(string.Concat(words[unitAt..].Select(w => Gap + Forms(w)))).Append(")?");
+        body.Append(@"\.?");
+        return new Regex($@"(?<![\p{{L}}\p{{N}}]){body}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
+
+        static string Forms(string word)
+        {
+            var upper = word.ToUpperInvariant();
+            var forms = StreetTypes.GetValueOrDefault(upper) ?? Directions.GetValueOrDefault(upper) ?? Ordinals.GetValueOrDefault(upper)
+                ?? UnitForms.GetValueOrDefault(upper) ?? [upper];
+            return forms.Length == 1 ? Regex.Escape(word) : $"(?:{string.Join('|', forms.OrderByDescending(f => f.Length).Select(Regex.Escape))})";
+        }
+    }
+
+    /// <summary>Each form of a word looked up by any one of them: <c>"LANE"</c> and <c>"LN"</c> both give both.</summary>
+    private static IReadOnlyDictionary<string, string[]> FormsOf(params string[][] groups) =>
+        groups.SelectMany(g => g.Select(f => (Form: f, Group: g))).ToDictionary(x => x.Form, x => x.Group, StringComparer.Ordinal);
+
+    /// <summary>The common street types (USPS Publication 28, appendix C1), each with its usual abbreviations.</summary>
+    private static readonly IReadOnlyDictionary<string, string[]> StreetTypes = FormsOf(
+        ["STREET", "ST", "STR"], ["AVENUE", "AVE", "AV"], ["LANE", "LN"], ["DRIVE", "DR"], ["ROAD", "RD"],
+        ["BOULEVARD", "BLVD"], ["COURT", "CT"], ["CIRCLE", "CIR"], ["PLACE", "PL"], ["TERRACE", "TER", "TERR"],
+        ["PARKWAY", "PKWY"], ["HIGHWAY", "HWY"], ["TRAIL", "TRL"], ["WAY", "WY"], ["SQUARE", "SQ"], ["LOOP", "LP"],
+        ["COVE", "CV"], ["CROSSING", "XING"], ["EXPRESSWAY", "EXPY"], ["FREEWAY", "FWY"], ["PIKE", "PK"], ["PLAZA", "PLZ"],
+        ["POINT", "PT"], ["RIDGE", "RDG"], ["RUN"], ["PATH"], ["ALLEY", "ALY"], ["BEND", "BND"], ["CREEK", "CRK"],
+        ["GROVE", "GRV"], ["HEIGHTS", "HTS"], ["HILL", "HL"], ["HOLLOW", "HOLW"], ["LANDING", "LNDG"], ["MEADOWS", "MDWS"],
+        ["PARK"], ["PASS"], ["SPRINGS", "SPGS"], ["SUMMIT", "SMT"], ["VALLEY", "VLY"], ["VIEW", "VW"], ["VISTA", "VIS"]);
+
+    private static readonly IReadOnlyDictionary<string, string[]> Directions = FormsOf(
+        ["NORTH", "N"], ["SOUTH", "S"], ["EAST", "E"], ["WEST", "W"],
+        ["NORTHEAST", "NE"], ["NORTHWEST", "NW"], ["SOUTHEAST", "SE"], ["SOUTHWEST", "SW"]);
+
+    private static readonly IReadOnlyDictionary<string, string[]> Ordinals = FormsOf(
+        ["1ST", "FIRST"], ["2ND", "SECOND"], ["3RD", "THIRD"], ["4TH", "FOURTH"], ["5TH", "FIFTH"],
+        ["6TH", "SIXTH"], ["7TH", "SEVENTH"], ["8TH", "EIGHTH"], ["9TH", "NINTH"], ["10TH", "TENTH"]);
+
+    private static readonly IReadOnlyDictionary<string, string[]> UnitForms = FormsOf(
+        ["APARTMENT", "APT"], ["SUITE", "STE"], ["UNIT"], ["BUILDING", "BLDG"], ["LOT"], ["SPACE", "SPC"], ["ROOM", "RM"]);
+
+    private static readonly IReadOnlySet<string> UnitWords = UnitForms.Keys.ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A date of birth (<c>yyyy-MM-dd</c>) in the forms <see cref="ProtectedTerm.IsDate"/> lists, each matched whole: a
+    /// time, another date, a lone year or a lone day is never touched. Nothing for text that is not a date.
+    /// </summary>
+    private static IEnumerable<Regex> DatePatterns(string iso)
+    {
+        if (!DateOnly.TryParseExact(iso.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var date))
+            yield break;
+        static string Padded(int value) => value < 10 ? $"0?{value}" : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var month = Padded(date.Month);
+        var day = Padded(date.Day);
+        var year = date.Year.ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
+        var years = $"(?:{year}|{year[2..]})";
+        var monthName = MonthNames[date.Month - 1];
+        var named = $"(?:{string.Join('|', monthName.Select(m => m.Length > 4 || m == "JUNE" || m == "JULY" ? m : m + @"\.?"))})";
+        var dayWord = $@"{day}(?:st|nd|rd|th)?";
+        const string Gap = @"(?:\s*,\s*|\s+)";
+        const string Before = @"(?<![\p{L}\p{N}])";
+        const string After = @"(?![\p{L}\p{N}]|[/.\-]\d)";
+        var options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        // Month, day and year with one separator throughout; year, month and day.
+        yield return new Regex($@"{Before}{month}(?<sep>[/.\-]){day}\k<sep>{years}{After}", options, Timeout);
+        yield return new Regex($@"{Before}{year}(?<sep>[/.\-]){month}\k<sep>{day}{After}", options, Timeout);
+        // "June 1, 1980", "Jun. 1st 1980"; "1 June 1980", "the 1st of June, 1980".
+        yield return new Regex($@"{Before}{named}\s+{dayWord}{Gap}{year}{After}", options, Timeout);
+        yield return new Regex($@"{Before}{dayWord}\s+(?:of\s+)?{named}{Gap}{year}{After}", options, Timeout);
+    }
+
+    /// <summary>Each month's name and its abbreviations, longest first.</summary>
+    private static readonly string[][] MonthNames =
+    [
+        ["JANUARY", "JAN"], ["FEBRUARY", "FEB"], ["MARCH", "MAR"], ["APRIL", "APR"], ["MAY"], ["JUNE", "JUN"],
+        ["JULY", "JUL"], ["AUGUST", "AUG"], ["SEPTEMBER", "SEPT", "SEP"], ["OCTOBER", "OCT"], ["NOVEMBER", "NOV"], ["DECEMBER", "DEC"],
+    ];
 
     private static Regex WholeWords(IEnumerable<string> words)
     {
@@ -196,7 +319,9 @@ public static class ReleaseSpanFinder
         foreach (var form in forms.Distinct())
         {
             var body = string.Join(@"[\s\-\.\(\)/]*", form.Select(d => d.ToString()));
-            yield return new Regex($@"(?<!\d){body}(?!\d)", RegexOptions.CultureInvariant, Timeout);
+            // An area code's opening bracket goes with the number ("(512) 555-0147"), so no stray "(" is left before it.
+            var bracket = form.Length == 10 ? @"(?:\(\s*)?" : "";
+            yield return new Regex($@"(?<!\d){bracket}{body}(?!\d)", RegexOptions.CultureInvariant, Timeout);
         }
     }
 
