@@ -74,7 +74,7 @@ internal sealed record ConfigurationTarget(
         }
 
         foreach (var row in Settings.Stored
-                     .Where(s => SettingsCatalog.Find(s.Key)?.Scope != SettingScope.System)
+                     .Where(s => SettingsCatalog.Find(s.Key)?.Scope is not (SettingScope.System or SettingScope.Audit))
                      .OrderBy(s => s.Key, StringComparer.Ordinal))
             Part("setting", row.Key, row.Value);
         foreach (var item in PicklistItems)

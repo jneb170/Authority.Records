@@ -777,6 +777,38 @@ public static class ConfigurationKeys
     /// them out is stricter, and the figures then differ from the submission's, which every table says.
     /// </summary>
     public const string PublicStatisticsRestrictedRecords = "PublicStatisticsRestrictedRecords";
+
+    // ---- The audit log's own settings (roadmap 1.4, D6 and D20; Documents/specs/1.4-complete-audit.md) ----
+    // Changed only by SetAuditSettingsCommand, under audit.manage (CJIS AU-9(4)): never by the agency settings commands,
+    // an import or setup.
+
+    /// <summary>
+    /// How long the agency's access rows (views, searches, prints, exports, sign-ins, refusals) are kept, in whole days:
+    /// <see cref="MinAuditAccessRetentionDays"/> to <see cref="MaxAuditAccessRetentionDays"/>, default
+    /// <see cref="DefaultAuditAccessRetentionDays"/>. Change, account and integrity rows are never purged.
+    /// </summary>
+    public const string AuditAccessRetentionDays = "AuditAccessRetentionDays";
+
+    /// <summary>Three years: a whole CSA triennial audit cycle.</summary>
+    public const int DefaultAuditAccessRetentionDays = 1095;
+
+    /// <summary>One year, the CJIS Security Policy's floor (AU-11). No agency may keep its access rows for less.</summary>
+    public const int MinAuditAccessRetentionDays = 365;
+
+    /// <summary>A hundred years.</summary>
+    public const int MaxAuditAccessRetentionDays = 36500;
+
+    /// <summary>
+    /// <c>true</c> while no access row of the agency may be purged, whatever its age (litigation, an internal
+    /// investigation); default <c>false</c>.
+    /// </summary>
+    public const string AuditPurgeSuspended = "AuditPurgeSuspended";
+
+    /// <summary>
+    /// <c>true</c> to record the successful reference reads too (picklists, the charge catalog, settings reads, lock state):
+    /// stricter only (CJIS AU-12 b); default <c>false</c>, when they are recorded only when refused or failed.
+    /// </summary>
+    public const string AuditRecordReferenceReads = "AuditRecordReferenceReads";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

@@ -192,25 +192,30 @@ public sealed class AccessAuditFlowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_read_of_the_audit_log_is_recorded_but_shown_to_no_audit_reader_yet()
+    public async Task A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log()
     {
-        // D20: who searched the audit log, and for whom, is for audit.manage holders (PR 5), never every audit reader.
+        // D20 (CJIS AU-9(4)): who searched the audit log, and for whom, is for audit.manage holders (PR 5c), not every audit
+        // reader: Command reads the log, and does not see who read it.
         await CreateIncidentAsync();
-        await using var viewer = Build(services => services.AddScoped<IUserLookupService, NoUserNames>());
+        await using var command = Build(services => services.AddScoped<IUserLookupService, NoUserNames>(), RoleNames.Command);
+        await using var manager = Build(services => services.AddScoped<IUserLookupService, NoUserNames>(), RoleNames.Admin);
 
-        await SendWith(viewer, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(UserId: _userId, SearchText: "123-45-6789")));
-        var everything = await SendWith(viewer, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()));
-
+        await SendWith(command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(UserId: _userId, SearchText: "123-45-6789")));
+        var commandSees = await SendWith(command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()));
         var reads = await AccessRowsAsync(AuditCategories.AuditRead);
+        var managerSees = await SendWith(manager, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest()));
+
         Assert.Equal(2, reads.Count);
-        Assert.DoesNotContain(everything.Items, item => reads.Any(r => r.Id == item.Id));
-        Assert.DoesNotContain(nameof(AuditKind.AuditRead), everything.AvailableActionTypes);
+        Assert.DoesNotContain(commandSees.Items, item => reads.Any(r => r.Id == item.Id));
+        Assert.DoesNotContain(nameof(AuditKind.AuditRead), commandSees.AvailableActionTypes);
+        Assert.All(reads, r => Assert.Contains(managerSees.Items, item => item.Id == r.Id));
+        Assert.Contains(nameof(AuditKind.AuditRead), managerSees.AvailableActionTypes);
         // Free text typed into the log's search is never kept.
         Assert.All(reads, r => Assert.DoesNotContain("6789", r.Payload));
     }
 
     [Fact]
-    public async Task An_integrity_row_is_kept_but_shown_to_no_audit_reader_yet()
+    public async Task An_integrity_row_is_shown_only_to_those_who_manage_the_log()
     {
         // D20: what the trail's own protection found (a break, an epoch) is for audit.manage holders (PR 5c).
         await using (var db = Db())
@@ -230,13 +235,17 @@ public sealed class AccessAuditFlowTests : IDisposable
             }, userDisplayName: null));
             await db.SaveChangesAsync();
         }
-        await using var viewer = Build(services => services.AddScoped<IUserLookupService, NoUserNames>());
+        await using var command = Build(services => services.AddScoped<IUserLookupService, NoUserNames>(), RoleNames.Command);
+        await using var manager = Build(services => services.AddScoped<IUserLookupService, NoUserNames>(), RoleNames.Admin);
 
-        var everything = await SendWith(viewer, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditCategories.Integrity)));
+        var commandSees = await SendWith(command, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditCategories.Integrity)));
+        var managerSees = await SendWith(manager, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditCategories.Integrity)));
 
-        Assert.Single(await AccessRowsAsync(AuditCategories.Integrity));
-        Assert.Empty(everything.Items);
-        Assert.DoesNotContain(IntegrityActions.BreakDetected, everything.AvailableActionTypes);
+        var row = Assert.Single(await AccessRowsAsync(AuditCategories.Integrity));
+        Assert.Empty(commandSees.Items);
+        Assert.DoesNotContain(IntegrityActions.BreakDetected, commandSees.AvailableActionTypes);
+        Assert.Equal(row.Id, Assert.Single(managerSees.Items).Id);
+        Assert.Contains(IntegrityActions.BreakDetected, managerSees.AvailableActionTypes);
     }
 
     [Fact]

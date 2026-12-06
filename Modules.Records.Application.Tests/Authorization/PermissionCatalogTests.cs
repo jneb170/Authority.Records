@@ -27,7 +27,8 @@ public sealed class PermissionCatalogTests
     {
         Assert.DoesNotContain(RoleNames.Super, RoleNames.Agency);
         Assert.All(Permissions.Agency, p => Assert.False(Permissions.IsJurisdictionLevel(p)));
-        Assert.Equal([Permissions.SuperAuditRead, Permissions.SuperJurisdictions, Permissions.AgencySetUp], Permissions.All.Except(Permissions.Agency));
+        Assert.Equal([Permissions.SuperAuditRead, Permissions.SuperAuditManage, Permissions.SuperJurisdictions, Permissions.AgencySetUp],
+            Permissions.All.Except(Permissions.Agency));
     }
 
     [Fact]
@@ -55,5 +56,17 @@ public sealed class PermissionCatalogTests
         Assert.All(RolePermissions.For(RoleNames.Command), p => Assert.True(ChangesNothing(p), p));
         Assert.Contains(Permissions.AuditRead, RolePermissions.For(RoleNames.Command));
         Assert.DoesNotContain(Permissions.AuditRead, RolePermissions.For(RoleNames.Analyst));
+    }
+
+    [Fact]
+    public void Only_the_agency_administrator_manages_the_audit_log_by_default()
+    {
+        // Roadmap 1.4, D20 (CJIS AU-9(4)): Command reads the log but does not manage it, so a member of Command whose use of
+        // the system is looked into cannot see who looks, nor change how long the trail is kept.
+        Assert.Equal([RoleNames.Admin], RolePermissions.RolesWith(Permissions.AuditManage));
+        Assert.Equal([RoleNames.Super], RolePermissions.RolesWith(Permissions.SuperAuditManage));
+        Assert.True(Permissions.IsJurisdictionLevel(Permissions.SuperAuditManage));
+        Assert.Contains(Permissions.AuditManage, Permissions.Agency);
+        Assert.Equal(ModuleCatalog.Audit, ModuleCatalog.ForPermission(Permissions.AuditManage)?.Key);
     }
 }

@@ -45,6 +45,8 @@ public static class AuditMessages
             AuditKind.List => $"Listed ({request}){count}",
             AuditKind.Print => subject is null ? $"Printed ({request})" : $"Printed {subject} ({request})",
             AuditKind.Export => $"Exported {resultCount ?? subjects.Count} record{((resultCount ?? subjects.Count) == 1 ? "" : "s")} ({request})",
+            // A command of the audit log (its settings, roadmap 1.4 PR 5c) changes how the log is kept: not a read (AU-2 c (5)).
+            AuditKind.AuditRead when requestName.EndsWith("Command", StringComparison.Ordinal) => $"Managed the audit log ({request})",
             AuditKind.AuditRead => $"Read the audit log ({request}){count}",
             AuditKind.Admin => subject is null ? $"Administration ({request})" : $"Administration of {subject} ({request})",
             AuditKind.Reference => $"Reference lookup ({request})",

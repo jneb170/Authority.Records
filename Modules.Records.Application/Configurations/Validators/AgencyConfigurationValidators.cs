@@ -41,6 +41,12 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
             .When(x => !string.IsNullOrEmpty(x.Key))
             .WithMessage(x => $"{x.Key} is kept by the application and can't be set by hand.");
 
+        // The audit log's settings are changed only through SetAuditSettingsCommand, under audit.manage (roadmap 1.4, D20).
+        RuleFor(x => x.Key)
+            .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.Audit)
+            .When(x => !string.IsNullOrEmpty(x.Key))
+            .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
+
         // The column holds 500 characters (AgencyConfigurationEntityConfiguration). SQLite does not
         // enforce it, PostgreSQL does, so refuse a longer value here for every key, measured as it is stored.
         RuleFor(x => x.Value)
@@ -66,5 +72,20 @@ public sealed class DeleteAgencyConfigurationCommandValidator : AbstractValidato
         RuleFor(x => x.Key)
             .Must(key => !RequiredConfigurationKeys.All.Contains(key))
             .WithMessage(x => $"{x.Key} is a required setting and can't be deleted. Change its value instead.");
+
+        RuleFor(x => x.Key)
+            .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.Audit)
+            .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
     }
+}
+
+/// <summary>What the agency settings commands share about which settings they may write.</summary>
+public static class SettingWrites
+{
+    /// <summary>
+    /// Why an agency settings command (set, reset, delete) or an import does not write an audit setting
+    /// (<see cref="SettingScope.Audit"/>): only <c>SetAuditSettingsCommand</c>, under <c>audit.manage</c>, does (roadmap 1.4, D20).
+    /// </summary>
+    public static string AuditSettingRefusal(string key) =>
+        $"{key} is an audit setting: an audit manager changes it with the audit settings, not with the agency's settings.";
 }
