@@ -306,7 +306,8 @@ async function gotoReady(page, route, waitForIdle) {
 async function setColorScheme(page, dark, react) {
   const scheme = dark ? 'dark' : 'light';
   await page.emulateMedia({ colorScheme: scheme });
-  if (react) {
+  if (react !== null) {
+    // The classic pages follow the system setting too (js/theme.js, roadmap 5.4), so both wait for html[data-theme].
     await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, scheme, { timeout: 3000 });
     await page.evaluate(async () => {
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -511,7 +512,7 @@ async function runAxe(page) {
             }
             await target.waitFor({ timeout: 15000 });
           }
-          if (p.bothThemes) {
+          if (p.bothThemes || (!react && who !== 'anon')) {
             await setColorScheme(t.page, false, react);
             await recordAxe(t.page, { ...p, dark: false }, vp);
             await setColorScheme(t.page, true, react);
