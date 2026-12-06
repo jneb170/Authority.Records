@@ -41,6 +41,19 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
     private static readonly Guid Outsider = Guid.NewGuid();
     private static readonly Guid Holder = Guid.NewGuid();
 
+    /// <summary>The coalescing window runs on this clock, so no test depends on how fast its sends land (D18).</summary>
+    private readonly ManualClock _clock = new();
+
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AddSingleton(new AuditReadCoalescer(_clock));
+
+    private sealed class ManualClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
     private static DateTime YearsAgo(int years) => DateTime.UtcNow.Date.AddYears(-years).AddDays(-10);
 
     /// <summary>An incident UserA wrote, with a suspect of <paramref name="age"/>: Juvenile when under 17.</summary>
@@ -180,6 +193,23 @@ public sealed class RestrictedRecordAccessAuditTests : MasterIndexHarness
         await Send(new GetIncidentByIdQuery(incidentId));
         await Send(new GetIncidentByIdQuery(incidentId));
         Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened));
+    }
+
+    [Fact]
+    public async Task A_page_opening_its_record_again_after_the_window_writes_a_second_row()
+    {
+        var (incidentId, _) = await IncidentWithSuspectAsync(14);
+        ActAs(Holder, AgencyA);
+        ActWith(Supervisor);
+
+        await Send(new GetIncidentByIdQuery(incidentId));
+        _clock.Advance(AuditReadCoalescer.Window - TimeSpan.FromMilliseconds(1));
+        await Send(new GetIncidentByIdQuery(incidentId));
+        Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened));
+
+        _clock.Advance(AuditReadCoalescer.Window);
+        await Send(new GetIncidentByIdQuery(incidentId));
+        Assert.Equal(2, (await RowsAsync(IRestrictedRecordAccessLog.Opened)).Count);
     }
 
     [Fact]

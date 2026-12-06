@@ -180,8 +180,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **The server is the authority.** After a 400 `validation`, `applyServerErrors` puts each error on the field it
   names, through one map from the validator's property names (`serverFields` in `IncidentScreen.tsx`); the rest go
   to the summary. Any other problem is a `ProblemMessage`, never a field error.
-- **Fields** are `FormTextField` (bound to the form, `web/src/components/form.tsx`) or the plain `TextField` and
-  `SelectField` (`web/src/components/fields.tsx`): label bound, required spelled out "(required)" for screen readers,
+- **Fields** are `FormTextField` (bound to the form, `web/src/components/form.tsx`) or the plain `TextField`,
+  `SelectField` and `CheckboxField` (`web/src/components/fields.tsx`; a checkbox takes `error` and `description`): label bound, required spelled out "(required)" for screen readers,
   description and error tied by `aria-describedby`, `aria-invalid`. Read mode is `isReadOnly`, not `isDisabled`, so
   values stay in the tab order and selectable.
 - **The error summary** (`ErrorSummary`, `form.tsx`) lists every error as a link to its field and takes focus on a

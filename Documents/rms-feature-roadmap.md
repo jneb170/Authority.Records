@@ -203,8 +203,8 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.2 | NIBRS completion: clearance, arrestee, Group B, Texas segments, resubmission | 1 | L | 5 | Built (`Documents/specs/1.2-nibrs-completion.md`, PRs 1 to 9): clearance, arrestees and Group B, the Texas addendum, report status and resubmission, the HTTP API, the classic pages and the React work queue; the drug seizure segment waits for 1.10N |
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | In progress: permission catalogue, default roles editable per agency, modules per agency, the agency structure (API only), deleted-record and juvenile restrictions, Sensitive and Internal applied by a person with access lists, a unit's default restriction, audit-viewer redaction with each row stamped with its record, juvenile-only names hidden from the index; scopes, default roles and separation of duties remain (`Documents/specs/1.3-permissions-remaining.md`) |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
-| 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | In progress: changes, every MediatR request (views, searches, lists, prints, exports, refusals), refusals before MediatR (page and endpoint policies), sign-ins and account changes audited; tamper evidence built (row MACs, hash chains, the verifier); identifier tokens, `audit.manage`, retention, alerting and audit search remain (`Documents/specs/1.4-complete-audit.md`) |
-| 1.5 | Session and password hardening | 1 | S | 4 | Partial |
+| 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | In progress: changes, every MediatR request (views, searches, lists, prints, exports, refusals), refusals before MediatR (page and endpoint policies), sign-ins and account changes audited; tamper evidence built (row MACs, hash chains, the verifier); identifiers in criteria and account rows kept only as keyed tokens; `audit.manage`, retention, alerting and audit search remain (`Documents/specs/1.4-complete-audit.md`) |
+| 1.5 | Session and password hardening | 1 | M | 4 | Partial |
 | 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | In progress: the demo runs PostgreSQL since the cutover (PR 6); SQL Server's code removed (PR 7); the account import and the deploy script's SQLite handling still to remove (PR 8) |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
@@ -212,7 +212,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history, vehicles on reports and the HTTP API built (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) next (`Documents/specs/1.10-property-index.md`) |
-| 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
+| 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
 | 1.14 | Search across all indices | 1 | M | 4 | Planned, master indices phase 7 |
@@ -489,7 +489,7 @@ restart.
 
 ### 1.4 Complete audit
 
-Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, a correction to an issued citation with its reason (required by default, the `CitationCorrectionReason` setting), and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures), sign-ins (each outcome, with a session id on every row of the session), administration calls outside MediatR, every change to an account, password, second factor, role, agency membership, agency or jurisdiction, refusals decided before MediatR (a page's or endpoint's permission policy, the router's refusal), the filing packet and the agency settings export as exports naming what they hold, jurisdiction settings and arrest finalisation as change rows audited; tamper evidence built (PR 5a: every row MAC'd as it is saved, hash chains with their heads in the accounts database, epochs, a daily verifier that records each break); identifier tokens, `audit.manage` and the audit settings, retention and alerting not yet · Depends on: none
+Effort M · Value 5 · Status: being built (`Documents/specs/1.4-complete-audit.md`); changes, a citation's court appearance and earlier-hearing demand, a correction to an issued citation with its reason (required by default, the `CitationCorrectionReason` setting), and every MediatR request (views, searches with their redacted criteria and results, lists, prints, exports, administration, audit reads, refusals and failures), sign-ins (each outcome, with a session id on every row of the session), administration calls outside MediatR, every change to an account, password, second factor, role, agency membership, agency or jurisdiction, refusals decided before MediatR (a page's or endpoint's permission policy, the router's refusal), the filing packet and the agency settings export as exports naming what they hold, jurisdiction settings and arrest finalisation as change rows audited; tamper evidence built (PR 5a: every row MAC'd as it is saved, hash chains with their heads in the accounts database, epochs, a daily verifier that records each break); identifiers in criteria and account rows, and SSN- and phone-shaped runs in typed text, kept only as keyed tokens (PR 5b: an identifier key, and a user-name key no lookup holds); `audit.manage` and the audit settings, retention and alerting not yet · Depends on: none
 
 **Why.** CJIS requires audit of access, not just change. Mark43 now markets in-app CJIS
 audit logs.
@@ -510,7 +510,7 @@ and when, and an altered audit row is detected.
 
 ### 1.5 Session and password hardening
 
-Effort S · Value 4 · Status: specified, not yet built (`Documents/specs/1.5-session-and-password-hardening.md`: server-side sessions, the idle lock, the absolute limit, the logon notice, the second factor, passwords, privileged re-authentication and account inactivity, in eleven build PRs; the spec reads the size as M). Built before it: TOTP MFA, lockout after 5 failures, 8-hour sliding cookie · Depends on: none
+Effort M · Value 4 · Status: specified, not yet built; the owner's questions were answered on 6 December 2026 (`Documents/specs/1.5-session-and-password-hardening.md`: server-side sessions, the idle lock, the absolute limit, the logon notice, the second factor, passwords, privileged re-authentication and account inactivity, in eleven build PRs). Built before it: TOTP MFA, lockout after 5 failures, 8-hour sliding cookie · Depends on: none
 
 **Scope.** Idle timeout with re-authentication, an absolute session limit, a logon banner
 the user acknowledges, and a breached-password check on set and change. See the gap list in
@@ -691,7 +691,7 @@ Done when a Group A incident with property passes every NIBRS rule.
 
 ### 1.11 Property and evidence custody
 
-Effort L · Value 5 · Status: not built · Depends on: builds on 1.10; before go-live, 1.3
+Effort XL · Value 5 · Status: specified, not yet built (`Documents/specs/1.11-evidence-custody.md`: storage locations, intake with tag numbers and labels, an append-only chain of custody, holds, retention with the state's legal floors, disposition approved by a second person, audits and inventories, the chain printed for court, and digital evidence as references, in thirteen build PRs; the owner re-sized it from L to XL on 6 December 2026) · Depends on: builds on 1.10; before go-live, 1.3
 
 **Why.** Every RFP lists evidence with chain of custody and barcode tracking, and a broken
 chain of custody can lose a prosecution.

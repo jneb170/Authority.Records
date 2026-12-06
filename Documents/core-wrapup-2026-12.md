@@ -131,6 +131,22 @@ The owner accepted the conductor's recommendations on the five public-output poi
 
 **Kept:** #512's fail-closed protection-order save.
 
+## Owner decisions (6 December, 17:00 UTC)
+
+The owner answered "All as recommended" on the open questions of specs 1.5 and 1.4 and web-citations.
+
+- **1.5** (`Documents/specs/1.5-session-and-password-hardening.md`, "Owner decisions"): unlock keeps the session id and the 12-hour limit counts from sign-in; the session ends at the absolute limit, with warnings at 15 and 5 minutes; signing in acknowledges the logon notice, with a Checkbox mode for a CSA that asks.
+- **1.5, passwords:** IA-5 f is read as an annual change (default and maximum 365 days); the Pwned Passwords range API is off by default; the minimum length defaults to 12.
+- **1.5, sessions:** a privileged change needs a sign-in within 15 minutes by default (0 allowed); demo visitors see the idle lock and unlock with "Continue"; in-car terminals are not exempt. Ask Texas DPS about the terminated-session, privileged-window and in-car points.
+- **1.5, rollout and size:** PR 2's deploy signs everyone out once, and rolling back past PR 5 needs the snapshot. 1.5 is re-sized from S to M in the roadmap.
+- **1.4:** failed sign-ins keep the user-name token, not a count (PR 5b). PR 6's identifier lookup is rate-limited and every lookup is audited, with the limit a per-agency setting with a strict default.
+- **web-citations:** the violation flags show to every agency as neutral driving facts; each state's printed form chooses which boxes to print. A follow-up adds a description slot (`aria-describedby`) to the shared `CheckboxField`.
+- **Sonnet items (17:05 UTC):** they may run as freely as the queue allows, whatever their tier, as long as they do not noticeably slow the Opus work (`Documents/conductor-runs.md`, `lean` rule 1).
+
+## Owner decisions (6 December, evidence custody)
+
+The owner answered "All as recommended" on the ten open questions of spec 1.11 (`Documents/specs/1.11-evidence-custody.md`, "Owner decisions"): keeping an item and disposing of one need a second person; both the case officer and the prosecutor sign off by default, and a destruction needs a witness; loosening an evidence control waits 30 days; the demo Supervisor also gets `evidence.custody`; the Records role is custodian until 1.3 PR 6; an expunction order deals with the physical evidence first and overrides a statutory floor only where it expressly directs it (ask the agency's legal adviser before 3.3 PR 4); a stolen item goes back to its owner with the prosecutor's sign-off, and in Texas a court order where ownership is contested or it came from a pawnshop; labels are 4 × 2 in, Code 128. 1.11 is re-sized from L to XL (13 build PRs). The roadmap and the dependency plan state XL; the schedule's unit numbers in the dependency plan are not recomputed.
+
 ## Queued from the 6 December decisions
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
@@ -188,7 +204,8 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
 9. **Reports PR 10:** React screens for the blotter and public statistics, and the documents. It builds on
    PR 9, Q1 and Q2, which are all merged. The spec line names no model and effort: unclear; the
    `next-steps` skill decides (PR 9 and Q1 were `xhigh`, a public release).
-10. **Specifications for the tier 1 items with none** (one spec PR each, attacked by a fresh agent), as
+10. **1.5 PR 2 is unblocked** by the owner's answers of 6 December, 17:00 UTC (server-side sessions and the absolute limit; Opus `xhigh`).
+11. **Specifications for the tier 1 items with none** (one spec PR each, attacked by a fresh agent), as
    on 4 December and unchanged by anything merged since:
    - at `xhigh`: 1.3R, 1.5, 1.10N, 1.11, 1.15, 1.6I, 1.6;
    - at `high`: 1.8, 1.12, 1.13, 1.14, 1.17, 1.22, 1.23, 1.24.

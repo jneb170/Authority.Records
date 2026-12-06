@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applySpans, composePreview, findOccurrences, mergeSpans, pieces, spansOf, type TextSpan } from './copyText';
+import cases from './spanMergeCases.json';
 import { description, element, testCopy } from './testRelease';
 
 /** The item at `i`, or a failed test. */
@@ -18,6 +19,19 @@ const span = (over: Partial<TextSpan> & Pick<TextSpan, 'start' | 'length'>): Tex
 });
 
 describe('mergeSpans (ReleaseSpanFinder.Merge)', () => {
+  // The cases the server's own test reads too (ReleaseSpanMergeSharedCasesTests), so these are its output, not a copy.
+  it.each(cases)('shared case: $name', ({ input, expected }) => {
+    const withCitation = (s: Omit<TextSpan, 'citation'>): TextSpan => ({ ...s, citation: 'Cite' });
+    const merged = mergeSpans(input.map(withCitation)).map((s) => ({
+      start: s.start,
+      length: s.length,
+      reasonCode: s.reasonCode,
+      replacement: s.replacement,
+      mandatory: s.mandatory,
+    }));
+    expect(merged).toEqual(expected);
+  });
+
   it('joins overlapping and touching spans, keeping the mandatory reason', () => {
     const merged = mergeSpans([
       span({ start: 5, length: 3, reasonCode: 'CLERK', citation: 'Clerk cite' }),

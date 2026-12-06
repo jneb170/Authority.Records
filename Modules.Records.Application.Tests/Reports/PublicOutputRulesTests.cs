@@ -136,6 +136,9 @@ public sealed class PublicOutputRulesTests
         Assert.True(withholdTotal);
         // The limit: assuming F (5) and the total (11) unchanged, M and U make 6, U is "fewer than 5" and a withheld M is 0 or at
         // least 5, so U can only be 1. The spec records this as accepted rather than withholding issues of the table altogether.
+        // The reader's inference, from what the code printed: U is marked Small (so 1 to 4) and every figure is withheld, so the
+        // reader assumes F and the total are as first issued and M is whatever makes them add up, and a withheld M is 0 or 5+.
+        Assert.Equal(Small, cells[2]);
         var possible = Enumerable.Range(1, 4).Where(u => (11 - 5 - u) is 0 or >= 5).ToList();
         Assert.Equal([1], possible);
     }
