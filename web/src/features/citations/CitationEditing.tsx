@@ -7,9 +7,10 @@
 // says so (the owner's decision of 30 November 2026), the server's refusal shown on the field, and each saved one listed
 // in the citation's corrections (CorrectionsSection.tsx). The defendant (PR 3b) is edited here too: another name chosen
 // or created, or a fresh copy from the name record, is staged and done by the server on save; the snapshot's own fields
-// are edited as the citation's record, never the name record's (DefendantSection.tsx). The vehicle, violation, court
-// appearance, officer, charges and incidents are edited in later slices; the save sends them back exactly as read
-// (citationForm.ts).
+// are edited as the citation's record, never the name record's (DefendantSection.tsx). The vehicle, the violation and
+// its flags, the court appearance, the officer, the acknowledgement and the state's form fields (PR 4) are edited here
+// too (CitationParts.tsx); a part not changed goes back exactly as read (citationForm.ts). Charges and incidents are
+// edited in a later slice and sent unchanged.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -51,6 +52,16 @@ import {
 } from './citationForm';
 import { useAnnouncement } from '../arrests/useAnnouncement';
 import { DefendantSection, defendantCopyId, defendantSearchId, keepRecordedId } from './DefendantSection';
+import {
+  AcknowledgementFields,
+  CourtAppearanceFields,
+  OfficerFields,
+  StateFormFields,
+  VehicleFields,
+  ViolationFields,
+  zoneLabels,
+  type PartsProps,
+} from './CitationParts';
 import styles from './citations.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
@@ -73,6 +84,15 @@ export interface CitationEditing {
   place: ReactNode;
   /** The defendant and their snapshot, while the fields are shown. */
   defendant: ReactNode;
+  /** The rest of the form's sections' fields, while the fields are shown (CitationParts.tsx). */
+  parts: {
+    vehicle: ReactNode;
+    violation: ReactNode;
+    court: ReactNode;
+    officer: ReactNode;
+    acknowledgement: ReactNode;
+    stateForm: ReactNode;
+  };
   /** The confirmations. */
   dialogs: ReactNode;
   submit: (e?: React.BaseSyntheticEvent) => Promise<void>;
@@ -190,7 +210,8 @@ export function useCitationEditing(
 
   const savingNow = useRef(false);
   const save = async (values: CitationFormValues) => {
-    if (savingNow.current || conflict) return;
+    // Only under the lock: a question left open while the lock lapsed must not send the save without it.
+    if (savingNow.current || conflict || lock.mode !== 'editing') return;
     savingNow.current = true;
     setSaving(true);
     setSaveError(undefined);
@@ -216,7 +237,7 @@ export function useCitationEditing(
         values,
         latest,
         changed,
-        { zone, modes },
+        { zone, modes, earlierHearingWaives: settings.citationMinimumWaivedOnEarlierHearingDemand },
         editBase.current ?? null,
         defendant,
       );
@@ -279,8 +300,31 @@ export function useCitationEditing(
   };
 
   const [confirmBlankNumber, setConfirmBlankNumber] = useState(false);
+  // The question belongs to the edit that asked it: once the lock is let go, lapses or is lost, it is withdrawn, so it
+  // never comes back by itself on the next Modify.
+  useEffect(() => {
+    if (!editing) setConfirmBlankNumber(false);
+  }, [editing]);
   const submit = handleSubmit(
     async (values) => {
+      // A date or time input left half filled reads as blank, which the save would send as a cleared value: it is
+      // refused here instead, so a court appearance or affidavit date is never deleted by a slip of the keyboard.
+      // The defendant's date of birth and the issue date are on this form too: the same slip would clear or drop them.
+      const partial = (['issueDate', 'fAppearance', 'fAffidavitDate', 'sDateOfBirth'] as const).filter(
+        (f) => (document.getElementById(fieldId(citationFormId, f)) as HTMLInputElement | null)?.validity?.badInput,
+      );
+      if (partial.length > 0) {
+        for (const f of partial)
+          form.setError(f, {
+            type: 'partial',
+            message:
+              f === 'fAffidavitDate' || f === 'sDateOfBirth'
+                ? 'Enter the whole date, or clear the field.'
+                : 'Enter the whole date and time, or clear the field.',
+          });
+        setFailedSubmits((n) => n + 1);
+        return;
+      }
       // A number is assigned only on create: a saved one cleared on a pending citation is not assigned again.
       if (citation.citationNum && !values.citationNum.trim() && formState.dirtyFields.citationNum) {
         setConfirmBlankNumber(true);
@@ -593,6 +637,28 @@ export function useCitationEditing(
     />
   );
 
+  const partsProps: PartsProps = {
+    formId: citationFormId,
+    form,
+    editing,
+    loaded: defaults,
+    citation,
+    settings,
+    canReadNames,
+    canReadLocations: hasPermission(user, Permissions.locationRead),
+    canCreateLocations: hasPermission(user, Permissions.locationWrite),
+    canReadPicklists: hasPermission(user, Permissions.picklistRead),
+    onActivity: lock.noteActivity,
+  };
+  const parts = {
+    vehicle: <VehicleFields {...partsProps} />,
+    violation: <ViolationFields {...partsProps} />,
+    court: <CourtAppearanceFields {...partsProps} />,
+    officer: <OfficerFields {...partsProps} />,
+    acknowledgement: <AcknowledgementFields {...partsProps} />,
+    stateForm: <StateFormFields {...partsProps} />,
+  };
+
   const dialogs = (
     <>
       <ConfirmDialog
@@ -640,7 +706,7 @@ export function useCitationEditing(
         it. Correct it here only as your agency&rsquo;s procedure allows.
       </ConfirmDialog>
       <ConfirmDialog
-        isOpen={confirmBlankNumber}
+        isOpen={confirmBlankNumber && editing}
         title="Clear the citation number?"
         confirmLabel="Clear it and save"
         onCancel={() => setConfirmBlankNumber(false)}
@@ -689,18 +755,7 @@ export function useCitationEditing(
     </>
   );
 
-  return { editing, showFields, locationId: location.value, top, details, place, defendant, dialogs, submit };
-}
-
-/** The zone's short labels (CST, CDT): a stored time labelled with neither was entered in another zone. */
-function zoneLabels(zone: string): string[] {
-  const year = new Date().getUTCFullYear();
-  return [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)].map(
-    (t) =>
-      new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })
-        .formatToParts(t)
-        .find((p) => p.type === 'timeZoneName')?.value ?? '',
-  );
+  return { editing, showFields, locationId: location.value, top, details, place, defendant, parts, dialogs, submit };
 }
 
 function ChoiceField({ control }: { control: Control<CitationFormValues> }) {

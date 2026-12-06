@@ -13,6 +13,7 @@ export type RecordCharge = components['schemas']['RecordChargeDto'];
 export type CitationIncidentLink = components['schemas']['IncidentCitationLinkDto'];
 export type IssueCheck = components['schemas']['CitationIssueCheckResponse'];
 export type CitationCorrection = components['schemas']['CitationCorrectionDto'];
+export type ViolationFlag = components['schemas']['ViolationFlagDto'];
 
 /** Issued, Pending or "Issued, needs correction": the list's Issued filter, as it appears in the URL. */
 export type IssuedFilter = 'issued' | 'pending' | 'correction';
@@ -132,6 +133,18 @@ export const issueCheckQuery = (id: string) =>
     queryKey: citationKeys.issueCheck(id),
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/citations/{id}/issue-check', { signal, params: { path: { id } } })),
+  });
+
+/**
+ * The violation boxes a citation may tick, in the entry form's order, with their sections' headings
+ * (GET /citations/violation-flags, citation.read). The same for every agency, so read once.
+ */
+export const violationFlagsQuery = () =>
+  queryOptions({
+    // Outside citationKeys.all: a citation's save does not change the catalogue.
+    queryKey: ['violation-flags'] as const,
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/citations/violation-flags', { signal })),
+    staleTime: Infinity,
   });
 
 /** The citation's charges (charge.read). */
