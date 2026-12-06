@@ -43,6 +43,17 @@ public static class PublicTables
         "nonnegligent manslaughter, rape, sodomy, sexual assault with an object, robbery and aggravated assault; property crime is " +
         "burglary, larceny-theft, motor vehicle theft and arson.";
 
+    private const string AreaCounting =
+        "Incidents shown by place: each report that has passed review, is neither voided nor removed, and that the media blotter " +
+        "shows in full with a place (its hundred block, or its area), by the month it occurred (the month it was reported where the " +
+        "date it occurred is not known). A report counts once in each category of its NIBRS Group A offenses that are not unfounded, " +
+        "and once in the total. The area is the ZIP code of the report's location. Reports the blotter leaves out, reduces to the " +
+        "kind of crime or prints without a place are not counted here: among them every report with a sexual, family violence, " +
+        "hate crime or child-victim offense, which are counted only for the whole agency. So these figures are not the agency's " +
+        "offense counts: the table of offenses by category and month gives those, as the agency submits them to NIBRS. Violent " +
+        "crime is murder and nonnegligent manslaughter, rape, sodomy, sexual assault with an object, robbery and aggravated " +
+        "assault; property crime is burglary, larceny-theft, motor vehicle theft and arson.";
+
     private const string ArrestCounting =
         "Arrests: each person arrested or cited on a day counts once, as the agency's NIBRS submission counts arrestees, under " +
         "the most serious kind of offense charged (violent crime, then property crime, then other Group A offenses, then Group B " +
@@ -56,10 +67,9 @@ public static class PublicTables
     public static readonly IReadOnlyList<PublicTableDefinition> All =
     [
         new(OffensesByMonth, "Offenses by category and month", "Offenses", "Category", AnyPeriod, IncidentReads, false, OffenseCounting),
-        new(OffensesByArea, "Offenses by category and area", "Offenses", "Category", AnyPeriod,
-            [Permissions.IncidentRead, Permissions.LocationRead], false,
-            OffenseCounting + " The area is the ZIP code of the report's location. Sexual offenses, family violence, hate crimes and " +
-            "offenses with a child victim are counted only for the whole agency, so this table leaves them out of every area."),
+        // The owner's ruling of 6 December (ruling 1): only what the media blotter shows by place, and labelled so.
+        new(OffensesByArea, "Incidents shown by place, by offense category and area", "Incidents", "Category", AnyPeriod,
+            [Permissions.IncidentRead, Permissions.LocationRead], false, AreaCounting),
         new(ArrestsByMonth, "Arrests by kind of offense and month", "Arrests", "Most serious offense", AnyPeriod, ArrestReads, false, ArrestCounting),
         new(ClearancesByCategory, "Offenses and clearances by category", "Offenses", "Category", AnyPeriod,
             [Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead], false,
@@ -77,6 +87,26 @@ public static class PublicTables
     ];
 
     public static PublicTableDefinition? Find(string? key) => All.FirstOrDefault(t => t.Key == key);
+
+    /// <summary>The year's victim tables: each prints the same total, the year's victims.</summary>
+    public static readonly IReadOnlyList<string> VictimTables = [VictimsBySex, VictimsByRace, VictimsByEthnicity, VictimsByAge];
+
+    /// <summary>The year's arrest tables of one demographic: each prints the same total, the year's apprehensions.</summary>
+    public static readonly IReadOnlyList<string> ArrestDemographicTables = [ArrestsBySex, ArrestsByRace, ArrestsByEthnicity, ArrestsByAge];
+
+    /// <summary>
+    /// The demographic tables of a year that print the same total as <paramref name="key"/> (the owner's ruling of 6 December,
+    /// ruling 3: shared totals are suppressed together across a year's tables), itself included; just itself for any other.
+    /// </summary>
+    public static IReadOnlyList<string> SharedTotalGroup(string key) =>
+        VictimTables.Contains(key) ? VictimTables : ArrestDemographicTables.Contains(key) ? ArrestDemographicTables : [key];
+
+    /// <summary>
+    /// Whether a table's total is always printed by another public table, so it can never be withheld: the year's
+    /// apprehensions, which the arrests table prints for the year and as the sum of its months (and every month's and quarter's
+    /// arrests table gives again), all exactly, since those tables are not under the small-number rules (D43).
+    /// </summary>
+    public static bool TotalPrintedByAnotherTable(string key) => ArrestDemographicTables.Contains(key);
 }
 
 /// <summary>
@@ -87,6 +117,15 @@ public sealed record PublicEarlierIssues(
     IReadOnlySet<(string Row, string Column)> Withheld, IReadOnlyDictionary<(string Row, string Column), IReadOnlySet<int>> Printed)
 {
     public static readonly PublicEarlierIssues None = new(new HashSet<(string, string)>(), new Dictionary<(string, string), IReadOnlySet<int>>());
+
+    /// <summary>
+    /// The earlier issues, for the same period, of the other tables that print the same total (<see cref="PublicTables.SharedTotalGroup"/>),
+    /// by table: what each withheld and printed (the owner's ruling of 6 December, ruling 3).
+    /// </summary>
+    public IReadOnlyDictionary<string, PublicEarlierIssues> SharedTotalTables { get; init; } = new Dictionary<string, PublicEarlierIssues>();
+
+    /// <summary>The earlier issues of another table of the group, or none.</summary>
+    public PublicEarlierIssues Of(string table) => SharedTotalTables.GetValueOrDefault(table) ?? None;
 
     public bool WasWithheld(string row, string column) => Withheld.Contains((row, column));
 
@@ -122,7 +161,42 @@ public static class PublicSuppressionRules
     /// total; then every figure.</item>
     /// </list>
     /// </summary>
+    /// <param name="totalPrintedElsewhere">
+    /// The total is printed by another public table (the owner's ruling of 6 December, ruling 3), so withholding it here hides
+    /// nothing; and where even every figure withheld leaves a "fewer than" figure with one possible value, the line's figures
+    /// all print as withheld, none as "fewer than", so the line says no more than its total, which is already public.
+    /// </param>
     public static (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal) Line(
+        IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore, IReadOnlySet<int>? knownBefore, bool totalKnownBefore,
+        bool totalPrintedElsewhere = false)
+    {
+        var (cells, withholdTotal) = Suppress(values, minimum, suppressedBefore, knownBefore, totalKnownBefore || totalPrintedElsewhere);
+        if (totalPrintedElsewhere && !Protected(values, cells, knownBefore ?? new HashSet<int>(), minimum, totalKnown: true))
+            cells = cells.Select(c => c == PublicSuppression.None ? c : PublicSuppression.Complementary).ToArray();
+        return (cells, withholdTotal);
+    }
+
+    /// <summary>
+    /// When a line's total is withheld for a reason of another line (an earlier issue, or another table of the year that
+    /// withholds the same total), withholds one more figure if needed so the line's figures do not add up to it: the
+    /// smallest above zero that no earlier issue printed unchanged, else such a zero. A withheld figure is 0 or at least
+    /// the minimum to a reader, so the total is then not one number.
+    /// </summary>
+    public static IReadOnlyList<PublicSuppression> HideTotal(IReadOnlyList<int> values, IReadOnlyList<PublicSuppression> cells, IReadOnlySet<int>? knownBefore)
+    {
+        var known = knownBefore ?? new HashSet<int>();
+        if (Enumerable.Range(0, cells.Count).Any(i => cells[i] != PublicSuppression.None && !known.Contains(i)))
+            return cells;
+        var candidates = Enumerable.Range(0, cells.Count).Where(i => cells[i] == PublicSuppression.None && !known.Contains(i)).ToList();
+        if (candidates.Count == 0)
+            return cells; // every figure is known, so is their sum: nothing here can hide it
+        var chosen = candidates.Where(i => values[i] > 0).OrderBy(i => values[i]).ThenBy(i => i).Cast<int?>().FirstOrDefault() ?? candidates[0];
+        var result = cells.ToArray();
+        result[chosen] = PublicSuppression.Complementary;
+        return result;
+    }
+
+    private static (PublicSuppression[] Cells, bool WithholdTotal) Suppress(
         IReadOnlyList<int> values, int minimum, IReadOnlySet<int>? suppressedBefore, IReadOnlySet<int>? knownBefore, bool totalKnownBefore)
     {
         ArgumentNullException.ThrowIfNull(values);

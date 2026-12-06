@@ -174,6 +174,17 @@ The owner answered "All as recommended" on the seven open questions of spec 1.10
 - **2.2 (#543):** the open-locks time stays "Last active" (no first-taken column). The remaining record types (locations, narratives, property, vehicles, protection orders, warrants) follow in a Sonnet follow-up PR.
 - **2.6 (#545):** approval is not a checklist item (the review panel owns it). The incident `ReadinessPanel` moved onto the shared `ReadinessChecklist` in a follow-up.
 
+## Owner decisions (6 December, 15:45 CST): 1.21 Q2 (#544)
+
+The owner answered "As recommended" on the four questions #544 raised (spec 1.21, "Q2's questions, answered"):
+- **Arrest tables:** confirmed. They treat the year's apprehension total as known (the arrests table prints it), and a
+  line that would give a figure back prints every figure as "withheld".
+- **The blotter in force:** confirmed. For a day whose blotter was issued, the last issued blotter decides whether the
+  area table counts an incident.
+- **370 and stored lists:** no data step. An agency with a stored `PublicSensitiveOffensesExtra` keeps it; the release
+  documentation tells it to add 370 itself.
+- **Small lines in public statistics:** a follow-up (below), before reports PR 10.
+
 ## Queued from the 6 December decisions
 
 - **1.4 PR 5c follow-up:** `audit.manage` for each edited Admin role, through an owner-approved data step (above). Opus 5.5
@@ -192,7 +203,9 @@ The owner answered "All as recommended" on the seven open questions of spec 1.10
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
   - refused Change commands name their record in the audit row (#500);
-  - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508).
+  - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508);
+  - 1.21: small lines in public statistics, before reports PR 10 (#544): a line whose total is under the minimum is checked
+    as a reader would check it, and the reader model covers one who replays the suppression's choices.
 - **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).
 - **Follow-ups, unrated:** NIBRS DE 7 defaults to Completed (#497); a sharee sees officer names (#496). Take model and effort from the `next-steps` skill.
 

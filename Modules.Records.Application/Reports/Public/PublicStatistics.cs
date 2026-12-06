@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Domain.Common;
@@ -22,9 +23,11 @@ namespace Modules.Records.Application.Reports.Public;
 /// </para>
 /// <para>
 /// <b>Small numbers (D43).</b> Agency-only offenses (sexual, family violence, hate crime, a child victim) are left out of
-/// every area; demographic tables are agency-wide, for a year, one demographic at a time, with every figure under the
-/// small-number rules (<see cref="PublicSuppressionRules"/>) and the figures an earlier issue of the same table and period
-/// suppressed still withheld.
+/// every area, and the area table counts only the incidents the media blotter places (the owner's ruling of 6 December,
+/// ruling 1); demographic tables are agency-wide, for a year, one demographic at a time, with every figure under the
+/// small-number rules (<see cref="PublicSuppressionRules"/>), the figures an earlier issue of the same table and period
+/// suppressed still withheld, a total the year's victim tables share withheld in all of them or in none, and the year's
+/// arrests, which the arrests table prints, never relied on to protect a figure (ruling 3).
 /// </para>
 /// </summary>
 internal static class PublicStatistics
@@ -44,9 +47,10 @@ internal static class PublicStatistics
     private const string AreaExclusion = ", excluding sexual, family violence, hate crime and child-victim offenses";
 
     public static async Task<PublicTableContent> BuildAsync(
-        IApplicationDbContext db, ReportSettings settings, int adultAge, PublicTableDefinition table, string period, DateOnly from,
+        IApplicationDbContext db, ReportSettings settings, ReportPrinter printer, PublicTableDefinition table, string period, DateOnly from,
         DateOnly to, DateTime asOfUtc, PublicEarlierIssues earlier, CancellationToken cancellationToken)
     {
+        var adultAge = printer.AdultCriminalAge;
         var read = new PublicRead(db, settings.PublicStatisticsCountRestricted);
         var minimum = settings.PublicMinimumCellCount;
         var months = Months(from, to);
@@ -54,7 +58,7 @@ internal static class PublicStatistics
         (IReadOnlyList<PublicHeading> Columns, IReadOnlyList<PublicTableRow> Rows, PublicTableRow? Total, int Records) built = table.Key switch
         {
             PublicTables.OffensesByMonth => await OffensesByMonthAsync(read, from, to, months, cancellationToken),
-            PublicTables.OffensesByArea => await OffensesByAreaAsync(read, settings, adultAge, from, to, cancellationToken),
+            PublicTables.OffensesByArea => await OffensesByAreaAsync(read, printer, settings, from, to, cancellationToken),
             PublicTables.ArrestsByMonth => await ArrestsByMonthAsync(read, from, to, months, cancellationToken),
             PublicTables.ClearancesByCategory => await ClearancesAsync(read, from, to, cancellationToken),
             PublicTables.VictimsBySex or PublicTables.VictimsByRace or PublicTables.VictimsByEthnicity or PublicTables.VictimsByAge =>
@@ -71,10 +75,17 @@ internal static class PublicStatistics
         };
         if (table.Demographic)
             notes.Add($"A figure from 1 to {minimum - 1} prints as \"fewer than {minimum}\", and other figures, or the total, are withheld where " +
-                      "they, the total or an earlier issue of this table could give that figure back.");
-        notes.Add(settings.PublicStatisticsCountRestricted
-            ? "These figures count every report the agency submits to NIBRS for the period, so they agree with the agency's NIBRS submission."
-            : "These figures leave out sealed, nondisclosure-restricted and internal records, so they differ from the agency's NIBRS submission.");
+                      "they, the total, an earlier issue or another table of the year could give that figure back." +
+                      (PublicTables.TotalPrintedByAnotherTable(table.Key)
+                          ? " The total is the arrests table's, so where it would still give a figure back, every figure prints as withheld."
+                          : ""));
+        notes.Add(table.Key == PublicTables.OffensesByArea
+            // The owner's ruling of 6 December (ruling 1): the area table counts only what the media blotter shows by place.
+            ? "These figures count only the reports the media blotter shows with a place, so they are smaller than the agency's NIBRS " +
+              "submission. The table of offenses by category and month gives the offense totals the agency submits."
+            : settings.PublicStatisticsCountRestricted
+                ? "These figures count every report the agency submits to NIBRS for the period, so they agree with the agency's NIBRS submission."
+                : "These figures leave out sealed, nondisclosure-restricted and internal records, so they differ from the agency's NIBRS submission.");
 
         return new PublicTableContent(table.Key, $"{table.Title}, {periodLabel}", period, from, to, table.Unit, table.RowHeading,
             built.Columns, built.Rows, built.Total, settings.BlotterMarking?.Trim() ?? "", notes, table.Counting, minimum, built.Records);
@@ -174,8 +185,9 @@ internal static class PublicStatistics
     }
 
     private static async Task<(IReadOnlyList<PublicHeading>, IReadOnlyList<PublicTableRow>, PublicTableRow?, int)> OffensesByAreaAsync(
-        PublicRead read, ReportSettings settings, int adultAge, DateOnly from, DateOnly to, CancellationToken cancellationToken)
+        PublicRead read, ReportPrinter printer, ReportSettings settings, DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
+        var adultAge = printer.AdultCriminalAge;
         var all = (await OffensesAsync(read, from, to, cancellationToken)).Where(o => IsGroupA(o.OffenseCode)).ToList();
 
         // D43: an offense that is sexual (the fixed sensitive codes and the agency's additions), family violence, a hate crime
@@ -199,9 +211,16 @@ internal static class PublicStatistics
         // find one: every offense of that incident (an involvement is the incident's, not one offense's).
         var childIncidents = await ChildVictimIncidentsAsync(read.Db, incidentIds, childAge, settings.TimeZone, cancellationToken);
         var sensitive = settings.SensitiveOffenses;
-        var offenses = all.Where(o => !sensitive.Contains(o.OffenseCode) && !o.FamilyViolence && !o.Bias
+        var outsideAgencyOnly = all.Where(o => !sensitive.Contains(o.OffenseCode) && !o.FamilyViolence && !o.Bias
                                       && !childVictims.Contains((o.IncidentId, o.OffenseCode)) && !childIncidents.Contains(o.IncidentId))
             .ToList();
+
+        // The owner's ruling of 6 December (ruling 1): only the incidents the media blotter places, as it decides them, so the
+        // period's blotters less this table give back nothing they left out, dropped, reduced or printed without a place. It
+        // takes in D43's agency-only offenses (every one reduces its rows), which are still left out above, offense by offense.
+        var placed = await MediaBlotter.PlacedIncidentsAsync(read.Db, printer, settings,
+            outsideAgencyOnly.Select(o => o.IncidentId).Distinct().ToList(), cancellationToken);
+        var offenses = outsideAgencyOnly.Where(o => placed.Contains(o.IncidentId)).ToList();
 
         var areas = offenses.Select(o => o.Zip).OfType<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Select(z => new PublicHeading(z, $"ZIP code {z}"))
@@ -210,10 +229,12 @@ internal static class PublicStatistics
             .ToList();
         bool InArea(OffenseItem o, string column) =>
             column == TotalKey || (column == NoneKey ? string.IsNullOrEmpty(o.Zip) : string.Equals(o.Zip, column, StringComparison.Ordinal));
+        // Incidents, as the blotter shows them: one in each category of its offenses, and once in the total.
+        int Incidents(Func<OffenseItem, bool> match) => offenses.Where(match).Select(o => o.IncidentId).Distinct().Count();
         var rows = Categories.Select(c => Row(c.Key, c.Label + AreaExclusion, areas,
-                column => offenses.Count(o => o.FbiCategory == c.Key && InArea(o, column))))
+                column => Incidents(o => o.FbiCategory == c.Key && InArea(o, column))))
             .ToList();
-        var total = Row(TotalKey, "All Group A offenses" + AreaExclusion, areas, column => offenses.Count(o => InArea(o, column)));
+        var total = Row(TotalKey, "All incidents shown by place" + AreaExclusion, areas, column => Incidents(o => InArea(o, column)));
         return (areas, rows, total, offenses.Select(o => o.IncidentId).Distinct().Count());
     }
 
@@ -386,7 +407,9 @@ internal static class PublicStatistics
             }, list);
         }
         var counts = values.Select(v => apprehensions.Count(a => valueOf(a) == v.Key)).ToList();
-        var (demographic, total) = DemographicRows(values, counts, minimum, earlier, "All arrests", "Arrests");
+        // The owner's ruling of 6 December (ruling 3): the year's apprehensions are printed by the arrests table, so this
+        // table never withholds its total to protect a figure.
+        var (demographic, total) = DemographicRows(values, counts, minimum, earlier, "All arrests", SharedTotal.PrintedByAnotherTable);
         return (CountColumn("Arrests"), demographic, total, apprehensions.Sum(a => a.Records.Count));
     }
 
@@ -411,28 +434,37 @@ internal static class PublicStatistics
             .Select(g => g.First())
             .ToList();
 
-        IReadOnlyList<(string Key, string Label)> values;
-        if (table == PublicTables.VictimsByAge)
+        // Every victim table of the year counts these same victims, so prints the same total (the owner's ruling of 6 December,
+        // ruling 3): each one's figures are worked out here, and the total is withheld in all of them when any needs it withheld.
+        (IReadOnlyList<(string Key, string Label)> Values, IReadOnlyList<int> Counts) Figures(string key)
         {
-            values = ReportAgeBands.All.Select(b => (b, b == ReportAgeBands.Unknown ? "Age not known" : AgeLabel(b))).ToList();
-            var counts = values.Select(v => rows.Count(r => (r.AgeBand is { Length: > 0 } band && ReportAgeBands.All.Contains(band) ? band : ReportAgeBands.Unknown) == v.Key)).ToList();
-            var (byAge, ageTotal) = DemographicRows(values, counts, minimum, earlier, "All victims", "Victims");
-            return (CountColumn("Victims"), byAge, ageTotal, rows.Select(r => r.IncidentId).Distinct().Count());
+            if (key == PublicTables.VictimsByAge)
+            {
+                IReadOnlyList<(string Key, string Label)> bands = ReportAgeBands.All.Select(b => (b, b == ReportAgeBands.Unknown ? "Age not known" : AgeLabel(b))).ToList();
+                return (bands, bands.Select(v => rows.Count(r => (r.AgeBand is { Length: > 0 } band && ReportAgeBands.All.Contains(band) ? band : ReportAgeBands.Unknown) == v.Key)).ToList());
+            }
+            var list = key switch
+            {
+                PublicTables.VictimsBySex => NibrsCodes.Sex,
+                PublicTables.VictimsByRace => NibrsCodes.Race,
+                _ => NibrsCodes.Ethnicity,
+            };
+            var codes = CodeRows(list);
+            return (codes, codes.Select(v => rows.Count(r => Code(key switch
+            {
+                PublicTables.VictimsBySex => r.Sex,
+                PublicTables.VictimsByRace => r.Race,
+                _ => r.Ethnicity,
+            }, list) == v.Key)).ToList());
         }
-        var list = table switch
+
+        var (values, counts) = Figures(table);
+        var shared = SharedTotal.Of(table, rows.Count, minimum, earlier, key =>
         {
-            PublicTables.VictimsBySex => NibrsCodes.Sex,
-            PublicTables.VictimsByRace => NibrsCodes.Race,
-            _ => NibrsCodes.Ethnicity,
-        };
-        values = CodeRows(list);
-        var tallies = values.Select(v => rows.Count(r => Code(table switch
-        {
-            PublicTables.VictimsBySex => r.Sex,
-            PublicTables.VictimsByRace => r.Race,
-            _ => r.Ethnicity,
-        }, list) == v.Key)).ToList();
-        var (demographic, total) = DemographicRows(values, tallies, minimum, earlier, "All victims", "Victims");
+            var (keyValues, keyCounts) = Figures(key);
+            return (keyValues.Select(v => v.Key).ToList(), keyCounts);
+        });
+        var (demographic, total) = DemographicRows(values, counts, minimum, earlier, "All victims", shared);
         return (CountColumn("Victims"), demographic, total, rows.Select(r => r.IncidentId).Distinct().Count());
     }
 
@@ -485,20 +517,71 @@ internal static class PublicStatistics
     }
 
     /// <summary>
+    /// What the owner's ruling of 6 December (ruling 3) asks of a demographic table's total, which other tables of the year
+    /// print too: whether it is printed by another table (so it is known, and withholding it here hides nothing), or must be
+    /// withheld here because another table of the year withholds it, now or in an earlier issue.
+    /// </summary>
+    private sealed record SharedTotal(bool PrintedElsewhere, bool WithholdTogether)
+    {
+        public static readonly SharedTotal PrintedByAnotherTable = new(true, false);
+
+        /// <summary>
+        /// For <paramref name="table"/> with this <paramref name="sum"/>: printed elsewhere when another table of its group printed
+        /// this total in an earlier issue (or always, for a total <see cref="PublicTables.TotalPrintedByAnotherTable"/>);
+        /// otherwise, unless this table printed it before, withheld together when any table of the group withheld its total in
+        /// an earlier issue, or would withhold it now (each worked out from the same records, with its own earlier issues).
+        /// </summary>
+        public static SharedTotal Of(
+            string table, int sum, int minimum, PublicEarlierIssues earlier, Func<string, (IReadOnlyList<string> Keys, IReadOnlyList<int> Counts)> figures)
+        {
+            if (PublicTables.TotalPrintedByAnotherTable(table))
+                return PrintedByAnotherTable;
+            var group = PublicTables.SharedTotalGroup(table);
+            PublicEarlierIssues EarlierOf(string key) => key == table ? earlier : earlier.Of(key);
+            if (group.Any(key => key != table && EarlierOf(key).PrintedAs(TotalKey, CountKey, sum)))
+                return PrintedByAnotherTable;
+            if (earlier.PrintedAs(TotalKey, CountKey, sum))
+                return new SharedTotal(false, false);
+            var together = group.Any(key => EarlierOf(key).WasWithheld(TotalKey, CountKey))
+                           || group.Any(key => figures(key) is var (keys, counts)
+                                               && DemographicLine(keys, counts, minimum, EarlierOf(key), printedElsewhere: false).WithholdTotal);
+            return new SharedTotal(false, together);
+        }
+    }
+
+    /// <summary>One demographic line's figures under the small-number rules, across issues too (D43), and whether its total is withheld.</summary>
+    private static (IReadOnlyList<PublicSuppression> Cells, bool WithholdTotal) DemographicLine(
+        IReadOnlyList<string> keys, IReadOnlyList<int> counts, int minimum, PublicEarlierIssues earlier, bool printedElsewhere)
+    {
+        var withheldBefore = Enumerable.Range(0, counts.Count).Where(i => earlier.WasWithheld(keys[i], CountKey)).ToHashSet();
+        var knownBefore = Enumerable.Range(0, counts.Count).Where(i => earlier.PrintedAs(keys[i], CountKey, counts[i])).ToHashSet();
+        return PublicSuppressionRules.Line(counts, minimum, withheldBefore, knownBefore,
+            totalKnownBefore: earlier.PrintedAs(TotalKey, CountKey, counts.Sum()), totalPrintedElsewhere: printedElsewhere);
+    }
+
+    /// <summary>
     /// One demographic, one column, and its total: every figure under the small-number rules, across issues too (D43). The
-    /// total is withheld when it, with the figures shown and those earlier issues printed, would give a withheld one back.
+    /// total is withheld when it, with the figures shown and those earlier issues printed, would give a withheld one back;
+    /// when an earlier issue withheld it; and when another table of the year withholds the same total (ruling 3), with a
+    /// figure withheld too so this table's figures do not add up to it.
     /// </summary>
     private static (IReadOnlyList<PublicTableRow> Rows, PublicTableRow Total) DemographicRows(
         IReadOnlyList<(string Key, string Label)> values, IReadOnlyList<int> counts, int minimum, PublicEarlierIssues earlier,
-        string totalLabel, string unit)
+        string totalLabel, SharedTotal shared)
     {
-        var withheldBefore = values.Select((v, i) => (v.Key, i)).Where(x => earlier.WasWithheld(x.Key, CountKey)).Select(x => x.i).ToHashSet();
-        var knownBefore = values.Select((v, i) => (v.Key, i)).Where(x => earlier.PrintedAs(x.Key, CountKey, counts[x.i])).Select(x => x.i).ToHashSet();
+        var (shown, withholdTotal) = DemographicLine(values.Select(v => v.Key).ToList(), counts, minimum, earlier, shared.PrintedElsewhere);
         var sum = counts.Sum();
-        var (shown, withholdTotal) = PublicSuppressionRules.Line(counts, minimum, withheldBefore, knownBefore,
-            totalKnownBefore: earlier.PrintedAs(TotalKey, CountKey, sum));
+        // Withheld in every table of the year that prints it, or in none (ruling 3). A total another table prints protects
+        // nothing, so the line was protected as if it were known; it is still withheld where the line's rules or an earlier
+        // issue would withhold it, in case that other table is never issued, but needs no figure withheld to hide it.
+        var withheldTotal = withholdTotal || earlier.WasWithheld(TotalKey, CountKey) || shared.WithholdTogether;
+        if (withheldTotal && !shared.PrintedElsewhere)
+        {
+            var known = Enumerable.Range(0, counts.Count).Where(i => earlier.PrintedAs(values[i].Key, CountKey, counts[i])).ToHashSet();
+            shown = PublicSuppressionRules.HideTotal(counts, shown, known);
+        }
         var rows = values.Select((v, i) => new PublicTableRow(v.Key, v.Label, [new PublicTableCell(CountKey, counts[i], shown[i])])).ToList();
-        var totalShown = withholdTotal || earlier.WasWithheld(TotalKey, CountKey)
+        var totalShown = withheldTotal
             ? (sum >= 1 && sum < minimum ? PublicSuppression.Small : PublicSuppression.Complementary)
             : PublicSuppression.None;
         return (rows, new PublicTableRow(TotalKey, totalLabel, [new PublicTableCell(CountKey, sum, totalShown)]));

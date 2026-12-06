@@ -188,7 +188,7 @@ public sealed class PreparePublicStatisticsHandler(
         await printer.LoadAsync(cancellationToken);
         var now = DateTime.UtcNow;
         var before = await PublicOutputRules.EarlierIssuesAsync(db, table.Key, request.Period, from, cancellationToken);
-        var content = await PublicStatistics.BuildAsync(db, settings, printer.AdultCriminalAge, table, request.Period, from, to, now, before, cancellationToken);
+        var content = await PublicStatistics.BuildAsync(db, settings, printer, table, request.Period, from, to, now, before, cancellationToken);
 
         var userId = tenant.GetUserId();
         var prepared = PreparedPublicOutput.PrepareStatistics(tenant.GetJurisdictionId(), agencyId, table.Key, request.Period, from, to,
@@ -387,7 +387,7 @@ public sealed class IssuePublicOutputHandler(
             await PublicPeriods.RequireBlottersClosedAsync(db, settings, table, prepared.Period!, prepared.PeriodStart!.Value, prepared.PeriodEnd!.Value,
                 cancellationToken);
             var before = await PublicOutputRules.EarlierIssuesAsync(db, table.Key, prepared.Period!, prepared.PeriodStart!.Value, cancellationToken);
-            statistics = await PublicStatistics.BuildAsync(db, settings, printer.AdultCriminalAge, table, prepared.Period!, prepared.PeriodStart!.Value,
+            statistics = await PublicStatistics.BuildAsync(db, settings, printer, table, prepared.Period!, prepared.PeriodStart!.Value,
                 prepared.PeriodEnd!.Value, prepared.PreparedAtUtc, before, cancellationToken);
             prepared.EnsureIssuable(PublicOutputContent.Fingerprint(statistics), 0);
         }
@@ -603,20 +603,28 @@ internal static class PublicOutputRules
         return reads.All(r => !modules.Allows(agencyId, r) || PublicOutputAccess.HoldsAgencyWide(user, r));
     }
 
-    /// <summary>What earlier issues of the same table and period withheld and printed (D43, across issues).</summary>
+    /// <summary>
+    /// What earlier issues of the same table and period withheld and printed (D43, across issues), with those of the other
+    /// tables of the period that print the same total (the owner's ruling of 6 December, ruling 3).
+    /// </summary>
     public static async Task<PublicEarlierIssues> EarlierIssuesAsync(
         IApplicationDbContext db, string table, string period, DateOnly start, CancellationToken cancellationToken)
     {
+        var tables = PublicTables.SharedTotalGroup(table).ToList();
         var cells = await db.IssuedPublicOutputs.AsNoTracking()
-            .Where(o => o.Kind == PublicOutputs.PublicStatistics && o.Table == table && o.Period == period && o.PeriodStart == start)
-            .SelectMany(o => o.Cells)
-            .Select(c => new { c.RowKey, c.ColumnKey, c.Value, c.Suppressed })
+            .Where(o => o.Kind == PublicOutputs.PublicStatistics && o.Table != null && tables.Contains(o.Table) && o.Period == period && o.PeriodStart == start)
+            .SelectMany(o => o.Cells, (o, c) => new { o.Table, c.RowKey, c.ColumnKey, c.Value, c.Suppressed })
             .Distinct()
             .ToListAsync(cancellationToken);
-        return new PublicEarlierIssues(
-            cells.Where(c => c.Suppressed).Select(c => (c.RowKey, c.ColumnKey)).ToHashSet(),
-            cells.Where(c => !c.Suppressed).GroupBy(c => (c.RowKey, c.ColumnKey))
-                .ToDictionary(g => g.Key, g => (IReadOnlySet<int>)g.Select(c => c.Value).ToHashSet()));
+        PublicEarlierIssues Of(string key)
+        {
+            var own = cells.Where(c => c.Table == key).ToList();
+            return new PublicEarlierIssues(
+                own.Where(c => c.Suppressed).Select(c => (c.RowKey, c.ColumnKey)).ToHashSet(),
+                own.Where(c => !c.Suppressed).GroupBy(c => (c.RowKey, c.ColumnKey))
+                    .ToDictionary(g => g.Key, g => (IReadOnlySet<int>)g.Select(c => c.Value).ToHashSet()));
+        }
+        return Of(table) with { SharedTotalTables = tables.Where(t => t != table).ToDictionary(t => t, Of) };
     }
 
     /// <summary>What the output log says it is (D40): the blotter's date, or the table and its period. Never an identifier.</summary>

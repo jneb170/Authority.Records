@@ -291,6 +291,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.BlotterNeutralChargeLabel, null }, { ConfigurationKeys.BlotterNeutralChargeLabel, " Charge withheld " },
         { ConfigurationKeys.BlotterNeutralChargeLabel, "  " },
         { ConfigurationKeys.BlotterNeutralChargeLabel, new string('L', ConfigurationKeys.MaxBlotterNeutralChargeLabelLength + 1) },
+        { ConfigurationKeys.BlotterChargeWording, null }, { ConfigurationKeys.BlotterChargeWording, " CatalogDescription " },
+        { ConfigurationKeys.BlotterChargeWording, "Statute" },
         { ConfigurationKeys.PublicOutputPreparerRoles, null }, { ConfigurationKeys.PublicOutputPreparerRoles, " records , command " },
         { ConfigurationKeys.PublicOutputPreparerRoles, "none" }, { ConfigurationKeys.PublicOutputPreparerRoles, "Command,Janitor" },
         { ConfigurationKeys.PublicStatisticsRestrictedRecords, null }, { ConfigurationKeys.PublicStatisticsRestrictedRecords, " LeaveOut " },
@@ -479,6 +481,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.PublicOutputIssueSeparation: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicOutputIssueSeparation;
             case ConfigurationKeys.BlotterMarking: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterMarking;
             case ConfigurationKeys.BlotterNeutralChargeLabel: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterNeutralChargeLabel;
+            case ConfigurationKeys.BlotterChargeWording: return (await ReportSettings.ReadAsync(db, agencyId, ct)).BlotterChargeWording;
             case ConfigurationKeys.PublicOutputPreparerRoles:
                 return List((await ReportSettings.ReadAsync(db, agencyId, ct)).PreparerRoles, PublicOutputPreparerRoles.None);
             case ConfigurationKeys.PublicStatisticsRestrictedRecords:
@@ -745,7 +748,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.ReportWeekStartsOn, "sunday")]
     [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth, "010")]
     [InlineData(ConfigurationKeys.ReportPeriodAnchorDate, " 2026-01-04 ")]
-    [InlineData(ConfigurationKeys.PublicSensitiveOffensesExtra, "none")]
+    [InlineData(ConfigurationKeys.PublicSensitiveOffensesExtra, " 370 ")]
     public void The_default_written_another_way_counts_as_the_default(string key, string stored)
         => Assert.True(SettingsCatalog.Get(key).IsDefault(stored, StateProfile.Texas));
 
@@ -759,6 +762,8 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.MapStartCoordinates, "39.8283,-98.5796")]
     [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth, "1")]
     [InlineData(ConfigurationKeys.PublicSensitiveOffensesExtra, "13B")]
+    // The owner's ruling of 6 December: 370 is the default, so an agency that takes it out has changed the setting.
+    [InlineData(ConfigurationKeys.PublicSensitiveOffensesExtra, "none")]
     public void A_different_value_is_not_the_default(string key, string stored)
         => Assert.False(SettingsCatalog.Get(key).IsDefault(stored, StateProfile.Texas));
 
