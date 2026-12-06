@@ -120,7 +120,10 @@ public sealed class AuditLogReadModel
     /// <summary>The <see cref="Hash"/> of the row before it in the chain; null for the first.</summary>
     public string? PreviousHash { get; private set; }
 
-    /// <summary>HMAC over the chain, the sequence, <see cref="PreviousHash"/>, <see cref="RowMac"/> and <see cref="SealFlag"/>.</summary>
+    /// <summary>
+    /// HMAC over the chain, the sequence, <see cref="PreviousHash"/>, <see cref="RowMac"/>, <see cref="RowMacKeyId"/>,
+    /// <see cref="SealFlag"/> and <see cref="HashKeyId"/>.
+    /// </summary>
     public string? Hash { get; private set; }
 
     /// <summary>The integrity key that computed <see cref="Hash"/>.</summary>
