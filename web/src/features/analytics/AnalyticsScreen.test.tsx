@@ -8,7 +8,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import type { AnalyticsMap, AnalyticsSummary } from './api';
+import type { AnalyticsHotSpots, AnalyticsMap, AnalyticsSummary } from './api';
 import type { AnalyticsSearch } from './analyticsSearch';
 
 type Nav = { search: (prev: AnalyticsSearch) => AnalyticsSearch };
@@ -142,26 +142,64 @@ const map: AnalyticsMap = {
   ],
 };
 
+const hotSpots: AnalyticsHotSpots = {
+  cellMeters: 250,
+  windowDays: 28,
+  from: '2026-11-04',
+  to: '2026-12-01',
+  asOfUtc: '2026-12-01T12:00:00',
+  refreshing: false,
+  minimumCount: 5,
+  cellsSuppressed: 3,
+  recordsInCells: 17,
+  recordsWithoutCoordinates: 2,
+  unit: 'Records, one each',
+  dateField: "Each record's own date: when an incident occurred, an arrest was made or a citation was issued",
+  includesArrests: false,
+  includesCitations: false,
+  howCounted: 'Each square is about 250 metres on a side and counts the reportable incidents you may open.',
+  notIncluded: [],
+  cells: [
+    { south: 33.01, west: -96.71, north: 33.0122, east: -96.7077, count: 12 },
+    { south: 33.02, west: -96.7, north: 33.0222, east: -96.6977, count: 5 },
+  ],
+};
+
 const mapsAsked: string[] = [];
+let hotAsked = 0;
+const hotFlags: boolean[][] = [];
+let mapFails = false;
+let hotHold = false;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   analyticsSummaryQuery: (period: string) => ({
     queryKey: ['analytics', 'summary', period],
     queryFn: () => Promise.resolve(summary),
   }),
+  analyticsHotSpotsQuery: (enabled: boolean, includeArrests = false, includeCitations = false) => ({
+    queryKey: ['analytics', 'hot-spots', includeArrests, includeCitations],
+    queryFn: () => {
+      hotAsked += 1;
+      hotFlags.push([includeArrests, includeCitations]);
+      return hotHold ? new Promise<AnalyticsHotSpots>(() => {}) : Promise.resolve(hotSpots);
+    },
+    enabled,
+  }),
   analyticsMapQuery: (window: string) => ({
     queryKey: ['analytics', 'map', window],
     queryFn: () => {
       mapsAsked.push(window);
-      return Promise.resolve(map);
+      return mapFails ? Promise.reject(new Error('too large')) : Promise.resolve(map);
     },
   }),
 }));
 
 const { AnalyticsScreen } = await import('./AnalyticsScreen');
 
-function mount(search: AnalyticsSearch = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mount(
+  search: AnalyticsSearch = {},
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <AnalyticsScreen search={search} />
@@ -172,6 +210,10 @@ function mount(search: AnalyticsSearch = {}) {
 beforeEach(() => {
   permissions = ['reports.run', 'location.read'];
   mapsAsked.length = 0;
+  hotAsked = 0;
+  hotFlags.length = 0;
+  mapFails = false;
+  hotHold = false;
   navigate.mockClear();
 });
 
@@ -223,4 +265,85 @@ it('asks for no map without location.read, and says why', async () => {
   await screen.findByRole('listitem', { name: 'Arrests' });
   expect(screen.getByText(/The activity map needs permission to read locations/)).toBeInTheDocument();
   expect(mapsAsked).toEqual([]);
+});
+
+it('reads the heat map only when it is switched on, and says what it counts and what it leaves out', async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container, rerender } = mount({}, client);
+  await screen.findByRole('grid', { name: /Records on the activity map/ });
+  expect(hotAsked).toBe(0);
+
+  await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  const squares = await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  expect(hotAsked).toBe(1);
+  // The squares, with their counts: the shading on the map is never the only way to read one.
+  expect(within(squares).getByText('12')).toBeInTheDocument();
+  expect(within(squares).getByText('33.01000, -96.71000 to 33.01220, -96.70770')).toBeInTheDocument();
+  expect(screen.getByText(/Records, one each\. Each record's own date: when an incident occurred/)).toBeInTheDocument();
+  expect(screen.getByText(/Each square is about 250 metres/)).toBeInTheDocument();
+  expect(screen.getByText(/squares of about 250 m/)).toBeInTheDocument();
+  expect(screen.getByText(/17 records in 2 squares of at least 5/)).toBeInTheDocument();
+  expect(screen.getByText(/3 squares held too few to show/)).toBeInTheDocument();
+  expect(screen.getByText(/2 records have no place on the map/)).toBeInTheDocument();
+  // The record list gives way to the squares.
+  expect(screen.queryByRole('grid', { name: /Records on the activity map/ })).toBeNull();
+  expect((await axe(container)).violations).toEqual([]);
+
+  // With the heat map on, the points are not read again, whatever window the URL then names, and the window is not offered.
+  const pointsAsked = mapsAsked.length;
+  expect(screen.queryByRole('button', { name: /Window/ })).toBeNull();
+  rerender(
+    <QueryClientProvider client={client}>
+      <AnalyticsScreen search={{ window: 'Last90Days' }} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  expect(mapsAsked.length).toBe(pointsAsked);
+
+  await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  expect(await screen.findByRole('grid', { name: /Records on the activity map/ })).toBeInTheDocument();
+});
+
+it('keeps the heat map available when the points map cannot load, and Refresh then reads the squares', async () => {
+  const user = userEvent.setup();
+  mapFails = true;
+  mount();
+  // The points map failed (for example, too many records to list), yet the heat map is offered and works.
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  expect(hotAsked).toBe(1);
+
+  // Refresh in heat mode reads the squares again, not the points.
+  const pointsAsked = mapsAsked.length;
+  await user.click(screen.getAllByRole('button', { name: 'Refresh' }).at(-1) as HTMLElement);
+  await vi.waitFor(() => expect(hotAsked).toBe(2));
+  expect(mapsAsked.length).toBe(pointsAsked);
+});
+
+it('counts incidents only by default, and asks for arrests or citations only when they are ticked', async () => {
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole('grid', { name: /Records on the activity map/ });
+  await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  expect(hotFlags).toEqual([[false, false]]);
+  expect(screen.getByRole('checkbox', { name: 'Arrests' })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Citations' })).not.toBeChecked();
+
+  expect(screen.queryByText(/police-initiated/)).toBeNull();
+  // The caveat shows at once, while the squares are still being read, and does not wait for the server's text.
+  hotHold = true;
+  await user.click(screen.getByRole('checkbox', { name: 'Arrests' }));
+  expect(await screen.findByText(/Arrests and citations are police-initiated/)).toBeInTheDocument();
+  expect(screen.getByText(/Loading the heat map/)).toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(hotFlags).toEqual([
+      [false, false],
+      [true, false],
+    ]),
+  );
+  hotHold = false;
+  await user.click(screen.getByRole('checkbox', { name: 'Citations' }));
+  await vi.waitFor(() => expect(hotFlags.at(-1)).toEqual([true, true]));
 });
