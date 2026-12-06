@@ -106,41 +106,51 @@ The owner accepted all the conductor's recommendations.
 - **Refused Change commands (#500):** name their record in the audit row. Queued.
 - **Retired vehicle roles (#498):** renamed or re-activated ones are left as they are unless an agency asks.
 - **NIBRS DE 7 (#497):** defaults to Completed. Queued. **Officer names (#496):** shown to a sharee. Queued. **Records release (#503):** on for the demo, with Supervisors preparing and issuing: fine.
-- **Still open:** the five public-output points (#495; the conductor will walk the owner through them) and the declined review threads (the conductor will give the owner a digest).
 - **Deploy:** master, with no demo reset, once #519 merges.
+
+## Owner decisions (6 December, about 15:10 UTC)
+
+The owner accepted the conductor's recommendations on the five public-output points (#495) and on the review-thread digest.
+
+**Public outputs (#495; spec 1.21, "Owner's rulings (6 December 2026)"):**
+- **Differencing.** The area table leaves out every record the blotter would not place, and is labelled as counting incidents shown by place. The offense totals still come from the offenses table, which matches the NIBRS submission. "Closed" keeps meaning the blotter's day has ended.
+- **Charge names.** The blotter prints every charge by its NIBRS offense name instead of the catalog description, as a per-agency setting with that as the default. The neutral label stays for the labelled categories. 370 (pornography) joins the sensitive list by default, so its rows print no place.
+- **A total across tables.** Shared totals are suppressed together across a year's tables.
+- **Incident-level NIBRS data.** Accepted as a known limit, stated in the agency's release documentation and in the spec.
+- **What the refusal discloses.** Signed off, with one change: for a record the preparer cannot open, the refusal says only that a record in the period is not finished yet. It does not say what kind of record, or that one left Draft today.
+
+**Review-thread digest:**
+- The docs or nit threads are resolved as declined; the conductor has done this.
+- An Opus `high` session triages the 22 correctness and 14 test-gap threads on #492 to #518: it fixes the cheap, real ones in one PR and resolves the rest with a one-line reason. Queued.
+- The security or privacy and the legal or policy threads are resolved as the PRs that address them merge.
+
+**Findings added to queued work:**
+- **#509:** a record's access list must not override Sealed. A hard requirement of 3.3 PR 7 (seal to the custodian).
+- **#508:** a shared surname in free text, plus written-out dates of birth and address variants, go into the 1.27 pseudonym follow-up.
+- **#514:** the D12 juvenile warning skipped when an Obliterate or Retain note is present is fixed in 3.3 PR 3b.
+
+**Kept:** #512's fail-closed protection-order save.
 
 ## Queued from the 6 December decisions
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
 - **1.3 PR 6 (default roles):** the Internal lift rule, Command holding both permissions, the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
 - **Next 1.3 PR:** the start-up data step clearing the stray contributor grants.
+- **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514).
+- **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.
 - **Follow-ups, Opus `xhigh`:**
   - warrant and order checks on a new name look past D15 (#516);
   - the restricted-record timing probe: write the refusal row after the response (#505);
   - vehicles (#515): one generic refusal for another agency's removed plate (a, c), and "withheld" from `/vehicles/{id}/reports` for an unreadable type (d);
   - 1.27: the true name stays on the citation and in the prosecutor packet, internal screens and the name print use pseudonyms (#508);
-  - refused Change commands name their record in the audit row (#500).
-- **Follow-ups, Opus `high`:** arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).
+  - refused Change commands name their record in the audit row (#500);
+  - 1.27 pseudonyms also cover a shared surname in free text, written-out dates of birth and address variants (#508).
+- **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).
 - **Follow-ups, unrated:** NIBRS DE 7 defaults to Completed (#497); a sharee sees officer names (#496). Take model and effort from the `next-steps` skill.
 
-## Owner decisions waiting (from the PR notes of #495 and #506; the rest were decided on 6 December)
+## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
-- **Declined review threads:** still open. The conductor will give the owner a digest.
-
-**Policy, from the notes of the PRs that built it:** the 6 December decisions above settled all but these.
-
-- **#495 (public outputs rulings), spec "Still open, for the owner":**
-  - ruling 1 does not remove item 11's residue: a closed period's blotters subtracted from its area table
-    still give, by area and category, the records the blotter left out, dropped or reduced without a
-    place; and whether "closed" should mean issued;
-  - the neutral label's categories leave about 90 Texas descriptions that name family violence, a
-    protective order or a child;
-  - a demographic table's total withheld on a first issue can be read in another table of the same year
-    (not a correction, so ruling 3 does not cover it);
-  - the FBI's incident-level NIBRS release can be matched against full blotter rows;
-  - the refusal discloses values read to decide (an unseen draft exists, the day a dropped report left
-    Draft, a clearance link); it needs sign-off as D37's exception did.
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
   3.3's "file no longer held" state for `Sent` stores will make it an application state; decide then, for
   both downloads. A successful issue's row names the prepared output but does not count it.
@@ -173,10 +183,12 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
 7. **web-citations: PR 4 (in work, per the conductor), 5, 7, 8.** PR 4 and PR 5 are `high`, one after another in the same
    folder; PR 7 (issue and delete) and PR 8 (narratives, print, export) are `xhigh` because a citation
    is a legal document.
-8. **Reports PR 10:** React screens for the blotter and public statistics, and the documents. It builds on
+8. **Reports Q2: the owner's rulings of 6 December on public outputs** (`Documents/specs/1.21-reports.md`). Opus `xhigh`, a
+   public release. Before reports PR 10.
+9. **Reports PR 10:** React screens for the blotter and public statistics, and the documents. It builds on
    PR 9, Q1 and Q2, which are all merged. The spec line names no model and effort: unclear; the
    `next-steps` skill decides (PR 9 and Q1 were `xhigh`, a public release).
-9. **Specifications for the tier 1 items with none** (one spec PR each, attacked by a fresh agent), as
+10. **Specifications for the tier 1 items with none** (one spec PR each, attacked by a fresh agent), as
    on 4 December and unchanged by anything merged since:
    - at `xhigh`: 1.3R, 1.5, 1.10N, 1.11, 1.15, 1.6I, 1.6;
    - at `high`: 1.8, 1.12, 1.13, 1.14, 1.17, 1.22, 1.23, 1.24.
