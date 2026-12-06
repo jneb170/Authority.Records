@@ -13,6 +13,7 @@ using Modules.Records.Application.Arrests.Commands.RestoreArrest;
 using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
 using Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
 using Modules.Records.Application.Arrests.Queries.GetArrestActions;
+using Modules.Records.Application.Arrests.Queries.GetArrestReadiness;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
@@ -81,6 +82,9 @@ public static class ArrestApiEndpoints
         arrests.MapGet("/{id:guid}/actions", GetActionsAsync).Produces<ArrestActionsDto>()
             .WithSummary("What you may do with the arrest now: each lifecycle action, allowed or with the refusal its command would give")
             .WithDescription("Each action is { allowed, code, reason }, as for incidents (GET /incidents/{id}/actions).");
+        arrests.MapGet("/{id:guid}/readiness", GetReadinessAsync).Produces<ArrestReadinessDto>()
+            .WithSummary("What the arrest still lacks that the rules in force require (roadmap 2.6)")
+            .WithDescription("`missing` holds item codes in display order: Arrestee, ArrestDate, ArrestType, Finalized. Each is a requirement the close policy or the save already enforces; nothing new is required.");
         arrests.MapPost("/{id:guid}/open", OpenAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a draft arrest");
         arrests.MapPost("/{id:guid}/finalize", FinalizeAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
@@ -168,6 +172,11 @@ public static class ArrestApiEndpoints
     private static async Task<IResult> GetActionsAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetArrestActionsQuery(id), ct) is { } actions
             ? TypedResults.Ok(actions)
+            : ApiProblems.NotFound("arrest");
+
+    private static async Task<IResult> GetReadinessAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetArrestReadinessQuery(id), ct) is { } readiness
+            ? TypedResults.Ok(readiness)
             : ApiProblems.NotFound("arrest");
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>

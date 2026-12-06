@@ -27,21 +27,39 @@ public sealed class ArrestClosePolicy : IClosePolicy<Arrest>
         // Compared as UTC instants (#134). The agency's zone reads a row the startup backfill has not reached.
         var fallbackZone = _agencyTimeZones.GetTimeZone(aggregate.AgencyId);
 
-        var specs = new List<ISpecification<Arrest>>
-        {
-            new NameProvidedSpecification(),
-            new ArrestDateNotFutureSpecification(_clock.UtcNow, fallbackZone)
-        };
-
-        if (_jurisdictionRules.MustCloseAllArrests(aggregate.JurisdictionId))
-            specs.Add(new ArrestFinalizedSpecification());
-
-        var errors = specs
-            .Where(s => !s.IsSatisfiedBy(aggregate))
-            .Select(s => new DomainException(s.ErrorCode, s.Reason))
+        var errors = Requirements(_jurisdictionRules.MustCloseAllArrests(aggregate.JurisdictionId), _clock.UtcNow, fallbackZone)
+            .Where(r => !r.Specification.IsSatisfiedBy(aggregate))
+            .Select(r => new DomainException(r.Specification.ErrorCode, r.Specification.Reason))
             .ToList();
 
         if (errors.Any())
             throw new AggregateDomainException(errors);
     }
+
+    /// <summary>
+    /// What closing an arrest requires, each with the checklist item the arrest page links to its field (roadmap 2.6).
+    /// The close policy applies these and the readiness query reports them, so the list the officer sees is the rule that
+    /// refuses.
+    /// </summary>
+    public static IReadOnlyList<(string Item, ISpecification<Arrest> Specification)> Requirements(
+        bool mustBeFinalized, DateTime utcNow, TimeZoneInfo fallbackZone)
+    {
+        var list = new List<(string, ISpecification<Arrest>)>
+        {
+            (ArrestReadinessItems.Arrestee, new NameProvidedSpecification()),
+            (ArrestReadinessItems.ArrestDate, new ArrestDateNotFutureSpecification(utcNow, fallbackZone)),
+        };
+        if (mustBeFinalized)
+            list.Add((ArrestReadinessItems.Finalized, new ArrestFinalizedSpecification()));
+        return list;
+    }
+}
+
+/// <summary>The codes of what an arrest still needs before it is complete (roadmap 2.6), in display order: what closing it and saving it require.</summary>
+public static class ArrestReadinessItems
+{
+    public const string Arrestee = "Arrestee";
+    public const string ArrestDate = "ArrestDate";
+    public const string ArrestType = "ArrestType";
+    public const string Finalized = "Finalized";
 }

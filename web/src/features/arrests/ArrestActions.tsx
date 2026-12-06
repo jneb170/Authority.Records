@@ -99,7 +99,7 @@ export function ArrestActions({
   if (actions.length === 0 && !result) return null;
   return (
     <section className={styles.card} aria-labelledby="arrest-sec-actions">
-      <h2 id="arrest-sec-actions" className={styles.cardTitle}>
+      <h2 id="arrest-sec-actions" className={styles.cardTitle} tabIndex={-1}>
         Status
       </h2>
       <div id={messageId} tabIndex={-1}>
