@@ -11,6 +11,7 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
+using Modules.Records.Application.Incidents.Commands.RestoreIncident;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Review.Commands;
@@ -339,6 +340,23 @@ public sealed class CommandScopeTests : OrganizationHarness
 
         Assert.Contains(layout.ByA, deleted);
         Assert.DoesNotContain(layout.ByA3, deleted);
+    }
+
+    [Fact]
+    public async Task A_deleted_record_is_restored_by_a_delete_permission_whose_scope_covers_it()
+    {
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        await Send(new SoftDeleteIncidentCommand(layout.ByA));
+        await Send(new SoftDeleteIncidentCommand(layout.ByA3));
+
+        // The scope check finds a deleted record past the soft-delete filter, as the restore does (D30).
+        await RoleHoldsAtAsync(RoleNames.Supervisor, PermissionScope.Unit, Permissions.IncidentDelete);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        await Send(new RestoreIncidentCommand(layout.ByA));
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RestoreIncidentCommand(layout.ByA3)));
+        Assert.Contains(Permissions.IncidentDelete, refused.Message);
     }
 
     [Fact]

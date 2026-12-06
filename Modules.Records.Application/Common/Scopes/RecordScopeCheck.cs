@@ -88,14 +88,23 @@ internal static class RecordScopeCheck
     internal static async Task<IReadOnlyList<ScopedRecord>> ResolveAsync(IApplicationDbContext db, RecordTarget target, CancellationToken cancellationToken)
     {
         var id = target.Id;
+        // A deleted incident, arrest or citation is found for a user who sees deleted ones of its type (D30), as its
+        // restore finds it past the soft-delete filter; for anyone else it is "not found", as before.
+        var access = db.Access;
+        var deletedIncidents = access.CanSeeDeletedIncidents;
+        var deletedArrests = access.CanSeeDeletedArrests;
+        var deletedCitations = access.CanSeeDeletedCitations;
         switch (target.Kind)
         {
             case RecordTargetKind.Incident:
-                return [await Existing(ScopedKind.Incident, db.Incidents.AnyAsync(r => r.Id == id, cancellationToken), "Incident")];
+                return [await Existing(ScopedKind.Incident, db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .AnyAsync(r => r.Id == id && (!r.IsDeleted || deletedIncidents), cancellationToken), "Incident")];
             case RecordTargetKind.Arrest:
-                return [await Existing(ScopedKind.Arrest, db.Arrests.AnyAsync(r => r.Id == id, cancellationToken), "Arrest")];
+                return [await Existing(ScopedKind.Arrest, db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .AnyAsync(r => r.Id == id && (!r.IsDeleted || deletedArrests), cancellationToken), "Arrest")];
             case RecordTargetKind.Citation:
-                return [await Existing(ScopedKind.Citation, db.Citations.AnyAsync(r => r.Id == id, cancellationToken), "Citation")];
+                return [await Existing(ScopedKind.Citation, db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                    .AnyAsync(r => r.Id == id && (!r.IsDeleted || deletedCitations), cancellationToken), "Citation")];
             case RecordTargetKind.Case:
                 return [await Existing(ScopedKind.Case, db.Cases.AnyAsync(r => r.Id == id, cancellationToken), "Case")];
             case RecordTargetKind.Owner:
@@ -195,13 +204,14 @@ internal static class RecordScopeCheck
         IApplicationDbContext db, RecordAccess access, PermissionScope scope, ScopedRecord record, CancellationToken cancellationToken)
     {
         var id = record.Id;
+        // Resolved already (a deleted one only for a user who sees deleted ones), so the soft-delete filter is not asked again.
         return record.Kind switch
         {
-            ScopedKind.Incident => await db.Incidents.Where(r => r.Id == id)
+            ScopedKind.Incident => await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(r => r.Id == id)
                 .WhereInScope(access, scope, r => r.Id, r => r.OwningUnitId).AnyAsync(cancellationToken),
-            ScopedKind.Arrest => await db.Arrests.Where(r => r.Id == id)
+            ScopedKind.Arrest => await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(r => r.Id == id)
                 .WhereInScope(access, scope, r => r.Id, r => r.OwningUnitId).AnyAsync(cancellationToken),
-            ScopedKind.Citation => await db.Citations.Where(r => r.Id == id)
+            ScopedKind.Citation => await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(r => r.Id == id)
                 .WhereInScope(access, scope, r => r.Id, r => r.OwningUnitId).AnyAsync(cancellationToken),
             ScopedKind.Case => await db.Cases.Where(c => c.Id == id)
                 .WhereCaseInScope(access, scope, c => c.IncidentId, c => c.AssignedUnitId).AnyAsync(cancellationToken),

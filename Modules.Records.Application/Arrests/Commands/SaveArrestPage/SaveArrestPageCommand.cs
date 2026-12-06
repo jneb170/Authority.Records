@@ -37,6 +37,10 @@ public sealed record SaveArrestPageCommand(
     // does. Not with AtTimeOfName, which sends the snapshot itself.
     bool RefreshAtTimeOfName = false) : IRequest, ITargetsRecords
 {
-    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
-    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId), RecordTarget.Incident(PrimaryIncidentId ?? Guid.Empty), .. RecordTarget.Incidents(IncidentIdsToAdd), .. RecordTarget.Incidents(IncidentIdsToRemove)];
+    /// <summary>
+    /// The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5). Not the primary incident: the page
+    /// sends it on every save, and an unchanged one (which may be deleted, hidden or beyond the user's scope) is kept as it
+    /// is; the handler checks one chosen in this save.
+    /// </summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId), .. RecordTarget.Incidents(IncidentIdsToAdd), .. RecordTarget.Incidents(IncidentIdsToRemove)];
 }
