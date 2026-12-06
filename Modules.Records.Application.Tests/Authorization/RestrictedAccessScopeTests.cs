@@ -132,6 +132,40 @@ public sealed class RestrictedAccessScopeTests
     }
 
     [Fact]
+    public void Giving_a_role_that_holds_restricted_access_wider_than_the_assigner_holds_it_is_logged_as_given()
+    {
+        // D27's Warn mode lets an administrator give a role whose restricted access they do not hold, and logs it. A grant
+        // reaching further than the assigner's own, by scope alone, is given in the same sense (D37 with scopes).
+        var roles = new SupervisorJuvenileAtUnit();
+        bool IsSupervisor(string role) => role == RoleNames.Supervisor;
+
+        var given = UserRoleAssignmentRule.RestrictedAccessGiven(roles, IsSupervisor, [(RoleNames.Records, Agency)]);
+
+        Assert.Contains($"{Permissions.RestrictedJuvenile} at agency scope (you hold it at unit)", given);
+        // As before for one the assigner does not hold at all, and nothing for an officer's role, which holds none.
+        Assert.Contains(Permissions.WarrantConfidential, given);
+        Assert.Empty(UserRoleAssignmentRule.RestrictedAccessGiven(roles, IsSupervisor, [(RoleNames.Officer, Agency)]));
+    }
+
+    /// <summary>The default roles, but the Supervisor holds <c>restricted.juvenile</c> at unit scope.</summary>
+    private sealed class SupervisorJuvenileAtUnit : IAgencyRolePermissions
+    {
+        public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+
+        public IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role)
+            => RolePermissions.For(role).ToDictionary(p => p,
+                p => role == RoleNames.Supervisor && p == Permissions.RestrictedJuvenile ? PermissionScope.Unit : PermissionScope.Agency);
+
+        public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
+            => RolePermissions.IsGranted(permission, isInRole);
+
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole)
+            => RolePermissions.IsGranted(permission, isInRole);
+
+        public void Invalidate(Guid agencyId) { }
+    }
+
+    [Fact]
     public void A_scope_caught_half_way_qualifies_for_nothing_beyond_the_users_part_in_a_record()
     {
         // Held by the first answer and gone by the second (the roles changed between them): own, the narrowest, which a
