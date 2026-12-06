@@ -1,5 +1,6 @@
 using MediatR;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
+using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
 
 namespace Modules.Records.UI.Api;
 
@@ -17,6 +18,15 @@ public static class AgencyApiEndpoints
         agency.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetClientSettingsQuery(), ct))
             .WithSummary("The agency's settings a client needs: time zone and time entry, lock timeouts, required incident fields, shortcuts")
             .WithDescription("Each value is the agency's own when set, otherwise its default. Read-only; an administrator changes settings on the Agency Settings page or through /configuration/settings.");
+
+        agency.MapGet("/maintenance-notice", async (ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetMaintenanceNoticeQuery(), ct) is { } notice ? Results.Ok(notice) : Results.NoContent())
+            .Produces<MaintenanceNoticeDto>()
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("The maintenance notice for a banner")
+            .WithDescription("Needs config.read, which every role holds. The notice the agency's administrator scheduled (the MaintenanceNoticeMessage and "
+                + "MaintenanceNoticeAtUtc settings): its message and atUtc, the UTC instant the maintenance begins. 204 when there is none or its time has "
+                + "passed. Per agency: there is no notice for every agency at once.");
 
         return agency;
     }

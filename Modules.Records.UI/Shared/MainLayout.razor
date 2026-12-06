@@ -117,6 +117,14 @@
                 <button type="button" class="btn-close demo-banner-close" aria-label="Dismiss the demo notice" @onclick="DismissDemoBannerAsync"></button>
             </div>
         }
+        @if (!_suppressBody)
+        {
+            <AuthorizeView>
+                <Authorized>
+                    <MaintenanceBanner />
+                </Authorized>
+            </AuthorizeView>
+        }
         <main id="main-content" class="main-content">
             @* Wait for the agency time zone so pages can format timestamps synchronously (issue #95). *@
             @if (!_suppressBody && _clockReady)
