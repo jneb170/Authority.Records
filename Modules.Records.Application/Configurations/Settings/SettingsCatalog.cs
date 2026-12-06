@@ -1415,7 +1415,7 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.MaintenanceNoticeAtUtc,
             Area = SettingAreas.Notices,
             Title = "Maintenance time (UTC)",
-            Description = "When the maintenance begins, as a UTC date and time such as 2026-12-07T09:07:00Z. The banner shows until then and the notice has no effect without it. The nightly update restarts the app at about 09:07 UTC.",
+            Description = "When the maintenance begins, as a UTC date and time such as 2026-12-07T09:07:00Z. The banner shows until then and the notice has no effect without it.",
             Kind = SettingKind.Text,
             UnsetMeans = "No banner",
             DefaultFor = _ => null,

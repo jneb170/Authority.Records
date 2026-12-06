@@ -60,7 +60,7 @@ public sealed class MaintenanceNoticeApiTests(ApiTestHost host) : IClassFixture<
             (await admin.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.MaintenanceNoticeMessage}", new { value = "Restart soon" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,
             (await admin.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.MaintenanceNoticeAtUtc}", new { value = at })).StatusCode);
-        Assert.NotEqual(HttpStatusCode.NoContent,
+        Assert.Equal(HttpStatusCode.BadRequest,
             (await admin.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.MaintenanceNoticeAtUtc}", new { value = "tomorrow" })).StatusCode);
 
         var notice = await (await officer.GetAsync(Route)).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);

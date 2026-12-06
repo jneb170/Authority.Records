@@ -2,6 +2,7 @@
 // this browser session dismissed it. The notice is per agency; the banner shows until its time.
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
+import { utcInstant } from '../time/zonedTime';
 import type { components } from '../api/schema.gen';
 
 export type MaintenanceNotice = components['schemas']['MaintenanceNoticeDto'];
@@ -18,12 +19,13 @@ const dismissedKey = 'authority.maintenanceNotice.dismissed';
 
 /** What identifies a notice, so a new or rescheduled one shows again after an older one was dismissed. */
 export function noticeId(notice: MaintenanceNotice): string {
-  return `${notice.atUtc}|${notice.message}`;
+  // Whole seconds in UTC, as the classic pages write it, so one dismissal covers both shells.
+  return `${new Date(notice.atUtc).toISOString().slice(0, 19)}Z|${notice.message}`;
 }
 
 /** Whether the maintenance time has come: a tab left open past it stops showing the banner. */
 export function hasPassed(notice: MaintenanceNotice, now: number = Date.now()): boolean {
-  return new Date(notice.atUtc).getTime() <= now;
+  return utcInstant(notice.atUtc) <= now;
 }
 
 export function isDismissed(notice: MaintenanceNotice): boolean {

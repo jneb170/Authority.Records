@@ -1,24 +1,50 @@
-@* The maintenance notice (roadmap 2.9) on the classic pages: shown to every signed-in user until the maintenance time,
-   dismissed for this circuit only (a new sign-in or a reload shows it again). *@
+@* The maintenance notice (roadmap 2.9) on the classic pages: shown to every signed-in user until the maintenance time.
+   Dismissed for the browser tab's session, in the same sessionStorage key and id the React app uses, so one dismissal
+   covers both. Read again on every navigation, so a notice scheduled while a circuit was open still reaches it. *@
 @using MediatR
+@using Microsoft.JSInterop
 @using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice
+@implements IDisposable
 @inject ISender Sender
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject TimeProvider Time
 
-@if (_notice is not null && !_dismissed)
+@if (_notice is not null && !_dismissed && _notice.AtUtc > Time.GetUtcNow().UtcDateTime)
 {
     <div class="alert alert-warning maintenance-banner d-flex align-items-start gap-2" role="status">
         <span><i class="bi bi-tools me-1" aria-hidden="true"></i><strong>Maintenance.</strong>
             @_notice.Message
             <span class="maintenance-banner-time">(@_notice.AtUtc.ToString("yyyy-MM-dd HH:mm") UTC)</span></span>
-        <button type="button" class="btn-close ms-auto" aria-label="Dismiss the maintenance notice" @onclick="Dismiss"></button>
+        <button type="button" class="btn-close ms-auto" aria-label="Dismiss the maintenance notice" @onclick="DismissAsync"></button>
     </div>
 }
 
 @code {
+    /// <summary>The key the React app uses too (web/src/layout/maintenanceNotice.ts).</summary>
+    public const string DismissedKey = "authority.maintenanceNotice.dismissed";
+
     private MaintenanceNoticeDto? _notice;
     private bool _dismissed;
 
+    /// <summary>What identifies a notice: its time in whole seconds (UTC) and its message, as the React app writes it.</summary>
+    public static string NoticeId(MaintenanceNoticeDto notice) =>
+        $"{notice.AtUtc.ToUniversalTime():yyyy-MM-ddTHH:mm:ss}Z|{notice.Message}";
+
     protected override async Task OnInitializedAsync()
+    {
+        Nav.LocationChanged += OnLocationChanged;
+        await LoadAsync();
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(async () =>
+        {
+            await LoadAsync();
+            StateHasChanged();
+        });
+
+    private async Task LoadAsync()
     {
         try
         {
@@ -29,7 +55,30 @@
             // A banner must never stop a page: no notice, no banner.
             _notice = null;
         }
+        _dismissed = false;
+        if (_notice is null) return;
+        try
+        {
+            _dismissed = await JS.InvokeAsync<string?>("sessionStorage.getItem", DismissedKey) == NoticeId(_notice);
+        }
+        catch (Exception)
+        {
+            // Storage blocked, or the circuit is not connected yet: show the notice.
+        }
     }
 
-    private void Dismiss() => _dismissed = true;
+    private async Task DismissAsync()
+    {
+        _dismissed = true;
+        try
+        {
+            await JS.InvokeVoidAsync("sessionStorage.setItem", DismissedKey, NoticeId(_notice!));
+        }
+        catch (Exception)
+        {
+            // Not remembered; it is still hidden until the next page.
+        }
+    }
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
 }

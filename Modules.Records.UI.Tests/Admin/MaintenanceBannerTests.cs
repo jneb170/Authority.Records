@@ -9,13 +9,17 @@ namespace Modules.Records.UI.Tests.Admin;
 /// <summary>The maintenance banner on the classic pages (roadmap 2.9): shown while a notice applies, dismissed for the session, and never in the way.</summary>
 public sealed class MaintenanceBannerTests : IDisposable
 {
+    private static readonly DateTimeOffset Now = new(2026, 12, 7, 8, 0, 0, TimeSpan.Zero);
     private readonly BunitContext _context = new();
+
+    public MaintenanceBannerTests() => _context.JSInterop.Mode = JSRuntimeMode.Loose;
 
     public void Dispose() => _context.Dispose();
 
     private IRenderedComponent<MaintenanceBanner> Render(Func<MaintenanceNoticeDto?> answer)
     {
         _context.Services.AddSingleton<ISender>(new FakeSender(answer));
+        _context.Services.AddSingleton<TimeProvider>(new FixedTime(Now));
         return _context.Render<MaintenanceBanner>();
     }
 
@@ -31,7 +35,22 @@ public sealed class MaintenanceBannerTests : IDisposable
 
         banner.Find("button.btn-close").Click();
         Assert.Empty(banner.FindAll(".maintenance-banner"));
+        // Remembered in the key and id the React app reads.
+        var set = _context.JSInterop.Invocations.Single(i => i.Identifier == "sessionStorage.setItem");
+        Assert.Equal(MaintenanceBanner.DismissedKey, set.Arguments[0]);
+        Assert.Equal("2026-12-07T09:07:00Z|Restart for an update.", set.Arguments[1]);
     }
+
+    [Fact]
+    public void Stays_hidden_when_this_notice_was_dismissed_already_and_is_hidden_after_its_time()
+    {
+        _context.JSInterop.Setup<string?>("sessionStorage.getItem", MaintenanceBanner.DismissedKey).SetResult("2026-12-07T09:07:00Z|Restart for an update.");
+        Assert.Empty(Render(() => new MaintenanceNoticeDto("Restart for an update.", new DateTime(2026, 12, 7, 9, 7, 0, DateTimeKind.Utc))).FindAll(".maintenance-banner"));
+    }
+
+    [Fact]
+    public void Is_hidden_once_its_time_has_passed()
+        => Assert.Empty(Render(() => new MaintenanceNoticeDto("Late", new DateTime(2026, 12, 7, 7, 0, 0, DateTimeKind.Utc))).FindAll(".maintenance-banner"));
 
     [Fact]
     public void Shows_nothing_without_a_notice()
@@ -40,6 +59,11 @@ public sealed class MaintenanceBannerTests : IDisposable
     [Fact]
     public void A_failed_read_shows_nothing_and_does_not_throw()
         => Assert.Empty(Render(() => throw new InvalidOperationException("db down")).FindAll(".maintenance-banner"));
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 
     private sealed class FakeSender(Func<MaintenanceNoticeDto?> answer) : ISender
     {

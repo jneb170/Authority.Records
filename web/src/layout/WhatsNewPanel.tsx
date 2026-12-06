@@ -1,6 +1,6 @@
 // The "what's new" panel (roadmap 2.9): opens once per user after the release notes' newest version changes, and
 // never again for that version (closing it remembers the version in this browser; nothing is stored on the server).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { Button } from '../components/Button';
@@ -13,7 +13,13 @@ export function WhatsNewPanel({ userId }: { userId: string }) {
   const latest = releases[0]?.version;
   // Closing marks the version seen; until then the panel is open exactly when this user has not seen the newest one.
   const [closed, setClosed] = useState(false);
-  const isOpen = !!latest && !closed && lastSeenVersion(userId) !== latest;
+  const seen = lastSeenVersion(userId);
+  // A browser that has never opened the app has no version to compare with: it is not "after a change", so it records
+  // the newest version and the panel waits for the next one (this also keeps it off every new test or demo visitor).
+  useEffect(() => {
+    if (latest && seen === null) markSeen(userId, latest);
+  }, [latest, seen, userId]);
+  const isOpen = !!latest && !closed && seen !== null && seen !== latest;
 
   const close = () => {
     if (latest) markSeen(userId, latest);

@@ -24,7 +24,16 @@ function mount(userId = 'u1', data: ReleaseNotes = notes) {
 describe('WhatsNewPanel', () => {
   beforeEach(() => window.localStorage.clear());
 
+  const seenOld = (userId = 'u1') => window.localStorage.setItem(`authority.releaseNotes.seen.${userId}`, '2026-11-29');
+
+  it('records the newest version without opening for a browser that has none saved', () => {
+    mount();
+    expect(screen.queryByTestId('whats-new')).toBeNull();
+    expect(lastSeenVersion('u1')).toBe('2026-12-06');
+  });
+
   it('opens for a user who has not seen the newest version, listing releases newest first', () => {
+    seenOld();
     mount();
     const panel = screen.getByTestId('whats-new');
     const headings = Array.from(panel.querySelectorAll('h3')).map((h) => h.textContent);
@@ -32,6 +41,8 @@ describe('WhatsNewPanel', () => {
   });
 
   it('closing remembers the version for that user only, and it does not open again', async () => {
+    seenOld();
+    seenOld('u2');
     const { unmount } = mount('u1');
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByTestId('whats-new')).toBeNull();
@@ -47,7 +58,7 @@ describe('WhatsNewPanel', () => {
   });
 
   it('opens again when a newer version ships', () => {
-    window.localStorage.setItem('authority.releaseNotes.seen.u1', '2026-11-29');
+    seenOld();
     mount('u1');
     expect(screen.getByTestId('whats-new')).toBeInTheDocument();
   });
