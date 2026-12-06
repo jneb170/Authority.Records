@@ -8992,6 +8992,43 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("SavedReports", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.UserHotkeyOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Binding")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.HasIndex("UserId", "AgencyId", "Action")
+                        .IsUnique();
+
+                    b.ToTable("UserHotkeyOverrides", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.UserRecordChange", b =>
                 {
                     b.Property<Guid>("Id")

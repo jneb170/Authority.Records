@@ -313,6 +313,11 @@ out with `useContainHotkeys` (`web/src/layout/containHotkeys.ts`): Save there sa
 Modify do nothing, so Escape typed in it never releases the record's lock. A subform that stays on screen while it
 cannot be saved (the lock lapsed) passes `letModifyThrough`, so Modify, which its note asks for, works from inside it.
 
+**A user's own shortcuts** (roadmap 5.3): `hotkeys` in `/agency/settings` is what applies to the signed-in user, the agency's shortcut
+unless they set their own (`GET`/`PUT /api/v1/me/hotkeys`, the "My shortcuts" screen in `features/hotkeys/`), so `useShortcuts` needs no
+change and a screen never reads the agency's keys apart. The server refuses a conflict, a key the browser keeps and the command palette's
+Ctrl+K (`Modules.Records.Application/Hotkeys/HotkeyRules.cs`); a new shortcut that must not be rebound goes in its list.
+
 **The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `commandPalette.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,
 and the header's "Go to…" button. It offers only the entries of `visibleNavigation` and, for a typed number, the types with
 a `/by-number/{n}` route (add a type to `byNumberTypes` when its by-number route lands). An agency hotkey bound to the same key wins.

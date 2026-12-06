@@ -2,6 +2,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -33,7 +34,7 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// <param name="LockTimeoutSeconds">How long a record lock lasts without renewal.</param>
 /// <param name="NarrativeLockTimeoutSeconds">How long a narrative lock lasts without renewal.</param>
 /// <param name="IncidentRequiredFields">The incident fields the agency requires before a report opens or closes.</param>
-/// <param name="Hotkeys">The jurisdiction's keyboard shortcuts.</param>
+/// <param name="Hotkeys">The keyboard shortcuts that apply to the caller: the jurisdiction's, or the caller's own where they set one (roadmap 5.3).</param>
 /// <param name="HasStateCitationForm">Whether the agency's state has its own printed citation form, and the fields only
 /// that form has (in Texas, the Uniform Traffic Citation's docket and page number). From the state profile, so a
 /// client never tests for a state's code.</param>
@@ -95,18 +96,8 @@ public sealed class GetClientSettingsHandler(
             CitationCorrectionReasonRequired: CitationCorrectionReasonModes.IsRequired(settings.Effective(ConfigurationKeys.CitationCorrectionReason)));
     }
 
-    private async Task<ClientHotkeysDto> HotkeysAsync(CancellationToken cancellationToken)
-    {
-        var jurisdictionId = tenantProvider.GetJurisdictionId();
-        if (jurisdictionId == Guid.Empty)
-            return ClientHotkeysDto.Default;
-
-        var config = await jurisdictionConfiguration.GetByJurisdictionIdAsync(jurisdictionId, cancellationToken);
-        var d = ClientHotkeysDto.Default;
-        return new ClientHotkeysDto(
-            config?.HotkeyNew ?? d.New,
-            config?.HotkeyModify ?? d.Modify,
-            config?.HotkeySave ?? d.Save,
-            config?.HotkeyRelease ?? d.Release);
-    }
+    // The shortcuts that apply to the caller: the jurisdiction's, each replaced by the caller's own where they set one (roadmap 5.3).
+    // The screen that changes them reads the agency's and the caller's own apart (GET /api/v1/me/hotkeys).
+    private async Task<ClientHotkeysDto> HotkeysAsync(CancellationToken cancellationToken) =>
+        (await MyHotkeysReader.ReadAsync(db, tenantProvider, jurisdictionConfiguration, cancellationToken)).Effective;
 }

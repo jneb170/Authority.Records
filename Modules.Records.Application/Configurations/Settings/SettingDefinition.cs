@@ -230,8 +230,9 @@ public static class SettingAreas
     public const string CourtOrders = "Court orders";
     public const string Reports = "Reports";
     public const string Maps = "Maps";
+    public const string Notices = "Notices";
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Reports, Maps, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Reports, Maps, Notices, System];
 }

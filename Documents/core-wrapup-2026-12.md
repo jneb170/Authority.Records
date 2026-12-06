@@ -144,6 +144,10 @@ The owner answered "All as recommended" on the open questions of specs 1.5 and 1
 - **web-citations:** the violation flags show to every agency as neutral driving facts; each state's printed form chooses which boxes to print. A follow-up adds a description slot (`aria-describedby`) to the shared `CheckboxField`.
 - **Sonnet items (17:05 UTC):** they may run as freely as the queue allows, whatever their tier, as long as they do not noticeably slow the Opus work (`Documents/conductor-runs.md`, `lean` rule 1).
 
+## Owner decisions (6 December, evidence custody)
+
+The owner answered "All as recommended" on the ten open questions of spec 1.11 (`Documents/specs/1.11-evidence-custody.md`, "Owner decisions"): keeping an item and disposing of one need a second person; both the case officer and the prosecutor sign off by default, and a destruction needs a witness; loosening an evidence control waits 30 days; the demo Supervisor also gets `evidence.custody`; the Records role is custodian until 1.3 PR 6; an expunction order deals with the physical evidence first and overrides a statutory floor only where it expressly directs it (ask the agency's legal adviser before 3.3 PR 4); a stolen item goes back to its owner with the prosecutor's sign-off, and in Texas a court order where ownership is contested or it came from a pawnshop; labels are 4 × 2 in, Code 128. 1.11 is re-sized from L to XL (13 build PRs). The roadmap and the dependency plan state XL; the schedule's unit numbers in the dependency plan are not recomputed.
+
 ## Queued from the 6 December decisions
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.

@@ -262,12 +262,16 @@ open** when, in addition, no thread is unresolved.
    `draft: false`, or `gh pr ready <pr>`). A draft run leaves **Skipped** results for
    every gated check (`Build & Test`, `Front end`, `Accessibility crawl`, `PostgreSQL
    smoke`) on the same head commit, and they stay there until the `ready_for_review`
-   runs register their gate jobs (about 8 minutes for `Build & Test`). Re-running the old
-   draft run skips again, because its payload says draft. Tell the runs apart by run, not
+   runs register their gate jobs (about 8 minutes for `Build & Test`). The `Changes`
+   jobs read the PR's draft state when they run, not from the event payload, so whichever run
+   survives the concurrency cancel after a push and a ready within seconds runs in full.
+   Tell the runs apart by run, not
    by check state (a docs-only or web-only PR skips some gates legitimately): list the
    workflow runs for the head commit (`actions/runs?head_sha=<sha>`) and take, for each of
-   `Build & Deploy (AWS Lightsail)` and `Accessibility`, the run with event `pull_request`
-   created after you marked the PR ready. Wait until both have completed before checking
+   `Build & Deploy (AWS Lightsail)` and `Accessibility`, the newest run with event
+   `pull_request` that was not cancelled and was created after the later of your last push
+   and marking the PR ready (when the two come within seconds the concurrency group keeps
+   one run and cancels the other, so either may be the survivor). Wait until both have completed before checking
    mergeability, enabling auto-merge, or merging, and wait for them to pass unless enabling
    auto-merge below.
 2. If the user passed `--auto-merge`:
@@ -331,7 +335,7 @@ These are repository settings; the agent cannot change them.
    - know that a Skipped required check passes: for about 8 minutes after a draft is
      marked ready, its draft run's Skipped `Build & Test` still stands on the head commit,
      so merging from the GitHub page in that window would merge an untested PR. Wait for
-     the ready run (the PR's Checks tab shows a new `Build & Deploy (AWS Lightsail)` run)
+     the new run (the PR's Checks tab shows a new, uncancelled `Build & Deploy (AWS Lightsail)` run)
      before merging by hand;
    - do **not** require approving reviews: PRs opened by the agent are authored by the
      owner's account, which cannot approve its own PR, and the independent review only

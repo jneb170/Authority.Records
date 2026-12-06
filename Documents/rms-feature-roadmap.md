@@ -212,7 +212,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history, vehicles on reports and the HTTP API built (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) next (`Documents/specs/1.10-property-index.md`) |
-| 1.11 | Property and evidence custody | 1 | L | 5 | Not built |
+| 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
 | 1.14 | Search across all indices | 1 | M | 4 | Planned, master indices phase 7 |
@@ -244,7 +244,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 2.6 | Completeness checklist before submit | 2 | S | 4 | Incidents: a readiness list (`GET /readiness`) on the classic page and in the React editor, where each missing item links to its field; other record types not yet |
 | 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. In the HTTP API as `POST /api/v1/incidents/possible-duplicates` |
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
-| 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
+| 2.9 | Maintenance banner and release notes | 2 | S | 3 | Built: an administrator schedules a notice with two settings (`MaintenanceNoticeMessage`, `MaintenanceNoticeAtUtc`, area Notices, `admin.config`); `GET /api/v1/agency/maintenance-notice` (`config.read`) serves it until its time, and the React shell and the classic pages show it as a banner, dismissible for the session. After an update the React app opens a "What's new" panel once per user and version, from `web/public/release-notes.json` (newest first; the newest `version` is the version, remembered in the browser). Per agency by the owner's ruling of 6 December 2026: a platform-wide notice waits until one host serves more than one agency. A browser with no saved version records the newest silently, so the panel first opens at the release after the one it first saw |
 | 3.1 | Data portability guarantee | 3 | M | 5 | Not built |
 | 3.2 | Legacy import toolkit with reconciliation | 3 | L | 5 | Specified (`Documents/specs/3.2-legacy-import.md`); nothing built |
 | 3.3 | Expunction that reaches every copy, with a compliance certificate | 3 | M | 5 | Needs 1.20; shared copies need 4.10 |
@@ -268,8 +268,8 @@ Short version of the market research behind this roadmap (sources at the end):
 | 4.11 | Agency-defined custom fields | 4 | L | 4 | Not built |
 | 5.1 | Recently viewed records | 5 | S | 2 | Not built (the dashboard's recent activity lists records changed, not viewed) |
 | 5.2 | Agency logo and header on prints | 5 | S | 2 | Built with 1.7: header text is an agency setting (`PrintHeaderText`), and the Agency Settings page uploads (PNG or JPEG) and removes the logo that prints on reports (#277) |
-| 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
-| 5.4 | Dark theme | 5 | S | 1 | In the React app (system, light or dark); not on the classic pages |
+| 5.3 | Per-user hotkey overrides | 5 | S | 1 | Built: a user sets their own New, Modify, Save and Release shortcuts, or resets one to the agency's, on "My shortcuts" in the React app (`/app/settings/shortcuts`; `GET`/`PUT /api/v1/me/hotkeys`). Kept per user and agency in `UserHotkeyOverrides` (the app database, as pins are); the classic pages and the React app both read the result (`/agency/settings` `hotkeys` is what applies to the caller). A key the browser keeps, the command palette's Ctrl+K, a malformed shortcut or one two actions would share is refused on its field |
+| 5.4 | Dark theme | 5 | S | 1 | Built: system, light or dark in the React app and on the classic pages. Both read the same `ar.theme` browser preference (`js/theme.js` on the classic pages; a Theme selector in their header); "system" follows `prefers-color-scheme`. Classic colours are CSS custom properties with dark values; prints and print layouts stay light; the axe crawl runs the classic pages in both themes (gradient backgrounds it can only report as incomplete were checked by hand) |
 | 5.5 | Pinned or favourite records | 5 | S | 1 | Built: a Pin toggle on the React page of an incident, arrest, citation, case, name, location, property item or warrant (vehicles are pinnable over the API; they have no React page yet), and "Pinned records" on the React home beside "My recent work". At most 25 per user and agency; read through the same visibility rules as everything else |
 | 5.6 | Weather lookup on incidents | 5 | S | 1 | Not built |
 | 5.7 | Spanish user interface | 5 | M | 2 | Not built |
@@ -691,7 +691,7 @@ Done when a Group A incident with property passes every NIBRS rule.
 
 ### 1.11 Property and evidence custody
 
-Effort L · Value 5 · Status: not built · Depends on: builds on 1.10; before go-live, 1.3
+Effort XL · Value 5 · Status: specified, not yet built (`Documents/specs/1.11-evidence-custody.md`: storage locations, intake with tag numbers and labels, an append-only chain of custody, holds, retention with the state's legal floors, disposition approved by a second person, audits and inventories, the chain printed for court, and digital evidence as references, in thirteen build PRs; the owner re-sized it from L to XL on 6 December 2026) · Depends on: builds on 1.10; before go-live, 1.3
 
 **Why.** Every RFP lists evidence with chain of custody and barcode tracking, and a broken
 chain of custody can lose a prosecution.

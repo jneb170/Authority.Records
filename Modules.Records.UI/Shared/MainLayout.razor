@@ -62,6 +62,15 @@
                                     <span class="top-header-agency-note">@AgencySelectorNote</span>
                                 </div>
                             }
+                            @* Roadmap 5.4: the same ar.theme choice the React app stores; js/theme.js applies it. *@
+                            <div class="top-header-theme">
+                                <label class="top-header-agency-label" for="theme-selector">Theme</label>
+                                <select id="theme-selector" class="form-select form-select-sm top-header-agency-select">
+                                    <option value="system">System</option>
+                                    <option value="light">Light</option>
+                                    <option value="dark">Dark</option>
+                                </select>
+                            </div>
                             <div class="top-header-avatar">@_initials</div>
                             <div class="top-header-user-copy">
                                 <span class="top-header-user-name">@_displayName</span>
@@ -107,6 +116,14 @@
                 }
                 <button type="button" class="btn-close demo-banner-close" aria-label="Dismiss the demo notice" @onclick="DismissDemoBannerAsync"></button>
             </div>
+        }
+        @if (!_suppressBody)
+        {
+            <AuthorizeView>
+                <Authorized>
+                    <MaintenanceBanner />
+                </Authorized>
+            </AuthorizeView>
         }
         <main id="main-content" class="main-content">
             @* Wait for the agency time zone so pages can format timestamps synchronously (issue #95). *@
