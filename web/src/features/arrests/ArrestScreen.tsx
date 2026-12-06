@@ -639,6 +639,7 @@ function ArrestEditor({
       </nav>
       <PageHeader
         eyebrow={`Arrest · #${arrest.recordNumber}`}
+        pin={{ recordType: 'Arrest', recordId: arrest.id }}
         title={title}
         meta={
           <>

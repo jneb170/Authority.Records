@@ -31,6 +31,7 @@ import {
   type ReviewQueueItem,
 } from './api';
 import { MyRecentWork } from './MyRecentWork';
+import { PinnedRecords } from '../pins/PinnedRecords';
 import styles from './home.module.css';
 
 /** Today in the agency's zone, as the classic page's header: "Friday, November 27, 2026". */
@@ -94,6 +95,8 @@ export function HomeScreen() {
           clock={settings?.timeDisplayFormat}
         />
       )}
+      {/* Beside "My recent work": the records the user pinned, read through the same visibility rules as everything else. */}
+      {can(Permissions.recordsRead) && <PinnedRecords />}
       {readsRecords && (
         <MyRecentWork
           timeZone={settings?.timeZoneId}
