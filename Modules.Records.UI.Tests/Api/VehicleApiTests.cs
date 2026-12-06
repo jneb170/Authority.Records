@@ -440,13 +440,19 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Single(all.GetProperty("involvements").EnumerateArray());
         Assert.Empty(all.GetProperty("withheldReportTypes").EnumerateArray());
 
-        // Reports and property readable, arrests not: the incident is listed, and the arrests are named as withheld.
+        // Reports and property readable, arrests not: the reader's agency's incident is listed, and arrests are named as
+        // withheld.
         var noArrests = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(noArrests, RoleNames.Officer,
             RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.ArrestRead).ToArray());
         using var incidentsOnly = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noArrests));
+        var ownIncident = await CreateIncidentAsync(incidentsOnly);
+        var ownRole = await host.AddPicklistItemAsync(noArrests, PicklistTypes.VehicleInvolvementRole, "Involved", "Involved");
+        await JsonAsync(await incidentsOnly.PostAsync($"/api/v1/incidents/{ownIncident}/vehicles", new { vehicleId = id, roleId = ownRole }),
+            HttpStatusCode.Created);
         var partial = await JsonAsync(await incidentsOnly.GetAsync($"/api/v1/vehicles/{id}/reports"));
-        Assert.Equal(JsonValueKind.Array, partial.GetProperty("involvements").ValueKind);
+        Assert.Equal(ownIncident, Assert.Single(partial.GetProperty("involvements").EnumerateArray()).GetProperty("ownerId").GetGuid());
+        Assert.Equal(JsonValueKind.Array, partial.GetProperty("propertyInvolvements").ValueKind);
         Assert.Equal(["Arrest"], partial.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
 
         // Neither incidents nor arrests: the vehicle's entries are withheld (null), never an empty list.
@@ -458,6 +464,16 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal(JsonValueKind.Null, none.GetProperty("involvements").ValueKind);
         Assert.Equal(JsonValueKind.Null, none.GetProperty("propertyInvolvements").ValueKind);
         Assert.Equal(["Incident", "Arrest", "Citation"], none.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
+
+        // Without property.read too, no list could hold a citation, so citations are not named.
+        var noProperty = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noProperty, RoleNames.Officer, RolePermissions.For(RoleNames.Officer)
+            .Where(p => p is not Permissions.IncidentRead and not Permissions.ArrestRead and not Permissions.PropertyRead).ToArray());
+        using var vehiclesOnly = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noProperty));
+        var bare = await JsonAsync(await vehiclesOnly.GetAsync($"/api/v1/vehicles/{id}/reports"));
+        Assert.Equal(JsonValueKind.Null, bare.GetProperty("involvements").ValueKind);
+        Assert.Equal(JsonValueKind.Null, bare.GetProperty("propertyInvolvements").ValueKind);
+        Assert.Equal(["Incident", "Arrest"], bare.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
     }
 
     [Fact]
