@@ -68,8 +68,8 @@ public sealed partial class SignInAuditRecorder(
 
     /// <summary>
     /// Records an attempt with no account behind it: a user name no account has, or an expired second step. The name
-    /// typed is never kept as it is, because it is often a password typed in the wrong box: only its keyed token (D11;
-    /// "provided" until the identifier key exists) and, when it reads as an e-mail address, its domain.
+    /// typed is never kept as it is, because it is often a password typed in the wrong box: only its keyed token, made with
+    /// the user-name key that no lookup holds (D11, PR 5b), and, when it reads as an e-mail address, its domain.
     /// </summary>
     public async Task RecordAnonymousAsync(string action, string step, string message, string? attemptedName = null)
     {
@@ -79,11 +79,29 @@ public sealed partial class SignInAuditRecorder(
             var name = Truncate(attemptedName.Trim(), MaxAttemptedNameLength);
             payload = JsonSerializer.Serialize(new
             {
-                attemptedUserName = tokenizer.Tokenize(AuditIdentifier.UserName, name.ToLowerInvariant()) ?? AuditCriteria.Provided,
+                attemptedUserName = AttemptedNameToken(name),
                 attemptedDomain = await KnownDomainAsync(name),
             });
         }
         await WriteAsync(Entry(action, step, message, userId: null, attribution: null, sessionId: null) with { Payload = payload }, issuesSession: false);
+    }
+
+    /// <summary>
+    /// The typed name's token under the user-name key. A key that cannot be had throws (never the name); the row is then
+    /// written with the name only as "provided", so a refused sign-in is still recorded and still answered as refused.
+    /// </summary>
+    private string AttemptedNameToken(string name)
+    {
+        try
+        {
+            return tokenizer.Tokenize(AuditIdentifier.UserName, name.ToLowerInvariant()) ?? AuditCriteria.Provided;
+        }
+        catch (Exception exception)
+        {
+            // Not the exception itself: its message could quote what it failed on. Its type is enough to find the cause.
+            logger.LogError("Could not tokenize a sign-in attempt's user name ({Error}); it is recorded as provided.", exception.GetType().Name);
+            return AuditCriteria.Provided;
+        }
     }
 
     /// <summary>
