@@ -579,7 +579,7 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// The notice a maintenance banner shows signed-in users until <see cref="MaintenanceNoticeAtUtc"/> (roadmap 2.9), for
-    /// example "The system restarts for an update at 9:07 UTC." Unset or empty: no banner. At most
+    /// example "The system restarts for an update; save your work first." The banner shows the time in the agency's time zone. Unset or empty: no banner. At most
     /// <see cref="MaxMaintenanceNoticeLength"/> characters.
     /// </summary>
     public const string MaintenanceNoticeMessage = "MaintenanceNoticeMessage";
