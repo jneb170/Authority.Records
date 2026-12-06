@@ -9,6 +9,7 @@ import { HomeScreen } from './features/home/HomeScreen';
 import { homeRedirect } from './layout/areas';
 import { NoScreensScreen } from './layout/NoScreensScreen';
 import { agencyRoutes } from './features/agencies/routes';
+import { narrativeTemplateRoutes } from './features/narrative-templates/routes';
 import { arrestRoutes } from './features/arrests/routes';
 import { caseRoutes } from './features/cases/routes';
 import { citationRoutes } from './features/citations/routes';
@@ -50,6 +51,7 @@ const routeTree = rootRoute.addChildren([
     ...citationRoutes,
     ...propertyRoutes,
     ...agencyRoutes,
+    ...narrativeTemplateRoutes,
     ...caseRoutes,
     ...protectionOrderRoutes,
     ...warrantRoutes,

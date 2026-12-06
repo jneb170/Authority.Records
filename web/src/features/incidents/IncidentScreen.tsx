@@ -55,6 +55,7 @@ import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { IncidentCaseCard } from '../cases/IncidentCaseCard';
 import { IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
 import { NibrsSection } from './nibrs/NibrsSection';
+import { incidentNibrsQuery } from './nibrs/api';
 import { PeopleSection } from './PeopleSection';
 import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
@@ -315,6 +316,13 @@ function IncidentEditor({
     retry: false,
   });
   const approval = incidentApproval(review);
+  // The report's NIBRS offense codes pick the narrative templates offered on a new narrative (roadmap 2.4). The same read
+  // as the NIBRS card's (one request, shared by its query key); until it answers, or if it fails, no template is offered.
+  const { data: offenseCodes } = useQuery({
+    ...incidentNibrsQuery(incident.id),
+    enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+    select: (view) => view.offenses.map((o) => o.offenseCode),
+  });
   const gates = reviewGates(review, incident);
   const actions = lifecycleActions(incident, user, editing, heldByOther, gates);
 
@@ -742,6 +750,7 @@ function IncidentEditor({
                 onActivity: () => lock.noteActivity(),
                 enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
                 offersModify: canEdit && !editing && !lock.takenOver && editability.sections.narratives,
+                offenseCodes,
               })}
               user={user}
               settings={settings}

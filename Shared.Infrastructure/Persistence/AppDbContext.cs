@@ -135,6 +135,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencyPrintLogo> AgencyPrintLogos => Set<AgencyPrintLogo>();
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<SavedReport> SavedReports => Set<SavedReport>();
+    public DbSet<NarrativeTemplate> NarrativeTemplates => Set<NarrativeTemplate>();
     public DbSet<ReportCodeGroup> ReportCodeGroups => Set<ReportCodeGroup>();
     public DbSet<PreparedPublicOutput> PreparedPublicOutputs => Set<PreparedPublicOutput>();
     public DbSet<IssuedPublicOutput> IssuedPublicOutputs => Set<IssuedPublicOutput>();

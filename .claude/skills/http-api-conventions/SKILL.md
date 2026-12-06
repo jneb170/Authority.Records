@@ -23,6 +23,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - sign-in
 - incidents
 - narratives
+- narrative-templates
 - arrests
 - citations
 - cases
