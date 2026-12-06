@@ -92,8 +92,10 @@ public sealed class GetAnalyticsHotSpotsHandler(
             var now = DateTime.UtcNow;
             var settings = await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
             var (cellMeters, days, minimum) = HotSpotSettings.Read(settings);
+            // The grid's columns are as wide as a row is tall at this latitude: the map's starting point to the whole degree, so
+            // a small move of the starting point does not move the squares.
             var referenceLatitude = MarkerCoordinates.TryParse(settings.Effective(ConfigurationKeys.MapStartCoordinates), out var startLat, out _)
-                ? startLat
+                ? Math.Round(startLat)
                 : 0;
 
             var run = await ReportRunContext.CreateAsync(db, tenant, user, modules, users,

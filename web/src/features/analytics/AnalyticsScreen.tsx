@@ -296,26 +296,36 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               />
             ))}
           </fieldset>
-          <CheckboxField label="Heat map (hot spots)" isSelected={heat} onChange={setHeat} />
+          <CheckboxField
+            label="Heat map (hot spots)"
+            isSelected={heat}
+            onChange={(on) => {
+              setHeat(on);
+              // The squares and the records are paged apart: a page left over from one may be past the end of the other.
+              void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
+            }}
+          />
           {heat && (
             <p className={styles.note}>
               The heat map counts every record type you may open, over the agency's own window, so the layers and the
               window above do not apply to it.
             </p>
           )}
-          <p className={styles.note}>
-            {formatDate(map.data.from)} to {formatDate(map.data.to)} · {shown.length.toLocaleString()}{' '}
-            {shown.length === 1 ? 'record' : 'records'} · as of{' '}
-            {settings
-              ? formatInstant(utcInstant(map.data.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat)
-              : '…'}
-          </p>
+          {!heat && (
+            <p className={styles.note}>
+              {formatDate(map.data.from)} to {formatDate(map.data.to)} · {shown.length.toLocaleString()}{' '}
+              {shown.length === 1 ? 'record' : 'records'} · as of{' '}
+              {settings
+                ? formatInstant(utcInstant(map.data.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat)
+                : '…'}
+            </p>
+          )}
           {mapSettings?.mapsApiKey ? (
             <ActivityMap
               apiKey={mapSettings.mapsApiKey}
               start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
-              markers={heat ? [] : shown}
-              heat={heat ? (hot.data?.cells ?? []) : undefined}
+              markers={heat ? noMarkers : shown}
+              heat={heat ? (hot.data?.cells ?? noCells) : undefined}
               label={
                 heat
                   ? `Heat map of ${(hot.data?.cells.length ?? 0).toLocaleString()} squares`
@@ -462,6 +472,10 @@ function HotSpotPanel({
     </section>
   );
 }
+
+// Stable empty lists, so the map's drawing effect does not rerun on every render while the heat map loads.
+const noMarkers: AnalyticsMapMarker[] = [];
+const noCells: HotSpotCell[] = [];
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
