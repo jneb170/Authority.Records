@@ -248,10 +248,15 @@ internal static class VehicleReasonRules
         return runs;
     }
 
-    /// <summary>The vehicle's VIN, owner-applied number and plates, in their normal forms.</summary>
-    internal static IEnumerable<string?> NumbersOf(Vehicle vehicle) =>
+    /// <summary>
+    /// The vehicle's VIN, owner-applied number and plates, in their normal forms, as <paramref name="agencyId"/> sees them.
+    /// Another agency's removed plate is not among them (<see cref="VehiclePlate.IsVisibleTo"/>): refusing a reason that
+    /// repeats it would confirm the plate to a caller who cannot see it, so the reason is answered as one naming a number
+    /// the vehicle never had. Removed as entered in error, the plate does not identify the vehicle the reason explains.
+    /// </summary>
+    internal static IEnumerable<string?> NumbersOf(Vehicle vehicle, Guid agencyId) =>
         new[] { vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null, vehicle.OwnerAppliedNumber }
-            .Concat(vehicle.Plates.Select(p => p.Number));
+            .Concat(vehicle.Plates.Where(p => p.IsVisibleTo(agencyId)).Select(p => p.Number));
 
     /// <summary>The matched vehicles' VINs, owner-applied numbers and plates.</summary>
     internal static IEnumerable<string?> NumbersOf(IEnumerable<ScoredVehicleCandidate> candidates) =>

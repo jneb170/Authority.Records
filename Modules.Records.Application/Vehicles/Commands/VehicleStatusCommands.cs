@@ -130,7 +130,7 @@ public sealed class VehicleStatusHandlers :
             .Include(v => v.Plates)
             .FirstOrDefaultAsync(v => v.Id == entry.VehicleId, cancellationToken);
         if (vehicle is not null)
-            VehicleReasonRules.EnsureNumbersLeftOut(request.Reason, VehicleReasonRules.NumbersOf(vehicle));
+            VehicleReasonRules.EnsureNumbersLeftOut(request.Reason, VehicleReasonRules.NumbersOf(vehicle, entry.AgencyId));
 
         entry.Remove(request.Reason, _tenantProvider.GetUserId());
         await _db.SaveChangesAsync(cancellationToken);

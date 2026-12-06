@@ -46,13 +46,13 @@ In Claude Code cloud sessions the live site and the GHCR image are unreachable, 
 
 ## Deployment
 
-Production runs on a single AWS Lightsail instance: the UI host is built into a container image (`Dockerfile`), pushed to GHCR, and run with Docker Compose behind Caddy (`deploy/aws/`). Production uses PostgreSQL (since roadmap 1.6D's cutover), in the `db` container beside the app; its data, the Data Protection keys and mugshot uploads live on Docker volumes, and migrations apply on app startup. See `Documents/aws-deployment-guide.md`. Configuration that would have been an App Service setting is an environment variable (`deploy/aws/app.env` on the host).
+Production runs on a single AWS Lightsail instance: the UI host is built into a container image (`Dockerfile`), pushed to GHCR, and run with Docker Compose behind Caddy (`deploy/aws/`). Production uses PostgreSQL (since roadmap 1.6D's cutover), in the `db` container beside the app; its data, the Data Protection keys and mugshot uploads live on Docker volumes, and migrations apply on app startup. Configuration that would have been an App Service setting is an environment variable (`deploy/aws/app.env` on the host). Nobody relies on the public demo being up or current at every moment, so a merge no longer deploys: `.github/workflows/nightly.yml` (09:07 UTC) deploys `master` if it moved since the commit the last successful Nightly run checked, after the crawl, the end-to-end tests, the PostgreSQL smoke and every test, then resets the demo data (`demo-reset.yml`: `deploy.sh reset` restarts on an empty records database, the accounts database is kept, so the seeder runs as on a first start). To deploy between nights, run `Build & Deploy (AWS Lightsail)` from the Actions tab. `deploy/aws/deploy.sh` snapshots the databases before each deploy and rolls back by itself if `GET /health` does not report the new commit, and the visitor check (`scripts/demo-browser/check-deploy.js`) rolls back if it fails; the reset runs it too, and `demo-check.yml` runs it on demand only. The steps, the snapshots and the reset are in the runbook of the `production-operations` skill (`references/runbook.md`) and `Documents/aws-deployment-guide.md`: read them before changing `deploy/`, a workflow, a migration, `DemoSeeder` or the seed data.
 
-The site is a public demo, but nobody relies on it being up or current at every moment, so a merge no longer deploys. `.github/workflows/nightly.yml` (09:07 UTC) compares `master` with the commit the last successful Nightly run checked and, if `master` moved, runs the crawl, the end-to-end tests, the PostgreSQL smoke and every test on it, then deploys it; then it resets the demo data (`.github/workflows/demo-reset.yml`: `deploy.sh reset` restarts on an empty records database, the accounts database is kept, so the seeder runs as on a first start). To deploy between nights, run `Build & Deploy (AWS Lightsail)` from the Actions tab. `deploy/aws/deploy.sh` snapshots the databases before each deploy and rolls back by itself if `GET /health` does not report the new commit; the workflow then signs in as a visitor with `scripts/demo-browser/check-deploy.js` and rolls back if that fails. The reset runs the same visitor check; `.github/workflows/demo-check.yml` runs it on demand only. Since several merges can deploy together, every migration must still let the previous image run. A migration must still let the app start against the seeded demo data, and a fresh database must get everything it needs from migrations and `DemoSeeder`.
+Since several merges can deploy together, every migration must still let the previous image run. A migration must still let the app start against the seeded demo data, and a fresh database must get everything it needs from migrations and `DemoSeeder`.
 
 ## Architecture overview
 
-Authority.Records is a law-enforcement records management system (RMS) for incident, arrest, and citation tracking. It is a layered .NET 10 application. Read `ARCHITECTURE.md` before making large cross-cutting changes.
+Authority.Records is a law-enforcement records management system (RMS) for incident, arrest, and citation tracking. It is a layered .NET 10 application. Read `ARCHITECTURE.md` before making large cross-cutting changes: only the sections the work needs, found through the index at its top.
 
 **Projects:**
 - `Modules.Records.UI` — Blazor Server main host and the HTTP API (`/api/v1`); registers `AddApplication()` and `AddInfrastructure(...)`, overrides `ITenantProvider` and `ICurrentUserContext` with the Blazor-aware implementations for pages and circuits (and the claims-only ones for `/api`), uses scoped UI services as thin wrappers over MediatR.
@@ -94,23 +94,28 @@ UI service or /api endpoint → MediatR command/query → domain aggregate(s) vi
 
 ## Important files to read before deeper changes
 
-- `ARCHITECTURE.md`
+- `ARCHITECTURE.md` (the sections you need, through its index)
 - `.github/workflows/deploy.yml`
 - `Dockerfile` and `deploy/aws/docker-compose.yml`
 - `Modules.Records.UI/Program.cs`
 - `Shared.Infrastructure/DependencyInjection.cs`
 - `Modules.Records.Application/AssemblyReference.cs`
 - `Modules.Records.Application/Common/Behaviors/ValidationBehavior.cs`
+- `Documents/core-files-digest.md`: the four big core files (`AppDbContext`, `AgencyScopeExtensions`, `RecordAccess`, `RecordRestrictionStamper`) with line ranges, so you read the member you need, not the file
+
+## Spending context
+
+Every character a session reads is billed again on each later turn, and review rounds read the most. So:
+
+- **Read by range.** Use the Read tool with `offset` and `limit` (or `sed -n 'A,Bp'`), or `grep -n` first, instead of `cat` on a file over about 300 lines. A long file's headings (`grep -n '^#'`) say where to start. This holds for specifications, skills, `ARCHITECTURE.md` and the core files above.
+- **Read the diff once.** Save `git diff origin/master...HEAD` to a file and read that, rather than running it again; a reviewer is given the saved path (`ship` skill, `references/independent-review.md`).
+- **Never read a saved tool result back whole.** When the harness says it saved a large output to a file, `grep` it or read a range.
+- **Filter what a command prints** (`| head`, `--stat`, `grep`), and skip files already in your context (`CLAUDE.md` is).
+- **Load a skill only when its description matches the task**, and read the reference files it names only for the part you need.
 
 ## Conductor runs
 
-When the owner writes **"Run X/Y"**, for example "Run 3/5", it is a conductor run.
-- Up to two Opus sessions at once, Sonnet as needed, Fable queued.
-- New work for X hours, then finish what is running.
-- Nothing past Y hours without approval.
-- No deploy unless asked.
-
-The rules and modifiers are in `Documents/conductor-runs.md`.
+When the owner writes **"Run X/Y"**, for example "Run 3/5", it is a conductor run: up to two Opus sessions at once (Sonnet as needed, Fable queued), new work for X hours then finish what is running, nothing past Y hours without approval, no deploy unless asked. The rules and modifiers are in `Documents/conductor-runs.md`.
 
 ## Suggesting next steps
 
