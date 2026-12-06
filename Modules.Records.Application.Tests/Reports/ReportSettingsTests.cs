@@ -93,6 +93,39 @@ public sealed class ReportSettingsTests
         Assert.NotNull(definition.Validate("Command,Janitor"));
     }
 
+    [Fact]
+    public void A_named_role_must_hold_the_restricted_permissions_agency_wide()
+    {
+        // Roadmap 1.3, PR 5 (second part): preparing needs restricted.juvenile and restricted.sensitive at agency scope, so a
+        // role holding one for some units only is refused as a preparer, saying so.
+        var definition = SettingsCatalog.Get(ConfigurationKeys.PublicOutputPreparerRoles);
+        var context = new SettingContext(StateProfile.Texas, Guid.NewGuid(), new CommandSensitiveAtUnit());
+
+        var refusal = definition.Validate("Command", context);
+
+        Assert.NotNull(refusal);
+        Assert.Contains($"Command does not hold {Permissions.RestrictedSensitive} at agency scope", refusal);
+        Assert.DoesNotContain(Permissions.RestrictedJuvenile, refusal);
+    }
+
+    /// <summary>The default roles, but Command holds <c>restricted.sensitive</c> at unit scope.</summary>
+    private sealed class CommandSensitiveAtUnit : IAgencyRolePermissions
+    {
+        public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+
+        public IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role)
+            => RolePermissions.For(role).ToDictionary(p => p,
+                p => role == RoleNames.Command && p == Permissions.RestrictedSensitive ? PermissionScope.Unit : PermissionScope.Agency);
+
+        public bool IsGranted(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
+            => RolePermissions.IsGranted(permission, isInRole);
+
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole)
+            => RolePermissions.IsGranted(permission, isInRole);
+
+        public void Invalidate(Guid agencyId) { }
+    }
+
     // --- Sealed and restricted records in public statistics (the owner's ruling on question 6) ------------------------
 
     [Theory]
