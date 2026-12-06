@@ -90,18 +90,24 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     public async Task A_lock_on_a_type_the_user_may_no_longer_read_is_left_out()
     {
         var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         var property = await CreatePropertyItemAsync(clerk);
         var vehicle = await VehicleApiTests.CreateVehicleAsync(clerk, VehicleApiTests.NewVin());
         var location = await CreateLocationAsync(clerk);
-        foreach (var url in new[] { $"/api/v1/property/{property}/lock", $"/api/v1/vehicles/{vehicle}/lock", $"/api/v1/locations/{location}/lock" })
+        var warrant = await WarrantApiTests.CreateWarrantAsync(clerk, await CreatePersonAsync(officer));
+        var order = await ProtectionOrderApiTests.CreateOrderAsync(clerk, await CreatePersonAsync(officer), await CreatePersonAsync(officer));
+        var kept = await CreateIncidentAsync(clerk);
+        foreach (var url in new[] { $"/api/v1/property/{property}/lock", $"/api/v1/vehicles/{vehicle}/lock", $"/api/v1/locations/{location}/lock",
+                     $"/api/v1/warrants/{warrant}/lock", $"/api/v1/protection-orders/{order}/lock", $"/api/v1/incidents/{kept}/lock" })
             Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(url)).StatusCode);
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Records,
-            [.. RolePermissions.For(RoleNames.Records).Where(p => p is not (Permissions.PropertyRead or Permissions.VehicleRead))]);
+            [.. RolePermissions.For(RoleNames.Records).Where(p => p is not (Permissions.PropertyRead or Permissions.VehicleRead
+                or Permissions.LocationRead or Permissions.WarrantRead or Permissions.ProtectionOrderRead))]);
 
         var locks = (await JsonAsync(await clerk.GetAsync(Route))).GetProperty("locks").EnumerateArray().ToList();
 
-        Assert.Equal([location], locks.Select(l => l.GetProperty("recordId").GetGuid()));
+        Assert.Equal([kept], locks.Select(l => l.GetProperty("recordId").GetGuid()));
     }
 
     [Fact]

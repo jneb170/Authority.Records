@@ -36,6 +36,8 @@ public sealed class GetMyLocksHandler(
         // A lock older than this has lapsed: free for the next user and cleared by the sweep.
         var oldestLive = now - timeout;
 
+        // The shared indices (locations, narratives, property, vehicles) keep the agency a lock was taken under, which also
+        // decides its timeout: a lock taken as another agency of a user with two memberships is not listed here.
         // The contexts are not thread-safe, so every read runs after the one before.
         var incidentLocks = await db.Incidents.AsNoTracking()
             .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
@@ -51,16 +53,16 @@ public sealed class GetMyLocksHandler(
             .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
 
         var locationLocks = await db.Locations.AsNoTracking()
-            .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Where(x => x.LockedByUserId == me && x.LockedByAgencyId == agencyId && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
             .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
         var narrativeLocks = await db.Narratives.AsNoTracking().WhereVisibleTo(access)
-            .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Where(x => x.LockedByUserId == me && x.LockedByAgencyId == agencyId && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
             .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
         var propertyLocks = await db.PropertyItems.AsNoTracking()
-            .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Where(x => x.LockedByUserId == me && x.LockedByAgencyId == agencyId && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
             .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
         var vehicleLocks = await db.Vehicles.AsNoTracking()
-            .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Where(x => x.LockedByUserId == me && x.LockedByAgencyId == agencyId && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
             .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
         var orderLocks = await db.ProtectionOrders.AsNoTracking()
             .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
