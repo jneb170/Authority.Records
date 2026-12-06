@@ -73,6 +73,7 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
     public static TheoryData<string, string> Alterations => new()
     {
         { nameof(AuditLogReadModel.Message), AuditBreakKinds.AlteredContent },
+        { nameof(AuditLogReadModel.Id), AuditBreakKinds.AlteredRow },
         { nameof(AuditLogReadModel.Payload), AuditBreakKinds.AlteredContent },
         { nameof(AuditLogReadModel.RecordNumber), AuditBreakKinds.AlteredContent },
         { nameof(AuditLogReadModel.AggregateId), AuditBreakKinds.AlteredContent },
@@ -138,6 +139,7 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
             await (column switch
             {
                 nameof(AuditLogReadModel.Message) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Message, "Viewed nothing.")),
+                nameof(AuditLogReadModel.Id) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Id, Guid.NewGuid())),
                 nameof(AuditLogReadModel.Payload) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Payload, "{}")),
                 nameof(AuditLogReadModel.RecordNumber) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.RecordNumber, 99)),
                 nameof(AuditLogReadModel.AggregateId) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.AggregateId, Guid.NewGuid())),
@@ -754,6 +756,9 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
         await _h.SealAllAsync();
         Assert.NotNull((await _h.RowAsync(after)).ChainSequence);
         Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == AuditChainSealer.UnreadablePrefix + unsealed.ToString("D"));
+        // Its Integrity row is the system's, not filed under a jurisdiction named after the row's id.
+        var reported = Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.BreakDetected), r => r.Payload.Contains(unsealed.ToString("D")));
+        Assert.Equal((null, null), (reported.JurisdictionId, reported.AgencyId));
 
         var result = await _h.VerifyAsync(full: true);
         Assert.True(result.Chains >= 2);
@@ -777,6 +782,160 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
 
         await _h.VerifyAsync(full: true);
         Assert.NotEmpty((await _h.BreaksAsync()).Where(b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA)));
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-7L)]
+    public async Task A_row_placed_below_the_first_entry_of_a_chain_is_found(long place)
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
+
+        // A row with any content, placed where the walk from entry 1 never reads (round 2 review).
+        var planted = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, message: "Viewed incident 10023.");
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == planted).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.ChainId, AgencyChain(AuditIntegrityHarness.AgencyA))
+                .SetProperty(r => r.ChainSequence, place));
+
+        var result = await _h.VerifyAsync();
+        Assert.True(result.Breaks > 0);
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA)
+            && b.Sequence == place && b.Kind == AuditBreakKinds.UnauthenticatedInsert);
+        // Only the clean run before it passed.
+        Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.VerificationPassed));
+    }
+
+    [Fact]
+    public async Task A_full_page_of_rows_ending_at_the_largest_sequence_ends_the_walk_and_later_chains_are_still_checked()
+    {
+        // A whole page planted at the top of an access chain, which is checked before the records chain (round 2 review).
+        var planted = new List<Guid>();
+        for (var i = 0; i < AuditChainVerifier.PageSize; i++)
+            planted.Add(await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyB));
+        await using (var db = _h.RawRecords())
+        {
+            for (var i = 0; i < planted.Count; i++)
+            {
+                var place = long.MaxValue - planted.Count + 1 + i;
+                await db.AuditLogReadModels.Where(r => r.Id == planted[i]).ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.ChainId, AgencyChain(AuditIntegrityHarness.AgencyB))
+                    .SetProperty(r => r.ChainSequence, place));
+            }
+        }
+        var change = await _h.WriteChangeAsync();
+        await _h.SealAllAsync();
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == change).ExecuteUpdateAsync(s => s.SetProperty(r => r.Message, "Nothing changed."));
+
+        await _h.VerifyAsync(full: true).WaitAsync(TimeSpan.FromMinutes(2));
+
+        var found = await _h.BreaksAsync();
+        Assert.Contains(found, b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyB) && b.Kind == AuditBreakKinds.MissingRows && b.Sequence == 1);
+        Assert.DoesNotContain(found, b => b.Sequence < 1);
+        Assert.Contains(found, b => b.ChainId == RecordsChain && b.Kind == AuditBreakKinds.AlteredContent);
+    }
+
+    [Fact]
+    public async Task A_chain_deleted_whole_after_a_new_keys_epoch_is_found_though_it_sealed_nothing_since()
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyB);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyB);
+        await _h.SealAllAsync();
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.StartAsync();
+        // Only agency A writes in the new epoch; then agency B's chain is deleted whole (round 2 review).
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.ChainId == AgencyChain(AuditIntegrityHarness.AgencyB)).ExecuteDeleteAsync();
+
+        await _h.VerifyAsync(full: true);
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyB) && b.Kind == AuditBreakKinds.DeletedChain);
+    }
+
+    [Fact]
+    public async Task A_first_start_that_stopped_while_it_MACd_the_legacy_rows_is_finished_by_the_next()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        var before = DateTime.UtcNow.AddMinutes(-10);
+        var done = await h.InsertWithoutMacAsync(before);
+        var left = await h.InsertWithoutMacAsync(before);
+
+        // The first start saved its epoch with the window open, and stopped after it MAC'd one row (round 2 review).
+        var key = await h.Keys.EnsureLoadedAsync();
+        await using (var auth = h.RawAccounts())
+        {
+            auth.AuditEpochs.Add(AuditEpoch.Start(1, DateTime.UtcNow, AuditEpochReasons.IntegrityStarted, DateTime.UtcNow, key));
+            await auth.SaveChangesAsync();
+        }
+        await using (var db = h.RawRecords())
+        {
+            var row = await db.AuditLogReadModels.AsNoTracking().SingleAsync(r => r.Id == done);
+            var digest = AuditCanonical.Sha256(AuditCanonical.Content(row, []));
+            await db.AuditLogReadModels.Where(r => r.Id == done).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.ContentDigest, digest)
+                .SetProperty(r => r.RowMac, key.Mac(AuditCanonical.Row(row, digest, key.Id)))
+                .SetProperty(r => r.RowMacKeyId, key.Id)
+                .SetProperty(r => r.SealFlag, AuditSealFlags.Legacy));
+        }
+
+        Assert.Null(await h.StartAsync());
+
+        foreach (var id in new[] { done, left })
+            Assert.Equal(AuditSealFlags.Legacy, (await h.RowAsync(id)).SealFlag);
+        await using (var auth = h.RawAccounts())
+            Assert.False((await auth.AuditEpochs.SingleAsync()).LegacyWindowOpen);
+        Assert.Contains("stopped", Assert.Single(await h.IntegrityRowsAsync(IntegrityActions.EpochStarted)).Message);
+
+        // And the window stays closed: a row with no MAC after it is an unauthenticated insert, on this start or the next.
+        Assert.Null(await h.StartAsync());
+        var late = await h.InsertWithoutMacAsync(before);
+        await h.SealAllAsync();
+        await h.VerifyAsync(full: true);
+        Assert.Equal(AuditSealFlags.Unauthenticated, (await h.RowAsync(late)).SealFlag);
+        Assert.All(await h.BreaksAsync(), b => Assert.Equal(AuditBreakKinds.UnauthenticatedInsert, b.Kind));
+        Assert.Equal(AuditSealFlags.Legacy, (await h.RowAsync(left)).SealFlag);
+    }
+
+    [Fact]
+    public async Task A_head_left_behind_when_the_key_is_lost_does_not_make_the_next_row_an_altered_one()
+    {
+        var first = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        await PutHeadBackAsync(AgencyChain(AuditIntegrityHarness.AgencyA), first);
+        // The same restart loses the key, so the sealer cannot walk past the head to entry 2 and links entry 3 to entry 1.
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.StartAsync();
+        await _h.Sealer.CatchUpHeadsAsync(CancellationToken.None);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+
+        await _h.VerifyAsync(full: true);
+        var found = await _h.BreaksAsync();
+        Assert.Contains(found, b => b.Kind == AuditBreakKinds.KeyUnavailable);
+        Assert.DoesNotContain(found, b => b.Kind == AuditBreakKinds.AlteredRow);
+    }
+
+    [Fact]
+    public async Task A_forged_head_found_when_the_sealer_starts_is_replaced_and_reported()
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditChainHeads.ExecuteUpdateAsync(s => s.SetProperty(h => h.Sequence, 1));
+
+        await _h.Sealer.CatchUpHeadsAsync(CancellationToken.None);
+
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA) && b.Kind == AuditBreakKinds.AlteredHead);
+        await using (var auth = _h.RawAccounts())
+            Assert.Equal(2, (await auth.AuditChainHeads.SingleAsync(h => h.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA))).Sequence);
     }
 
     [Fact]

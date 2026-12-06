@@ -85,7 +85,11 @@ public sealed class AuditChainVerifier(
                 .Select(r => r.ChainId!)
                 .Distinct()
                 .ToListAsync(cancellationToken);
-            var withHeads = await auth.AuditChainHeads.Where(h => h.Epoch == epoch.Number).Select(h => h.ChainId).ToListAsync(cancellationToken);
+            // Every chain with a head in an epoch over this same records database, not only the current one: after a new
+            // key's epoch, a chain that has sealed nothing since and is then deleted whole has no head in it (round 2 review).
+            var lineageStart = await AuditChainSealer.LineageStartAsync(auth, epoch.Number, cancellationToken);
+            var withHeads = await auth.AuditChainHeads.Where(h => h.Epoch <= epoch.Number && h.Epoch >= lineageStart)
+                .Select(h => h.ChainId).Distinct().ToListAsync(cancellationToken);
             chainIds = inTable.Union(withHeads, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         }
 
@@ -171,7 +175,17 @@ public sealed class AuditChainVerifier(
         var distinct = await rows.Select(r => r.ChainSequence).Distinct().LongCountAsync(cancellationToken);
         // A chain with no gap starts at its first entry and has one row per sequence up to its last: anything else sends
         // the daily run back to the start, so a deleted row is found the next day, not only at the weekly check.
-        var unbroken = stats.First == 1 && count == distinct && distinct == stats.Last - stats.First + 1;
+        var unbroken = stats.First == 1 && count == distinct && distinct == stats.Last;
+
+        // The sealer gives sequences from 1. A row below that was placed in the chain from outside, where the walk below,
+        // which starts at 1, would never read it: it is reported here, once for all of them, at the lowest.
+        if (stats.First < 1)
+        {
+            var below = await rows.LongCountAsync(r => r.ChainSequence < 1, cancellationToken);
+            await FoundAsync(run, chainId, stats.First,
+                $"{below:N0} {(below == 1 ? "entry holds" : "entries hold")} a place below entry 1 (from {stats.First}), which the sealer never gives: placed in the chain outside the application.",
+                AuditBreakKinds.UnauthenticatedInsert, cancellationToken);
+        }
 
         // More rows than sequences: two share one, which the unique index forbids, so it was dropped to insert one. The
         // paging below, by sequence, can step over one that falls at a page's edge, so they are found here.
@@ -198,6 +212,8 @@ public sealed class AuditChainVerifier(
         var unavailableRun = false;
         var unknownRun = false;
         var unauthenticatedRun = false;
+        // The last place a sequence can hold: a row there ends the walk, which would otherwise wrap round to the start.
+        var atEnd = false;
         while (true)
         {
             var from = expected;
@@ -213,7 +229,8 @@ public sealed class AuditChainVerifier(
                     // A value in it is one the application never stores (a time outside .NET's range): it was altered.
                     await FoundAsync(run, chainId, sequence, $"Entry {id:D} cannot be read: a value in it is one the application never stores.", AuditBreakKinds.AlteredRow, cancellationToken);
                     run.Entries++;
-                    expected = sequence + 1;
+                    atEnd = sequence == long.MaxValue;
+                    expected = atEnd ? sequence : sequence + 1;
                     previousKnown = false;
                     lastSequence = sequence;
                     lastHash = null;
@@ -246,7 +263,8 @@ public sealed class AuditChainVerifier(
                     await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} differs from the chain's head of epoch {earlier.Epoch}.", AuditBreakKinds.AlteredRow, cancellationToken);
 
                 run.Entries++;
-                expected = sequence + 1;
+                atEnd = sequence == long.MaxValue;
+                expected = atEnd ? sequence : sequence + 1;
                 previous = row.Hash;
                 // A row whose own hash failed is reported once, there; the next is not blamed for not following it.
                 previousKnown = hashChecks;
@@ -254,7 +272,7 @@ public sealed class AuditChainVerifier(
                 lastHash = row.Hash;
             }
 
-            if (page.Count < PageSize)
+            if (page.Count < PageSize || atEnd)
                 break;
         }
 
@@ -312,8 +330,8 @@ public sealed class AuditChainVerifier(
 
     /// <summary>
     /// Checks one sealed row. Returns whether its key cannot be read (so it is in a run of such rows), whether it names a key
-    /// this installation does not have (likewise), and whether its chain hash checked out or could not be checked for want
-    /// of its key.
+    /// this installation does not have (likewise), and whether its chain hash checked out, so that the next row's link to it
+    /// can be checked (not when the hash failed, or its key cannot be read or is unknown).
     /// </summary>
     private async Task<(bool Unavailable, bool Unknown, bool HashChecks)> CheckRowAsync(
         Run run, string chainId, AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, bool unavailableRun,
@@ -349,7 +367,10 @@ public sealed class AuditChainVerifier(
         var (hashState, hashKey) = await keys.FindAsync(row.HashKeyId, cancellationToken);
         if (hashState == AuditKeyState.Unavailable)
         {
+            // Its hash cannot be checked, so neither can it pin the next row's link: a head left behind and a lost key at
+            // the same start make the sealer link past such rows to the last one it could check, which is not a break.
             unavailable = true;
+            hashChecks = false;
         }
         else if (hashState == AuditKeyState.Unknown)
         {

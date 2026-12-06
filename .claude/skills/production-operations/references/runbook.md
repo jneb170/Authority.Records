@@ -410,7 +410,8 @@ first start and stored in the accounts database (`auth.AuditKeys`) protected by 
 are in the accounts database too. The first start of the version that brings it MACs every audit row already there, as a
 legacy entry, before the app serves anything: about 1 ms a row (6,800 rows added 8 s on a local copy of the demo), so
 time it on a copy of realistic size before deploying to a large database; the deploy's health wait is about three
-minutes. So the Data Protection keys volume (`app-keys`) is now also what makes the audit trail
+minutes (some 150,000 rows at that rate). A first start that stops partway (the container restarted, the database went
+away) leaves its epoch's window open, and the next start finishes it and says so in its `EpochStarted` row. So the Data Protection keys volume (`app-keys`) is now also what makes the audit trail
 verifiable: back it up with the databases, and never restore one database without the other and the keys unless you
 expect the verifier to report it. `Audit__IntegrityKey` in `app.env` (base64, at least 32 bytes) overrides the
 generated key; it is never stored, and changing it keeps the earlier rows verifiable only while the earlier key is

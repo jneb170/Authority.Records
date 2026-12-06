@@ -109,6 +109,7 @@ public sealed class AuditChainSealer(
             foreach (var chainId in chainIds)
                 tails[chainId] = await TailAsync(db, auth, chainId, epoch.Number, lineage, alteredHeads, cancellationToken);
             await MoveHeadsAsync(auth, tails, alteredHeads, epoch.Number, key, cancellationToken);
+            await ReportAlteredHeadsAsync(alteredHeads, epoch.Number, cancellationToken);
         }
         finally
         {
@@ -139,6 +140,7 @@ public sealed class AuditChainSealer(
         var skip = _unreadable.Keys.ToList();
         var orphanIds = await rows
             .Where(r => r.ChainId == null && r.ChainSequence != null && !skip.Contains(r.Id))
+            .OrderBy(r => r.Id)
             .Select(r => r.Id)
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
@@ -209,11 +211,7 @@ public sealed class AuditChainSealer(
             return 0;
 
         await MoveHeadsAsync(auth, tails, alteredHeads, epoch.Number, key, cancellationToken);
-        // A head that failed its MAC was replaced above, so a forged one cannot stay ahead of its chain and hide a
-        // deleted tail from then on; what it was is reported here, under the sequence the verifier would report it at.
-        foreach (var (chainId, sequence) in alteredHeads)
-            await breaks.ReportAsync(chainId, epoch.Number, sequence, AuditBreakKinds.AlteredHead,
-                "Its head in the accounts database does not match its MAC.", cancellationToken);
+        await ReportAlteredHeadsAsync(alteredHeads, epoch.Number, cancellationToken);
         // One break per chain and kind in a batch, at its first entry, however many rows it covers: a day of rows written
         // by an image from before integrity, or a thousand rows inserted at once, is one report, not a thousand.
         foreach (var group in found.GroupBy(f => (f.ChainId, f.Kind)))
@@ -226,6 +224,17 @@ public sealed class AuditChainSealer(
             await breaks.ReportAsync(first.ChainId, epoch.Number, first.Sequence, first.Kind, detail, cancellationToken);
         }
         return ids.Count;
+    }
+
+    /// <summary>
+    /// A head that failed its MAC was replaced, so a forged one cannot stay ahead of its chain and hide a deleted tail from
+    /// then on; what it was is reported here, under the sequence the verifier would report it at.
+    /// </summary>
+    private async Task ReportAlteredHeadsAsync(Dictionary<string, long> alteredHeads, int epoch, CancellationToken cancellationToken)
+    {
+        foreach (var (chainId, sequence) in alteredHeads)
+            await breaks.ReportAsync(chainId, epoch, sequence, AuditBreakKinds.AlteredHead,
+                "Its head in the accounts database does not match its MAC.", cancellationToken);
     }
 
     private sealed record Check(string? Flag, bool Recomputed, string? Digest, string? Mac, Guid? MacKeyId, string? ProblemKind, string? Problem);

@@ -25,10 +25,15 @@ public static class AuditChains
         return jurisdictionId is { } jurisdiction && agencyId is { } agency ? $"access:{jurisdiction:D}:{agency:D}" : AccessSystem;
     }
 
-    /// <summary>The jurisdiction and agency a chain belongs to, for the Integrity row that reports on it.</summary>
+    /// <summary>
+    /// The jurisdiction and agency a chain belongs to, for the Integrity row that reports on it. Only a <c>records:</c> or
+    /// <c>access:</c> chain has one; any other name a break is filed under (the epochs, an unreadable row) is the system's.
+    /// </summary>
     public static (Guid? JurisdictionId, Guid? AgencyId) Owner(string chainId)
     {
         var parts = chainId.Split(':');
+        if (parts[0] is not ("records" or "access"))
+            return (null, null);
         Guid? jurisdiction = parts.Length > 1 && Guid.TryParse(parts[1], out var j) ? j : null;
         Guid? agency = parts.Length > 2 && Guid.TryParse(parts[2], out var a) ? a : null;
         return (jurisdiction, jurisdiction is null ? null : agency);

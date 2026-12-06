@@ -55,6 +55,7 @@ public sealed class AuditEpochService(
     public async Task<AuditEpoch?> EnsureAsync(bool recordsDatabaseEmpty, CancellationToken cancellationToken)
     {
         var key = await keys.EnsureLoadedAsync(cancellationToken);
+        await FinishLegacyWindowAsync(key, cancellationToken);
         var now = time.GetUtcNow().UtcDateTime;
 
         AuditEpoch? previous;
@@ -157,6 +158,44 @@ public sealed class AuditEpochService(
         }
 
         return started;
+    }
+
+    /// <summary>
+    /// Finishes a first start that stopped while it MAC'd the legacy rows (the process died, or the database went away):
+    /// its epoch was saved with the window open, and no later start has a reason for a new epoch, so without this the rest
+    /// of those rows would be sealed as unauthenticated inserts. Only when the epoch's MAC checks out: the window cannot be
+    /// opened from the records database, nor reopened once closed, since closing it is part of what the MAC covers. Until
+    /// it closes the host serves nothing, so the rows it MACs are those that were there when integrity began, as on a start
+    /// that did not stop, with the same limit (one inserted directly in that time would be taken for one of them).
+    /// </summary>
+    private async Task FinishLegacyWindowAsync(AuditIntegrityKey key, CancellationToken cancellationToken)
+    {
+        AuditEpoch open;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            var latest = await auth.AuditEpochs.AsNoTracking().OrderByDescending(e => e.Number).FirstOrDefaultAsync(cancellationToken);
+            if (latest is not { LegacyWindowOpen: true } || !await VerifiesAsync(latest, cancellationToken))
+                return;
+            open = latest;
+        }
+
+        var legacy = await MacLegacyAsync(key, cancellationToken);
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            var epoch = await auth.AuditEpochs.SingleAsync(e => e.Number == open.Number, cancellationToken);
+            epoch.CloseLegacyWindow(time.GetUtcNow().UtcDateTime, key);
+            await auth.SaveChangesAsync(cancellationToken);
+        }
+
+        logger.LogWarning(
+            "Audit integrity epoch {Epoch}: a start before this one stopped while it MAC'd the entries written before integrity; this one finished it.",
+            open.Number);
+        await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.EpochStarted, Writer, "Warning", null, null,
+            $"Audit integrity began (epoch {open.Number}). A start before this one stopped while it MAC'd the entries written before integrity; this start MAC'd the {legacy:N0} left as legacy entries.",
+            new { epoch = open.Number, reason = open.Reason, legacyEntries = legacy, finishedInterruptedStart = true },
+            cancellationToken);
     }
 
     /// <summary>
