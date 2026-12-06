@@ -1,7 +1,8 @@
 // The pin button on a record's page (roadmap 5.5): a toggle, so a screen reader hears "Pin, toggle button, not pressed"
 // and the state is aria-pressed, not a changed label. Keyboard: Tab to it, Space or Enter to press, as any button. It is
-// not shown to a user without records.read, nor while the server has not said whether the record is pinned (a record the
-// user cannot see answers "not pinned", and the page shows no record then anyway).
+// not shown to a user without records.read, nor while the server has not said whether the record is pinned (it refuses a
+// record the user cannot see, so no button appears then). It is not disabled while a request is out, which would drop the
+// keyboard focus; a press in the meantime is ignored.
 import { Pin } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ToggleButton } from 'react-aria-components';
@@ -29,8 +30,9 @@ export function PinButton({ recordType, recordId }: { recordType: PinRecordType;
       <ToggleButton
         className={`${buttons.button} ${buttons.secondary}`}
         isSelected={pinned}
-        isDisabled={toggle.isPending}
-        onChange={(next) => toggle.mutate(next)}
+        onChange={(next) => {
+          if (!toggle.isPending) toggle.mutate(next);
+        }}
       >
         <Pin aria-hidden="true" className={pinned ? styles.pinnedIcon : undefined} />
         Pin

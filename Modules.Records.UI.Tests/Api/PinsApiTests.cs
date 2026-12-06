@@ -114,7 +114,7 @@ public sealed class PinsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
-    public async Task A_record_of_another_agency_is_refused_and_a_pin_does_not_follow_the_user_to_another_agencys_list()
+    public async Task A_record_of_another_agency_is_refused_for_a_pin_and_its_status()
     {
         var agency = await NewAgencyAsync();
         var other = await NewAgencyAsync();
@@ -123,7 +123,7 @@ public sealed class PinsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var theirs = await CreateIncidentAsync(elsewhere);
 
         await Problem.ReadAsync(await officer.PutAsync(Pin(PinnedRecordTypes.Incident, theirs), new { }), HttpStatusCode.NotFound);
-        Assert.False((await JsonAsync(await officer.GetAsync(Pin(PinnedRecordTypes.Incident, theirs)))).GetProperty("pinned").GetBoolean());
+        await Problem.ReadAsync(await officer.GetAsync(Pin(PinnedRecordTypes.Incident, theirs)), HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class PinsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal([kept], list.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("recordId").GetGuid()).ToList());
         Assert.DoesNotContain(incident.ToString(), list.GetRawText());
         Assert.DoesNotContain("Restricted", list.GetRawText());
-        Assert.False((await JsonAsync(await officer.GetAsync(Pin(PinnedRecordTypes.Incident, incident)))).GetProperty("pinned").GetBoolean());
+        await Problem.ReadAsync(await officer.GetAsync(Pin(PinnedRecordTypes.Incident, incident)), HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -174,7 +174,9 @@ public sealed class PinsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         await Problem.ReadAsync(await officer.GetAsync(Route), HttpStatusCode.Forbidden);
         await Problem.ReadAsync(await officer.PutAsync(Pin(PinnedRecordTypes.Incident, id), new { }), HttpStatusCode.Forbidden);
         await Problem.ReadAsync(await officer.DeleteAsync(Pin(PinnedRecordTypes.Incident, id)), HttpStatusCode.Forbidden);
-        Assert.All((await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName != null && r.RequestName.Contains("Pin") || r.RequestName == "GetMyPinsQuery"), r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));
+        var requestRows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName is { } n && n.Contains("pin", StringComparison.OrdinalIgnoreCase)).ToList();
+        Assert.True(requestRows.Count == 3, string.Join(",", requestRows.Select(r => r.RequestName)));
+        Assert.All(requestRows, r => Assert.Equal(AuditOutcomes.Denied, r.Outcome));
     }
 
     [Fact]

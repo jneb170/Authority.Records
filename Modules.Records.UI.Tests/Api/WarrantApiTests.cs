@@ -298,7 +298,7 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var text = await list.Content.ReadAsStringAsync();
         Assert.Empty(JsonDocument.Parse(text).RootElement.GetProperty("items").EnumerateArray());
         Assert.DoesNotContain(number, text);
-        Assert.False((await JsonAsync(await supervisor.GetAsync(route))).GetProperty("pinned").GetBoolean());
+        await Problem.ReadAsync(await supervisor.GetAsync(route), HttpStatusCode.NotFound);
         var sealedRefusal = await Problem.ReadAsync(await supervisor.PutAsync(route, new { }), HttpStatusCode.NotFound);
         var absentRefusal = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/me/pins/Warrant/{Guid.NewGuid()}", new { }), HttpStatusCode.NotFound);
         Assert.Equal(absentRefusal.GetProperty("detail").GetString(), sealedRefusal.GetProperty("detail").GetString());

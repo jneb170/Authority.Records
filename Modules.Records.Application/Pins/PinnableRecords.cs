@@ -21,7 +21,9 @@ public sealed record PinnedRecordItemDto(
     string? Status,
     DateTime PinnedAtUtc) : IAuditSubject
 {
-    public AuditSubject GetAuditSubject() => new(RecordType, RecordId, RecordNumber);
+    // A case's number is its incident's, so a case is named by its id alone, as everywhere else in the audit trail.
+    public AuditSubject GetAuditSubject() =>
+        RecordType == PinnedRecordTypes.Case ? AuditSubject.ById(RecordType, RecordId) : new(RecordType, RecordId, RecordNumber);
 }
 
 /// <summary>

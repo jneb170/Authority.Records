@@ -64,7 +64,7 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         // A case follows its incident's restrictions: with the incident restricted from them, the pin is gone from their list.
         await host.RestrictRecordAsync(opened.IncidentId, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: true);
         Assert.Empty((await JsonAsync(await investigator.GetAsync("/api/v1/me/pins"))).GetProperty("items").EnumerateArray());
-        Assert.False((await JsonAsync(await investigator.GetAsync(route))).GetProperty("pinned").GetBoolean());
+        await Problem.ReadAsync(await investigator.GetAsync(route), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await investigator.PutAsync(route, new { }), HttpStatusCode.NotFound);
     }
 

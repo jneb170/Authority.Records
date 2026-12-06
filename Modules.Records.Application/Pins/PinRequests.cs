@@ -10,8 +10,9 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Pins;
 
 // Pinned (favourite) records, roadmap 5.5. A pin is the user's own bookmark: a type, an id and a time, per user and agency.
-// Every read and write below goes through PinnableRecords, which asks the question the record's own page asks, so a record
-// the user may not see is neither pinned nor listed, and nothing here says why.
+// Every read and write of a record below (not an unpin, which asks nothing about it) goes through PinnableRecords, which
+// asks the question the record's own page asks, and more: a deleted, removed or merged-away record is not pinned or listed
+// either. A record the user may not see is neither pinned nor listed, and nothing here says why.
 
 /// <summary>
 /// The signed-in user's pinned records in the active agency, newest pin first. Only the records the user may see now:
@@ -29,8 +30,7 @@ public sealed record MyPinsDto(IReadOnlyList<PinnedRecordItemDto> Items) : IAudi
 }
 
 /// <summary>
-/// Whether the user has pinned a record, for the pin button on its page. A record the user cannot see answers false, as
-/// one never pinned does.
+/// Whether the user has pinned a record, for the pin button on its page. A record the user cannot see is refused as opening it is.
 /// </summary>
 [RequiresPermission(Permissions.RecordsRead)]
 [Audited(AuditKind.View)]
@@ -126,14 +126,15 @@ public sealed class IsRecordPinnedHandler(IApplicationDbContext db, ITenantProvi
     {
         var me = tenant.GetUserId();
         var agencyId = tenant.GetAgencyId();
-        var pinned = me != Guid.Empty && await db.PinnedRecords.AsNoTracking().AnyAsync(
+        // Asked on a record's own page: a record the user cannot see (or that is not there) is refused as opening it is, so the
+        // audit row says "not found" and not a successful view.
+        var found = await PinnableRecords.VisibleAsync(db, tenant, request.RecordType, [request.RecordId], cancellationToken);
+        if (me == Guid.Empty || !found.ContainsKey(request.RecordId))
+            throw new InvalidOperationException(PinnableRecords.NotFoundMessage(request.RecordType));
+        var pinned = await db.PinnedRecords.AsNoTracking().AnyAsync(
             p => p.UserId == me && p.AgencyId == agencyId && p.RecordType == request.RecordType && p.RecordId == request.RecordId,
             cancellationToken);
-        if (!pinned)
-            return new RecordPinStatusDto(false);
-        // A pin of a record the user can no longer see is not one they have.
-        var found = await PinnableRecords.VisibleAsync(db, tenant, request.RecordType, [request.RecordId], cancellationToken);
-        return new RecordPinStatusDto(found.ContainsKey(request.RecordId));
+        return new RecordPinStatusDto(pinned);
     }
 }
 

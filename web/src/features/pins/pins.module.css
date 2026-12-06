@@ -35,3 +35,8 @@
   letter-spacing: var(--label-tracking);
   text-transform: uppercase;
 }
+
+.status {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}
