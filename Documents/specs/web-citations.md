@@ -451,11 +451,11 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
 1. **The state's citation profile on the client.** `ClientSettingsDto` carries `state` only. The screens need, from
    `StateProfile`: whether the state has its own printed citation form (Print, docket and page) and whether a
    demanded earlier hearing waives the minimum days. Coming as two booleans on `ClientSettingsDto` (working names
-   `hasStateCitationForm`, `citationMinimumWaivedOnEarlierHearingDemand`). Until then those inputs show only where the record
-   already holds a value, and Print is not offered.
+   `hasStateCitationForm`, `citationMinimumWaivedOnEarlierHearingDemand`). Built (#382) and used since PR 4 for the
+   docket and page and the earlier-hearing demand; Print follows in PR 8.
 2. **The violation flag catalogue's labels and groups** over HTTP (coming as `GET /citations/violation-flags`). The contract has the keys (`ViolationFlagKey`,
    an enum of names such as `UnableToStop`), not what the form calls them or how it groups them; the grid must not
-   invent either. Until then the flags are shown read only, by key, and edited on the classic page.
+   invent either. Built (#382): since PR 4 the flags are the catalogue's boxes, by its labels and sections.
 3. **A print route under `/api/v1`**, or confirmation that linking to `/citations/{n}/texas-pdf` is the intended
    way for the React app.
 4. **Create with the defendant, location, court and charges**, so a new citation is one call (as arrests' API PR 7).

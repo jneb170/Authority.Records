@@ -210,7 +210,8 @@ export function useCitationEditing(
 
   const savingNow = useRef(false);
   const save = async (values: CitationFormValues) => {
-    if (savingNow.current || conflict) return;
+    // Only under the lock: a question left open while the lock lapsed must not send the save without it.
+    if (savingNow.current || conflict || lock.mode !== 'editing') return;
     savingNow.current = true;
     setSaving(true);
     setSaveError(undefined);
@@ -236,7 +237,7 @@ export function useCitationEditing(
         values,
         latest,
         changed,
-        { zone, modes },
+        { zone, modes, earlierHearingWaives: settings.citationMinimumWaivedOnEarlierHearingDemand },
         editBase.current ?? null,
         defendant,
       );
@@ -301,6 +302,17 @@ export function useCitationEditing(
   const [confirmBlankNumber, setConfirmBlankNumber] = useState(false);
   const submit = handleSubmit(
     async (values) => {
+      // A date or time input left half filled reads as blank, which the save would send as a cleared value: it is
+      // refused here instead, so a court appearance or affidavit date is never deleted by a slip of the keyboard.
+      const partial = (['fAppearance', 'fAffidavitDate'] as const).filter(
+        (f) => (document.getElementById(fieldId(citationFormId, f)) as HTMLInputElement | null)?.validity?.badInput,
+      );
+      if (partial.length > 0) {
+        for (const f of partial)
+          form.setError(f, { type: 'partial', message: 'Enter the whole date and time, or clear the field.' });
+        setFailedSubmits((n) => n + 1);
+        return;
+      }
       // A number is assigned only on create: a saved one cleared on a pending citation is not assigned again.
       if (citation.citationNum && !values.citationNum.trim() && formState.dirtyFields.citationNum) {
         setConfirmBlankNumber(true);
@@ -682,7 +694,7 @@ export function useCitationEditing(
         it. Correct it here only as your agency&rsquo;s procedure allows.
       </ConfirmDialog>
       <ConfirmDialog
-        isOpen={confirmBlankNumber}
+        isOpen={confirmBlankNumber && editing}
         title="Clear the citation number?"
         confirmLabel="Clear it and save"
         onCancel={() => setConfirmBlankNumber(false)}

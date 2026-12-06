@@ -446,7 +446,12 @@ describe('the officer, vehicle, offense, state form fields and flags in the save
   });
 
   it('sends a cleared court appearance as null, and a changed affidavit date as typed', () => {
-    const b = body({ ...loaded, fAppearance: '', fAffidavitDate: '2026-11-21' }, stored, 'fAppearance', 'fAffidavitDate');
+    const b = body(
+      { ...loaded, fAppearance: '', fAffidavitDate: '2026-11-21' },
+      stored,
+      'fAppearance',
+      'fAffidavitDate',
+    );
     expect(b.offenseDetails).toMatchObject({
       courtAppearanceDateTime: null,
       courtAppearanceLocationId: 'court-loc',
@@ -504,6 +509,33 @@ describe('the officer, vehicle, offense, state form fields and flags in the save
     // Every box unticked: an empty list removes the hand-ticked ones (the charge's stay: the server's).
     expect(body({ ...loaded, violationFlags: '' }, withCharge, 'violationFlags').violationFlags).toEqual([]);
     expect(body(loaded, withCharge).violationFlags).toBeNull();
+  });
+
+  it('trims typed text, as the classic page does, so no stray space goes on the printed citation', () => {
+    const b = body(
+      { ...loaded, vPlateNumber: ' ABC123 ', oName: ' Ofc. Chen ', oTitle: 'Sgt ', fSection: '  ' },
+      stored,
+      'vPlateNumber',
+      'oName',
+      'oTitle',
+      'fSection',
+    );
+    expect(b.vehicle?.plateNumber).toBe('ABC123');
+    expect(b.officerProfile).toMatchObject({ officerName: 'Ofc. Chen', title: 'Sgt' });
+    expect(b.offenseDetails?.violationSection).toBeNull();
+  });
+
+  it('sends no demand for an earlier hearing where the state’s law gives it no effect', () => {
+    const demanded = {
+      ...stored,
+      offenseDetails: { ...stored.offenseDetails, defendantDemandedEarlierHearing: true },
+    } as Citation;
+    const values = { ...citationValues(demanded, zone), fReceipt: 'R-10' };
+    const where = (earlierHearingWaives: boolean) =>
+      toUpdateCitationRequest(values, demanded, only('fReceipt'), { zone, modes, earlierHearingWaives }, 'v7')
+        .offenseDetails?.defendantDemandedEarlierHearing;
+    expect(where(true)).toBe(true);
+    expect(where(false)).toBe(false);
   });
 
   it('puts the server’s errors on the parts’ fields', () => {

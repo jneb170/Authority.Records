@@ -796,12 +796,48 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({
       vehicle: { plateNumber: 'XYZ9876', isCommercial: false },
-      offenseDetails: { speedMph: 62, courtAppearanceDateTime: '2026-12-15T09:00:00', affidavitSignedDate: '2026-11-20' },
+      offenseDetails: {
+        speedMph: 62,
+        courtAppearanceDateTime: '2026-12-15T09:00:00',
+        affidavitSignedDate: '2026-11-20',
+      },
       violationFlags: ['Night'],
       officerProfile: { officerName: 'Ofc. Chen' },
       texasDetails: { docketNumber: 'D-1', pageNumber: null },
       description: 'Speeding',
     });
+  });
+
+  it('unticks a flag ticked by hand, sending the list without it', async () => {
+    record = {
+      ...base,
+      violationFlags: [
+        { key: 'UnableToStop', source: 'Manual', sourceChargeLinkId: null },
+        { key: 'Night', source: 'Manual', sourceChargeLinkId: null },
+      ],
+    } as Citation;
+    mount();
+    await modify();
+    const box = await screen.findByRole('checkbox', { name: 'Unable to stop' });
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ violationFlags: ['Night'] });
+  });
+
+  it('refuses a court appearance left half typed rather than clear it', async () => {
+    mount();
+    await modify();
+    const appearance = screen.getByLabelText('Court appearance date and time');
+    // A browser reports a half-filled date and time as blank, with badInput set.
+    fireEvent.change(appearance, { target: { value: '' } });
+    Object.defineProperty(appearance, 'validity', { value: { badInput: true }, configurable: true });
+    await save();
+    await waitFor(() =>
+      expect(appearance).toHaveAccessibleDescription(/Enter the whole date and time, or clear the field\./),
+    );
+    expect(saved).toHaveLength(0);
   });
 
   it("puts the server's refusal on the part's field and keeps the edit", async () => {
@@ -827,7 +863,9 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     await userEvent.clear(screen.getByRole('textbox', { name: 'Officer name' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Badge or ID' }), '412');
     await save();
-    expect(await screen.findByRole('alert', { name: /needs attention/ })).toHaveTextContent(/Officer name: Enter the officer/);
+    expect(await screen.findByRole('alert', { name: /needs attention/ })).toHaveTextContent(
+      /Officer name: Enter the officer/,
+    );
     expect(saved).toHaveLength(0);
   });
 
@@ -846,10 +884,22 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     });
   });
 
-  it('offers no name record search without name.read', async () => {
+  it('offers no name record search, and shows no name record, without name.read', async () => {
+    record = {
+      ...base,
+      officerProfile: { sourceNameId: 'name7', sourceNameRecordNumber: 20007, officerName: 'Ofc. Chen' },
+    } as Citation;
     mount();
+    await screen.findByRole('region', { name: 'Officer or complainant' });
+    expect(screen.queryByText(/Name record #20007/)).toBeNull();
     await modify();
     expect(screen.queryByRole('combobox', { name: /Take the officer from/ })).toBeNull();
+    expect(screen.queryByText(/Name record #20007/)).toBeNull();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Sgt.');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    // Kept as read.
+    expect(saved[0]).toMatchObject({ officerProfile: { sourceNameId: 'name7', sourceNameRecordNumber: 20007 } });
   });
 
   it('edits the docket and page only where the state has its own printed form', async () => {

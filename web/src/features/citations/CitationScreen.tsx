@@ -421,18 +421,15 @@ function CitationRecord({
                     ['Title', officer?.title || '—'],
                     ['Badge or ID', officer?.badgeOrIdentifier || '—'],
                     ['Unit', officer?.unitNumber || '—'],
-                    ...(officer?.sourceNameId
+                    // The name record is another record type: shown only for name.read.
+                    ...(officer?.sourceNameId && canReadNames
                       ? ([
                           [
                             'Taken from',
-                            canReadNames ? (
-                              <Link to="/names/$nameId" params={{ nameId: officer.sourceNameId }}>
-                                Name record
-                                {officer.sourceNameRecordNumber ? ` #${officer.sourceNameRecordNumber}` : ''}
-                              </Link>
-                            ) : (
-                              `Name record${officer.sourceNameRecordNumber ? ` #${officer.sourceNameRecordNumber}` : ''}`
-                            ),
+                            <Link key="source" to="/names/$nameId" params={{ nameId: officer.sourceNameId }}>
+                              Name record
+                              {officer.sourceNameRecordNumber ? ` #${officer.sourceNameRecordNumber}` : ''}
+                            </Link>,
                           ],
                         ] as [string, ReactNode][])
                       : []),
@@ -462,7 +459,9 @@ function CitationRecord({
 
             {/* The state's own form fields: where the agency's state has its own printed citation (the server's
               StateProfile, hasStateCitationForm), or where the record already holds them, then read only. */}
-            {(settings.hasStateCitationForm || citation.texasDetails?.docketNumber || citation.texasDetails?.pageNumber) && (
+            {(settings.hasStateCitationForm ||
+              citation.texasDetails?.docketNumber ||
+              citation.texasDetails?.pageNumber) && (
               <Card id="citation-state-form" title="State form fields">
                 {edit.showFields ? (
                   edit.parts.stateForm
@@ -549,12 +548,18 @@ function FlagsView({ flags }: { flags: Citation['violationFlags'] }) {
         ))}
       </ul>
     );
+  // A stored flag the catalogue does not name is still shown, by its key, never dropped.
+  const known = new Set(catalogue.map((f) => f.key as string));
+  const unknown = flags.filter((f) => !known.has(f.key)).map((f) => named(f.key, f.key));
   return (
     <Facts
-      rows={sections(catalogue)
-        .map(([title, items]) => [title, items.filter((f) => source.has(f.key))] as const)
-        .filter(([, items]) => items.length > 0)
-        .map(([title, items]) => [title, items.map((f) => named(f.key, f.label)).join(', ')])}
+      rows={[
+        ...sections(catalogue)
+          .map(([title, items]) => [title, items.filter((f) => source.has(f.key))] as const)
+          .filter(([, items]) => items.length > 0)
+          .map(([title, items]): [string, ReactNode] => [title, items.map((f) => named(f.key, f.label)).join(', ')]),
+        ...(unknown.length > 0 ? ([['Other', unknown.join(', ')]] as [string, ReactNode][]) : []),
+      ]}
     />
   );
 }

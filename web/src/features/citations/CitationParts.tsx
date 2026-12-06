@@ -126,12 +126,7 @@ export function ViolationFields(props: PartsProps) {
           loadedId={loaded.fGroupId}
         />
         <div className={styles.wide}>
-          <FormTextField
-            {...common}
-            name="fPrimary"
-            label="Primary violation"
-            maxLength={partWidths.fPrimary}
-          />
+          <FormTextField {...common} name="fPrimary" label="Primary violation" maxLength={partWidths.fPrimary} />
         </div>
         <FormTextField {...common} name="fSpeed" label="Speed (mph)" maxLength={9} mono />
         <FormTextField {...common} name="fZone" label="Zone (mph)" maxLength={9} mono />
@@ -180,7 +175,8 @@ function FlagsField({ formId, form, editing, citation }: PartsProps) {
   if (error) return <ProblemMessage error={error} action="Could not load the violation flags" />;
   if (!catalogue) return <p aria-busy="true">Loading the violation flags…</p>;
   const toggle = (key: string, on: boolean) => {
-    const next = new Set(ticked);
+    // From the form's value now, not this render's: two quick presses each count.
+    const next = new Set(form.getValues('violationFlags').split(',').filter(Boolean));
     if (on) next.add(key);
     else next.delete(key);
     form.setValue('violationFlags', [...next].sort().join(','), { shouldDirty: true });
@@ -301,38 +297,42 @@ export function OfficerFields({ formId, form, editing, canReadNames, onActivity 
         <FormTextField {...common} name="oBadge" label="Badge or ID" maxLength={partWidths.oBadge} mono />
         <FormTextField {...common} name="oUnit" label="Unit" maxLength={partWidths.oUnit} mono />
       </div>
-      <div className={styles.defendant}>
-        <p>
-          <span className={styles.fakeLabel}>Taken from</span>{' '}
-          {!sourceId ? (
-            'No name record'
-          ) : canReadNames ? (
-            <Link to="/names/$nameId" params={{ nameId: sourceId }}>
-              {sourceText}
-            </Link>
-          ) : (
-            sourceText
+      {/* The name record is another record type: without name.read it is not shown, and goes back as read. */}
+      {canReadNames && (
+        <div className={styles.defendant}>
+          <p id={fieldId(formId, 'oSourceNameId')} tabIndex={-1}>
+            <span className={styles.fakeLabel}>Taken from</span>{' '}
+            {!sourceId ? (
+              'No name record'
+            ) : (
+              <Link to="/names/$nameId" params={{ nameId: sourceId }}>
+                {sourceText}
+              </Link>
+            )}
+            {editing && sourceId && (
+              <Button variant="quiet" onPress={() => setSource('', '')} aria-label="Clear the officer’s name record">
+                <X aria-hidden="true" />
+              </Button>
+            )}
+          </p>
+          {form.formState.errors.oSourceNameId && (
+            <p className={styles.fieldError}>{form.formState.errors.oSourceNameId.message}</p>
           )}
-          {editing && sourceId && (
-            <Button variant="quiet" onPress={() => setSource('', '')} aria-label="Clear the officer’s name record">
-              <X aria-hidden="true" />
-            </Button>
+          {editing && (
+            <NameSearch
+              id={officerSearchId}
+              label={sourceId ? 'Take the officer from another name record' : 'Take the officer from a name record'}
+              onActivity={onActivity}
+              onChoose={(n) => {
+                setSource(n.id, String(n.recordNumber));
+                // As the classic page: the name fills the officer's name only when none is typed.
+                if (!form.getValues('oName').trim())
+                  form.setValue('oName', n.label, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+              }}
+            />
           )}
-        </p>
-        {editing && canReadNames && (
-          <NameSearch
-            id={officerSearchId}
-            label={sourceId ? 'Take the officer from another name record' : 'Take the officer from a name record'}
-            onActivity={onActivity}
-            onChoose={(n) => {
-              setSource(n.id, String(n.recordNumber));
-              // As the classic page: the name fills the officer's name only when none is typed.
-              if (!form.getValues('oName').trim())
-                form.setValue('oName', n.label, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
-            }}
-          />
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 }

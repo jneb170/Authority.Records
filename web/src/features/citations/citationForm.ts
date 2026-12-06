@@ -67,7 +67,14 @@ export const partWidths = {
 } as const;
 
 /** The officer or complainant (CitationOfficerProfileInput), prefixed `o`. */
-export const officerFields = ['oName', 'oTitle', 'oBadge', 'oUnit', 'oSourceNameId', 'oSourceNameRecordNumber'] as const;
+export const officerFields = [
+  'oName',
+  'oTitle',
+  'oBadge',
+  'oUnit',
+  'oSourceNameId',
+  'oSourceNameRecordNumber',
+] as const;
 /** The vehicle (CitationVehicleInput), prefixed `v`. */
 export const vehicleFields = [
   'vPlateNumber',
@@ -464,7 +471,8 @@ export const manualFlags = (c: Pick<Citation, 'violationFlags'>) =>
     .sort();
 
 /** A whole number of at most `digits` digits, or blank. */
-const whole = (value: string, digits: number) => value.trim() === '' || new RegExp(`^\\d{1,${digits}}$`).test(value.trim());
+const whole = (value: string, digits: number) =>
+  value.trim() === '' || new RegExp(`^\\d{1,${digits}}$`).test(value.trim());
 
 /**
  * The parts' rules a typed value can be checked against: the widths of their columns, the officer's name once any of
@@ -480,9 +488,9 @@ function partRules(v: PartValues, add: (path: keyof PartValues, message: string)
   // GreaterThanOrEqualTo(0) on SpeedMph and ZoneMph; nine digits keep within the int column.
   if (!whole(v.fSpeed, 9)) add('fSpeed', 'Enter the speed as a whole number, 0 or more.');
   if (!whole(v.fZone, 9)) add('fZone', 'Enter the zone’s limit as a whole number, 0 or more.');
-  // The years are integer columns; a year has at most four digits.
-  if (!whole(v.vPlateYear, 4)) add('vPlateYear', 'Enter the year as a number, such as 2026.');
-  if (!whole(v.vModelYear, 4)) add('vModelYear', 'Enter the year as a number, such as 2019.');
+  // The years are integer columns with no rule on the server: whole numbers that fit the column, as the speeds.
+  if (!whole(v.vPlateYear, 9)) add('vPlateYear', 'Enter the year as a number, such as 2026.');
+  if (!whole(v.vModelYear, 9)) add('vModelYear', 'Enter the year as a number, such as 2019.');
   if (v.fAffidavitDate && !/^\d{4}-\d{2}-\d{2}$/.test(v.fAffidavitDate)) add('fAffidavitDate', 'Enter a date.');
   if (v.fAppearance && !wallClockParts(v.fAppearance)?.time) add('fAppearance', 'Enter a date and time.');
 }
@@ -567,7 +575,7 @@ export function toUpdateCitationRequest(
   values: CitationFormValues,
   latest: Citation,
   changed: (field: keyof CitationFormValues) => boolean,
-  ctx: Pick<EditContext, 'zone' | 'modes'>,
+  ctx: Pick<EditContext, 'zone' | 'modes'> & { earlierHearingWaives?: boolean | undefined },
   /** The version the edit began from (useEditBaseVersion): the server refuses a save over a newer one. */
   expectedVersion: string | null,
   /** The defendant's staged change; left out, the defendant goes back as read. */
@@ -597,7 +605,7 @@ export function toUpdateCitationRequest(
   const id = (key: 'courtId' | 'locationId', stored: string | null | undefined) =>
     changed(key) ? values[key] || null : (stored ?? null);
 
-  const parts = toPartRequests(values, latest, changed);
+  const parts = toPartRequests(values, latest, changed, ctx.earlierHearingWaives ?? true);
   return {
     issueDate,
     issueDateChoice,
@@ -626,8 +634,11 @@ type PartRequests = Pick<
   'officerProfile' | 'vehicle' | 'offenseDetails' | 'texasDetails' | 'violationFlags'
 >;
 
-/** A typed text: blank is null, the rest as typed (the server stores what it is sent, as the classic page does). */
-const textOrNull = (value: string) => (value.trim() ? value : null);
+/**
+ * A typed text, trimmed, and null when blank, as the classic page sends it (NullIfWhiteSpace): the server stores what
+ * it is sent, so a stray space would stay on the printed citation and spoil a later search for the plate or badge.
+ */
+const textOrNull = (value: string) => value.trim() || null;
 const numberOrNull = (value: string) => (value.trim() ? Number(value.trim()) : null);
 
 /**
@@ -640,7 +651,17 @@ const numberOrNull = (value: string) => (value.trim() ? Number(value.trim()) : n
  * - such a part is null only when every one of its fields is then blank (as the classic page: HasVehicleData and the
  *   others), so clearing one field never deletes the rest.
  */
-export function toPartRequests(values: CitationFormValues, latest: Citation, changed: Changed): PartRequests {
+export function toPartRequests(
+  values: CitationFormValues,
+  latest: Citation,
+  changed: Changed,
+  /**
+   * The state's law lets a demand for an earlier hearing lift the minimum days
+   * (`citationMinimumWaivedOnEarlierHearingDemand`). Elsewhere the server keeps none, so a changed offense part sends
+   * none, and a stored one (from before the agency's state changed) does not keep an otherwise blank part alive.
+   */
+  earlierHearingWaives = true,
+): PartRequests {
   const any = (fields: readonly (keyof CitationFormValues)[]) => fields.some(changed);
   const o = latest.officerProfile;
   const v = latest.vehicle;
@@ -675,12 +696,12 @@ export function toPartRequests(values: CitationFormValues, latest: Citation, cha
       sourceNameRecordNumber: source
         ? numberOrNull(values.oSourceNameRecordNumber)
         : (o?.sourceNameRecordNumber ?? null),
-      officerName: changed('oName') ? values.oName : (o?.officerName ?? ''),
+      officerName: changed('oName') ? values.oName.trim() : (o?.officerName ?? ''),
       title: text('oTitle', o?.title),
       badgeOrIdentifier: text('oBadge', o?.badgeOrIdentifier),
       unitNumber: text('oUnit', o?.unitNumber),
     } satisfies Required<NonNullable<UpdateCitationRequest['officerProfile']>>;
-    officerProfile = blank({ ...part, officerName: part.officerName.trim() }) ? null : part;
+    officerProfile = blank(part) ? null : part;
   }
 
   let vehicle: PartRequests['vehicle'] = v
@@ -753,10 +774,9 @@ export function toPartRequests(values: CitationFormValues, latest: Citation, cha
           : null
         : (f?.courtAppearanceDateTime ?? null),
       courtAppearanceLocationId: id('fAppearanceLocationId', f?.courtAppearanceLocationId),
-      defendantDemandedEarlierHearing: flag('fEarlierHearing', f?.defendantDemandedEarlierHearing),
-      affidavitSignedDate: changed('fAffidavitDate')
-        ? values.fAffidavitDate || null
-        : calendar(f?.affidavitSignedDate),
+      defendantDemandedEarlierHearing:
+        earlierHearingWaives && flag('fEarlierHearing', f?.defendantDemandedEarlierHearing),
+      affidavitSignedDate: changed('fAffidavitDate') ? values.fAffidavitDate || null : calendar(f?.affidavitSignedDate),
       complainantSignatureText: text('fComplainantSig', f?.complainantSignatureText),
       defendantSignatureText: text('fDefendantSig', f?.defendantSignatureText),
       receiptNumber: text('fReceipt', f?.receiptNumber),
