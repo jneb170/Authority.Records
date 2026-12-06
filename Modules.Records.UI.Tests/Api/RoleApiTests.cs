@@ -145,6 +145,19 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Fact]
+    public async Task A_null_grant_is_refused_as_invalid()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var client = await host.SignedInAsync(admin);
+        var officer = await RoleAsync(client, RoleNames.Officer);
+
+        await Problem.ReadAsync(
+            await PutGrantsAsync(client, RoleNames.Officer, GrantsWith(officer).Append(null!).ToArray(), officer.GetProperty("version").GetInt64()),
+            HttpStatusCode.BadRequest);
+        Assert.False((await RoleAsync(client, RoleNames.Officer)).GetProperty("isCustomized").GetBoolean());
+    }
+
+    [Fact]
     public async Task Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it()
     {
         var admin = await host.CreateUserAsync(RoleNames.Admin);
