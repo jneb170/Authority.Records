@@ -2,7 +2,11 @@ using Bunit;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.UI.Components;
+using Modules.Records.UI.Services;
+using Modules.Records.UI.Tests.Printing;
 
 namespace Modules.Records.UI.Tests.Admin;
 
@@ -16,8 +20,11 @@ public sealed class MaintenanceBannerTests : IDisposable
 
     public void Dispose() => _context.Dispose();
 
-    private IRenderedComponent<MaintenanceBanner> Render(Func<MaintenanceNoticeDto?> answer)
+    private IRenderedComponent<MaintenanceBanner> Render(Func<MaintenanceNoticeDto?> answer, Dictionary<string, string>? settings = null)
     {
+        _context.Services.AddSingleton<IAgencyClock>(new AgencyClock(
+            new FakeAgencyConfigurationService(settings ?? new() { [ConfigurationKeys.TimeZoneId] = "America/Chicago" }),
+            NullLogger<AgencyClock>.Instance, new FixedTime(Now)));
         _context.Services.AddSingleton<ISender>(new FakeSender(answer));
         _context.Services.AddSingleton<TimeProvider>(new FixedTime(Now));
         return _context.Render<MaintenanceBanner>();
@@ -31,7 +38,9 @@ public sealed class MaintenanceBannerTests : IDisposable
         var alert = banner.Find(".maintenance-banner");
         Assert.Equal("status", alert.GetAttribute("role"));
         Assert.Contains("Restart for an update.", alert.TextContent);
-        Assert.Contains("2026-12-07 09:07 UTC", alert.TextContent);
+        // The agency's zone and clock, as the React banner shows it: 09:07 UTC is 03:07 CST in Chicago.
+        Assert.Contains("(12/07/2026 03:07 CST)", alert.TextContent);
+        Assert.Equal("2026-12-07T09:07:00Z", banner.Find("time").GetAttribute("datetime"));
 
         banner.Find("button.btn-close").Click();
         Assert.Empty(banner.FindAll(".maintenance-banner"));
@@ -39,6 +48,16 @@ public sealed class MaintenanceBannerTests : IDisposable
         var set = _context.JSInterop.Invocations.Single(i => i.Identifier == "sessionStorage.setItem");
         Assert.Equal(MaintenanceBanner.DismissedKey, set.Arguments[0]);
         Assert.Equal("2026-12-07T09:07:00Z|Restart for an update.", set.Arguments[1]);
+    }
+
+    [Fact]
+    public void Shows_the_time_on_the_agencys_twelve_hour_clock_when_it_uses_one()
+    {
+        var banner = Render(
+            () => new MaintenanceNoticeDto("Restart for an update.", new DateTime(2026, 12, 7, 21, 7, 0, DateTimeKind.Utc)),
+            new() { [ConfigurationKeys.TimeZoneId] = "America/Chicago", [ConfigurationKeys.TimeDisplayFormat] = "12h" });
+
+        Assert.Contains("(12/07/2026 3:07 PM CST)", banner.Find(".maintenance-banner").TextContent);
     }
 
     [Fact]
