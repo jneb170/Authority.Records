@@ -1,6 +1,6 @@
 // "My open locks" on the home page, beside the drafts and recent work (roadmap 2.2, the last part of "My work"): the
 // records the signed-in user is editing now (GET /api/v1/me/locks, their own locks in their agency only), each with when
-// the lock was taken, a link to open the record and Release, which sends the record's own release route: the server
+// the lock was last renewed (taken, or renewed by working on the record), a link to open the record and Release, which sends the record's own release route: the server
 // checks the lock is theirs. A lock someone took over or that lapsed is simply gone from the next read.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -29,7 +29,8 @@ export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clo
       {locks.error && <ProblemMessage error={locks.error} action="Could not load your open locks" />}
       {locks.data && rows.length === 0 && (
         <p className={home.muted}>
-          No open locks. A record you start to edit is listed here until you save or release it.
+          No open locks on incidents, arrests, citations or names. A record you start to edit is listed here until you
+          save or release it.
         </p>
       )}
       {rows.length > 0 && (
@@ -48,10 +49,9 @@ function LockRow({ lock, when }: { lock: MyLock; when: (utc: string) => string }
   const [released, setReleased] = useState(false);
   const release = useMutation({
     mutationFn: () => releaseMyLock(lock),
-    onSuccess: async () => {
-      setReleased(true);
-      await queryClient.invalidateQueries({ queryKey: myLocksQuery.queryKey });
-    },
+    onSuccess: () => setReleased(true),
+    // Whatever the answer, read the list again: a refused release is often a lock that lapsed or was taken over.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: myLocksQuery.queryKey }),
   });
   const taken = when(lock.lockedAtUtc);
   const lapses = when(lock.expiresAtUtc);
@@ -61,7 +61,9 @@ function LockRow({ lock, when }: { lock: MyLock; when: (utc: string) => string }
       <span className={styles.type}>{recordTypeLabel(lock.recordType)}</span>
       <Link href={recordHref(lock)}>{lock.identifier}</Link>
       <span className={styles.when}>
-        {[taken && `Locked ${taken}`, lapses && `lapses ${lapses} unless you keep working`].filter(Boolean).join(', ')}
+        {[taken && `Last active ${taken}`, lapses && `lapses ${lapses} unless you keep working`]
+          .filter(Boolean)
+          .join(', ')}
       </span>
       <Button
         variant="secondary"

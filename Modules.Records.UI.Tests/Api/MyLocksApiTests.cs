@@ -26,19 +26,22 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var name = await CreatePersonAsync(officer);
         var theirs = await CreateIncidentAsync(colleague);
         var unlocked = await CreateIncidentAsync(officer);
-        foreach (var url in new[] { $"/api/v1/incidents/{incident}/lock", $"/api/v1/names/{name}/lock" })
+        var arrest = await CreateArrestAsync(officer, nameId: name);
+        var citation = await CreateCitationAsync(officer, "Ran a red light");
+        foreach (var url in new[] { $"/api/v1/incidents/{incident}/lock", $"/api/v1/names/{name}/lock", $"/api/v1/arrests/{arrest}/lock", $"/api/v1/citations/{citation}/lock" })
             Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync(url)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await colleague.PostAsync($"/api/v1/incidents/{theirs}/lock")).StatusCode);
 
         var locks = (await JsonAsync(await officer.GetAsync(Route))).GetProperty("locks").EnumerateArray().ToList();
 
-        Assert.Equal(new[] { incident, name }.Order(), locks.Select(l => l.GetProperty("recordId").GetGuid()).Order());
+        Assert.Equal(new[] { incident, name, arrest, citation }.Order(), locks.Select(l => l.GetProperty("recordId").GetGuid()).Order());
         var row = Assert.Single(locks, l => l.GetProperty("recordId").GetGuid() == incident);
         Assert.Equal("Incident", row.GetProperty("recordType").GetString());
         Assert.Equal("Bicycle taken from a porch", row.GetProperty("description").GetString());
         var taken = Instant(row, "lockedAtUtc");
         Assert.InRange(taken, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(1));
         Assert.True(Instant(row, "expiresAtUtc") > taken);
+        Assert.Equal("Pending", Assert.Single(locks, l => l.GetProperty("recordId").GetGuid() == citation).GetProperty("status").GetString());
         Assert.DoesNotContain(unlocked, locks.Select(l => l.GetProperty("recordId").GetGuid()));
         Assert.DoesNotContain(theirs, locks.Select(l => l.GetProperty("recordId").GetGuid()));
     }
@@ -57,6 +60,34 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
 
         Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
         Assert.Empty((await JsonAsync(await officer.GetAsync(Route))).GetProperty("locks").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_lock_past_the_agencys_timeout_is_not_listed()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.LockTimeoutSeconds, "1");
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateIncidentAsync(officer);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
+        await Task.Delay(TimeSpan.FromSeconds(2.5));
+
+        Assert.Empty((await JsonAsync(await officer.GetAsync(Route))).GetProperty("locks").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_restricted_record_the_user_may_not_see_is_left_out()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var hidden = await CreateIncidentAsync(officer, "Restricted, no part in it");
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/incidents/{hidden}/lock")).StatusCode);
+        await host.RestrictRecordAsync(hidden, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: true);
+
+        var body = await JsonAsync(await officer.GetAsync(Route));
+
+        Assert.Empty(body.GetProperty("locks").EnumerateArray());
+        Assert.DoesNotContain("no part in it", body.GetRawText());
     }
 
     [Fact]

@@ -260,7 +260,9 @@ describe('the home page', () => {
       const list = await screen.findByRole('list', { name: 'My open locks' });
       expect(within(list).getByRole('link', { name: '26-000001' })).toHaveAttribute('href', '/app/incidents/i1');
       expect(within(list).getByRole('link', { name: 'Rivera, Ana' })).toHaveAttribute('href', '/app/names/n1');
-      expect(within(list).getAllByText(/Locked Nov 27, 2026, 09:00 CST, lapses Nov 27, 2026, 09:30 CST/)).toHaveLength(2);
+      expect(
+        within(list).getAllByText(/Last active Nov 27, 2026, 09:00 CST, lapses Nov 27, 2026, 09:30 CST/),
+      ).toHaveLength(2);
       expect(within(list).getByRole('button', { name: 'Release lock on Incident 26-000001' })).toBeInTheDocument();
       expect((await axe(container)).violations).toEqual([]);
     });
