@@ -98,6 +98,12 @@ internal static class VehicleReportRules
     }
 
     /// <summary>
+    /// The one refusal of a plate seen that is unknown, another vehicle's, or removed as entered in error (an ended plate is
+    /// taken), so it never tells which. The domain's own checks in <see cref="VehicleInvolvement"/> say the same.
+    /// </summary>
+    public const string PlateRefusal = VehicleInvolvement.PlateRefusal;
+
+    /// <summary>
     /// Checks what a report says about a vehicle and returns it with the plate seen. The plate must be one of the
     /// vehicle's plates and not removed as entered in error, unless the report already names it; with no plate given on a
     /// new link (<paramref name="defaultPlate"/>) the plate seen of <paramref name="current"/> (the vehicle's entry in
@@ -124,10 +130,11 @@ internal static class VehicleReportRules
         VehiclePlate? plate = null;
         if (plateId is { } id)
         {
-            plate = vehicle.Plates.FirstOrDefault(p => p.Id == id)
-                ?? throw new DomainException("report.vehicle.plate", "That plate is not one of this vehicle's plates.");
-            if (plate.IsRemoved && id != plateSource?.PlateId)
-                throw new DomainException("report.vehicle.plate", "That plate was removed from the vehicle as entered in error.");
+            // One refusal for a plate the vehicle never had and for one removed as entered in error: a removed plate is its
+            // recording agency's only (D20), and a different answer would confirm another agency's to the caller.
+            plate = vehicle.Plates.FirstOrDefault(p => p.Id == id);
+            if (plate is null || (plate.IsRemoved && id != plateSource?.PlateId))
+                throw new DomainException("report.vehicle.plate", PlateRefusal);
         }
 
         if (input.DriverNameId is { } driver && driver != current?.DriverNameId)

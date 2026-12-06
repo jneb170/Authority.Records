@@ -373,6 +373,36 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task AReason_RepeatingAnotherAgencysRemovedPlate_IsTakenOnASaveAndARestore_AsANumberTheVehicleNeverHad()
+    {
+        ActAs(UserA, AgencyA);
+        var vehicle = (await Send(new CreateVehicleCommand(Accord(), Plate()))).Id;
+        var wrong = (await Send(new RecordVehiclePlateCommand(vehicle, Plate("WRNG42")))).PlateId;
+        await Send(new RemoveVehiclePlateCommand(vehicle, wrong));
+        const string reason = "Plate WRNG42 was a typo on the first report";
+        var black = Accord() with { PrimaryColorCode = "BLK" };
+
+        // A recorded the plate and still sees it, removed: A's reason may not repeat it.
+        Assert.Equal("vehicle.reason.number", (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new UpdateVehicleDetailsCommand(vehicle, black, NotDuplicateReason: reason)))).Code);
+
+        // B never sees it: refusing the reason would confirm it, so the save takes it.
+        ActAs(UserB, AgencyB);
+        await Send(new UpdateVehicleDetailsCommand(vehicle, black, NotDuplicateReason: reason));
+
+        // The same on a restore.
+        ActAs(UserA, AgencyA);
+        await Send(new SoftDeleteVehicleCommand(vehicle));
+        Assert.Equal("vehicle.reason.number", (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new RestoreVehicleCommand(vehicle, NotDuplicateReason: reason)))).Code);
+        ActAs(UserB, AgencyB);
+        await Send(new RestoreVehicleCommand(vehicle, NotDuplicateReason: reason));
+        // A plate B sees is still refused.
+        Assert.Equal("vehicle.reason.number", (await Assert.ThrowsAsync<DomainException>(
+            () => Send(new UpdateVehicleDetailsCommand(vehicle, Accord(), NotDuplicateReason: "Plate ABC1234 was a typo")))).Code);
+    }
+
+    [Fact]
     public async Task AReason_MayNotRepeatAPlate_OrTheMatchedVehiclesVin()
     {
         ActAs(UserA, AgencyA);

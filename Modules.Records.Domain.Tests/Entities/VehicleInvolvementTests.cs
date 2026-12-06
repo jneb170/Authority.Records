@@ -74,11 +74,14 @@ public sealed class VehicleInvolvementTests
     {
         var vehicle = Accord();
         var other = Accord();
-        Assert.Throws<DomainException>(() => Link(vehicle, other.Plates[0]));
+        var anotherVehicles = Assert.Throws<DomainException>(() => Link(vehicle, other.Plates[0]));
 
         var plate = vehicle.Plates[0];
         vehicle.RemovePlate(plate.Id, Context());
-        Assert.Throws<DomainException>(() => Link(vehicle, plate));
+        var removed = Assert.Throws<DomainException>(() => Link(vehicle, plate));
+        // One refusal for both, so it never tells a caller that a plate it cannot see was removed (#515).
+        Assert.Equal((anotherVehicles.Code, anotherVehicles.Message), (removed.Code, removed.Message));
+        Assert.Equal(VehicleInvolvement.PlateRefusal, removed.Message);
     }
 
     [Fact]

@@ -29165,7 +29165,10 @@
             "items": {
               "$ref": "#/components/schemas/InvolvementDto"
             },
-            "type": "array"
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "propertyInvolvements": {
             "items": {
@@ -29175,11 +29178,18 @@
               "null",
               "array"
             ]
+          },
+          "withheldReportTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "involvements",
-          "propertyInvolvements"
+          "propertyInvolvements",
+          "withheldReportTypes"
         ],
         "type": "object"
       },
@@ -49987,7 +49997,7 @@
     },
     "/api/v1/vehicles/{id}/reports": {
       "get": {
-        "description": "Another agency's reports are never listed. propertyInvolvements is null, withheld rather than empty, without property.read.",
+        "description": "Another agency's reports are never listed. What your roles cannot read is withheld rather than returned empty: involvements is null when you can read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report type, and withheldReportTypes names each report type (Incident, Arrest, and Citation with property.read) whose entries are left out for that reason.",
         "parameters": [
           {
             "in": "path",
