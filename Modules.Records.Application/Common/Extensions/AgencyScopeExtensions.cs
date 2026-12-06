@@ -33,20 +33,20 @@ internal static class AgencyScopeExtensions
         query = access.CanSeeDeletedIncidents
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
-        return query.WhereRestrictionsAllow(access, x => x.Id)
+        return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
             .WhereInReadScope(access, RestrictableRecordTypes.Incident, x => x.Id, x => x.OwningUnitId);
     }
 
     public static IQueryable<ArrestReadModel> WhereVisibleTo(this IQueryable<ArrestReadModel> query, RecordAccess access)
         => !access.CanReadArrests || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id)
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
                 .WhereInReadScope(access, RestrictableRecordTypes.Arrest, x => x.Id, x => x.OwningUnitId);
 
     public static IQueryable<CitationReadModel> WhereVisibleTo(this IQueryable<CitationReadModel> query, RecordAccess access)
         => !access.CanReadCitations || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id)
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
                 .WhereInReadScope(access, RestrictableRecordTypes.Citation, x => x.Id, x => x.OwningUnitId);
 
     /// <summary>
@@ -150,7 +150,7 @@ internal static class AgencyScopeExtensions
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
         // The Visibility filter applies this already; repeated for a query that switches every filter off.
-        return query.WhereRestrictionsAllow(access, x => x.Id)
+        return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
             .WhereInReadScope(access, RestrictableRecordTypes.Incident, x => x.Id, x => x.OwningUnitId);
     }
 
@@ -163,7 +163,7 @@ internal static class AgencyScopeExtensions
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
         // The Visibility filter applies this already; repeated for a query that switches every filter off.
-        return query.WhereRestrictionsAllow(access, x => x.Id)
+        return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
             .WhereInReadScope(access, RestrictableRecordTypes.Arrest, x => x.Id, x => x.OwningUnitId);
     }
 
@@ -176,7 +176,7 @@ internal static class AgencyScopeExtensions
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
         // The Visibility filter applies this already; repeated for a query that switches every filter off.
-        return query.WhereRestrictionsAllow(access, x => x.Id)
+        return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
             .WhereInReadScope(access, RestrictableRecordTypes.Citation, x => x.Id, x => x.OwningUnitId);
     }
 
@@ -260,7 +260,8 @@ internal static class AgencyScopeExtensions
         if (!access.CanReadIncidents || access.AgencyId == Guid.Empty)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
-        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId).WhereRestrictionsAllow(access, x => x.Id);
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId)
+            .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
     }
 
     /// <summary>The active agency's arrests the user could read were none of them deleted. See the note above.</summary>
@@ -269,7 +270,8 @@ internal static class AgencyScopeExtensions
         if (!access.CanReadArrests || access.AgencyId == Guid.Empty)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
-        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId).WhereRestrictionsAllow(access, x => x.Id);
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId)
+            .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
     }
 
     /// <summary>The active agency's citations the user could read were none of them deleted. See the note above.</summary>
@@ -278,7 +280,8 @@ internal static class AgencyScopeExtensions
         if (!access.CanReadCitations || access.AgencyId == Guid.Empty)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
-        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId).WhereRestrictionsAllow(access, x => x.Id);
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId)
+            .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
     }
 
     /// <summary>The active agency's public information requests, for users who can read the request log (roadmap 1.19).</summary>
@@ -308,7 +311,10 @@ internal static class AgencyScopeExtensions
     /// <summary>
     /// Keeps the rows whose restrictable record (an incident, arrest or citation id, picked by <paramref name="recordId"/>)
     /// the user may see (roadmap 1.3, D11 to D21): one that carries no restriction the user does not qualify for, or one
-    /// they took part in. The same test as the aggregates' Visibility filter, in SQL as two correlated <c>EXISTS</c>.
+    /// they took part in. The same test as the aggregates' Visibility filter, in SQL as correlated <c>EXISTS</c>. A category
+    /// the user holds at unit or division scope (PR 5, second part) qualifies them where the record's owning unit, looked up
+    /// in its type's read model, is in their unit or division subtree, or it has none; a record with no read-model row there
+    /// (a deleted arrest or citation, or any record during a rebuild) is then qualified for agency-wide only (fails closed).
     /// </summary>
     internal static IQueryable<T> WhereRestrictionsAllow<T>(
         this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)
@@ -319,8 +325,34 @@ internal static class AgencyScopeExtensions
         return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
     }
 
-    /// <summary>The records' test on a record id (see <see cref="WhereRestrictionsAllow{T}"/>); null when it lets every record through.</summary>
+    /// <summary>
+    /// <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/> for rows that carry
+    /// their record's owning unit (<paramref name="owningUnit"/>: the incident, arrest and citation aggregates and read
+    /// models), which a unit or division grant then decides on without a lookup, deleted records included.
+    /// </summary>
+    internal static IQueryable<T> WhereRestrictionsAllow<T>(
+        this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId, Expression<Func<T, Guid?>> owningUnit)
+    {
+        if (RecordAllows(access, owned: true) is not { } allows)
+            return query;
+        var parameter = recordId.Parameters[0];
+        var unit = new ReplaceParameter(owningUnit.Parameters[0], parameter).Visit(owningUnit.Body);
+        var body = new ReplaceParameter(allows.Parameters[1], unit).Visit(
+            new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body));
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, parameter));
+    }
+
+    /// <summary>The records' test on a record id (see <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>); null when it lets every record through.</summary>
     private static Expression<Func<Guid, bool>>? RecordAllows(RecordAccess access)
+        => RecordAllows(access, owned: false) is { } allows
+            ? Expression.Lambda<Func<Guid, bool>>(allows.Body, allows.Parameters[0])
+            : null;
+
+    /// <summary>
+    /// The records' test on a record id and, when <paramref name="owned"/>, the record's owning unit (otherwise looked up, and
+    /// the second parameter unused); null when it lets every record through.
+    /// </summary>
+    private static Expression<Func<Guid, Guid?, bool>>? RecordAllows(RecordAccess access, bool owned)
     {
         if (access.SeesEveryRestriction || SystemAccess.IsActive)
             return null;
@@ -329,23 +361,88 @@ internal static class AgencyScopeExtensions
         var unqualified = access.UnqualifiedRestrictions;
         var userId = access.UserId;
         var units = access.CoveringUnitIds.ToList();
-        Expression<Func<Guid, bool>> allows = access.AccessLists is not { } lists || units.Count == 0
-            ? id => !restricted.Any(r => r.RecordId == id && (r.Restrictions & unqualified) != 0)
-                    || grants.Any(g => g.RecordId == id && g.UserId == userId)
+        Expression<Func<Guid, Guid?, bool>> template = access.AccessLists is not { } lists || units.Count == 0
+            ? (id, unit) => !restricted.Any(r => r.RecordId == id && Lacks(r, unqualified, unit))
+                            || grants.Any(g => g.RecordId == id && g.UserId == userId)
             // A unit on the record's access list covers the user (PR 4c), as in the Visibility filter; an entry a unit's default
             // wrote lets them past its own category only.
-            : id => !restricted.Any(r => r.RecordId == id && (r.Restrictions & unqualified) != 0)
-                    || grants.Any(g => g.RecordId == id && g.UserId == userId)
-                    || lists.Any(l => l.RecordId == id && l.UnitId != null && units.Contains(l.UnitId.Value)
-                                      && (l.LimitedTo == null
-                                          || !restricted.Any(r => r.RecordId == id && (r.Restrictions & unqualified & ~l.LimitedTo.Value) != 0)));
-        return allows;
+            : (id, unit) => !restricted.Any(r => r.RecordId == id && Lacks(r, unqualified, unit))
+                            || grants.Any(g => g.RecordId == id && g.UserId == userId)
+                            || lists.Any(l => l.RecordId == id && l.UnitId != null && units.Contains(l.UnitId.Value)
+                                              && (l.LimitedTo == null
+                                                  || !restricted.Any(r => r.RecordId == id && Lacks(r, unqualified & ~l.LimitedTo.Value, unit))));
+        return (Expression<Func<Guid, Guid?, bool>>)new InlineLacks(access, owned).Visit(template);
+    }
+
+    /// <summary>
+    /// A marker in <see cref="RecordAllows(RecordAccess, bool)"/>'s template, replaced before EF Core sees it: true when the
+    /// restricted record <paramref name="record"/> carries a category of <paramref name="mask"/> the user does not qualify for
+    /// on it by permission, its owning unit being <paramref name="owningUnit"/> (or looked up).
+    /// </summary>
+    private static bool Lacks(RestrictedRecord record, int mask, Guid? owningUnit) => throw new InvalidOperationException("Replaced before translation.");
+
+    /// <summary>
+    /// Replaces <see cref="Lacks"/>: <c>(r.Restrictions &amp; mask) != 0</c> for a user who holds no category at unit or
+    /// division scope; otherwise also not covered by those grants (PR 5, second part): the record's bits of the mask left once
+    /// a covering grant's categories are taken away must still be some.
+    /// </summary>
+    private sealed class InlineLacks(RecordAccess access, bool owned) : ExpressionVisitor
+    {
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Method.DeclaringType != typeof(AgencyScopeExtensions) || node.Method.Name != nameof(Lacks))
+                return base.VisitMethodCall(node);
+            var record = Visit(node.Arguments[0]);
+            var mask = Visit(node.Arguments[1]);
+            var unit = Visit(node.Arguments[2]);
+
+            Expression<Func<RestrictedRecord, int, bool>> carries = (r, m) => (r.Restrictions & m) != 0;
+            var body = Bind(carries, record, mask);
+            if (!access.QualifiesByUnit)
+                return body;
+
+            var inUnits = (int)access.QualifiesInUnitSubtree;
+            var inDivisions = (int)access.QualifiesInDivisionSubtree;
+            Expression<Func<RestrictedRecord, int, bool>> pastUnits = (r, m) => (r.Restrictions & m & ~inUnits) == 0;
+            Expression<Func<RestrictedRecord, int, bool>> pastDivisions = (r, m) => (r.Restrictions & m & ~inDivisions) == 0;
+            // carries && !(in the division subtree && past division grants) && !(in the unit subtree && past unit grants)
+            if (inDivisions != 0)
+                body = Expression.AndAlso(body, Expression.Not(Expression.AndAlso(
+                    Within(record, unit, access.DivisionSubtree), Bind(pastDivisions, record, mask))));
+            return Expression.AndAlso(body, Expression.Not(Expression.AndAlso(
+                Within(record, unit, access.UnitSubtree), Bind(pastUnits, record, mask))));
+        }
+
+        /// <summary>True when the record's owning unit is one of <paramref name="subtree"/>, or it has none (D9).</summary>
+        private Expression Within(Expression record, Expression unit, IReadOnlyList<Guid> subtree)
+        {
+            var ids = subtree.ToList();
+            if (owned)
+            {
+                Expression<Func<Guid?, bool>> within = u => u == null || ids.Contains(u.Value);
+                return new ReplaceParameter(within.Parameters[0], unit).Visit(within.Body);
+            }
+            // Looked up in the record type's read model; a record with no row there is within nothing (fails closed).
+            if (access.RecordUnits is not { } sources)
+                return Expression.Constant(false);
+            Expression<Func<RestrictedRecord, bool>> lookedUp = r =>
+                (r.RecordType == RestrictableRecordTypes.Incident
+                 && sources.Incidents.Any(i => i.Id == r.RecordId && (i.OwningUnitId == null || ids.Contains(i.OwningUnitId.Value))))
+                || (r.RecordType == RestrictableRecordTypes.Arrest
+                    && sources.Arrests.Any(a => a.Id == r.RecordId && (a.OwningUnitId == null || ids.Contains(a.OwningUnitId.Value))))
+                || (r.RecordType == RestrictableRecordTypes.Citation
+                    && sources.Citations.Any(c => c.Id == r.RecordId && (c.OwningUnitId == null || ids.Contains(c.OwningUnitId.Value))));
+            return new ReplaceParameter(lookedUp.Parameters[0], record).Visit(lookedUp.Body);
+        }
+
+        private static Expression Bind(Expression<Func<RestrictedRecord, int, bool>> template, Expression record, Expression mask)
+            => new ReplaceParameter(template.Parameters[1], mask).Visit(new ReplaceParameter(template.Parameters[0], record).Visit(template.Body));
     }
 
     /// <summary>
     /// Keeps the rows whose name (picked by <paramref name="nameId"/>) the user may see under D15 (roadmap 1.3, PR 4c, fourth
     /// part): a name that is not only a juvenile subject, or one of whose records the user can see (of their agency, of a
-    /// type they read, not deleted unless they may see deleted ones of its type, and passing <see cref="WhereRestrictionsAllow{T}"/>).
+    /// type they read, not deleted unless they may see deleted ones of its type, and passing <see cref="WhereRestrictionsAllow{T}(IQueryable{T}, RecordAccess, Expression{Func{T, Guid}})"/>).
     /// The same test as the Visibility filter on names. Whether the user reads names at all is the caller's to check.
     /// </summary>
     internal static IQueryable<T> WhereNameAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> nameId)
