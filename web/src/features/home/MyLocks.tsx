@@ -1,6 +1,6 @@
 // "My open locks" on the home page, beside the drafts and recent work (roadmap 2.2, the last part of "My work"): the
 // records the signed-in user is editing now (GET /api/v1/me/locks, their own locks in their agency only), each with when
-// the lock was last renewed (taken, or renewed by working on the record), a link to open the record and Release, which sends the record's own release route: the server
+// the lock was last renewed (taken, or renewed by working on the record), a link to open the record (where it has a React screen) and Release, which sends the record's own release route: the server
 // checks the lock is theirs. A lock someone took over or that lapsed is simply gone from the next read.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-aria-components';

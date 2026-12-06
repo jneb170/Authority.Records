@@ -87,6 +87,24 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     [Fact]
+    public async Task A_narrative_on_a_record_the_user_may_not_see_is_left_out()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incident = await CreateIncidentAsync(officer);
+        var narrative = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incident}/narratives", new { title = "Hidden account", content = "Text" }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/narratives/{narrative}/lock")).StatusCode);
+        Assert.Single((await JsonAsync(await officer.GetAsync(Route))).GetProperty("locks").EnumerateArray());
+        await host.RestrictRecordAsync(incident, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: true);
+
+        var body = await JsonAsync(await officer.GetAsync(Route));
+
+        Assert.Empty(body.GetProperty("locks").EnumerateArray());
+        Assert.DoesNotContain("Hidden account", body.GetRawText());
+    }
+
+    [Fact]
     public async Task A_lock_on_a_type_the_user_may_no_longer_read_is_left_out()
     {
         var agency = Guid.NewGuid();
