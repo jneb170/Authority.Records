@@ -45,9 +45,9 @@ public sealed class OpensRecordCoverageTests
     }
 
     /// <summary>
-    /// The scope, stated: D28 audits the opens of the main record only. The views below show a part of a record or review
-    /// state around it (a list of its parts, a review view, a per-record part list) and are not opens; each must stay
-    /// unmarked, so a view moving into this list or out of it is a decision, not an accident.
+    /// The scope, stated: D28 audits the opens of the main record only. The views below list a part of a record and are not
+    /// opens; each must stay unmarked. The test below also fails for any marked view that is neither a whole-record answer nor
+    /// hand-marked, so a review view or part list marked as an open is a decision, not an accident.
     /// </summary>
     private static readonly string[] PartsAndReviewViewsNotOpens =
     [

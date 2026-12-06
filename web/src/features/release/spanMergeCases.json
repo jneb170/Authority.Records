@@ -34,5 +34,13 @@
       { "start": 3, "length": 4, "reasonCode": "X", "replacement": null, "mandatory": false }
     ],
     "expected": [{ "start": 0, "length": 7, "reasonCode": "X", "replacement": null, "mandatory": false }]
+  },
+  {
+    "name": "drops a span of no length",
+    "input": [
+      { "start": 3, "length": 0, "reasonCode": "X", "replacement": null, "mandatory": false },
+      { "start": 10, "length": 2, "reasonCode": "X", "replacement": null, "mandatory": false }
+    ],
+    "expected": [{ "start": 10, "length": 2, "reasonCode": "X", "replacement": null, "mandatory": false }]
   }
 ]
