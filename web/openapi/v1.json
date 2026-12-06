@@ -12054,6 +12054,20 @@
         ],
         "type": "object"
       },
+      "MyPinsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PinnedRecordItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "MyRecentWorkDto": {
         "properties": {
           "draftCount": {
@@ -16930,6 +16944,43 @@
         ],
         "type": "object"
       },
+      "PinnedRecordItemDto": {
+        "properties": {
+          "identifier": {
+            "type": "string"
+          },
+          "pinnedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "identifier",
+          "status",
+          "pinnedAtUtc"
+        ],
+        "type": "object"
+      },
       "PossibleDuplicateIncidentDto": {
         "properties": {
           "cfsNumber": {
@@ -20622,6 +20673,17 @@
         },
         "required": [
           "deletedOn"
+        ],
+        "type": "object"
+      },
+      "RecordPinStatusDto": {
+        "properties": {
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
         ],
         "type": "object"
       },
@@ -41436,6 +41498,129 @@
         "summary": "Restore a deleted location",
         "tags": [
           "Locations"
+        ]
+      }
+    },
+    "/api/v1/me/pins": {
+      "get": {
+        "description": "Needs records.read. The records you pinned in this agency (at most 25), newest pin first, each with its number and status. Only the ones you may see now: a record that was deleted, restricted or put out of your reach is left out, and nothing says why. recordType is one of Incident, Arrest, Citation, Case, Name, Location, PropertyItem, Vehicle, Warrant.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPinsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your pinned records",
+        "tags": [
+          "My work"
+        ]
+      }
+    },
+    "/api/v1/me/pins/{recordType}/{recordId}": {
+      "delete": {
+        "description": "Needs records.read. 204 whether or not the record was pinned.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Unpin a record",
+        "tags": [
+          "My work"
+        ]
+      },
+      "get": {
+        "description": "Needs records.read. pinned is false for a record you have not pinned. 404 for a record you may not see (or that is not there), as opening it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordPinStatusDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Whether you pinned a record",
+        "tags": [
+          "My work"
+        ]
+      },
+      "put": {
+        "description": "Needs records.read. 404 for a record you may not see (or that is not there), as opening it. Pinning a pinned record changes nothing. 422 past 25 pins.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordType",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Pin a record",
+        "tags": [
+          "My work"
         ]
       }
     },

@@ -208,6 +208,7 @@ function CitationRecord({
       </nav>
       <PageHeader
         eyebrow={`Citation · #${citation.recordNumber}`}
+        pin={{ recordType: 'Citation', recordId: citation.id }}
         title={title}
         meta={
           <>

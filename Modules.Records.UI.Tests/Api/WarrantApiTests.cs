@@ -278,6 +278,36 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     [Fact]
+    public async Task ASealedWarrant_DropsOutOfAPinnedList_AndCannotBePinnedByAReaderWhoMayNotSeeIt()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var number = Unique("PINSEAL");
+        var id = await CreateWarrantAsync(clerk, await PersonAsync(), number);
+        var route = $"/api/v1/me/pins/Warrant/{id}";
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync(route, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PutAsync(route, new { })).StatusCode);
+        Assert.Equal(number, Assert.Single((await JsonAsync(await supervisor.GetAsync("/api/v1/me/pins"))).GetProperty("items").EnumerateArray())
+            .GetProperty("identifier").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync($"/api/v1/warrants/{id}/seal", new { reason = "Sealed indictment" })).StatusCode);
+
+        // The supervisor may not read sealed warrants: the pin is gone from their list without a word, and pinning is refused as for no warrant.
+        var list = await supervisor.GetAsync("/api/v1/me/pins");
+        var text = await list.Content.ReadAsStringAsync();
+        Assert.Empty(JsonDocument.Parse(text).RootElement.GetProperty("items").EnumerateArray());
+        Assert.DoesNotContain(number, text);
+        await Problem.ReadAsync(await supervisor.GetAsync(route), HttpStatusCode.NotFound);
+        var sealedRefusal = await Problem.ReadAsync(await supervisor.PutAsync(route, new { }), HttpStatusCode.NotFound);
+        var absentRefusal = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/me/pins/Warrant/{Guid.NewGuid()}", new { }), HttpStatusCode.NotFound);
+        Assert.Equal(absentRefusal.GetProperty("detail").GetString(), sealedRefusal.GetProperty("detail").GetString());
+        Assert.DoesNotContain(number, sealedRefusal.GetRawText());
+        // Whoever may read sealed warrants keeps theirs.
+        Assert.Equal(id, Assert.Single((await JsonAsync(await clerk.GetAsync("/api/v1/me/pins"))).GetProperty("items").EnumerateArray()).GetProperty("recordId").GetGuid());
+    }
+
+    [Fact]
     public async Task ASealedWarrant_IsAbsentWithoutTheSealedPermission_AndOnlyARestrictedNoticeIsOnTheName()
     {
         var agency = Guid.NewGuid();
