@@ -5221,6 +5221,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "otherPersonsRecordNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "persons": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderCandidatePersonDto"
@@ -5260,6 +5266,7 @@
           "reachesPersonNote",
           "juvenileNote",
           "sharedReportNote",
+          "otherPersonsRecordNote",
           "persons",
           "candidates",
           "undecidedCount",

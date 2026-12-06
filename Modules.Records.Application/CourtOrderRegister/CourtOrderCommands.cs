@@ -404,27 +404,35 @@ internal static class CourtOrderRules
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> ReadableIdsAsync(
         IApplicationDbContext db, RecordAccess access, string recordType, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+        => (await RecordNumbersAsync(db, access, recordType, ids, cancellationToken)).Keys.ToHashSet();
+
+    /// <summary>
+    /// Of <paramref name="ids"/>, the records of <paramref name="recordType"/> the caller could put on an order
+    /// (<see cref="ReadableIdsAsync"/>), each with its number (null for a case, which has none). One query per type.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, long?>> RecordNumbersAsync(
+        IApplicationDbContext db, RecordAccess access, string recordType, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
     {
         if (ids.Count == 0)
-            return new HashSet<Guid>();
+            return new Dictionary<Guid, long?>();
         string[] softDelete = [QueryFilterNames.SoftDelete];
-        List<Guid> found = recordType switch
+        var found = recordType switch
         {
             CourtOrders.ArrestRecord => await db.Arrests.AsNoTracking().WhereReadableDeletedOrNot(access)
-                .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
             CourtOrders.CitationRecord => await db.Citations.AsNoTracking().WhereReadableDeletedOrNot(access)
-                .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
             CourtOrders.IncidentRecord => await db.Incidents.AsNoTracking().WhereReadableDeletedOrNot(access)
-                .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
             CourtOrders.CaseRecord when access.CanReadCases && access.AgencyId != Guid.Empty =>
                 await db.Cases.AsNoTracking().IgnoreQueryFilters(softDelete)
-                    .Where(x => ids.Contains(x.Id) && x.AgencyId == access.AgencyId).Select(x => x.Id).ToListAsync(cancellationToken),
+                    .Where(x => ids.Contains(x.Id) && x.AgencyId == access.AgencyId).Select(x => new { x.Id, Number = (long?)null }).ToListAsync(cancellationToken),
             CourtOrders.NameRecord when access.CanReadNames =>
                 await db.Names.AsNoTracking().IgnoreQueryFilters(softDelete)
-                    .Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(cancellationToken),
+                    .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
             _ => [],
         };
-        return found.ToHashSet();
+        return found.ToDictionary(x => x.Id, x => x.Number);
     }
 
     /// <summary>
@@ -455,29 +463,30 @@ internal static class CourtOrderRules
 
     /// <summary>
     /// Why a line on this record needs the adviser's instruction as its note whatever its disposition, or null: a known
-    /// juvenile's record under a kind whose law does not reach one (D12), or removing whole a report that concerns
-    /// someone besides the person (D14). Read to decide; the answer is the refusal's text and names nobody.
+    /// juvenile's record under a kind whose law does not reach one (D12); removing whole a report that concerns someone
+    /// besides the person (D14); or removing an arrest, a citation or a name record that is not the person's. Read to
+    /// decide; the answer is the refusal's text and names nobody.
     /// </summary>
     public static async Task<string?> NoteNeededBecauseAsync(
         IApplicationDbContext db, RecordAccess access, ITenantProvider tenant, IAgencyTimeZoneProvider zones, Guid agencyId,
         CourtOrder order, string recordType, Guid recordId, string disposition, CancellationToken cancellationToken)
     {
         var reasons = new List<string>();
+        IReadOnlySet<Guid>? person = null;
+        async Task<IReadOnlySet<Guid>> Person() =>
+            person ??= await CourtOrderCandidateSearch.PersonAsync(db, access, tenant.GetJurisdictionId(), order, cancellationToken);
+
         if (CourtOrderKinds.FindAny(order.KindCode)?.JuvenileNote is { } juvenileNote)
         {
             var settings = await CourtOrderSettings.ReadAsync(db, agencyId, cancellationToken);
             var juvenile = await CourtOrderRecordFacts.JuvenileAsync(
-                db, access, settings.AdultCriminalAge, zones.GetTimeZone(agencyId), [(recordType, recordId)], cancellationToken);
+                db, access, settings.AdultCriminalAge, zones.GetTimeZone(agencyId), await Person(), [(recordType, recordId)], cancellationToken);
             if (juvenile.Contains(recordId))
                 reasons.Add(juvenileNote);
         }
         if (order.Effect == CourtOrders.Remove && disposition == CourtOrders.Remove
-            && recordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord)
-        {
-            var person = await CourtOrderCandidateSearch.PersonAsync(db, access, tenant.GetJurisdictionId(), order, cancellationToken);
-            if ((await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, person, [(recordType, recordId)], cancellationToken)).Contains(recordId))
-                reasons.Add(CourtOrders.SharedReportNote);
-        }
+            && (await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, await Person(), [(recordType, recordId)], cancellationToken)).Contains(recordId))
+            reasons.Add(recordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord ? CourtOrders.SharedReportNote : CourtOrders.OtherPersonsRecordNote);
         return reasons.Count == 0 ? null : string.Join(" ", reasons);
     }
 
@@ -915,9 +924,14 @@ public sealed class SetAsideCourtOrderCandidatesHandler(IApplicationDbContext db
         // Each record must be one the caller could put on the order (otherwise not found, as for a scope line), and one the
         // search proposes for it now: a set-aside answers a candidate, and nothing else is one.
         var records = new List<CourtOrderRecordRef>();
-        foreach (var r in request.Records.DistinctBy(r => (r.RecordType, r.RecordId)))
-            records.Add(new CourtOrderRecordRef(r.RecordType, r.RecordId,
-                await CourtOrderRules.RecordNumberAsync(db, access, r.RecordType, r.RecordId, cancellationToken)));
+        foreach (var group in request.Records.DistinctBy(r => (r.RecordType, r.RecordId)).GroupBy(r => r.RecordType))
+        {
+            var numbers = await CourtOrderRules.RecordNumbersAsync(db, access, group.Key, group.Select(r => r.RecordId).ToList(), cancellationToken);
+            foreach (var r in group)
+                records.Add(numbers.TryGetValue(r.RecordId, out var number)
+                    ? new CourtOrderRecordRef(r.RecordType, r.RecordId, number)
+                    : throw new InvalidOperationException("Record not found."));
+        }
         var found = await CourtOrderCandidateSearch.RunAsync(
             db, access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken);
         var candidates = found.Candidates.Select(c => (c.RecordType, c.RecordId)).ToHashSet();

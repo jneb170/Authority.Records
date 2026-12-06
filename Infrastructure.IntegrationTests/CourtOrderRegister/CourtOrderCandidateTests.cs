@@ -108,7 +108,11 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         Assert.Equal([CourtOrders.Remove, CourtOrders.Retain], At(arrest).AllowedDispositions);
         Assert.False(At(incident).ConcernsOthers);
         Assert.Equal(CourtOrders.Remove, At(incident).SuggestedDisposition);
-        Assert.Null(At(arrest).ConcernsOthers);
+        Assert.False(At(arrest).ConcernsOthers);
+        // Someone else's arrest is proposed with nothing suggested for it.
+        Assert.True(At(sameBirth).ConcernsOthers);
+        Assert.Null(At(sameBirth).SuggestedDisposition);
+        Assert.Equal(CourtOrders.OtherPersonsRecordNote, found.OtherPersonsRecordNote);
         Assert.All(found.Candidates, c => Assert.Equal(GetCourtOrderCandidatesHandler.Undecided, c.Decision));
         Assert.Equal(found.Candidates.Count, found.UndecidedCount);
         Assert.Equal(0, found.HiddenCount);
@@ -190,6 +194,35 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         }
 
         var logged = await LogAsync();
+        var candidate = Assert.Single((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == arrest);
+        Assert.Contains(CourtOrders.MatchedRecordedName, candidate.Reasons);
+    }
+
+    [Fact]
+    public async Task A_surname_recorded_with_an_apostrophe_is_matched_without_one()
+    {
+        var person = await CreateNameAsync("O'Quillfeather", "Marlowe", SubjectBirth);
+        var arrest = await ArrestOfAsync(person, DaysAgo(30));
+        // Only the copy recorded at the arrest can match: the name record now names someone else.
+        await using (var db = CreateDb())
+        {
+            var name = await db.Names.SingleAsync(n => n.Id == person);
+            db.Entry(name).Property(nameof(Name.LastOrBusinessName)).CurrentValue = "Brackenridge";
+            db.Entry(name).Property(nameof(Name.DateOfBirth)).CurrentValue = new DateTime(1971, 1, 1);
+            await db.SaveChangesAsync();
+        }
+        await using (var db = CreateDb())
+        {
+            db.NameMatchKeyReadModels.RemoveRange(db.NameMatchKeyReadModels.Where(k => k.NameId == person));
+            await db.SaveChangesAsync();
+        }
+
+        // The order states the name without the apostrophe and gives no date of birth.
+        var logged = await Send(new LogCourtOrderCommand(
+            CourtOrderKinds.TexasExpunction, "County Court at Law No. 9", "CR-2025-00418-EXP", "Example", null, null,
+            "OQUILLFEATHER, MARLOWE", null, null,
+            ReceivedOn: Today.AddDays(-3), ReceivedFrom: CourtOrders.FromCourt, ReceivedBy: CourtOrders.SecureEmail,
+            Matters: [new CourtOrderMatterInput("Theft of property", new DateOnly(2025, 3, 9), null, null, null, null)]));
         var candidate = Assert.Single((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == arrest);
         Assert.Contains(CourtOrders.MatchedRecordedName, candidate.Reasons);
     }
@@ -323,8 +356,16 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         Assert.Contains(tooMany.Errors, e => e.PropertyName == nameof(SetAsideCourtOrderCandidatesCommand.Records));
 
         await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, arrest)], CourtOrders.DifferentPerson));
+        // Set aside again, the same set-aside takes the new reason and note.
+        var first = (await Send(new GetCourtOrderQuery(logged.Id)))!.SetAsides.Single();
+        await Send(new SetAsideCourtOrderCandidatesCommand(
+            logged.Id, null, [new(CourtOrders.ArrestRecord, arrest)], CourtOrders.NotCoveredByOrder, "Another matter."));
+        var again = (await Send(new GetCourtOrderQuery(logged.Id)))!.SetAsides.Single();
+        Assert.Equal(first.Id, again.Id);
+        Assert.Equal(CourtOrders.NotCoveredByOrder, again.Reason);
+        Assert.Equal("Another matter.", again.Note);
         // Taken back, it is undecided again; set aside once more, the close can be proposed.
-        var setAsideId = (await Send(new GetCourtOrderQuery(logged.Id)))!.SetAsides.Single().Id;
+        var setAsideId = again.Id;
         await Send(new RemoveCourtOrderSetAsideCommand(logged.Id, null, setAsideId));
         Assert.Equal(1, (await CandidatesAsync(logged.Id)).UndecidedCount);
         await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, arrest)], CourtOrders.DifferentPerson));
@@ -361,7 +402,7 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         Assert.Equal(CourtOrderKinds.TexasExpunctionJuvenileNote, refused.Message);
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove, null,
             "Adviser: entered under art. 45A.463; carry it out."));
-        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, adult, CourtOrders.Remove));
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, adult)], CourtOrders.DifferentPerson));
         // The note stays required on a change of the line.
         var lineId = (await Send(new GetCourtOrderQuery(logged.Id)))!.ScopeLines.Single(l => l.RecordId == arrest).Id;
         var change = await Assert.ThrowsAsync<DomainException>(() =>
@@ -439,5 +480,64 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         var events = System.Text.Json.JsonSerializer.Serialize(await db.OutboxMessages.IgnoreQueryFilters()
             .Where(o => o.Type.Contains("CourtOrder")).Select(o => o.Content).ToListAsync());
         IdentifierLeakAssert.NotInJson(events, [arrest.ToString(), incident.ToString(), note]);
+    }
+
+    [Fact]
+    public async Task Removing_someone_elses_arrest_needs_the_advisers_instruction()
+    {
+        var other = await ArrestOfAsync(await CreateNameAsync("Smithers", "Gale", SubjectBirth), DaysAgo(40));
+        var logged = await LogAsync();
+        var candidate = Assert.Single((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == other);
+        Assert.Equal([CourtOrders.MatchedDateOfBirth], candidate.Reasons);
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, other, CourtOrders.Remove)));
+        Assert.Equal("court-order.note", refused.Code);
+        Assert.Equal(CourtOrders.OtherPersonsRecordNote, refused.Message);
+        // Retaining it destroys nothing, so it needs no instruction beyond its clause.
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, other, CourtOrders.Retain, null,
+            "Paragraph 3.", true));
+        var lineId = (await Send(new GetCourtOrderQuery(logged.Id)))!.ScopeLines.Single().Id;
+        await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Remove, null,
+            "Adviser: the order names him under the name he gave at the time."));
+    }
+
+    [Fact]
+    public async Task A_report_is_a_juveniles_only_when_the_person_the_order_concerns_was_one()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var incident = await CreateIncidentAsync();
+        await ArrestOfAsync(person, DaysAgo(30), incident);
+        await InvolveAsync(incident, await CreateNameAsync("Brackenridge", "Tamsin", DateTime.UtcNow.Date.AddYears(-15)), "Suspect");
+
+        var logged = await LogAsync();
+        var found = await CandidatesAsync(logged.Id);
+        Assert.False(Assert.Single(found.Candidates, c => c.RecordId == incident).Juvenile);
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incident, CourtOrders.Obliterate,
+            person, "A co-defendant's report."));
+    }
+
+    [Fact]
+    public async Task Correcting_the_subject_or_adding_a_matter_puts_what_it_changes_back_to_decide()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var arrest = await ArrestOfAsync(person, DaysAgo(30));
+        var other = await ArrestOfAsync(await CreateNameAsync("Smithers", "Gale", SubjectBirth), DaysAgo(40));
+        var logged = await LogAsync();
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, other)], CourtOrders.DifferentPerson));
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, arrest)],
+            CourtOrders.NotCoveredByOrder, "A later arrest, not on the order."));
+
+        // A matter added: the record set aside as not covered is decided again; another person's stays set aside.
+        await Send(new AddCourtOrderMatterCommand(logged.Id, null,
+            new CourtOrderMatterInput("Criminal mischief", DateOnly.FromDateTime(DaysAgo(30)), null, null, null, null)));
+        var order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        Assert.Equal([other], order.SetAsides.Select(a => a.RecordId!.Value));
+
+        // The subject corrected: every set-aside was judged against the person first named, and is decided again.
+        await Send(new UpdateCourtOrderCommand(logged.Id, null, order.Court, order.CauseNumber, order.County, order.SignedOn,
+            order.FinalOn, "Gale Smithers", order.SubjectDateOfBirth));
+        Assert.Empty((await Send(new GetCourtOrderQuery(logged.Id)))!.SetAsides);
+        Assert.Contains((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == other && c.Decision == GetCourtOrderCandidatesHandler.Undecided);
     }
 }

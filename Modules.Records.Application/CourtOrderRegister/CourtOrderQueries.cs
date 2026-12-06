@@ -177,7 +177,8 @@ public sealed record GetCourtOrderCandidatesQuery(Guid Id) : IRequest<CourtOrder
 /// <param name="Version">The order's version as read: send it as <c>expectedVersion</c> to set candidates aside.</param>
 /// <param name="ReachesPersonNote">Where the kind's law reaches every record of the person, not only the matters listed, what to say beside the list (Texas juvenile sealing); null otherwise.</param>
 /// <param name="JuvenileNote">Where the kind's law does not reach a juvenile's records, the warning a candidate marked <c>juvenile</c> carries, and why its line needs the adviser's instruction as its note (D12); null otherwise.</param>
-/// <param name="SharedReportNote">Under an order to destroy records, why removing whole a report marked <c>concernsOthers</c> needs the adviser's instruction (D14); null otherwise.</param>
+/// <param name="SharedReportNote">Under an order to destroy records, why removing whole an incident or case marked <c>concernsOthers</c> needs the adviser's instruction (D14); null otherwise.</param>
+/// <param name="OtherPersonsRecordNote">Under an order to destroy records, why removing an arrest or citation marked <c>concernsOthers</c> (someone else's) needs the adviser's instruction; null otherwise.</param>
 /// <param name="Persons">The name records the name index matches to the order's subject; null when the caller cannot read name records.</param>
 /// <param name="UndecidedCount">Candidates neither in the scope nor set aside, those the caller cannot open included: the scope cannot be declared complete, nor the order closed as no records or cannot identify, while it is above nought.</param>
 /// <param name="HiddenCount">Candidates the caller cannot open: they need someone who can.</param>
@@ -189,6 +190,7 @@ public sealed record CourtOrderCandidatesDto(
     string? ReachesPersonNote,
     string? JuvenileNote,
     string? SharedReportNote,
+    string? OtherPersonsRecordNote,
     IReadOnlyList<CourtOrderCandidatePersonDto>? Persons,
     IReadOnlyList<CourtOrderCandidateDto> Candidates,
     int UndecidedCount,
@@ -205,10 +207,10 @@ public sealed record CourtOrderCandidatePersonDto(
 /// <param name="On">The record's date (arrested, issued, occurred) on the agency's calendar; null for a case, where none was recorded, or for a deleted record the caller may not see in the ordinary way.</param>
 /// <param name="Reasons">Why it was proposed: Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved.</param>
 /// <param name="PersonNameIds">The matched name records on the record (see <c>persons</c>); null when the caller cannot read name records.</param>
-/// <param name="SuggestedDisposition">Where the order's effect would start this record (D14): never applied by itself.</param>
+/// <param name="SuggestedDisposition">Where the order's effect would start this record (D14): never applied by itself; null for someone else's arrest or citation.</param>
 /// <param name="AllowedDispositions">What this order may do to this record.</param>
 /// <param name="Juvenile">Under a kind with a <c>juvenileNote</c>: the record's subject was under the adult criminal age at the time, so its line needs a note.</param>
-/// <param name="ConcernsOthers">Under an order to destroy records, for an incident or a case: the report concerns someone besides the person, so removing it whole needs a note; null otherwise.</param>
+/// <param name="ConcernsOthers">Under an order to destroy records: an incident or case that concerns someone besides the person, or an arrest or citation of someone else (not a name the index matches to the subject), so removing it needs a note; null under any other effect.</param>
 /// <param name="Decision">InScope, SetAside or Undecided.</param>
 public sealed record CourtOrderCandidateDto(
     string RecordType,
@@ -429,7 +431,7 @@ public sealed class GetCourtOrderCandidatesHandler(
         var refs = shown.Select(c => (c.RecordType, c.RecordId)).ToList();
         var juvenile = kind?.JuvenileNote is null
             ? new HashSet<Guid>()
-            : await CourtOrderRecordFacts.JuvenileAsync(db, access, settings.AdultCriminalAge, zone, refs, cancellationToken);
+            : await CourtOrderRecordFacts.JuvenileAsync(db, access, settings.AdultCriminalAge, zone, found.PersonAndMergedNameIds, refs, cancellationToken);
         var removing = order.Effect == CourtOrders.Remove;
         var concernsOthers = removing
             ? await CourtOrderRecordFacts.ConcernsOthersAsync(db, access, found.PersonAndMergedNameIds, refs, cancellationToken)
@@ -460,8 +462,7 @@ public sealed class GetCourtOrderCandidatesHandler(
         {
             var line = order.ScopeLines.FirstOrDefault(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId);
             var setAside = line is null ? order.SetAsides.FirstOrDefault(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId) : null;
-            var isReport = c.RecordType is CourtOrders.IncidentRecord or CourtOrders.CaseRecord;
-            bool? others = removing && isReport ? concernsOthers.Contains(c.RecordId) : null;
+            bool? others = removing ? concernsOthers.Contains(c.RecordId) : null;
             return new CourtOrderCandidateDto(
                 c.RecordType, c.RecordId, c.RecordNumber,
                 deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType) ? null : c.On,
@@ -477,19 +478,21 @@ public sealed class GetCourtOrderCandidatesHandler(
 
         return new CourtOrderCandidatesDto(
             order.Id, order.ScopeVersion.ToString(), order.ContentVersion.ToString(), kind?.ReachesPersonNote, kind?.JuvenileNote,
-            removing ? CourtOrders.SharedReportNote : null, persons, items,
+            removing ? CourtOrders.SharedReportNote : null, removing ? CourtOrders.OtherPersonsRecordNote : null, persons, items,
             found.Undecided(order).Count, hidden.Count,
             hidden.Count(c => !CourtOrderCandidateSearch.IsDecided(order, c.RecordType, c.RecordId)));
     }
 
     /// <summary>
-    /// Where the order's effect starts a record (D14): an arrest or citation is removed; an incident or case is removed whole
-    /// when it concerns nobody else, otherwise the person is taken out of it (removed whole, on the adviser's instruction,
-    /// under a return-only order). Every other effect has one disposition per record.
+    /// Where the order's effect starts a record (D14): the person's arrest or citation is removed, and nothing is suggested
+    /// for someone else's; an incident or case is removed whole when it concerns nobody else, otherwise the person is taken
+    /// out of it (removed whole, on the adviser's instruction, under a return-only order). Every other effect has one
+    /// disposition per record.
     /// </summary>
     private static string? Suggested(CourtOrder order, string recordType, bool concernsOthers) => order.Effect switch
     {
-        CourtOrders.Remove when recordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord => CourtOrders.Remove,
+        CourtOrders.Remove when recordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord =>
+            concernsOthers ? null : CourtOrders.Remove,
         CourtOrders.Remove => concernsOthers && !order.ReturnOnly ? CourtOrders.Obliterate : CourtOrders.Remove,
         CourtOrders.ReIdentify => CourtOrders.ReIdentify,
         CourtOrders.Restrict => CourtOrders.Restrict,

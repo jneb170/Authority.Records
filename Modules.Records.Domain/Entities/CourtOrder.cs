@@ -151,6 +151,16 @@ public sealed class CourtOrderSetAside
         SetAsideByUserId = byUserId;
         SetAsideAtUtc = nowUtc;
     }
+
+    /// <summary>The record set aside again: it takes the new reason and note, and keeps its id.</summary>
+    internal void Replace(long? recordNumber, string reason, string? note, Guid byUserId, DateTime nowUtc)
+    {
+        RecordNumber = recordNumber;
+        Reason = reason;
+        Note = note;
+        SetAsideByUserId = byUserId;
+        SetAsideAtUtc = nowUtc;
+    }
 }
 
 /// <summary>A record named by its type and id: a candidate to set aside.</summary>
@@ -337,8 +347,13 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.disposition",
                 "A record on this order is to be obliterated, which a return-only order does not allow. Change that line first.");
         var before = WhatTheOrderSays();
+        var subjectBefore = (SubjectName, SubjectDateOfBirth);
         ApplyDetails(kind, details, ReceivedFrom, today);
         HearingOn = hearingOn;
+        // A set-aside was judged against the person the order named: corrected to someone else, every candidate is
+        // decided again (D8), or a record set aside as another person's would stay decided for the person it is.
+        if (subjectBefore != (SubjectName, SubjectDateOfBirth))
+            _setAsides.Clear();
         ClearProposedClose();
         MarkContentChanged();
         AddDomainEvent(Changed("details corrected"));
@@ -408,6 +423,9 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     {
         EnsureBeforeCarryOut();
         var matter = AddMatterCore(details, today);
+        // A record set aside as one the order does not cover may be the one the new matter lists: decided again (D8). A
+        // record set aside as another person's is not, since the person is the same.
+        _setAsides.RemoveAll(a => a.Reason != CourtOrders.DifferentPerson);
         ClearProposedClose();
         MarkContentChanged();
         AddDomainEvent(Changed("matter added"));
@@ -508,8 +526,10 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
         foreach (var record in distinct)
         {
-            _setAsides.RemoveAll(a => a.RecordType == record.RecordType && a.RecordId == record.RecordId);
-            _setAsides.Add(new CourtOrderSetAside(Id, record.RecordType, record.RecordId, record.RecordNumber, reason, text, byUserId, nowUtc));
+            if (_setAsides.FirstOrDefault(a => a.RecordType == record.RecordType && a.RecordId == record.RecordId) is { } earlier)
+                earlier.Replace(record.RecordNumber, reason, text, byUserId, nowUtc);
+            else
+                _setAsides.Add(new CourtOrderSetAside(Id, record.RecordType, record.RecordId, record.RecordNumber, reason, text, byUserId, nowUtc));
         }
         ScopeChanged("candidates set aside");
     }

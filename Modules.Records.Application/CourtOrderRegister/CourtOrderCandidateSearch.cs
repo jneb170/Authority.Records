@@ -286,6 +286,9 @@ internal static class CourtOrderCandidateSearch
         MatchNormalizer.NameForms(last).Skip(MatchNormalizer.NameForms(last).Count > 1 ? 1 : 0)
             .Where(w => w.Length >= 2).Select(w => w.ToLowerInvariant());
 
+    /// <summary>A surname word this long or longer is looked for anywhere in a recorded surname; a shorter one only whole.</summary>
+    private const int LongWord = 4;
+
     private sealed record Snapshot(string RecordType, Guid RecordId, string NameType, string LastOrBusinessName, string? FirstName, DateTime? DateOfBirth);
 
     /// <summary>
@@ -299,12 +302,32 @@ internal static class CourtOrderCandidateSearch
         var arrests = db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(access);
         var citations = db.CitationNameSnapshots.AsNoTracking().ReadToDecide(access);
         var found = new List<Snapshot>();
-        foreach (var word in words)
+        // The words are normalised without apostrophes or periods ("O'BRIEN" is "obrien"), so the recorded surname is
+        // compared without them too, or "O'Brien" as recorded would never contain "obrien". A word of four letters or more
+        // is looked for anywhere in it; a shorter one ("Li", "Ng") only as a whole word, or it would match a large share
+        // of every surname held.
+        foreach (var word in words.Where(w => w.Length >= LongWord))
         {
-            found.AddRange(await arrests.Where(s => s.LastOrBusinessName.ToLower().Contains(word))
+            found.AddRange(await arrests.Where(s => s.LastOrBusinessName.ToLower().Replace("'", "").Replace("’", "").Replace(".", "").Contains(word))
                 .Select(s => new Snapshot(CourtOrders.ArrestRecord, s.ArrestId, s.NameType, s.LastOrBusinessName, s.FirstName, s.DateOfBirth))
                 .ToListAsync(cancellationToken));
-            found.AddRange(await citations.Where(s => s.LastOrBusinessName.ToLower().Contains(word))
+            found.AddRange(await citations.Where(s => s.LastOrBusinessName.ToLower().Replace("'", "").Replace("’", "").Replace(".", "").Contains(word))
+                .Select(s => new Snapshot(CourtOrders.CitationRecord, s.CitationId, s.NameType, s.LastOrBusinessName, s.FirstName, s.DateOfBirth))
+                .ToListAsync(cancellationToken));
+        }
+        foreach (var word in words.Where(w => w.Length < LongWord))
+        {
+            string first = word + " ", firstHyphen = word + "-", last = " " + word, lastHyphen = "-" + word;
+            found.AddRange(await arrests
+                .Where(s => s.LastOrBusinessName.ToLower().Replace("'", "").Replace("’", "").Replace(".", "") == word
+                            || s.LastOrBusinessName.ToLower().StartsWith(first) || s.LastOrBusinessName.ToLower().StartsWith(firstHyphen)
+                            || s.LastOrBusinessName.ToLower().EndsWith(last) || s.LastOrBusinessName.ToLower().EndsWith(lastHyphen))
+                .Select(s => new Snapshot(CourtOrders.ArrestRecord, s.ArrestId, s.NameType, s.LastOrBusinessName, s.FirstName, s.DateOfBirth))
+                .ToListAsync(cancellationToken));
+            found.AddRange(await citations
+                .Where(s => s.LastOrBusinessName.ToLower().Replace("'", "").Replace("’", "").Replace(".", "") == word
+                            || s.LastOrBusinessName.ToLower().StartsWith(first) || s.LastOrBusinessName.ToLower().StartsWith(firstHyphen)
+                            || s.LastOrBusinessName.ToLower().EndsWith(last) || s.LastOrBusinessName.ToLower().EndsWith(lastHyphen))
                 .Select(s => new Snapshot(CourtOrders.CitationRecord, s.CitationId, s.NameType, s.LastOrBusinessName, s.FirstName, s.DateOfBirth))
                 .ToListAsync(cancellationToken));
         }
@@ -466,12 +489,14 @@ internal static class CourtOrderRecordFacts
     /// The records whose subject was under <paramref name="adultCriminalAge"/> at the time, by every known date of birth
     /// (the name record's, any other the person gave, a merged name's, and as recorded on the record), the exports' rule
     /// (any reading under the age counts): an arrest's arrestee on the day of the arrest; a citation's defendant on the
-    /// day it was issued; for an incident, a person in an offender's role on the day they were involved or the day it
-    /// occurred, or the arrestee or defendant of an arrest or citation linked to it; a case follows its incident. An
-    /// unknown age is not counted: the warning is for a known juvenile (D12 warns and records, it never refuses).
+    /// day it was issued; for an incident, the person the order concerns (one of <paramref name="person"/>'s name records)
+    /// in an offender's role on the day they were involved or the day it occurred, or as the arrestee or defendant of an
+    /// arrest or citation linked to it; a case follows its incident. Where the index matched no name to the order's
+    /// subject, any person in an offender's role counts, since the person cannot be told apart. An unknown age is not
+    /// counted: the warning is for a known juvenile (D12 warns and records, it never refuses).
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> JuvenileAsync(
-        IApplicationDbContext db, RecordAccess access, int adultCriminalAge, TimeZoneInfo zone,
+        IApplicationDbContext db, RecordAccess access, int adultCriminalAge, TimeZoneInfo zone, IReadOnlySet<Guid> person,
         IReadOnlyCollection<(string Type, Guid Id)> records, CancellationToken cancellationToken)
     {
         var juvenile = new HashSet<Guid>();
@@ -534,14 +559,18 @@ internal static class CourtOrderRecordFacts
         juvenile.UnionWith(juvenileArrests.Select(a => a.Id));
         juvenile.UnionWith(juvenileCitations.Select(c => c.Id));
 
+        // On a report, the person the order concerns; anyone, where no name was matched to tell them apart.
+        bool Concerned(Guid? nameId) => person.Count == 0 || nameId is { } id && person.Contains(id);
         foreach (var incidentId in incidentIds)
         {
-            var offenders = involvements.Where(x => x.OwnerId == incidentId
+            var offenders = involvements.Where(x => x.OwnerId == incidentId && Concerned(x.NameId)
                 && (roles.GetValueOrDefault(x.RoleId) is not { } role || !VictimPseudonyms.NonOffenderRoles.Contains(role)));
             var under = offenders.Any(x => Under(Births(x.NameId, x.SnapshotBirth), x.InvolvedOn?.Date ?? occurred.GetValueOrDefault(incidentId))
                                            || x.EstimatedAgeHigh is { } high && high < adultCriminalAge)
-                || juvenileArrests.Any(a => a.PrimaryIncidentId == incidentId || arrestIncidents.Any(l => l.ArrestId == a.Id && l.IncidentId == incidentId))
-                || juvenileCitations.Any(c => citationIncidents.Any(l => l.CitationId == c.Id && l.IncidentId == incidentId));
+                || juvenileArrests.Any(a => Concerned(a.NameId)
+                                            && (a.PrimaryIncidentId == incidentId || arrestIncidents.Any(l => l.ArrestId == a.Id && l.IncidentId == incidentId)))
+                || juvenileCitations.Any(c => Concerned(c.DefendantNameId)
+                                              && citationIncidents.Any(l => l.CitationId == c.Id && l.IncidentId == incidentId));
             if (under)
                 juvenile.Add(incidentId);
         }
@@ -552,21 +581,35 @@ internal static class CourtOrderRecordFacts
     }
 
     /// <summary>
-    /// The incidents (and, by their incident, the cases) among <paramref name="records"/> that concern someone besides the
-    /// person (D14): a person on the incident who is not one of <paramref name="person"/>'s name records, anyone in the
-    /// victim's role, a victim segment for anyone but society, or a linked arrest or citation of anyone else (one with no
-    /// person counts as someone else's). Such a report is removed whole only on the adviser's instruction.
+    /// The records among <paramref name="records"/> that are not the person's alone, which are removed only on the
+    /// adviser's instruction: an incident (and, by its incident, a case) that concerns someone besides the person (D14): a
+    /// person on it who is not one of <paramref name="person"/>'s name records, anyone in the victim's role, a victim
+    /// segment for anyone but society, or a linked arrest or citation of anyone else; and an arrest, a citation or a name
+    /// record whose arrestee, defendant or name is not one of the person's. A record with no person counts as someone
+    /// else's.
     /// </summary>
     public static async Task<IReadOnlySet<Guid>> ConcernsOthersAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlySet<Guid> person,
         IReadOnlyCollection<(string Type, Guid Id)> records, CancellationToken cancellationToken)
     {
+        var others = new HashSet<Guid>();
+        var ownArrests = records.Where(r => r.Type == CourtOrders.ArrestRecord).Select(r => r.Id).ToList();
+        if (ownArrests.Count > 0)
+            others.UnionWith((await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => ownArrests.Contains(a.Id))
+                    .Select(a => new { a.Id, a.NameId }).ToListAsync(cancellationToken))
+                .Where(a => a.NameId is not { } nameId || !person.Contains(nameId)).Select(a => a.Id));
+        var ownCitations = records.Where(r => r.Type == CourtOrders.CitationRecord).Select(r => r.Id).ToList();
+        if (ownCitations.Count > 0)
+            others.UnionWith((await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => ownCitations.Contains(c.Id))
+                    .Select(c => new { c.Id, c.DefendantNameId }).ToListAsync(cancellationToken))
+                .Where(c => c.DefendantNameId is not { } nameId || !person.Contains(nameId)).Select(c => c.Id));
+        others.UnionWith(records.Where(r => r.Type == CourtOrders.NameRecord && !person.Contains(r.Id)).Select(r => r.Id));
+
         var caseIds = records.Where(r => r.Type == CourtOrders.CaseRecord).Select(r => r.Id).ToList();
         var caseIncident = caseIds.Count == 0
             ? new Dictionary<Guid, Guid>()
             : await db.Cases.AsNoTracking().ReadToDecide(access).Where(x => caseIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.IncidentId, cancellationToken);
         var incidentIds = records.Where(r => r.Type == CourtOrders.IncidentRecord).Select(r => r.Id).Concat(caseIncident.Values).Distinct().ToList();
-        var others = new HashSet<Guid>();
         if (incidentIds.Count == 0)
             return others;
 

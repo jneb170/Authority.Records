@@ -228,6 +228,15 @@ public static class CourtOrders
         + "it whole removes their report too. Type the adviser's instruction as the note, or take the person out of it instead.";
 
     /// <summary>
+    /// Why removing an arrest, a citation or a name record that is not the person's needs the adviser's instruction: the
+    /// one arrested, cited or named is not a name record the index matches to the order's subject, so removing it would
+    /// destroy someone else's record unless the order is about them under another name. Cites no statute.
+    /// </summary>
+    public const string OtherPersonsRecordNote =
+        "The person arrested, cited or named on this record is not one the name index matches to the order's subject. "
+        + "Removing it destroys their record. Type the adviser's instruction as the note.";
+
+    /// <summary>
     /// True when the disposition must carry a note: the order's retention clause, why the record is exempt (D16), or why
     /// removing the record is impracticable, which is what the notice to the court says (D14).
     /// </summary>

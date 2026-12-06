@@ -690,6 +690,25 @@ public sealed class CourtOrderTests
     }
 
     [Fact]
+    public void A_corrected_subject_clears_every_set_aside_and_a_new_matter_those_not_about_another_person()
+    {
+        var order = Log();
+        var otherPerson = Ref();
+        var notCovered = Ref(CourtOrders.CitationRecord);
+        order.SetAside([otherPerson], CourtOrders.DifferentPerson, null, Clerk, Now);
+        order.SetAside([notCovered], CourtOrders.NotCoveredByOrder, "A later citation.", Clerk, Now);
+
+        order.AddMatter(new CourtOrderMatterDetails("Criminal mischief", new DateOnly(2025, 5, 1), null, null, null, null), Today);
+        Assert.Equal([otherPerson.RecordId], order.SetAsides.Select(a => a.RecordId));
+
+        // A correction that leaves the person as they were keeps the set-asides.
+        order.Update(Details(court: "County Court at Law No. 3"), null, Today);
+        Assert.Single(order.SetAsides);
+        order.Update(Details() with { SubjectName = "Gale Smithers" }, null, Today);
+        Assert.Empty(order.SetAsides);
+    }
+
+    [Fact]
     public void A_line_the_application_says_needs_the_advisers_instruction_is_refused_without_a_note()
     {
         var order = Log();

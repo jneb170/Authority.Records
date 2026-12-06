@@ -78,8 +78,8 @@ public static class CourtOrderKinds
     public const string TexasExpunctionJuvenileNote =
         "Juvenile records are not subject to expunction under ch. 55A (Family Code 58.265). An order under another statute, "
         + "such as art. 45A.463 for a child's fine-only offense, is logged as an order to destroy records, citing it; a juvenile "
-        + "court's order is a sealing or destruction order. This person was under the adult criminal age at the time: type the "
-        + "adviser's instruction as the note.";
+        + "court's order is a sealing or destruction order. The person this record concerns was under the adult criminal age at "
+        + "the time: type the adviser's instruction as the note.";
 
     private static readonly IReadOnlyList<CourtOrderKind> Generic =
     [
