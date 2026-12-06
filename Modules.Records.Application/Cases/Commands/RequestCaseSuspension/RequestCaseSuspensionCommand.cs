@@ -14,7 +14,11 @@ namespace Modules.Records.Application.Cases.Commands.RequestCaseSuspension;
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record RequestCaseSuspensionCommand(Guid CaseId, string SuspensionReason, string Reason) : IRequest<Guid>;
+public sealed record RequestCaseSuspensionCommand(Guid CaseId, string SuspensionReason, string Reason) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId)];
+}
 
 public sealed class RequestCaseSuspensionValidator : AbstractValidator<RequestCaseSuspensionCommand>
 {

@@ -13,4 +13,8 @@ namespace Modules.Records.Application.Arrests.Commands.TakeOverArrestLock;
 /// <param name="ExpectedHolderUserId">The holder the caller was shown, if any: the takeover is refused as a
 /// conflict when someone else holds the lock by then (1.25 PR 7).</param>
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
-public sealed record TakeOverArrestLockCommand(Guid ArrestId, string Reason, Guid? ExpectedHolderUserId = null) : IRequest;
+public sealed record TakeOverArrestLockCommand(Guid ArrestId, string Reason, Guid? ExpectedHolderUserId = null) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
+}

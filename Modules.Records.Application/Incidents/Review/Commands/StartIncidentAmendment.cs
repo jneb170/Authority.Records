@@ -21,7 +21,11 @@ public sealed record StartIncidentAmendmentCommand(
     Guid IncidentId,
     // Typed by the user. A refused request's audit entry keeps it with SSN- and phone-shaped runs tokenized; once started,
     // the amendment's own audit entry carries the reason as typed, as a void's or a lock take-over's carries theirs.
-    [property: AuditRedact(AuditMask.FreeText)] string Reason) : IRequest<Guid>;
+    [property: AuditRedact(AuditMask.FreeText)] string Reason) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class StartIncidentAmendmentValidator : AbstractValidator<StartIncidentAmendmentCommand>
 {

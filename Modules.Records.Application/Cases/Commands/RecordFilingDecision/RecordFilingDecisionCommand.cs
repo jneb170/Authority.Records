@@ -30,7 +30,11 @@ public sealed record RecordFilingDecisionCommand(
     string? ProsecutorCaseNumber = null,
     IReadOnlyList<FilingChargeInput>? AcceptedCharges = null,
     string? TaskTypeCode = null,
-    DateOnly? TaskDueOn = null) : IRequest, IRateLimitedCommand;
+    DateOnly? TaskDueOn = null) : IRequest, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseFiling(FilingId)];
+}
 
 public sealed class RecordFilingDecisionValidator : AbstractValidator<RecordFilingDecisionCommand>
 {
@@ -69,7 +73,7 @@ public sealed class RecordFilingDecisionHandler(
     {
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
-        CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "record the prosecutor's decision on");
+        await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "record the prosecutor's decision on", cancellationToken);
 
         IReadOnlyList<CaseFilingChargeDetails>? accepted = null;
         if (request.Decision == CaseFilings.Accepted && request.AcceptedCharges is { } charges)

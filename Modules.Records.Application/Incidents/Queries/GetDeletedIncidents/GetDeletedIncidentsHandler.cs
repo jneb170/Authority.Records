@@ -28,6 +28,8 @@ public sealed class GetDeletedIncidentsHandler
         var items = await _dbContext.IncidentReadModels
             .AsNoTracking()
             .WhereVisibleTo(access)
+            // Only the deleted incidents the user's incident.delete reaches (roadmap 1.3, PR 5).
+            .WhereInScope(access, access.ScopeFor(Permissions.IncidentDelete), i => i.Id, i => i.OwningUnitId)
             .Where(i => i.JurisdictionId == request.JurisdictionId && i.IsDeleted)
             .OrderByDescending(i => i.UpdatedAtUtc)
             .ToListAsync(cancellationToken);

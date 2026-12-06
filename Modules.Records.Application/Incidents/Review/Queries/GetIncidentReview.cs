@@ -7,6 +7,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Domain.Common;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Incidents.Review.Queries;
 
 /// <summary>
@@ -149,7 +151,9 @@ public sealed class GetIncidentReviewHandler(
         var isWriter = incident.WritersOf(contributors).Contains(modificationContext.UserId);
         var me = modificationContext.UserId;
         var isAuthor = authors.Contains(me);
-        var canWrite = currentUser.HasPermission(Permissions.IncidentWrite);
+        // incident.write at a scope that covers the report (roadmap 1.3, PR 5), as submit, withdraw, amend and the reopen
+        // request check it.
+        var canWrite = await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.IncidentWrite, RecordTarget.Incident(incident.Id), cancellationToken);
         var canApprove = currentUser.HasPermission(Permissions.IncidentApprove);
         // Comments are for the people who must act on them: the report's authors, anyone who submitted one of its
         // rounds (as "Returned to me" lists them) and reviewers.
@@ -158,7 +162,9 @@ public sealed class GetIncidentReviewHandler(
         var pending = incident.PendingReview;
         var live = !incident.IsDeleted && incident.Status is RecordStatus.Draft or RecordStatus.Open;
         var inScope = pending is not null && canApprove &&
-                      await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors, incident.CreatedAt, cancellationToken);
+                      await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors, incident.CreatedAt, cancellationToken) &&
+                      // As the approve and return commands check: incident.approve at a scope covering the report (1.3 PR 5).
+                      await RecordScopeCheck.CoversAsync(db, Permissions.IncidentApprove, RecordTarget.Incident(incident.Id), cancellationToken);
 
         // Submit: a report already in the flow can always finish it; a draft that needs no approval is opened instead.
         string? cannotSubmit =
@@ -195,7 +201,8 @@ public sealed class GetIncidentReviewHandler(
         // Submit and approve: the command checks the reviewer scope against the authors the submit leaves, the
         // current ones plus this user as the submitter, so the button follows the same check.
         var canApproveNow = cannotSubmit is null && policy.AllowsSelfApproval && canApprove && isWriter &&
-                            await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors.Append(me).ToHashSet(), incident.CreatedAt, cancellationToken);
+                            await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors.Append(me).ToHashSet(), incident.CreatedAt, cancellationToken) &&
+                            await RecordScopeCheck.CoversAsync(db, Permissions.IncidentApprove, RecordTarget.Incident(incident.Id), cancellationToken);
 
         var amending = incident.OpenAmendmentOf(me) is not null;
         string? cannotAmend =
@@ -205,8 +212,9 @@ public sealed class GetIncidentReviewHandler(
             : amending ? "You are already changing this report in an amendment."
             : null;
 
-        // Reopen on request (1.1 PR 8), as the commands decide it.
-        var canReopen = currentUser.HasPermission(Permissions.IncidentReopen);
+        // Reopen on request (1.1 PR 8), as the commands decide it: incident.reopen at a scope that covers the report (1.3 PR 5).
+        var canReopen = await RecordScopeCheck.HoldsForAsync(
+            db, currentUser, Permissions.IncidentReopen, RecordTarget.Incident(incident.Id), cancellationToken);
         var pendingReopen = incident.PendingReopenRequest;
         var closed = !incident.IsDeleted && incident.Status == RecordStatus.Closed;
         // Every writer of the report, read only where it can decide the answer: not on every review read.

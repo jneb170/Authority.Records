@@ -31,6 +31,7 @@ public sealed record ReopenRequestQueueItemDto(
 /// Requests to reopen a closed incident report that the current user may decide (1.1 PR 8): in their agency, on reports
 /// they can read, not their own requests, oldest first.
 /// </summary>
+[ScopeCheckedInHandler("Lists only the reports the decider's incident.reopen scope covers.")]
 [RequiresPermission(Permissions.IncidentReopen)]
 [Audited(AuditKind.List)]
 public sealed record GetReopenRequestsAwaitingDecisionQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ReopenRequestQueueItemDto>>;
@@ -57,8 +58,10 @@ public sealed class GetReopenRequestsAwaitingDecisionHandler(
         // read incidents, and keeps out a report a record restriction hides from them; the agency is also named, so a
         // jurisdiction-wide user never sees another agency's queue. Only closed reports: a request on any other is not
         // one an approval can carry out.
+        // Only the reports the decider's incident.reopen reaches (roadmap 1.3, PR 5).
         var candidates = await db.Incidents.AsNoTracking()
             .WhereVisibleTo(db.Access)
+            .WhereInScope(db.Access, db.Access.ScopeFor(Permissions.IncidentReopen), i => i.Id, i => i.OwningUnitId)
             .Where(i => i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId && i.Status == RecordStatus.Closed)
             .Where(i => i.ReopenRequests.Any(r => r.Outcome == ReopenRequestOutcomes.Pending && r.RequestedByUserId != me))
             .ToListAsync(cancellationToken);

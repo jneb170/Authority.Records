@@ -21,18 +21,30 @@ namespace Modules.Records.Application.Release.Pseudonyms;
 [RequiresPermission(Permissions.RecordsPseudonym)]
 [Audited(AuditKind.Change)]
 public sealed record RecordVictimPseudonymCommand(
-    Guid InvolvementId, string Pseudonym, string Basis, string? BasisCitation, DateOnly FormReceivedOn) : IRequest<Guid>, IRateLimitedCommand;
+    Guid InvolvementId, string Pseudonym, string Basis, string? BasisCitation, DateOnly FormReceivedOn) : IRequest<Guid>, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Involvement(InvolvementId)];
+}
 
 /// <summary>Withdraws a pseudonym recorded in error.</summary>
 [RequiresPermission(Permissions.RecordsPseudonym)]
 [Audited(AuditKind.Change)]
-public sealed record WithdrawVictimPseudonymCommand(Guid Id, Guid? ExpectedVersion, [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest;
+public sealed record WithdrawVictimPseudonymCommand(Guid Id, Guid? ExpectedVersion, [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Pseudonym(Id)];
+}
 
 /// <summary>Records that a duty the pseudonym brings was done (notifying the prosecutor, sending or giving a copy of the form).</summary>
 [RequiresPermission(Permissions.RecordsPseudonym)]
 [Audited(AuditKind.Change)]
 public sealed record RecordPseudonymDutyCommand(
-    Guid Id, Guid? ExpectedVersion, string Duty, DateOnly OnDate, [property: AuditRedact(AuditMask.Omit)] string? Note) : IRequest, IRateLimitedCommand;
+    Guid Id, Guid? ExpectedVersion, string Duty, DateOnly OnDate, [property: AuditRedact(AuditMask.Omit)] string? Note) : IRequest, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Pseudonym(Id)];
+}
 
 /// <summary>The pseudonyms in force on an incident's persons, with their outstanding duties.</summary>
 [RequiresPermission(Permissions.RecordsRead)]

@@ -17,7 +17,11 @@ namespace Modules.Records.Application.Cases.Commands.AssessCaseSolvability;
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
 public sealed record AssessCaseSolvabilityCommand(Guid CaseId, IReadOnlyList<string> PresentFactors)
-    : IRequest<Guid>, IRateLimitedCommand;
+    : IRequest<Guid>, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId)];
+}
 
 public sealed class AssessCaseSolvabilityValidator : AbstractValidator<AssessCaseSolvabilityCommand>
 {

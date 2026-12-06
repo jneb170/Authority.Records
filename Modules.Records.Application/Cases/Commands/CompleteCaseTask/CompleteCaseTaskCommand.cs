@@ -20,7 +20,11 @@ public sealed record CompleteCaseTaskCommand(
     Guid TaskId,
     DateTime PerformedOnUtc,
     string Summary,
-    Guid? NarrativeId = null) : IRequest<Guid>, IRateLimitedCommand;
+    Guid? NarrativeId = null) : IRequest<Guid>, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseTask(TaskId)];
+}
 
 public sealed class CompleteCaseTaskValidator : AbstractValidator<CompleteCaseTaskCommand>
 {
@@ -46,7 +50,7 @@ public sealed class CompleteCaseTaskHandler(
         var caseRecord = await CaseCommandSupport.LoadAsync(db, task.CaseId, cancellationToken, "Task not found.");
         var userId = tenantProvider.GetUserId();
 
-        CaseCommandSupport.EnsureCanDoTask(caseRecord, task, userId, currentUser);
+        await CaseCommandSupport.EnsureCanDoTaskAsync(db, caseRecord, task, userId, currentUser, cancellationToken);
         await CaseCommandSupport.EnsureNarrativeOnIncidentAsync(db, currentUser, caseRecord, request.NarrativeId, cancellationToken);
 
         var entry = caseRecord.CompleteTask(

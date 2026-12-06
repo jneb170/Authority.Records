@@ -119,6 +119,87 @@ internal static class ReadScopeExtensions
     }
 
     /// <summary>
+    /// Keeps the records <paramref name="scope"/> (a command permission's, as <see cref="RecordAccess.ScopeFor"/> gives it)
+    /// covers, the record's id and owning unit picked from the row itself (roadmap 1.3, PR 5, third part): a queue or list
+    /// that shows only what its permission reaches. Nothing for a permission not held; no test at agency scope.
+    /// </summary>
+    public static IQueryable<T> WhereInScope<T>(
+        this IQueryable<T> query, RecordAccess access, PermissionScope? scope,
+        Expression<Func<T, Guid>> recordId, Expression<Func<T, Guid?>> owningUnit)
+    {
+        if (SystemAccess.IsActive)
+            return query;
+        if (scope is not { } held)
+            return query.Where(_ => false);
+        if (UnitTest(access, held) is not { } test)
+            return query;
+        var parameter = recordId.Parameters[0];
+        var unit = new ReplaceParameter(owningUnit.Parameters[0], parameter).Visit(owningUnit.Body);
+        var body = new ReplaceParameter(test.Parameters[1], unit).Visit(
+            new ReplaceParameter(test.Parameters[0], recordId.Body).Visit(test.Body));
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, parameter));
+    }
+
+    /// <summary>
+    /// Keeps the rows whose record, of the single type <paramref name="recordType"/>, <paramref name="scope"/> covers, the
+    /// owning unit looked up in the type's read model. Nothing for a permission not held; no test at agency scope.
+    /// </summary>
+    public static IQueryable<T> WhereInScope<T>(
+        this IQueryable<T> query, RecordAccess access, PermissionScope? scope, string recordType, Expression<Func<T, Guid>> recordId)
+    {
+        if (SystemAccess.IsActive)
+            return query;
+        if (scope is not { } held)
+            return query.Where(_ => false);
+        if (ByIdTest(access, recordType, held) is not { } test)
+            return query;
+        var body = new ReplaceParameter(test.Parameters[0], recordId.Body).Visit(test.Body);
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
+    }
+
+    /// <summary>
+    /// Keeps the rows <paramref name="isOfType"/> marks as being about a record of <paramref name="recordType"/> only where
+    /// <paramref name="scope"/> covers the record <paramref name="recordId"/> names, the owning unit looked up in the type's
+    /// read model; every other row passes. Every row for a permission held agency-wide; none for one not held.
+    /// </summary>
+    public static IQueryable<T> WhereInScope<T>(
+        this IQueryable<T> query, RecordAccess access, PermissionScope? scope, string recordType,
+        Expression<Func<T, bool>> isOfType, Expression<Func<T, Guid>> recordId)
+    {
+        if (SystemAccess.IsActive)
+            return query;
+        if (scope is not { } held)
+            return query.Where(_ => false);
+        if (ByIdTest(access, recordType, held) is not { } test)
+            return query;
+        var parameter = recordId.Parameters[0];
+        var ofType = new ReplaceParameter(isOfType.Parameters[0], parameter).Visit(isOfType.Body);
+        var covered = new ReplaceParameter(test.Parameters[0], recordId.Body).Visit(test.Body);
+        return query.Where(Expression.Lambda<Func<T, bool>>(Expression.OrElse(Expression.Not(ofType), covered), parameter));
+    }
+
+    /// <summary>
+    /// Keeps the cases <paramref name="scope"/> covers (a case's owning unit is its assigned unit, else its incident's; its own
+    /// and assigned are its incident's grants). Nothing for a permission not held; no test at agency scope.
+    /// </summary>
+    public static IQueryable<T> WhereCaseInScope<T>(
+        this IQueryable<T> query, RecordAccess access, PermissionScope? scope,
+        Expression<Func<T, Guid>> incidentId, Expression<Func<T, Guid?>> assignedUnit)
+    {
+        if (SystemAccess.IsActive)
+            return query;
+        if (scope is not { } held)
+            return query.Where(_ => false);
+        if (CaseTest(access, held) is not { } test)
+            return query;
+        var parameter = incidentId.Parameters[0];
+        var unit = new ReplaceParameter(assignedUnit.Parameters[0], parameter).Visit(assignedUnit.Body);
+        var body = new ReplaceParameter(test.Parameters[1], unit).Visit(
+            new ReplaceParameter(test.Parameters[0], incidentId.Body).Visit(test.Body));
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, parameter));
+    }
+
+    /// <summary>
     /// The test on a record's id and owning unit for <paramref name="scope"/>; null at agency scope, which lets every record
     /// through.
     /// </summary>
@@ -150,8 +231,15 @@ internal static class ReadScopeExtensions
     /// scope of that type, its owning unit looked up in the type's read model; null at agency scope.
     /// </summary>
     internal static Expression<Func<Guid, bool>>? ByIdTest(RecordAccess access, string recordType)
+        => ByIdTest(access, recordType, access.ReadScopeOf(recordType));
+
+    /// <summary>
+    /// The test on the id of a record of <paramref name="recordType"/> (an incident, arrest or citation) for
+    /// <paramref name="scope"/> (as it applies in the agency), its owning unit looked up in the type's read model; null at
+    /// agency scope.
+    /// </summary>
+    internal static Expression<Func<Guid, bool>>? ByIdTest(RecordAccess access, string recordType, PermissionScope scope)
     {
-        var scope = access.ReadScopeOf(recordType);
         if (scope == PermissionScope.Agency)
             return null;
         var grant = GrantTest(access, scope);
@@ -200,8 +288,11 @@ internal static class ReadScopeExtensions
     /// assigned are the incident's grants; the owning unit is the assigned unit, else the incident's.
     /// </summary>
     private static Expression<Func<Guid, Guid?, bool>>? CaseTest(RecordAccess access)
+        => CaseTest(access, access.ReadScopeOf(RecordAccess.CaseRecordType));
+
+    /// <summary>The test on a case's incident id and assigned unit for <paramref name="scope"/>; null at agency scope.</summary>
+    internal static Expression<Func<Guid, Guid?, bool>>? CaseTest(RecordAccess access, PermissionScope scope)
     {
-        var scope = access.ReadScopeOf(RecordAccess.CaseRecordType);
         if (scope == PermissionScope.Agency)
             return null;
         var grant = GrantTest(access, scope);

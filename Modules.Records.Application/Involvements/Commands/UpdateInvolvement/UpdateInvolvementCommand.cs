@@ -16,4 +16,8 @@ public sealed record UpdateInvolvementCommand(
     string IndexType,
     Guid InvolvementId,
     Guid RoleId,
-    DateTime? InvolvedOn) : IRequest<Guid>;
+    DateTime? InvolvedOn) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Involvement(InvolvementId)];
+}

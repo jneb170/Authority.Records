@@ -23,7 +23,11 @@ public sealed record AssignCaseTaskCommand(
     string TypeCode,
     string Instructions,
     Guid AssigneeUserId,
-    DateOnly DueOn) : IRequest<Guid>, IRateLimitedCommand;
+    DateOnly DueOn) : IRequest<Guid>, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId)];
+}
 
 public sealed class AssignCaseTaskValidator : AbstractValidator<AssignCaseTaskCommand>
 {
@@ -51,7 +55,7 @@ public sealed class AssignCaseTaskHandler(
         var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
         var userId = tenantProvider.GetUserId();
 
-        CaseCommandSupport.EnsureCanWork(caseRecord, userId, currentUser, "assign tasks on");
+        await CaseCommandSupport.EnsureCanWorkAsync(db, caseRecord, userId, currentUser, "assign tasks on", cancellationToken);
 
         var typeCode = request.TypeCode.Trim();
         await CaseCommandSupport.EnsureActivityTypeAsync(db, caseRecord.AgencyId, typeCode, "Choose one of the agency's activity types.", cancellationToken);

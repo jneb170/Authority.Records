@@ -20,8 +20,11 @@ namespace Modules.Records.Application.Printing.Reports;
 [Audited(AuditKind.Print)]
 public sealed record PrintCaseReportCommand(
     Guid? CaseId = null, long? IncidentRecordNumber = null, IReadOnlyList<string>? Sections = null, string? Recipient = null)
-    : IRequest<RecordReport>, IAuditSubjectSource
+    : IRequest<RecordReport>, IAuditSubjectSource, ITargetsRecords
 {
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId ?? Guid.Empty), .. IncidentRecordNumber is { } number ? [RecordTarget.ByNumber(RecordAccess.CaseRecordType, number)] : Array.Empty<RecordTarget>()];
+
     /// <summary>The case printed, or the incident whose case it is (roadmap 1.4).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
         CaseId is { } id ? [AuditSubject.ById(AuditSubjects.Case, id)]

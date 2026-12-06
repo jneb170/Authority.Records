@@ -5,6 +5,8 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Cases;
 
 internal static class CaseCommandSupport
@@ -27,12 +29,20 @@ internal static class CaseCommandSupport
     }
 
     /// <summary>
-    /// Working a case (logging activity) is for its primary investigator, or a supervisor or
-    /// admin on any case in the agency.
+    /// True when the user may act on <paramref name="caseRecord"/> as a supervisor: they hold <see cref="Permissions.CaseSupervise"/>
+    /// at a scope that covers the case (roadmap 1.3, PR 5), so a supervisor's override reaches only as far as their grant.
     /// </summary>
-    public static void EnsureCanWork(Case caseRecord, Guid userId, ICurrentUserContext currentUser, string action)
+    public static Task<bool> SupervisesAsync(IApplicationDbContext db, ICurrentUserContext currentUser, Case caseRecord, CancellationToken cancellationToken)
+        => RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseSupervise, RecordTarget.Case(caseRecord.Id), cancellationToken);
+
+    /// <summary>
+    /// Working a case (logging activity) is for its primary investigator, or a supervisor or
+    /// admin on any case their <see cref="Permissions.CaseSupervise"/> reaches.
+    /// </summary>
+    public static async Task EnsureCanWorkAsync(
+        IApplicationDbContext db, Case caseRecord, Guid userId, ICurrentUserContext currentUser, string action, CancellationToken cancellationToken)
     {
-        if (currentUser.HasPermission(Permissions.CaseSupervise))
+        if (await SupervisesAsync(db, currentUser, caseRecord, cancellationToken))
             return;
         if (caseRecord.PrimaryInvestigatorUserId != userId)
             throw new UnauthorizedAccessException($"Only the case's investigator or a supervisor can {action} this case.");
@@ -108,10 +118,11 @@ internal static class CaseCommandSupport
     /// <summary>
     /// Doing a task is for its assignee, the case's primary investigator, or a supervisor or admin.
     /// </summary>
-    public static void EnsureCanDoTask(Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser)
+    public static async Task EnsureCanDoTaskAsync(
+        IApplicationDbContext db, Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser, CancellationToken cancellationToken)
     {
         if (task.AssigneeUserId == userId || caseRecord.PrimaryInvestigatorUserId == userId ||
-            currentUser.HasPermission(Permissions.CaseSupervise))
+            await SupervisesAsync(db, currentUser, caseRecord, cancellationToken))
             return;
         throw new UnauthorizedAccessException("Only the person the task is for, the case's investigator or a supervisor can complete this task.");
     }
@@ -120,10 +131,12 @@ internal static class CaseCommandSupport
     /// Changing or cancelling a task is for whoever assigned it, the case's primary investigator,
     /// or a supervisor or admin. The assignee alone can't drop work they were given.
     /// </summary>
-    public static void EnsureCanManageTask(Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser, string action)
+    public static async Task EnsureCanManageTaskAsync(
+        IApplicationDbContext db, Case caseRecord, CaseTask task, Guid userId, ICurrentUserContext currentUser, string action,
+        CancellationToken cancellationToken)
     {
         if (task.AssignedByUserId == userId || caseRecord.PrimaryInvestigatorUserId == userId ||
-            currentUser.HasPermission(Permissions.CaseSupervise))
+            await SupervisesAsync(db, currentUser, caseRecord, cancellationToken))
             return;
         throw new UnauthorizedAccessException($"Only whoever assigned the task, the case's investigator or a supervisor can {action} it.");
     }
@@ -175,7 +188,7 @@ internal static class CaseCommandSupport
     public static async Task EnsureCanAssessSolvabilityAsync(
         IApplicationDbContext db, Case caseRecord, Guid userId, ICurrentUserContext currentUser, CancellationToken cancellationToken)
     {
-        if (caseRecord.PrimaryInvestigatorUserId == userId || currentUser.HasPermission(Permissions.CaseSupervise))
+        if (caseRecord.PrimaryInvestigatorUserId == userId || await SupervisesAsync(db, currentUser, caseRecord, cancellationToken))
             return;
 
         var reportedBy = await db.Incidents.AsNoTracking()
@@ -270,9 +283,11 @@ internal static class CaseCommandSupport
     /// the case asks for approval instead. Whether a supervisor holding the case may approve their
     /// own is left to the aggregate.
     /// </summary>
-    public static void EnsureCanEndInOneStep(Case caseRecord, Guid userId, ICurrentUserContext currentUser, bool selfApprovalAllowed, string action)
+    public static async Task EnsureCanEndInOneStepAsync(
+        IApplicationDbContext db, Case caseRecord, Guid userId, ICurrentUserContext currentUser, bool selfApprovalAllowed, string action,
+        CancellationToken cancellationToken)
     {
-        if (currentUser.HasPermission(Permissions.CaseSupervise))
+        if (await SupervisesAsync(db, currentUser, caseRecord, cancellationToken))
             return;
         if (caseRecord.PrimaryInvestigatorUserId != userId)
             throw new UnauthorizedAccessException($"Only the case's investigator or a supervisor can {action} this case.");

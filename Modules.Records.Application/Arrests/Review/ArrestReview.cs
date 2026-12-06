@@ -11,6 +11,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Common.Scopes;
 
 namespace Modules.Records.Application.Arrests.Review;
 
@@ -105,7 +106,11 @@ public static class ArrestReviewSupport
 /// </summary>
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
-public sealed record SubmitArrestForReviewCommand(Guid ArrestId, bool ApproveNow = false) : IRequest<Guid>;
+public sealed record SubmitArrestForReviewCommand(Guid ArrestId, bool ApproveNow = false) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
+}
 
 public sealed class SubmitArrestForReviewValidator : AbstractValidator<SubmitArrestForReviewCommand>
 {
@@ -134,6 +139,9 @@ public sealed class SubmitArrestForReviewHandler(
                     ? "You can't approve arrest reports. Submit it for someone else to review."
                     : "This agency doesn't let authors approve their own arrest reports. Submit it for someone else to review.");
         }
+        // Approving is arrest.approve's, at a scope that covers the arrest (roadmap 1.3, PR 5); the pipeline checked arrest.write's.
+        if (request.ApproveNow)
+            await RecordScopeCheck.EnsureCoversAsync(db, Permissions.ArrestApprove, [RecordTarget.Arrest(arrest.Id)], cancellationToken);
 
         // A draft that needs no review is opened instead; an arrest already in the flow can always finish it.
         if (arrest.ReviewStatus == ReviewStatuses.NotSubmitted && !policy.ApprovalRequired)
@@ -166,7 +174,11 @@ public sealed class SubmitArrestForReviewHandler(
 /// <summary>Takes back an arrest report's pending submission (1.1 PR 7): by its creator or its submitter.</summary>
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
-public sealed record WithdrawArrestReviewCommand(Guid ArrestId, Guid ReviewId) : IRequest;
+public sealed record WithdrawArrestReviewCommand(Guid ArrestId, Guid ReviewId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
+}
 
 public sealed class WithdrawArrestReviewValidator : AbstractValidator<WithdrawArrestReviewCommand>
 {
@@ -198,7 +210,11 @@ public sealed class WithdrawArrestReviewHandler(IApplicationDbContext db, ITenan
 [RequiresPermission(Permissions.ArrestApprove)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
 public sealed record ApproveArrestReportCommand(
-    Guid ArrestId, Guid ReviewId, [property: AuditRedact(AuditMask.FreeText)] string? Note = null) : IRequest;
+    Guid ArrestId, Guid ReviewId, [property: AuditRedact(AuditMask.FreeText)] string? Note = null) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
+}
 
 public sealed class ApproveArrestReportValidator : AbstractValidator<ApproveArrestReportCommand>
 {
@@ -240,7 +256,11 @@ public sealed class ApproveArrestReportHandler(
 [RequiresPermission(Permissions.ArrestApprove)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
 public sealed record ReturnArrestReportCommand(
-    Guid ArrestId, Guid ReviewId, [property: AuditRedact(AuditMask.FreeText)] string Comments) : IRequest;
+    Guid ArrestId, Guid ReviewId, [property: AuditRedact(AuditMask.FreeText)] string Comments) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
+}
 
 public sealed class ReturnArrestReportValidator : AbstractValidator<ReturnArrestReportCommand>
 {
@@ -349,7 +369,8 @@ public sealed class GetArrestReviewHandler(
         var me = modificationContext.UserId;
         var isWriter = arrest.WritersOf(contributors).Contains(me);
         var isAuthor = authors.Contains(me);
-        var canWrite = currentUser.HasPermission(Permissions.ArrestWrite);
+        // arrest.write at a scope that covers the arrest (roadmap 1.3, PR 5), as submit and withdraw check it.
+        var canWrite = await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.ArrestWrite, RecordTarget.Arrest(arrest.Id), cancellationToken);
         var canApprove = currentUser.HasPermission(Permissions.ArrestApprove);
         // Comments are for the people who must act on them: the authors, anyone who submitted one of its rounds, reviewers.
         var mayReadComments = isAuthor || canApprove || arrest.Reviews.Any(r => r.SubmittedByUserId == me);
@@ -357,7 +378,9 @@ public sealed class GetArrestReviewHandler(
         var pending = arrest.PendingReview;
         var live = !arrest.IsDeleted && arrest.Status is RecordStatus.Draft or RecordStatus.Open;
         var inScope = pending is not null && canApprove &&
-                      await reviewerScope.MayReviewAsync(me, arrest.AgencyId, authors, arrest.CreatedAt, cancellationToken);
+                      await reviewerScope.MayReviewAsync(me, arrest.AgencyId, authors, arrest.CreatedAt, cancellationToken) &&
+                      // As the approve and return commands check: arrest.approve at a scope covering the arrest (1.3 PR 5).
+                      await RecordScopeCheck.CoversAsync(db, Permissions.ArrestApprove, RecordTarget.Arrest(arrest.Id), cancellationToken);
 
         string? cannotSubmit =
             !canWrite ? "You can't change arrests."
@@ -386,7 +409,8 @@ public sealed class GetArrestReviewHandler(
 
         // Submit and approve: the command checks the scope against the authors the submit leaves (this user as submitter).
         var canApproveNow = cannotSubmit is null && policy.AllowsSelfApproval && canApprove && isWriter &&
-                            await reviewerScope.MayReviewAsync(me, arrest.AgencyId, authors.Append(me).ToHashSet(), arrest.CreatedAt, cancellationToken);
+                            await reviewerScope.MayReviewAsync(me, arrest.AgencyId, authors.Append(me).ToHashSet(), arrest.CreatedAt, cancellationToken) &&
+                            await RecordScopeCheck.CoversAsync(db, Permissions.ArrestApprove, RecordTarget.Arrest(arrest.Id), cancellationToken);
 
         var actions = new ArrestReviewActionsDto(
             CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
@@ -452,11 +476,13 @@ public sealed record ArrestReviewQueueItemDto(
 /// Arrest reports waiting for review that the current user may decide, in their agency, oldest first: not one they wrote
 /// or changed (unless the agency allows self-approval and they wrote it), and not deleted.
 /// </summary>
+[ScopeCheckedInHandler("Lists only the arrests the approver's arrest.approve scope covers.")]
 [RequiresPermission(Permissions.ArrestApprove)]
 [Audited(AuditKind.List)]
 public sealed record GetArrestsAwaitingReviewQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ArrestReviewQueueItemDto>>;
 
 /// <summary>Arrest reports returned to the current user (as creator or the submitter of the returned round), newest return first.</summary>
+[ScopeCheckedInHandler("Lists only the arrests the user's arrest.write scope covers.")]
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.List)]
 public sealed record GetArrestsReturnedToMeQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ArrestReviewQueueItemDto>>;
@@ -488,8 +514,10 @@ public sealed class GetArrestsAwaitingReviewHandler(
         // The tenant, agency and soft-delete filters apply, WhereVisibleTo keeps restricted arrests to those who may see
         // them, and the agency is named so a jurisdiction-wide user never sees another agency's queue. The pending row is
         // in the arrest's owned history, which EF can't page over, so the short list is read and paged in memory.
+        // Only the arrests the approver's arrest.approve reaches (roadmap 1.3, PR 5).
         var candidates = await db.Arrests.AsNoTracking()
             .WhereVisibleTo(db.Access)
+            .WhereInScope(db.Access, db.Access.ScopeFor(Permissions.ArrestApprove), a => a.Id, a => a.OwningUnitId)
             .Where(a => a.JurisdictionId == tenantProvider.GetJurisdictionId() && a.AgencyId == agencyId)
             .Where(a => a.ReviewStatus == ReviewStatuses.Pending && (a.Status == RecordStatus.Draft || a.Status == RecordStatus.Open))
             .ToListAsync(cancellationToken);
@@ -532,8 +560,10 @@ public sealed class GetArrestsReturnedToMeHandler(
     public async Task<PagedResult<ArrestReviewQueueItemDto>> Handle(GetArrestsReturnedToMeQuery request, CancellationToken cancellationToken)
     {
         var me = modificationContext.UserId;
+        // Only the arrests the user's arrest.write reaches (roadmap 1.3, PR 5): one they could not resubmit is not theirs to fix.
         var returned = await db.Arrests.AsNoTracking()
             .WhereVisibleTo(db.Access)
+            .WhereInScope(db.Access, db.Access.ScopeFor(Permissions.ArrestWrite), a => a.Id, a => a.OwningUnitId)
             .Where(a => a.JurisdictionId == tenantProvider.GetJurisdictionId() && a.AgencyId == tenantProvider.GetAgencyId())
             // Only arrests that can still be resubmitted.
             .Where(a => a.ReviewStatus == ReviewStatuses.Returned && (a.Status == RecordStatus.Draft || a.Status == RecordStatus.Open))

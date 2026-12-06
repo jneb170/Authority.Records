@@ -371,26 +371,33 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         using var officerClient = await host.SignedInAsync(officer);
         var incident = await CreateIncidentAsync(officerClient);
 
+        // Moving a record is supervisory (records.route, D38): the officer who wrote it may not.
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await officerClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = traffic }), HttpStatusCode.Forbidden)));
+        var supervisor = await host.CreateUserAsync(RoleNames.Supervisor, agency);
+        await AssignAsync(admin, supervisor.UserId, patrol, Today.AddDays(-3));
+        using var moverClient = await host.SignedInAsync(supervisor);
+
         Assert.Equal(HttpStatusCode.NoContent,
-            (await officerClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = traffic })).StatusCode);
+            (await moverClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = traffic })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,
-            (await officerClient.PutAsync($"/api/v1/records/Incidents/{incident}/owning-unit", new { unitId = patrol })).StatusCode);
+            (await moverClient.PutAsync($"/api/v1/records/Incidents/{incident}/owning-unit", new { unitId = patrol })).StatusCode);
 
         var inactive = await Problem.ReadAsync(
-            await officerClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = retired }), (HttpStatusCode)422);
+            await moverClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = retired }), (HttpStatusCode)422);
         Assert.Equal("refused", Problem.Code(inactive));
 
-        // Without records.write (reads only), refused.
+        // Without records.route (reads only), refused.
         var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, agency);
         using var dispatcherClient = await host.SignedInAsync(dispatcher);
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
             await dispatcherClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = traffic }), HttpStatusCode.Forbidden)));
 
-        // Another agency's officer does not find the record, even naming a unit of their own agency.
+        // Another agency's supervisor does not find the record, even naming a unit of their own agency.
         var (otherAgency, otherAdmin) = await NewAgencyAsync();
         using var otherAdminScope = otherAdmin;
         var theirUnit = await CreateUnitAsync(otherAdmin, "Their traffic");
-        var outsider = await host.CreateUserAsync(RoleNames.Officer, otherAgency);
+        var outsider = await host.CreateUserAsync(RoleNames.Supervisor, otherAgency);
         using var outsiderClient = await host.SignedInAsync(outsider);
         var notFound = await Problem.ReadAsync(
             await outsiderClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = theirUnit }), HttpStatusCode.NotFound);
@@ -402,12 +409,12 @@ public sealed class OrganizationApiTests(ApiTestHost host) : IClassFixture<ApiTe
         using var colleagueClient = await host.SignedInAsync(colleague);
         Assert.Equal(HttpStatusCode.NoContent, (await colleagueClient.PostAsync($"/api/v1/incidents/{incident}/lock")).StatusCode);
         var locked = await Problem.ReadAsync(
-            await officerClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = traffic }), HttpStatusCode.Conflict);
+            await moverClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = traffic }), HttpStatusCode.Conflict);
         Assert.Equal("record.locked", Problem.Code(locked));
 
         Assert.Equal(HttpStatusCode.NoContent, (await colleagueClient.DeleteAsync($"/api/v1/incidents/{incident}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent,
-            (await officerClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = traffic })).StatusCode);
+            (await moverClient.PutAsync($"/api/v1/records/incidents/{incident}/owning-unit", new { unitId = traffic })).StatusCode);
     }
 
     [Fact]

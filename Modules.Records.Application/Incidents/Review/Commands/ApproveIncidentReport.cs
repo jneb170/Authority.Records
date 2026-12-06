@@ -19,7 +19,11 @@ namespace Modules.Records.Application.Incidents.Review.Commands;
 /// </summary>
 [RequiresPermission(Permissions.IncidentApprove)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record ApproveIncidentReportCommand(Guid IncidentId, Guid ReviewId, string? Note = null) : IRequest;
+public sealed record ApproveIncidentReportCommand(Guid IncidentId, Guid ReviewId, string? Note = null) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class ApproveIncidentReportValidator : AbstractValidator<ApproveIncidentReportCommand>
 {

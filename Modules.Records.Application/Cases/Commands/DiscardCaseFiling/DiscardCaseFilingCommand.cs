@@ -10,7 +10,11 @@ namespace Modules.Records.Application.Cases.Commands.DiscardCaseFiling;
 /// <summary>Discards a draft filing that will not be sent. It stays on the case, marked discarded.</summary>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change)]
-public sealed record DiscardCaseFilingCommand(Guid FilingId) : IRequest;
+public sealed record DiscardCaseFilingCommand(Guid FilingId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseFiling(FilingId)];
+}
 
 public sealed class DiscardCaseFilingValidator : AbstractValidator<DiscardCaseFilingCommand>
 {
@@ -26,7 +30,7 @@ public sealed class DiscardCaseFilingHandler(
     {
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
-        CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "discard a filing on");
+        await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "discard a filing on", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
         filing.Discard(userId, DateTime.UtcNow);

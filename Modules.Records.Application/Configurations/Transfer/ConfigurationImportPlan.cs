@@ -276,6 +276,10 @@ internal static partial class ConfigurationImportPlan
         if (definition.Validate(setting.Value, context) is { } error)
             return Row(ImportRowKind.Refused, value, error);
 
+        // A move that needs a permission besides the setting's own (OrganizationScope back to AgencyWide needs admin.roles).
+        if (MissingToMove(definition, target.Effective(definition.Key), definition.Resolve(value, target.State), currentUser) is { } needed)
+            return Row(ImportRowKind.Skipped, value, $"Changing it to this value needs the {needed} permission as well.");
+
         if (current is null)
             return Row(ImportRowKind.Add, value);
         return SameStored(definition, current, value)
@@ -305,8 +309,15 @@ internal static partial class ConfigurationImportPlan
                 ? Row(ImportRowKind.Refused, refusal)
                 : Row(ImportRowKind.Skipped, $"Changing it needs the {definition.Permission} permission.");
 
+        if (MissingToMove(definition, target.Effective(definition.Key), definition.Resolve(null, target.State), currentUser) is { } needed)
+            return Row(ImportRowKind.Skipped, $"Resetting it to its default needs the {needed} permission as well.");
+
         return Row(ImportRowKind.ResetToDefault);
     }
+
+    /// <summary>The permission besides the setting's own a move of its value needs and the importer lacks; null when none.</summary>
+    private static string? MissingToMove(SettingDefinition definition, string? from, string? to, ICurrentUserContext? currentUser) =>
+        definition.PermissionToMove(from, to) is { } permission && currentUser?.HasPermission(permission) != true ? permission : null;
 
     /// <summary>
     /// A value the importer may not change is kept, so when the import changes the state it must still meet the new

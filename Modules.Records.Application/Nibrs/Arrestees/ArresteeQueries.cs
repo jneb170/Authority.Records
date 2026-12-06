@@ -9,6 +9,8 @@ using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Nibrs;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Nibrs.Arrestees;
 
 /// <summary>
@@ -163,7 +165,9 @@ internal static class NibrsArrestReports
         // arrest is for a reader who may read incidents.
         return NibrsReportStatusDto.From(sourceKind, sourceId, NibrsReportType.GroupBArrest, current, row,
             new NibrsReportDisclosure(
-                Fingerprint: reader.HasPermission(Permissions.NibrsReport),
+                // For whoever records acceptance: nibrs.report at a scope that covers the source (roadmap 1.3, PR 5).
+                Fingerprint: await RecordScopeCheck.HoldsForAsync(db, reader, Permissions.NibrsReport,
+                    RecordTarget.NibrsSource(sourceKind, sourceId), cancellationToken),
                 ReasonDetail: reader.HasPermission(Permissions.IncidentRead),
                 Arrestees: true));
     }
