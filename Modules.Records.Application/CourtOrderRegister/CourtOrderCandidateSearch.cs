@@ -1,0 +1,613 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.Names.Nicknames;
+using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.Release.Copies;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Matching;
+
+namespace Modules.Records.Application.CourtOrderRegister;
+
+/// <summary>One record the candidate search proposes for an order, and why (decision D8).</summary>
+internal sealed class CourtOrderCandidate(string recordType, Guid recordId)
+{
+    public string RecordType { get; } = recordType;
+    public Guid RecordId { get; } = recordId;
+
+    /// <summary>The record's number; null for a case, which is shown by its incident's.</summary>
+    public long? RecordNumber { get; set; }
+
+    /// <summary>The record's date on the agency's calendar, for the order of the list; null where none is recorded.</summary>
+    public DateOnly? On { get; set; }
+
+    /// <summary>Some of <see cref="CourtOrders.MatchReasons"/>.</summary>
+    public SortedSet<string> Reasons { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The matched persons (name records, merged ones resolved to their survivor) on the record.</summary>
+    public HashSet<Guid> PersonNameIds { get; } = [];
+}
+
+/// <summary>What the search found, read to decide: nothing here has been checked against what the caller may open.</summary>
+/// <param name="Candidates">Every record the search proposes, sealed records left out (D25).</param>
+/// <param name="PersonNameIds">The name records the name index matches to the order's subject, survivors only.</param>
+/// <param name="PersonAndMergedNameIds">The same with every name record merged into one of them, which stands for the same person.</param>
+internal sealed record CourtOrderCandidateSet(
+    IReadOnlyList<CourtOrderCandidate> Candidates,
+    IReadOnlyList<Guid> PersonNameIds,
+    IReadOnlySet<Guid> PersonAndMergedNameIds)
+{
+    /// <summary>The candidates neither on one of <paramref name="order"/>'s scope lines nor set aside on it (D8).</summary>
+    public IReadOnlyList<CourtOrderCandidate> Undecided(CourtOrder order) =>
+        Candidates.Where(c => !CourtOrderCandidateSearch.IsDecided(order, c.RecordType, c.RecordId)).ToList();
+}
+
+/// <summary>
+/// The candidate search of decision D8. From the order's subject (the name as the order states it, and the date of birth)
+/// and its matters' dates it proposes, in the caller's agency:
+/// <list type="bullet">
+/// <item>arrests and citations whose person is a name record the name index matches to the subject (its matching keys and
+/// scoring, <see cref="NameMatchFinder"/>, with every name merged into a match), or has the subject's date of birth;</item>
+/// <item>arrests and citations whose person as recorded at the time (the name snapshot) matches the subject's name or date
+/// of birth;</item>
+/// <item>arrests and citations dated on a day a matter lists;</item>
+/// <item>the incidents linked to any of those, and the cases on every incident proposed;</item>
+/// <item>as the person's other records, every incident, arrest and citation a matched name record is on in any role.</item>
+/// </list>
+/// Deleted records are proposed too: an order reaches them (D8). Every read here is a read to decide (<c>ReadToDecide</c>),
+/// past the caller's permissions and record restrictions, because a record the clerk cannot open is the likeliest to be
+/// missed: the caller's reach is applied afterwards, and what they cannot open is counted, never shown. A record carrying
+/// the reserved <see cref="RecordRestrictions.Sealed"/> flag is left out of the list and the count for everyone (D25: the
+/// custodian's own list comes with sealing, roadmap 1.20 PR 7). The search writes nothing.
+/// </summary>
+internal static class CourtOrderCandidateSearch
+{
+    /// <summary>How many merges a name is followed through, as the release protections follow them.</summary>
+    private const int MaxMerges = 10;
+
+    /// <summary>The ways of reading a full name the order states: "LAST, FIRST MIDDLE" or "FIRST MIDDLE LAST".</summary>
+    private const int MaxReadings = 3;
+
+    public static bool IsDecided(CourtOrder order, string recordType, Guid recordId) =>
+        order.ScopeLines.Any(l => l.RecordType == recordType && l.RecordId == recordId)
+        || order.SetAsides.Any(a => a.RecordType == recordType && a.RecordId == recordId);
+
+    /// <summary>Runs the search for <paramref name="order"/>. <paramref name="access"/> gives the agency; nothing is limited by its permissions.</summary>
+    public static async Task<CourtOrderCandidateSet> RunAsync(
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, TimeZoneInfo zone,
+        CancellationToken cancellationToken)
+    {
+        var dob = order.SubjectDateOfBirth?.ToDateTime(TimeOnly.MinValue);
+        var readings = Readings(order.SubjectName);
+        var probes = readings.Select(r => new NameMatchProfile
+        {
+            NameType = NameTypes.Person, LastOrBusinessName = r.Last, FirstName = r.First, DateOfBirth = dob,
+        }).ToList();
+
+        // ---- The person: name records the index matches, and every name merged into one of them ----
+        var finder = new NameMatchFinder(db);
+        var matched = new HashSet<Guid>();
+        foreach (var probe in probes)
+            foreach (var found in await finder.FindAsync(jurisdictionId, probe, null, cancellationToken))
+                matched.Add(found.Candidate.Id);
+        var personAndMerged = await WithMergedAsync(db, access, matched, cancellationToken);
+
+        // Names with the subject's date of birth, as indexed (the primary date and any other the person gave).
+        var dobNames = new HashSet<Guid>();
+        if (dob is { } birth)
+            dobNames.UnionWith(await db.NameMatchKeyReadModels.AsNoTracking()
+                .Where(k => k.JurisdictionId == jurisdictionId && k.NameType == NameTypes.Person && k.DateOfBirth == birth)
+                .Select(k => k.NameId).Distinct().ToListAsync(cancellationToken));
+
+        var candidates = new Dictionary<(string, Guid), CourtOrderCandidate>();
+        CourtOrderCandidate At(string type, Guid id)
+        {
+            if (!candidates.TryGetValue((type, id), out var c))
+                candidates[(type, id)] = c = new CourtOrderCandidate(type, id);
+            return c;
+        }
+        void Person(CourtOrderCandidate c, Guid? nameId)
+        {
+            if (nameId is { } id && personAndMerged.Contains(id))
+                c.PersonNameIds.Add(SurvivorOf(id));
+        }
+        Guid SurvivorOf(Guid id) => personAndMerged.SurvivorOf.GetValueOrDefault(id, id);
+
+        // ---- Arrests and citations by their person, as indexed ----
+        var byName = personAndMerged.Concat(dobNames).Distinct().ToList();
+        if (byName.Count > 0)
+        {
+            foreach (var a in await db.Arrests.AsNoTracking().ReadToDecide(access)
+                         .Where(a => a.NameId != null && byName.Contains(a.NameId.Value))
+                         .Select(a => new { a.Id, a.NameId }).ToListAsync(cancellationToken))
+            {
+                var c = At(CourtOrders.ArrestRecord, a.Id);
+                if (personAndMerged.Contains(a.NameId!.Value)) c.Reasons.Add(CourtOrders.MatchedName);
+                if (dobNames.Contains(a.NameId.Value)) c.Reasons.Add(CourtOrders.MatchedDateOfBirth);
+                Person(c, a.NameId);
+            }
+            foreach (var x in await db.Citations.AsNoTracking().ReadToDecide(access)
+                         .Where(x => x.DefendantNameId != null && byName.Contains(x.DefendantNameId.Value))
+                         .Select(x => new { x.Id, x.DefendantNameId }).ToListAsync(cancellationToken))
+            {
+                var c = At(CourtOrders.CitationRecord, x.Id);
+                if (personAndMerged.Contains(x.DefendantNameId!.Value)) c.Reasons.Add(CourtOrders.MatchedName);
+                if (dobNames.Contains(x.DefendantNameId.Value)) c.Reasons.Add(CourtOrders.MatchedDateOfBirth);
+                Person(c, x.DefendantNameId);
+            }
+        }
+
+        // ---- Arrests and citations by the person as recorded at the time ----
+        var words = readings.SelectMany(r => MatchWords(r.Last)).Distinct().ToList();
+        var nicknames = await NicknameLookup.LoadForAsync(db, jurisdictionId, readings.Select(r => r.First), cancellationToken);
+        foreach (var s in await SnapshotsAsync(db, access, words, dob, cancellationToken))
+            AddRecorded(At, s, probes, dob, nicknames);
+
+        // ---- Arrests and citations dated on a matter's day ----
+        foreach (var day in order.Matters.Select(m => m.ArrestOrConductOn).OfType<DateOnly>().Distinct())
+        {
+            var from = day.ToDateTime(TimeOnly.MinValue);
+            var to = from.AddDays(1);
+            foreach (var id in await db.Arrests.AsNoTracking().ReadToDecide(access)
+                         .Where(a => a.ArrestedAt >= from && a.ArrestedAt < to).Select(a => a.Id).ToListAsync(cancellationToken))
+                At(CourtOrders.ArrestRecord, id).Reasons.Add(CourtOrders.MatchedMatterDate);
+            foreach (var id in await db.Citations.AsNoTracking().ReadToDecide(access)
+                         .Where(x => x.IssueDate >= from && x.IssueDate < to).Select(x => x.Id).ToListAsync(cancellationToken))
+                At(CourtOrders.CitationRecord, id).Reasons.Add(CourtOrders.MatchedMatterDate);
+        }
+
+        // ---- The person's other records: every report a matched name is on, in any role ----
+        var personIds = personAndMerged.ToList();
+        if (personIds.Count > 0)
+        {
+            foreach (var x in await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+                         .Where(x => personIds.Contains(x.NameId) && x.UnlinkedAtUtc == null && !x.IsDeleted
+                                     && (x.OwnerType == InvolvementOwnerTypes.Incident || x.OwnerType == InvolvementOwnerTypes.Arrest
+                                         || x.OwnerType == InvolvementOwnerTypes.Citation))
+                         .Select(x => new { x.OwnerType, x.OwnerId, x.NameId }).ToListAsync(cancellationToken))
+            {
+                var c = At(x.OwnerType, x.OwnerId);
+                c.Reasons.Add(CourtOrders.MatchedPersonInvolved);
+                Person(c, x.NameId);
+            }
+        }
+
+        // ---- The incidents linked to a proposed arrest or citation, and the cases on every proposed incident ----
+        var arrestIds = Ids(candidates, CourtOrders.ArrestRecord);
+        var citationIds = Ids(candidates, CourtOrders.CitationRecord);
+        var linked = new HashSet<Guid>();
+        if (arrestIds.Count > 0)
+        {
+            linked.UnionWith(await db.IncidentArrestLinks.AsNoTracking().Where(l => arrestIds.Contains(l.ArrestId)).Select(l => l.IncidentId).ToListAsync(cancellationToken));
+            linked.UnionWith(await db.Arrests.AsNoTracking().ReadToDecide(access)
+                .Where(a => arrestIds.Contains(a.Id) && a.PrimaryIncidentId != null).Select(a => a.PrimaryIncidentId!.Value).ToListAsync(cancellationToken));
+        }
+        if (citationIds.Count > 0)
+            linked.UnionWith(await db.IncidentCitationLinks.AsNoTracking().Where(l => citationIds.Contains(l.CitationId)).Select(l => l.IncidentId).ToListAsync(cancellationToken));
+        foreach (var id in linked)
+            At(CourtOrders.IncidentRecord, id).Reasons.Add(CourtOrders.MatchedLinked);
+        var incidentIds = Ids(candidates, CourtOrders.IncidentRecord);
+        if (incidentIds.Count > 0)
+            foreach (var x in await db.Cases.AsNoTracking().ReadToDecide(access)
+                         .Where(x => incidentIds.Contains(x.IncidentId)).Select(x => new { x.Id, x.IncidentId }).ToListAsync(cancellationToken))
+            {
+                var c = At(CourtOrders.CaseRecord, x.Id);
+                c.Reasons.Add(CourtOrders.MatchedLinked);
+                c.PersonNameIds.UnionWith(candidates[(CourtOrders.IncidentRecord, x.IncidentId)].PersonNameIds);
+            }
+
+        // ---- What each record is, in the agency: its number and date. A record of another agency (a link across
+        // agencies, an involvement row whose owner has gone) is not this agency's to propose. ----
+        var kept = await DescribeAsync(db, access, candidates, zone, cancellationToken);
+
+        // ---- Sealed records are not proposed to anyone, and not counted (D25) ----
+        var sealedIds = await SealedAsync(db, access, kept, cancellationToken);
+        var list = kept.Where(c => !sealedIds.Contains(c.RecordId)).ToList();
+
+        return new CourtOrderCandidateSet(
+            list
+                .OrderBy(c => Array.IndexOf(TypeOrder, c.RecordType))
+                .ThenByDescending(c => c.On)
+                .ThenByDescending(c => c.RecordNumber)
+                .ThenBy(c => c.RecordId)
+                .ToList(),
+            matched.ToList(),
+            personAndMerged);
+    }
+
+    /// <summary>
+    /// The name records the index matches to <paramref name="order"/>'s subject, with every name merged into one of them,
+    /// and nothing else: what a person on a report is compared with (D14).
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> PersonAsync(
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, CancellationToken cancellationToken)
+    {
+        var dob = order.SubjectDateOfBirth?.ToDateTime(TimeOnly.MinValue);
+        var finder = new NameMatchFinder(db);
+        var matched = new HashSet<Guid>();
+        foreach (var r in Readings(order.SubjectName))
+            foreach (var found in await finder.FindAsync(jurisdictionId, new NameMatchProfile
+                     {
+                         NameType = NameTypes.Person, LastOrBusinessName = r.Last, FirstName = r.First, DateOfBirth = dob,
+                     }, null, cancellationToken))
+                matched.Add(found.Candidate.Id);
+        return await WithMergedAsync(db, access, matched, cancellationToken);
+    }
+
+    private static readonly string[] TypeOrder =
+        [CourtOrders.ArrestRecord, CourtOrders.CitationRecord, CourtOrders.IncidentRecord, CourtOrders.CaseRecord];
+
+    /// <summary>
+    /// The readings of a full name as an order states it, each a surname and a first name: "DOE, JOHN Q." is read one way;
+    /// "JOHN QUINCY DOE" as "DOE" and as "QUINCY DOE" (a compound surname), each with "JOHN", and so on to three readings.
+    /// A suffix (JR, III) is dropped.
+    /// The name index's matcher tries each with first and last swapped as well.
+    /// </summary>
+    internal static IReadOnlyList<(string Last, string? First)> Readings(string fullName)
+    {
+        var readings = new List<(string Last, string? First)>();
+        var comma = fullName.IndexOf(',');
+        if (comma > 0)
+        {
+            var last = fullName[..comma].Trim();
+            var given = Words(fullName[(comma + 1)..]);
+            if (MatchNormalizer.Name(last).Length > 0)
+                readings.Add((last, given.FirstOrDefault()));
+        }
+
+        // A comma says which part is the surname, so the name is read that way only.
+        if (readings.Count > 0)
+            return readings;
+        var words = Words(fullName);
+        if (words.Count == 1)
+            readings.Add((words[0], null));
+        for (var k = words.Count - 1; k >= 1 && readings.Count < MaxReadings; k--)
+            readings.Add((string.Join(' ', words.Skip(k)), words[0]));
+        return readings.DistinctBy(r => (MatchNormalizer.Name(r.Last), MatchNormalizer.Name(r.First))).Take(MaxReadings).ToList();
+
+        static List<string> Words(string value)
+        {
+            var parts = value.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(w => MatchNormalizer.Name(w).Length > 0).ToList();
+            while (parts.Count > 1 && Suffixes.Contains(MatchNormalizer.Identifier(parts[^1])))
+                parts.RemoveAt(parts.Count - 1);
+            return parts;
+        }
+    }
+
+    private static readonly HashSet<string> Suffixes = new(StringComparer.Ordinal) { "JR", "SR", "II", "III", "IV", "V", "VI", "2ND", "3RD", "4TH" };
+
+    /// <summary>The letters-only words of a surname two letters long or more, lower case, for narrowing recorded names in SQL.</summary>
+    private static IEnumerable<string> MatchWords(string last) =>
+        MatchNormalizer.NameForms(last).Skip(MatchNormalizer.NameForms(last).Count > 1 ? 1 : 0)
+            .Where(w => w.Length >= 2).Select(w => w.ToLowerInvariant());
+
+    private sealed record Snapshot(string RecordType, Guid RecordId, string NameType, string LastOrBusinessName, string? FirstName, DateTime? DateOfBirth);
+
+    /// <summary>
+    /// The recorded names of arrests and citations worth comparing: those whose surname contains a word of the subject's
+    /// surname (both sides lower-cased), and those with the subject's date of birth. The comparison itself is the name
+    /// index's matcher, in memory.
+    /// </summary>
+    private static async Task<List<Snapshot>> SnapshotsAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<string> words, DateTime? dob, CancellationToken cancellationToken)
+    {
+        var arrests = db.ArrestNameSnapshots.AsNoTracking().ReadToDecide(access);
+        var citations = db.CitationNameSnapshots.AsNoTracking().ReadToDecide(access);
+        var found = new List<Snapshot>();
+        foreach (var word in words)
+        {
+            found.AddRange(await arrests.Where(s => s.LastOrBusinessName.ToLower().Contains(word))
+                .Select(s => new Snapshot(CourtOrders.ArrestRecord, s.ArrestId, s.NameType, s.LastOrBusinessName, s.FirstName, s.DateOfBirth))
+                .ToListAsync(cancellationToken));
+            found.AddRange(await citations.Where(s => s.LastOrBusinessName.ToLower().Contains(word))
+                .Select(s => new Snapshot(CourtOrders.CitationRecord, s.CitationId, s.NameType, s.LastOrBusinessName, s.FirstName, s.DateOfBirth))
+                .ToListAsync(cancellationToken));
+        }
+        if (dob is { } birth)
+        {
+            found.AddRange(await arrests.Where(s => s.DateOfBirth == birth)
+                .Select(s => new Snapshot(CourtOrders.ArrestRecord, s.ArrestId, s.NameType, s.LastOrBusinessName, s.FirstName, s.DateOfBirth))
+                .ToListAsync(cancellationToken));
+            found.AddRange(await citations.Where(s => s.DateOfBirth == birth)
+                .Select(s => new Snapshot(CourtOrders.CitationRecord, s.CitationId, s.NameType, s.LastOrBusinessName, s.FirstName, s.DateOfBirth))
+                .ToListAsync(cancellationToken));
+        }
+        return found.DistinctBy(s => (s.RecordType, s.RecordId)).ToList();
+    }
+
+    private static void AddRecorded(
+        Func<string, Guid, CourtOrderCandidate> at, Snapshot s, IReadOnlyList<NameMatchProfile> probes, DateTime? dob,
+        NicknameTable nicknames)
+    {
+        var type = s.RecordType;
+        if (s.NameType != NameTypes.Person)
+            return;
+        var recorded = new NameMatchProfile
+        {
+            NameType = s.NameType, LastOrBusinessName = s.LastOrBusinessName, FirstName = s.FirstName, DateOfBirth = s.DateOfBirth,
+        };
+        if (probes.Any(p => NameMatcher.Compare(p, recorded, nicknames).IsCandidate))
+            at(type, s.RecordId).Reasons.Add(CourtOrders.MatchedRecordedName);
+        if (dob is { } birth && s.DateOfBirth?.Date == birth)
+            at(type, s.RecordId).Reasons.Add(CourtOrders.MatchedDateOfBirth);
+    }
+
+    private static List<Guid> Ids(Dictionary<(string, Guid), CourtOrderCandidate> candidates, string type) =>
+        candidates.Values.Where(c => c.RecordType == type).Select(c => c.RecordId).ToList();
+
+    /// <summary>The candidates that are records of the caller's agency, each with its number and date; the rest are dropped.</summary>
+    private static async Task<List<CourtOrderCandidate>> DescribeAsync(
+        IApplicationDbContext db, RecordAccess access, Dictionary<(string, Guid), CourtOrderCandidate> candidates, TimeZoneInfo zone,
+        CancellationToken cancellationToken)
+    {
+        var kept = new List<CourtOrderCandidate>();
+        var arrests = Ids(candidates, CourtOrders.ArrestRecord);
+        foreach (var a in await db.Arrests.AsNoTracking().ReadToDecide(access).Where(a => arrests.Contains(a.Id))
+                     .Select(a => new { a.Id, a.RecordNumber, a.ArrestedAt }).ToListAsync(cancellationToken))
+            kept.Add(Describe(candidates[(CourtOrders.ArrestRecord, a.Id)], a.RecordNumber, DateOnly.FromDateTime(a.ArrestedAt)));
+        var citations = Ids(candidates, CourtOrders.CitationRecord);
+        foreach (var x in await db.Citations.AsNoTracking().ReadToDecide(access).Where(x => citations.Contains(x.Id))
+                     .Select(x => new { x.Id, x.RecordNumber, x.IssueDate }).ToListAsync(cancellationToken))
+            kept.Add(Describe(candidates[(CourtOrders.CitationRecord, x.Id)], x.RecordNumber, DateOnly.FromDateTime(x.IssueDate)));
+        var incidents = Ids(candidates, CourtOrders.IncidentRecord);
+        foreach (var i in await db.Incidents.AsNoTracking().ReadToDecide(access).Where(i => incidents.Contains(i.Id))
+                     .Select(i => new { i.Id, i.RecordNumber, i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId }).ToListAsync(cancellationToken))
+            kept.Add(Describe(candidates[(CourtOrders.IncidentRecord, i.Id)], i.RecordNumber,
+                i.OccurredOn is { } when ? DateOnly.FromDateTime(OccurredLocal(when, i.OccurredOnOffsetMinutes, i.TimeZoneId, zone)) : null));
+        var cases = Ids(candidates, CourtOrders.CaseRecord);
+        foreach (var x in await db.Cases.AsNoTracking().ReadToDecide(access).Where(x => cases.Contains(x.Id))
+                     .Select(x => x.Id).ToListAsync(cancellationToken))
+            kept.Add(candidates[(CourtOrders.CaseRecord, x)]);
+        return kept;
+
+        static CourtOrderCandidate Describe(CourtOrderCandidate c, long number, DateOnly? on)
+        {
+            c.RecordNumber = number;
+            c.On = on;
+            return c;
+        }
+    }
+
+    /// <summary>The incident's occurred time on the clock where it happened, or the agency's when it was not recorded.</summary>
+    internal static DateTime OccurredLocal(DateTime occurredOnUtc, short? offsetMinutes, string? timeZoneId, TimeZoneInfo zone) =>
+        RecordTimes.Incident(DateTime.SpecifyKind(occurredOnUtc, DateTimeKind.Utc), offsetMinutes, timeZoneId, zone).Local;
+
+    /// <summary>The candidates under a seal: an arrest, citation or incident carrying the flag, and a case whose incident does.</summary>
+    private static async Task<HashSet<Guid>> SealedAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<CourtOrderCandidate> candidates, CancellationToken cancellationToken)
+    {
+        var sealedFlag = (int)RecordRestrictions.Sealed;
+        var recordIds = candidates.Where(c => c.RecordType != CourtOrders.CaseRecord).Select(c => c.RecordId).ToList();
+        var caseIds = candidates.Where(c => c.RecordType == CourtOrders.CaseRecord).Select(c => c.RecordId).ToList();
+        var caseIncidents = caseIds.Count == 0
+            ? []
+            : await db.Cases.AsNoTracking().ReadToDecide(access).Where(x => caseIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.IncidentId }).ToListAsync(cancellationToken);
+        var ids = recordIds.Concat(caseIncidents.Select(x => x.IncidentId)).Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+        var agencyId = access.AgencyId;
+        var sealedRecords = (await db.RestrictedRecords.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && ids.Contains(r.RecordId) && (r.Restrictions & sealedFlag) != 0)
+            .Select(r => r.RecordId).ToListAsync(cancellationToken)).ToHashSet();
+        foreach (var x in caseIncidents.Where(x => sealedRecords.Contains(x.IncidentId)))
+            sealedRecords.Add(x.Id);
+        return sealedRecords;
+    }
+
+    /// <summary><paramref name="names"/> with every name record merged into one of them, through a chain of merges.</summary>
+    private static async Task<MergedNames> WithMergedAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyCollection<Guid> names, CancellationToken cancellationToken)
+    {
+        var all = new MergedNames(names);
+        var frontier = names.ToList();
+        for (var round = 0; round < MaxMerges && frontier.Count > 0; round++)
+        {
+            var batch = frontier;
+            var merged = await db.Names.AsNoTracking().ReadToDecide(access)
+                .Where(n => n.MergedIntoNameId != null && batch.Contains(n.MergedIntoNameId.Value))
+                .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value }).ToListAsync(cancellationToken);
+            frontier = [];
+            foreach (var n in merged.Where(n => all.Add(n.Id)))
+            {
+                all.SurvivorOf[n.Id] = all.SurvivorOf.GetValueOrDefault(n.Into, n.Into);
+                frontier.Add(n.Id);
+            }
+        }
+        return all;
+    }
+
+    /// <summary>Name records standing for the matched persons, each merged name mapped to the survivor it was matched through.</summary>
+    private sealed class MergedNames : HashSet<Guid>, IReadOnlySet<Guid>
+    {
+        public MergedNames(IEnumerable<Guid> names) : base(names) { }
+
+        public Dictionary<Guid, Guid> SurvivorOf { get; } = [];
+    }
+
+    /// <summary>
+    /// The candidates the caller may open: the record type's read permission, the agency and the record's restrictions
+    /// (1.3), whether or not the record is deleted (D8), as a scope line asks (<see cref="CourtOrderRules.ReadableIdsAsync"/>).
+    /// </summary>
+    public static async Task<IReadOnlySet<(string Type, Guid Id)>> ReadableAsync(
+        IApplicationDbContext db, RecordAccess access, IEnumerable<CourtOrderCandidate> candidates, CancellationToken cancellationToken)
+    {
+        var readable = new HashSet<(string, Guid)>();
+        foreach (var group in candidates.GroupBy(c => c.RecordType))
+            foreach (var id in await CourtOrderRules.ReadableIdsAsync(db, access, group.Key, group.Select(c => c.RecordId).ToList(), cancellationToken))
+                readable.Add((group.Key, id));
+        return readable;
+    }
+
+    /// <summary>
+    /// How many of the candidates are undecided on <paramref name="order"/>, those the caller cannot open included: what
+    /// declaring the scope, confirming it, and closing as no records or cannot identify each refuse while it is above
+    /// nought (D8).
+    /// </summary>
+    public static async Task<int> UndecidedAsync(
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, TimeZoneInfo zone,
+        CancellationToken cancellationToken) =>
+        (await RunAsync(db, access, jurisdictionId, order, zone, cancellationToken)).Undecided(order).Count;
+}
+
+/// <summary>
+/// What a record holds that changes how an order's line on it is decided, read to decide: whether its subject was under
+/// the adult criminal age at the time (D12), and whether a report concerns someone besides the person (D14). Values are
+/// never shown, only these answers.
+/// </summary>
+internal static class CourtOrderRecordFacts
+{
+    /// <summary>
+    /// The records whose subject was under <paramref name="adultCriminalAge"/> at the time, by every known date of birth
+    /// (the name record's, any other the person gave, a merged name's, and as recorded on the record), the exports' rule
+    /// (any reading under the age counts): an arrest's arrestee on the day of the arrest; a citation's defendant on the
+    /// day it was issued; for an incident, a person in an offender's role on the day they were involved or the day it
+    /// occurred, or the arrestee or defendant of an arrest or citation linked to it; a case follows its incident. An
+    /// unknown age is not counted: the warning is for a known juvenile (D12 warns and records, it never refuses).
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> JuvenileAsync(
+        IApplicationDbContext db, RecordAccess access, int adultCriminalAge, TimeZoneInfo zone,
+        IReadOnlyCollection<(string Type, Guid Id)> records, CancellationToken cancellationToken)
+    {
+        var juvenile = new HashSet<Guid>();
+        var caseIds = records.Where(r => r.Type == CourtOrders.CaseRecord).Select(r => r.Id).ToList();
+        var caseIncident = caseIds.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await db.Cases.AsNoTracking().ReadToDecide(access).Where(x => caseIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.IncidentId, cancellationToken);
+        var incidentIds = records.Where(r => r.Type == CourtOrders.IncidentRecord).Select(r => r.Id).Concat(caseIncident.Values).Distinct().ToList();
+
+        // Arrests and citations asked about, and those linked to an incident asked about.
+        var arrestIncidents = incidentIds.Count == 0 ? [] : await db.IncidentArrestLinks.AsNoTracking()
+            .Where(l => incidentIds.Contains(l.IncidentId)).Select(l => new { l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken);
+        var citationIncidents = incidentIds.Count == 0 ? [] : await db.IncidentCitationLinks.AsNoTracking()
+            .Where(l => incidentIds.Contains(l.IncidentId)).Select(l => new { l.CitationId, l.IncidentId }).ToListAsync(cancellationToken);
+        var arrestIds = records.Where(r => r.Type == CourtOrders.ArrestRecord).Select(r => r.Id).Concat(arrestIncidents.Select(l => l.ArrestId)).Distinct().ToList();
+        var citationIds = records.Where(r => r.Type == CourtOrders.CitationRecord).Select(r => r.Id).Concat(citationIncidents.Select(l => l.CitationId)).Distinct().ToList();
+
+        var arrests = arrestIds.Count == 0 ? [] : await db.Arrests.AsNoTracking().ReadToDecide(access)
+            .Where(a => arrestIds.Contains(a.Id) || (a.PrimaryIncidentId != null && incidentIds.Contains(a.PrimaryIncidentId.Value)))
+            .Select(a => new { a.Id, a.NameId, a.ArrestedAt, a.PrimaryIncidentId }).ToListAsync(cancellationToken);
+        var citations = citationIds.Count == 0 ? [] : await db.Citations.AsNoTracking().ReadToDecide(access)
+            .Where(x => citationIds.Contains(x.Id)).Select(x => new { x.Id, x.DefendantNameId, x.IssueDate }).ToListAsync(cancellationToken);
+        var arrestSnapshots = await ReleaseDecideReads.ArrestSnapshotsAsync(db, access, arrests.Select(a => a.Id).ToList(), cancellationToken);
+        var citationSnapshots = await ReleaseDecideReads.CitationSnapshotsAsync(db, access, citations.Select(c => c.Id).ToList(), cancellationToken);
+
+        var involvements = incidentIds.Count == 0 ? [] : await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+            .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && incidentIds.Contains(x.OwnerId) && x.UnlinkedAtUtc == null && !x.IsDeleted)
+            .Select(x => new { x.OwnerId, x.NameId, x.RoleId, x.InvolvedOn, x.EstimatedAgeHigh, SnapshotBirth = x.Snapshot != null ? x.Snapshot.DateOfBirth : null })
+            .ToListAsync(cancellationToken);
+        var roleIds = involvements.Select(x => x.RoleId).Distinct().ToList();
+        var roles = roleIds.Count == 0 ? new Dictionary<Guid, string>() : await db.PicklistItems.AsNoTracking()
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => roleIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Value, cancellationToken);
+        var occurred = incidentIds.Count == 0 ? new Dictionary<Guid, DateTime?>() : (await db.Incidents.AsNoTracking().ReadToDecide(access)
+                .Where(i => incidentIds.Contains(i.Id)).Select(i => new { i.Id, i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(i => i.Id, i => i.OccurredOn is { } when
+                ? (DateTime?)CourtOrderCandidateSearch.OccurredLocal(when, i.OccurredOnOffsetMinutes, i.TimeZoneId, zone).Date
+                : null);
+
+        var nameIds = arrests.Select(a => a.NameId).Concat(citations.Select(c => c.DefendantNameId)).Concat(involvements.Select(x => (Guid?)x.NameId))
+            .OfType<Guid>().Distinct().ToList();
+        var (names, survivorOf) = await ReleaseDecideReads.NamesAsync(db, access, nameIds, cancellationToken);
+        IEnumerable<DateTime?> Births(Guid? nameId, DateTime? recorded)
+        {
+            yield return recorded;
+            if (nameId is not { } id)
+                yield break;
+            var facts = names.GetValueOrDefault(survivorOf.GetValueOrDefault(id, id)) ?? names.GetValueOrDefault(id);
+            if (facts is null)
+                yield break;
+            yield return facts.DateOfBirth;
+            foreach (var other in facts.OtherDatesOfBirth)
+                yield return other;
+        }
+        bool Under(IEnumerable<DateTime?> births, DateTime? on) =>
+            on is { } day && births.OfType<DateTime>().Any() && ExportContext.WasJuvenile(births.ToList(), [day], adultCriminalAge);
+
+        var juvenileArrests = arrests.Where(a => Under(Births(a.NameId, arrestSnapshots.GetValueOrDefault(a.Id)?.DateOfBirth), a.ArrestedAt.Date)).ToList();
+        var juvenileCitations = citations.Where(c => Under(Births(c.DefendantNameId, citationSnapshots.GetValueOrDefault(c.Id)?.DateOfBirth), c.IssueDate.Date)).ToList();
+        juvenile.UnionWith(juvenileArrests.Select(a => a.Id));
+        juvenile.UnionWith(juvenileCitations.Select(c => c.Id));
+
+        foreach (var incidentId in incidentIds)
+        {
+            var offenders = involvements.Where(x => x.OwnerId == incidentId
+                && (roles.GetValueOrDefault(x.RoleId) is not { } role || !VictimPseudonyms.NonOffenderRoles.Contains(role)));
+            var under = offenders.Any(x => Under(Births(x.NameId, x.SnapshotBirth), x.InvolvedOn?.Date ?? occurred.GetValueOrDefault(incidentId))
+                                           || x.EstimatedAgeHigh is { } high && high < adultCriminalAge)
+                || juvenileArrests.Any(a => a.PrimaryIncidentId == incidentId || arrestIncidents.Any(l => l.ArrestId == a.Id && l.IncidentId == incidentId))
+                || juvenileCitations.Any(c => citationIncidents.Any(l => l.CitationId == c.Id && l.IncidentId == incidentId));
+            if (under)
+                juvenile.Add(incidentId);
+        }
+        foreach (var (caseId, incidentId) in caseIncident)
+            if (juvenile.Contains(incidentId))
+                juvenile.Add(caseId);
+        return juvenile;
+    }
+
+    /// <summary>
+    /// The incidents (and, by their incident, the cases) among <paramref name="records"/> that concern someone besides the
+    /// person (D14): a person on the incident who is not one of <paramref name="person"/>'s name records, anyone in the
+    /// victim's role, a victim segment for anyone but society, or a linked arrest or citation of anyone else (one with no
+    /// person counts as someone else's). Such a report is removed whole only on the adviser's instruction.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> ConcernsOthersAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlySet<Guid> person,
+        IReadOnlyCollection<(string Type, Guid Id)> records, CancellationToken cancellationToken)
+    {
+        var caseIds = records.Where(r => r.Type == CourtOrders.CaseRecord).Select(r => r.Id).ToList();
+        var caseIncident = caseIds.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await db.Cases.AsNoTracking().ReadToDecide(access).Where(x => caseIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.IncidentId, cancellationToken);
+        var incidentIds = records.Where(r => r.Type == CourtOrders.IncidentRecord).Select(r => r.Id).Concat(caseIncident.Values).Distinct().ToList();
+        var others = new HashSet<Guid>();
+        if (incidentIds.Count == 0)
+            return others;
+
+        var involvements = await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+            .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && incidentIds.Contains(x.OwnerId) && x.UnlinkedAtUtc == null && !x.IsDeleted)
+            .Select(x => new { x.OwnerId, x.NameId, x.RoleId }).ToListAsync(cancellationToken);
+        var roleIds = involvements.Select(x => x.RoleId).Distinct().ToList();
+        var victimRoles = roleIds.Count == 0 ? [] : (await db.PicklistItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(x => roleIds.Contains(x.Id)).Select(x => new { x.Id, x.Value }).ToListAsync(cancellationToken))
+            .Where(x => string.Equals(x.Value, "Victim", StringComparison.OrdinalIgnoreCase)).Select(x => x.Id).ToHashSet();
+        foreach (var x in involvements.Where(x => !person.Contains(x.NameId) || victimRoles.Contains(x.RoleId)))
+            others.Add(x.OwnerId);
+
+        var society = NibrsCodes.VictimSociety;
+        others.UnionWith(await db.Incidents.AsNoTracking().ReadToDecide(access)
+            .Where(i => incidentIds.Contains(i.Id) && i.Victims.Any(v => v.VictimType != society))
+            .Select(i => i.Id).ToListAsync(cancellationToken));
+
+        var arrestLinks = await db.IncidentArrestLinks.AsNoTracking().Where(l => incidentIds.Contains(l.IncidentId))
+            .Select(l => new { l.ArrestId, l.IncidentId }).ToListAsync(cancellationToken);
+        var linkedArrestIds = arrestLinks.Select(l => l.ArrestId).ToList();
+        foreach (var a in await db.Arrests.AsNoTracking().ReadToDecide(access)
+                     .Where(a => linkedArrestIds.Contains(a.Id) || (a.PrimaryIncidentId != null && incidentIds.Contains(a.PrimaryIncidentId.Value)))
+                     .Select(a => new { a.Id, a.NameId, a.PrimaryIncidentId }).ToListAsync(cancellationToken))
+            if (a.NameId is not { } nameId || !person.Contains(nameId))
+            {
+                if (a.PrimaryIncidentId is { } primary && incidentIds.Contains(primary))
+                    others.Add(primary);
+                others.UnionWith(arrestLinks.Where(l => l.ArrestId == a.Id).Select(l => l.IncidentId));
+            }
+        var citationLinks = await db.IncidentCitationLinks.AsNoTracking().Where(l => incidentIds.Contains(l.IncidentId))
+            .Select(l => new { l.CitationId, l.IncidentId }).ToListAsync(cancellationToken);
+        var linkedCitationIds = citationLinks.Select(l => l.CitationId).ToList();
+        foreach (var c in await db.Citations.AsNoTracking().ReadToDecide(access).Where(c => linkedCitationIds.Contains(c.Id))
+                     .Select(c => new { c.Id, c.DefendantNameId }).ToListAsync(cancellationToken))
+            if (c.DefendantNameId is not { } nameId || !person.Contains(nameId))
+                others.UnionWith(citationLinks.Where(l => l.CitationId == c.Id).Select(l => l.IncidentId));
+
+        foreach (var (caseId, incidentId) in caseIncident)
+            if (others.Contains(incidentId))
+                others.Add(caseId);
+        return others;
+    }
+}

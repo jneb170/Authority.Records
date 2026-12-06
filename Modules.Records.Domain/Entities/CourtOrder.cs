@@ -110,6 +110,53 @@ public sealed class CourtOrderScopeLine
 }
 
 /// <summary>
+/// A record the candidate search proposed that a person decided the order does not cover, and why (decision D8). Before
+/// the scope is declared complete every candidate is either on a scope line or set aside, so nothing the search found is
+/// left undecided. Deleted when the order is reduced (D28).
+/// </summary>
+public sealed class CourtOrderSetAside
+{
+    public Guid Id { get; private set; }
+    public Guid OrderId { get; private set; }
+
+    /// <summary>One of <see cref="CourtOrders.RecordTypes"/> a candidate can be: an arrest, a citation, an incident or a case.</summary>
+    public string RecordType { get; private set; } = string.Empty;
+
+    public Guid RecordId { get; private set; }
+
+    /// <summary>The record's number when it was set aside, for the two people who check the scope; null for a case.</summary>
+    public long? RecordNumber { get; private set; }
+
+    /// <summary>One of <see cref="CourtOrders.SetAsideReasons"/>.</summary>
+    public string Reason { get; private set; } = string.Empty;
+
+    /// <summary>Why, where the reason needs it (<see cref="CourtOrders.SetAsideNeedsNote"/>). Never in an event.</summary>
+    public string? Note { get; private set; }
+
+    public Guid SetAsideByUserId { get; private set; }
+    public DateTime SetAsideAtUtc { get; private set; }
+
+    private CourtOrderSetAside() { }
+
+    internal CourtOrderSetAside(
+        Guid orderId, string recordType, Guid recordId, long? recordNumber, string reason, string? note, Guid byUserId, DateTime nowUtc)
+    {
+        Id = Guid.NewGuid();
+        OrderId = orderId;
+        RecordType = recordType;
+        RecordId = recordId;
+        RecordNumber = recordNumber;
+        Reason = reason;
+        Note = note;
+        SetAsideByUserId = byUserId;
+        SetAsideAtUtc = nowUtc;
+    }
+}
+
+/// <summary>A record named by its type and id: a candidate to set aside.</summary>
+public sealed record CourtOrderRecordRef(string RecordType, Guid RecordId, long? RecordNumber);
+
+/// <summary>
 /// A court order the agency received about its records (roadmap 1.20 and 3.3,
 /// <c>Documents/specs/3.3-sealing-and-expunction.md</c>): to destroy the records of an arrest, close them to the public,
 /// seal them, or take a wrongly named person out of them. Holds the order as received, the matters it lists, the records a
@@ -225,6 +272,11 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
 
     private readonly List<CourtOrderScopeLine> _scopeLines = [];
     public IReadOnlyList<CourtOrderScopeLine> ScopeLines => _scopeLines.AsReadOnly();
+
+    private readonly List<CourtOrderSetAside> _setAsides = [];
+
+    /// <summary>The candidates a person decided the order does not cover (D8).</summary>
+    public IReadOnlyList<CourtOrderSetAside> SetAsides => _setAsides.AsReadOnly();
 
     public bool IsOpen => CourtOrders.IsOpen(Status);
 
@@ -380,9 +432,14 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// declared complete returns the order to <see cref="CourtOrders.Received"/> and voids the confirmation (D6).
     /// </summary>
     /// <param name="recordNumber">The record's number, shown to the people who check the scope.</param>
+    /// <param name="noteNeededBecause">
+    /// Why this line needs a note whatever its disposition, as the refusal says it, or null: the adviser's instruction on a
+    /// juvenile's record under an expunction kind that does not reach one (D12), or on removing a report that concerns
+    /// someone else as well (D14). The application decides it from the record, which the aggregate does not hold.
+    /// </param>
     public Guid AddScopeLine(
         string recordType, Guid recordId, long? recordNumber, string disposition, Guid? personNameId, string? note,
-        bool? retainClosed, Guid byUserId, DateTime nowUtc)
+        bool? retainClosed, Guid byUserId, DateTime nowUtc, string? noteNeededBecause = null)
     {
         EnsureBeforeCarryOut();
         if (recordId == Guid.Empty || !CourtOrders.RecordTypes.Contains(recordType))
@@ -393,16 +450,20 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.record", $"An order holds at most {CourtOrders.MaxScopeLines} records.");
 
         var line = new CourtOrderScopeLine(Id, recordType, recordId, recordNumber, byUserId, nowUtc);
-        Decide(line, disposition, personNameId, note, retainClosed);
+        Decide(line, disposition, personNameId, note, retainClosed, noteNeededBecause);
         _scopeLines.Add(line);
+        // A candidate set aside and then put in the scope is decided once, the second way.
+        _setAsides.RemoveAll(a => a.RecordType == recordType && a.RecordId == recordId);
         ScopeChanged("record added to scope");
         return line.Id;
     }
 
-    public void ChangeScopeLine(Guid lineId, string disposition, Guid? personNameId, string? note, bool? retainClosed)
+    /// <param name="noteNeededBecause">As for <see cref="AddScopeLine"/>.</param>
+    public void ChangeScopeLine(
+        Guid lineId, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? noteNeededBecause = null)
     {
         EnsureBeforeCarryOut();
-        Decide(Line(lineId), disposition, personNameId, note, retainClosed);
+        Decide(Line(lineId), disposition, personNameId, note, retainClosed, noteNeededBecause);
         ScopeChanged("scope line changed");
     }
 
@@ -413,8 +474,60 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         ScopeChanged("record taken out of scope");
     }
 
+    /// <summary>
+    /// Records that the order does not cover these candidates, with one reason (D8): another person's records, or the
+    /// person's but not the matters the order reaches. A record already set aside takes the new reason. Like a change to
+    /// the scope, it opens a scope that was declared or confirmed: the confirmer confirms what was left out as well as
+    /// what is in.
+    /// </summary>
+    /// <param name="records">Candidates the caller may open; a record on a scope line is refused (take it out first).</param>
+    public void SetAside(IReadOnlyCollection<CourtOrderRecordRef> records, string reason, string? note, Guid byUserId, DateTime nowUtc)
+    {
+        EnsureBeforeCarryOut();
+        if (records.Count == 0)
+            throw new DomainException("court-order.record", "Name the records to set aside.");
+        if (!CourtOrders.SetAsideReasons.Contains(reason))
+            throw new DomainException("court-order.set-aside", $"Use one of: {string.Join(", ", CourtOrders.SetAsideReasons)}.");
+        var text = Clean(note, CourtOrders.NoteMaxLength, "court-order.note");
+        if (CourtOrders.SetAsideNeedsNote(reason) && text is null)
+            throw new DomainException("court-order.note", "Say why the order does not cover these records.");
+
+        foreach (var record in records)
+        {
+            if (record.RecordId == Guid.Empty || record.RecordType is not (CourtOrders.ArrestRecord or CourtOrders.CitationRecord
+                    or CourtOrders.IncidentRecord or CourtOrders.CaseRecord))
+                throw new DomainException("court-order.record", "Name the record: an arrest, a citation, an incident or a case.");
+            if (_scopeLines.Any(l => l.RecordType == record.RecordType && l.RecordId == record.RecordId))
+                throw new DomainException("court-order.record", "A record is in this order's scope. Take it out of the scope before setting it aside.");
+        }
+
+        var distinct = records.DistinctBy(r => (r.RecordType, r.RecordId)).ToList();
+        var kept = _setAsides.Count(a => !distinct.Any(r => r.RecordType == a.RecordType && r.RecordId == a.RecordId));
+        if (kept + distinct.Count > CourtOrders.MaxSetAsides)
+            throw new DomainException("court-order.record", $"An order holds at most {CourtOrders.MaxSetAsides} records set aside.");
+
+        foreach (var record in distinct)
+        {
+            _setAsides.RemoveAll(a => a.RecordType == record.RecordType && a.RecordId == record.RecordId);
+            _setAsides.Add(new CourtOrderSetAside(Id, record.RecordType, record.RecordId, record.RecordNumber, reason, text, byUserId, nowUtc));
+        }
+        ScopeChanged("candidates set aside");
+    }
+
+    /// <summary>Takes a set-aside back: its record is a candidate to decide again.</summary>
+    public void RemoveSetAside(Guid setAsideId)
+    {
+        EnsureBeforeCarryOut();
+        _setAsides.Remove(SetAsideOf(setAsideId));
+        ScopeChanged("set-aside taken back");
+    }
+
     /// <summary>The clerk declares that every record the order covers is on it (D6).</summary>
-    public void DeclareScopeComplete(Guid byUserId, DateTime nowUtc)
+    /// <param name="undecidedCandidates">
+    /// The records the candidate search finds now that are neither on a scope line nor set aside, those the caller cannot
+    /// open included (D8): the scope is not complete while one is.
+    /// </param>
+    public void DeclareScopeComplete(Guid byUserId, DateTime nowUtc, int undecidedCandidates)
     {
         if (Status != CourtOrders.Received)
             throw new DomainException("court-order.status", "Only a received order whose scope is still open can be declared complete.");
@@ -423,6 +536,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         // A scope is judged against the matters the order lists (D4: one or more), so it cannot be declared without one.
         if (_matters.Count == 0)
             throw new DomainException("court-order.matter", "List the arrest or conduct the order covers before declaring its scope complete.");
+        EnsureCandidatesDecided(undecidedCandidates);
         SetStatus(CourtOrders.Scoped);
         ScopedAtUtc = nowUtc;
         ScopedByUserId = byUserId;
@@ -441,7 +555,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// A second person confirms the scope they were shown (D32): refused when the scope changed since, when the order is
     /// on hold, and, where the agency requires another user, for the person who declared it complete.
     /// </summary>
-    public void Confirm(Guid scopeVersion, Guid byUserId, bool anotherUserRequired, DateTime nowUtc)
+    /// <param name="undecidedCandidates">As for <see cref="DeclareScopeComplete"/>, counted again: a record entered since the scope was declared is decided before it is confirmed.</param>
+    public void Confirm(Guid scopeVersion, Guid byUserId, bool anotherUserRequired, DateTime nowUtc, int undecidedCandidates)
     {
         if (Status != CourtOrders.Scoped)
             throw new DomainException("court-order.status", "Only a scope that was declared complete can be confirmed.");
@@ -451,6 +566,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.scope.stale", "The scope has changed since it was shown. Read it again before confirming.");
         if (anotherUserRequired && byUserId == ScopedByUserId)
             throw new DomainException("court-order.second-person", "The scope must be confirmed by someone other than the person who declared it complete.");
+        EnsureCandidatesDecided(undecidedCandidates);
         SetStatus(CourtOrders.Confirmed);
         ConfirmedAtUtc = nowUtc;
         ConfirmedByUserId = byUserId;
@@ -497,7 +613,11 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// to destroy records is the one answer that makes an order vanish with nothing done. Only a petition notice that
     /// never became an order is withdrawn here, in one step.
     /// </summary>
-    public void ProposeClose(string outcome, string? note, Guid byUserId, DateTime nowUtc)
+    /// <param name="undecidedCandidates">
+    /// As for <see cref="DeclareScopeComplete"/>. "No records" and "cannot identify" need a search that left nothing
+    /// undecided (D6, D8); a withdrawal does not look at candidates.
+    /// </param>
+    public void ProposeClose(string outcome, string? note, Guid byUserId, DateTime nowUtc, int undecidedCandidates)
     {
         if (!CourtOrders.ClosingOutcomes.Contains(outcome))
             throw new DomainException("court-order.status", $"Use one of: {string.Join(", ", CourtOrders.ClosingOutcomes)}.");
@@ -515,6 +635,7 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
                 throw new DomainException("court-order.status", "Only a received order whose scope is still open can be closed this way.");
             if (_scopeLines.Count > 0)
                 throw new DomainException("court-order.scope", "Records are on this order. Take them out of its scope first.");
+            EnsureCandidatesDecided(undecidedCandidates);
         }
 
         if (outcome == CourtOrders.Withdrawn && Status == CourtOrders.Noticed)
@@ -535,7 +656,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     /// A second person confirms the close they were shown (D6, D32). <paramref name="outcome"/> is the outcome the
     /// confirmer read; a proposal that changed since, or was cancelled, is refused.
     /// </summary>
-    public void ConfirmClose(string outcome, Guid byUserId, bool anotherUserRequired, DateTime nowUtc)
+    /// <param name="undecidedCandidates">As for <see cref="ProposeClose"/>, counted again at confirmation.</param>
+    public void ConfirmClose(string outcome, Guid byUserId, bool anotherUserRequired, DateTime nowUtc, int undecidedCandidates)
     {
         if (ProposedOutcome is not { } proposed)
             throw new DomainException("court-order.status", "No close is proposed on this order.");
@@ -548,6 +670,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
             throw new DomainException("court-order.status", "The order can no longer be closed this way.");
         if (proposed == CourtOrders.Withdrawn && !IsBeforeCarryOut)
             throw new DomainException("court-order.status", "An order can be withdrawn only before anything was carried out.");
+        if (proposed != CourtOrders.Withdrawn)
+            EnsureCandidatesDecided(undecidedCandidates);
         CloseAs(proposed, ProposedNote, byUserId, nowUtc);
     }
 
@@ -586,6 +710,23 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
     private CourtOrderScopeLine Line(Guid lineId) =>
         _scopeLines.FirstOrDefault(l => l.Id == lineId)
         ?? throw new DomainException("court-order.record", "That record is not on this order.");
+
+    private CourtOrderSetAside SetAsideOf(Guid setAsideId) =>
+        _setAsides.FirstOrDefault(a => a.Id == setAsideId)
+        ?? throw new DomainException("court-order.record", "That record is not set aside on this order.");
+
+    /// <summary>
+    /// D8: nothing the search found is left undecided. The refusal gives the count and nothing else (D25: no person, number
+    /// or record type).
+    /// </summary>
+    private static void EnsureCandidatesDecided(int undecidedCandidates)
+    {
+        if (undecidedCandidates > 0)
+            throw new DomainException("court-order.candidates-undecided",
+                undecidedCandidates == 1
+                    ? "One record the search found is still undecided: put it in the scope or set it aside."
+                    : $"{undecidedCandidates} records the search found are still undecided: put each in the scope or set it aside.");
+    }
 
     private void CloseAs(string outcome, string? note, Guid byUserId, DateTime nowUtc)
     {
@@ -700,7 +841,8 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         return matter;
     }
 
-    private void Decide(CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed)
+    private void Decide(
+        CourtOrderScopeLine line, string disposition, Guid? personNameId, string? note, bool? retainClosed, string? noteNeededBecause)
     {
         var allowed = CourtOrders.AllowedDispositions(Effect, line.RecordType, ReturnOnly);
         if (!allowed.Contains(disposition))
@@ -722,6 +864,9 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
                     CourtOrders.Obliterate => "Say why removing the whole record is impracticable; the court is told so.",
                     _ => "Say why the record is exempt.",
                 });
+        // D12, D14: the adviser's instruction, whatever the disposition. The reason is the refusal's text.
+        if (noteNeededBecause is not null && text is null)
+            throw new DomainException("court-order.note", noteNeededBecause);
         if (disposition == CourtOrders.Retain && retainClosed is null)
             throw new DomainException("court-order.disposition", "Say whether the retained record is closed or stays in ordinary use.");
 

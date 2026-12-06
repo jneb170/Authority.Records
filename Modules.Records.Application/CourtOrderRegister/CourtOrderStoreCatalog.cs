@@ -271,6 +271,7 @@ public static class CourtOrderStoreCatalog
         new("CourtOrders", CourtOrderStoreClass.Register),
         new("CourtOrderMatters", CourtOrderStoreClass.Register, "CourtOrders"),
         new("CourtOrderScopeLines", CourtOrderStoreClass.Register, "CourtOrders"),
+        new("CourtOrderSetAsides", CourtOrderStoreClass.Register, "CourtOrders"),
 
         // ---- Nothing about a subject ----
         new("Charges", CourtOrderStoreClass.NoPersonData),

@@ -27,8 +27,19 @@ public sealed record CourtOrderDateRule(int? Days, bool BusinessDays, string? Ba
 /// <param name="Effect">One of <see cref="CourtOrders.Effects"/>.</param>
 /// <param name="Authority">The law the kind rests on, as shown and printed; null for a generic kind.</param>
 /// <param name="ReturnOnlyHelp">For a Remove kind: which orders do not allow obliteration, as help text; null where nothing is on file.</param>
+/// <param name="JuvenileNote">
+/// Where the state's law says this kind does not reach a juvenile's records (Texas: Family Code 58.265 for an expunction
+/// under ch. 55A), the warning a line on a record whose subject was under the adult criminal age at the time carries, and
+/// why that line needs the adviser's instruction typed as its note (D12). Null for every other kind: it warns and records,
+/// never refuses, because the system cannot know which law applies to the record.
+/// </param>
+/// <param name="ReachesPersonNote">
+/// Where the kind's law reaches every record of the person rather than the matters the order lists (Texas juvenile sealing:
+/// Family Code 58.259(a)(3)), what is said beside its candidates (D8); null otherwise.
+/// </param>
 public sealed record CourtOrderKind(
-    string Code, string Label, string Effect, string? Authority, CourtOrderDateRule DateRule, string? ReturnOnlyHelp = null)
+    string Code, string Label, string Effect, string? Authority, CourtOrderDateRule DateRule, string? ReturnOnlyHelp = null,
+    string? JuvenileNote = null, string? ReachesPersonNote = null)
 {
     /// <summary>True when the clerk must type the authority the order cites.</summary>
     public bool NeedsAuthority => Authority is null;
@@ -60,6 +71,16 @@ public static class CourtOrderKinds
     /// <summary>Texas: cannot identify, or no records, by the 30th day after receipt (Family Code 58.259(d), (e)).</summary>
     public const int TexasJuvenileSealingNoticeDays = 30;
 
+    /// <summary>
+    /// D12, read from the statute text on 2026-11-29: Family Code 58.265 puts a juvenile's records out of reach of an
+    /// expunction order, and art. 45A.463 (a child's fine-only offense) is a separate expunction route.
+    /// </summary>
+    public const string TexasExpunctionJuvenileNote =
+        "Juvenile records are not subject to expunction under ch. 55A (Family Code 58.265). An order under another statute, "
+        + "such as art. 45A.463 for a child's fine-only offense, is logged as an order to destroy records, citing it; a juvenile "
+        + "court's order is a sealing or destruction order. This person was under the adult criminal age at the time: type the "
+        + "adviser's instruction as the note.";
+
     private static readonly IReadOnlyList<CourtOrderKind> Generic =
     [
         new(GenericRemove, "Order to destroy records", CourtOrders.Remove, null, CourtOrderDateRule.AgencyTarget),
@@ -73,13 +94,15 @@ public static class CourtOrderKinds
         // Art. 55A.353 says "on receipt" and gives no number of days, so the date is the agency's target.
         new(TexasExpunction, "Expunction order", CourtOrders.Remove, "Code of Criminal Procedure ch. 55A",
             CourtOrderDateRule.AgencyTarget,
-            "Orders entered under art. 55A.202 (pardon for actual innocence) or art. 55A.203 (veterans and mental health court programs): art. 55A.353(1)(B) does not allow obliteration for them."),
+            "Orders entered under art. 55A.202 (pardon for actual innocence) or art. 55A.203 (veterans and mental health court programs): art. 55A.353(1)(B) does not allow obliteration for them.",
+            JuvenileNote: TexasExpunctionJuvenileNote),
         new(TexasExpunctionIdentity, "Expunction of identifying information (mistaken identity)", CourtOrders.ReIdentify,
             "Code of Criminal Procedure arts. 55A.006 and 55A.354", CourtOrderDateRule.AgencyTarget),
         new(TexasNondisclosure, "Order of nondisclosure", CourtOrders.Restrict, "Government Code ch. 411, subch. E-1",
             new CourtOrderDateRule(TexasNondisclosureBusinessDays, true, "Government Code sec. 411.075(d)")),
         new(TexasJuvenileSealing, "Juvenile sealing order", CourtOrders.Seal, "Family Code ch. 58, subch. C-1",
-            new CourtOrderDateRule(TexasJuvenileSealingDays, false, "Family Code sec. 58.259(a)", TexasJuvenileSealingNoticeDays)),
+            new CourtOrderDateRule(TexasJuvenileSealingDays, false, "Family Code sec. 58.259(a)", TexasJuvenileSealingNoticeDays),
+            ReachesPersonNote: "This order reaches all records relating to the person, not only the conduct it lists (Family Code sec. 58.259(a)(3))."),
         new(TexasJuvenileDestruction, "Juvenile records destruction order (no probable cause)", CourtOrders.Remove,
             "Family Code sec. 58.263", CourtOrderDateRule.AgencyTarget),
     ];

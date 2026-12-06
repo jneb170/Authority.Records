@@ -367,7 +367,7 @@ public sealed class CourtOrderTests
     {
         var order = Log();
         order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Remove, null, null, null, Clerk, Now);
-        order.DeclareScopeComplete(Clerk, Now);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
         return order;
     }
 
@@ -375,17 +375,17 @@ public sealed class CourtOrderTests
     public void A_scope_needs_a_record_and_is_confirmed_by_someone_else_at_the_version_they_read()
     {
         var empty = Log();
-        Assert.Equal("court-order.scope", Code(() => empty.DeclareScopeComplete(Clerk, Now)));
+        Assert.Equal("court-order.scope", Code(() => empty.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
 
         var order = Scoped();
         Assert.Equal(CourtOrders.Scoped, order.Status);
-        Assert.Equal("court-order.second-person", Code(() => order.Confirm(order.ScopeVersion, Clerk, anotherUserRequired: true, Now)));
-        Assert.Equal("court-order.scope.stale", Code(() => order.Confirm(Guid.NewGuid(), Supervisor, anotherUserRequired: true, Now)));
+        Assert.Equal("court-order.second-person", Code(() => order.Confirm(order.ScopeVersion, Clerk, anotherUserRequired: true, Now, undecidedCandidates: 0)));
+        Assert.Equal("court-order.scope.stale", Code(() => order.Confirm(Guid.NewGuid(), Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0)));
 
-        order.Confirm(order.ScopeVersion, Supervisor, anotherUserRequired: true, Now);
+        order.Confirm(order.ScopeVersion, Supervisor, anotherUserRequired: true, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.Confirmed, order.Status);
         Assert.Equal(Supervisor, order.ConfirmedByUserId);
-        Assert.Equal("court-order.status", Code(() => order.Confirm(order.ScopeVersion, Supervisor, true, Now)));
+        Assert.Equal("court-order.status", Code(() => order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0)));
     }
 
     [Fact]
@@ -396,23 +396,23 @@ public sealed class CourtOrderTests
         order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Remove, null, null, null, Clerk, Now);
 
         order.RemoveMatter(only);
-        Assert.Equal("court-order.matter", Code(() => order.DeclareScopeComplete(Clerk, Now)));
+        Assert.Equal("court-order.matter", Code(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
 
         var matter = order.AddMatter(new CourtOrderMatterDetails("Theft of property", new DateOnly(2025, 3, 9), null, null, null, null), Today);
-        order.DeclareScopeComplete(Clerk, Now);
-        order.Confirm(order.ScopeVersion, Supervisor, true, Now);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
 
         // Taking the last matter out opens the scope again, so it cannot stay declared or confirmed without one.
         order.RemoveMatter(matter);
         Assert.Equal(CourtOrders.Received, order.Status);
-        Assert.Equal("court-order.matter", Code(() => order.DeclareScopeComplete(Clerk, Now)));
+        Assert.Equal("court-order.matter", Code(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0)));
     }
 
     [Fact]
     public void A_records_unit_of_one_may_confirm_its_own_scope_when_the_agency_allows_it()
     {
         var order = Scoped();
-        order.Confirm(order.ScopeVersion, Clerk, anotherUserRequired: false, Now);
+        order.Confirm(order.ScopeVersion, Clerk, anotherUserRequired: false, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.Confirmed, order.Status);
     }
 
@@ -421,7 +421,7 @@ public sealed class CourtOrderTests
     {
         var order = Scoped();
         var confirmedVersion = order.ScopeVersion;
-        order.Confirm(confirmedVersion, Supervisor, true, Now);
+        order.Confirm(confirmedVersion, Supervisor, true, Now, undecidedCandidates: 0);
 
         order.AddScopeLine(CourtOrders.CitationRecord, Guid.NewGuid(), 12, CourtOrders.Remove, null, null, null, Clerk, Now);
 
@@ -429,9 +429,9 @@ public sealed class CourtOrderTests
         Assert.NotEqual(confirmedVersion, order.ScopeVersion);
         Assert.Null(order.ConfirmedByUserId);
         Assert.Null(order.ScopedByUserId);
-        Assert.Equal("court-order.status", Code(() => order.Confirm(order.ScopeVersion, Supervisor, true, Now)));
+        Assert.Equal("court-order.status", Code(() => order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0)));
 
-        order.DeclareScopeComplete(Clerk, Now);
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
         order.ReopenScope();
         Assert.Equal(CourtOrders.Received, order.Status);
         Assert.Equal("court-order.status", Code(order.ReopenScope));
@@ -455,7 +455,7 @@ public sealed class CourtOrderTests
             {
                 var order = Scoped();
                 if (confirmFirst)
-                    order.Confirm(order.ScopeVersion, Supervisor, true, Now);
+                    order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
                 var read = order.ScopeVersion;
                 var from = order.Status;
                 order.ClearDomainEvents();
@@ -469,7 +469,7 @@ public sealed class CourtOrderTests
                 Assert.Null(order.ConfirmedAtUtc);
                 Assert.NotEqual(read, order.ScopeVersion);
                 Assert.Contains(order.DomainEvents, e => e is CourtOrderStatusChangedDomainEvent s && s.From == from && s.To == CourtOrders.Received);
-                Assert.Equal("court-order.status", Code(() => order.Confirm(read, Supervisor, true, Now)));
+                Assert.Equal("court-order.status", Code(() => order.Confirm(read, Supervisor, true, Now, undecidedCandidates: 0)));
                 Assert.Single(order.ScopeLines); // the lines stay; the scope is declared again
             }
         }
@@ -485,7 +485,7 @@ public sealed class CourtOrderTests
         Assert.Equal(CourtOrders.Scoped, order.Status);
         Assert.Equal(read, order.ScopeVersion);
 
-        order.Confirm(read, Supervisor, true, Now);
+        order.Confirm(read, Supervisor, true, Now, undecidedCandidates: 0);
         order.Update(Details() with { FinalOn = new DateOnly(2026, 11, 21) }, null, Today);
         Assert.Equal(CourtOrders.Confirmed, order.Status);
         Assert.Equal(read, order.ScopeVersion);
@@ -503,11 +503,11 @@ public sealed class CourtOrderTests
         order.Hold(CourtOrders.AppealPending, null, Clerk, Now);
         Assert.True(order.IsOnHold);
         Assert.Equal(due, order.DueOn);
-        Assert.Equal("court-order.hold", Code(() => order.Confirm(order.ScopeVersion, Supervisor, true, Now)));
+        Assert.Equal("court-order.hold", Code(() => order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0)));
         Assert.Equal("court-order.hold", Code(() => order.Hold(CourtOrders.LitigationHold, null, Clerk, Now)));
 
         order.ReleaseHold();
-        order.Confirm(order.ScopeVersion, Supervisor, true, Now);
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
         Assert.Equal("court-order.hold", Code(order.ReleaseHold));
     }
 
@@ -516,13 +516,13 @@ public sealed class CourtOrderTests
     {
         var order = Log();
 
-        order.ProposeClose(CourtOrders.NoRecords, "Searched by name, date of birth and arrest date.", Clerk, Now);
+        order.ProposeClose(CourtOrders.NoRecords, "Searched by name, date of birth and arrest date.", Clerk, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.Received, order.Status); // nothing has happened yet
         Assert.Equal(CourtOrders.NoRecords, order.ProposedOutcome);
-        Assert.Equal("court-order.second-person", Code(() => order.ConfirmClose(CourtOrders.NoRecords, Clerk, anotherUserRequired: true, Now)));
-        Assert.Equal("court-order.scope.stale", Code(() => order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now)));
+        Assert.Equal("court-order.second-person", Code(() => order.ConfirmClose(CourtOrders.NoRecords, Clerk, anotherUserRequired: true, Now, undecidedCandidates: 0)));
+        Assert.Equal("court-order.scope.stale", Code(() => order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now, undecidedCandidates: 0)));
 
-        order.ConfirmClose(CourtOrders.NoRecords, Supervisor, true, Now);
+        order.ConfirmClose(CourtOrders.NoRecords, Supervisor, true, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.NoRecords, order.Status);
         Assert.False(order.IsOpen);
         Assert.Equal(Supervisor, order.ClosedByUserId);
@@ -534,15 +534,15 @@ public sealed class CourtOrderTests
     public void A_proposed_close_is_cleared_by_any_change_to_the_order_and_can_be_cancelled()
     {
         var order = Log();
-        order.ProposeClose(CourtOrders.CannotIdentify, "No arrest on that date.", Clerk, Now);
+        order.ProposeClose(CourtOrders.CannotIdentify, "No arrest on that date.", Clerk, Now, undecidedCandidates: 0);
         order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Remove, null, null, null, Clerk, Now);
         Assert.Null(order.ProposedOutcome);
-        Assert.Equal("court-order.status", Code(() => order.ConfirmClose(CourtOrders.CannotIdentify, Supervisor, true, Now)));
+        Assert.Equal("court-order.status", Code(() => order.ConfirmClose(CourtOrders.CannotIdentify, Supervisor, true, Now, undecidedCandidates: 0)));
 
         // With a record in scope the order cannot be closed as holding none.
-        Assert.Equal("court-order.scope", Code(() => order.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now)));
+        Assert.Equal("court-order.scope", Code(() => order.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 0)));
 
-        order.ProposeClose(CourtOrders.Withdrawn, "Logged twice.", Clerk, Now);
+        order.ProposeClose(CourtOrders.Withdrawn, "Logged twice.", Clerk, Now, undecidedCandidates: 0);
         order.CancelProposedClose();
         Assert.Null(order.ProposedOutcome);
         Assert.Equal("court-order.status", Code(order.CancelProposedClose));
@@ -552,14 +552,14 @@ public sealed class CourtOrderTests
     public void Withdrawing_needs_a_reason_and_a_second_person_except_for_a_petition_that_never_became_an_order()
     {
         var order = Scoped();
-        Assert.Equal("court-order.note", Code(() => order.ProposeClose(CourtOrders.Withdrawn, null, Clerk, Now)));
-        order.ProposeClose(CourtOrders.Withdrawn, "Reversed on appeal.", Clerk, Now);
+        Assert.Equal("court-order.note", Code(() => order.ProposeClose(CourtOrders.Withdrawn, null, Clerk, Now, undecidedCandidates: 0)));
+        order.ProposeClose(CourtOrders.Withdrawn, "Reversed on appeal.", Clerk, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.Scoped, order.Status);
-        order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now);
+        order.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.Withdrawn, order.Status);
 
         var petition = Log(noticeOnly: true);
-        petition.ProposeClose(CourtOrders.Withdrawn, "Petition denied at the hearing.", Clerk, Now);
+        petition.ProposeClose(CourtOrders.Withdrawn, "Petition denied at the hearing.", Clerk, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.Withdrawn, petition.Status);
     }
 
@@ -567,8 +567,8 @@ public sealed class CourtOrderTests
     public void A_corrected_order_reopens_one_the_court_was_told_could_not_be_matched_and_restarts_its_clock()
     {
         var order = Log(CourtOrderKinds.TexasJuvenileSealing);
-        order.ProposeClose(CourtOrders.CannotIdentify, null, Clerk, Now);
-        order.ConfirmClose(CourtOrders.CannotIdentify, Supervisor, true, Now);
+        order.ProposeClose(CourtOrders.CannotIdentify, null, Clerk, Now, undecidedCandidates: 0);
+        order.ConfirmClose(CourtOrders.CannotIdentify, Supervisor, true, Now, undecidedCandidates: 0);
         Assert.Equal(CourtOrders.CannotIdentify, order.Status);
 
         order.ReceiveOrder(Receipt(new DateOnly(2026, 11, 27)), 30, Today, Clerk, Now);
@@ -576,6 +576,153 @@ public sealed class CourtOrderTests
         Assert.Equal(CourtOrders.Received, order.Status);
         Assert.Equal(new DateOnly(2027, 1, 27), order.StatutoryDueOn);
         Assert.Null(order.ClosedAtUtc);
+    }
+
+    // ---- Candidates and set-asides (D8, PR 3) ----
+
+    private static CourtOrderRecordRef Ref(string type = CourtOrders.ArrestRecord, Guid? id = null, long? number = 52) =>
+        new(type, id ?? Guid.NewGuid(), number);
+
+    [Fact]
+    public void A_scope_cannot_be_declared_confirmed_or_closed_as_no_records_while_a_candidate_is_undecided()
+    {
+        var order = Log();
+        order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 41, CourtOrders.Remove, null, null, null, Clerk, Now);
+        var refused = Assert.Throws<DomainException>(() => order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 2));
+        Assert.Equal("court-order.candidates-undecided", refused.Code);
+        // The refusal gives a count and nothing that names a person, a number or a record type (D25).
+        Assert.DoesNotContain("41", refused.Message);
+        Assert.DoesNotContain("arrest", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(CourtOrders.Received, order.Status);
+
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        // A record entered between the declaration and the confirmation is decided before the scope is confirmed.
+        Assert.Equal("court-order.candidates-undecided", Code(() => order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 1)));
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+        Assert.Equal(CourtOrders.Confirmed, order.Status);
+
+        var empty = Log();
+        Assert.Equal("court-order.candidates-undecided", Code(() => empty.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 1)));
+        Assert.Equal("court-order.candidates-undecided", Code(() => empty.ProposeClose(CourtOrders.CannotIdentify, null, Clerk, Now, undecidedCandidates: 1)));
+        empty.ProposeClose(CourtOrders.NoRecords, null, Clerk, Now, undecidedCandidates: 0);
+        // Counted again when the second person confirms: a record entered since the proposal holds the close.
+        Assert.Equal("court-order.candidates-undecided", Code(() => empty.ConfirmClose(CourtOrders.NoRecords, Supervisor, true, Now, undecidedCandidates: 1)));
+        Assert.Equal(CourtOrders.Received, empty.Status);
+        empty.ConfirmClose(CourtOrders.NoRecords, Supervisor, true, Now, undecidedCandidates: 0);
+        Assert.Equal(CourtOrders.NoRecords, empty.Status);
+
+        // A withdrawal does not look at candidates.
+        var withdrawn = Log();
+        withdrawn.ProposeClose(CourtOrders.Withdrawn, "Logged twice.", Clerk, Now, undecidedCandidates: 5);
+        withdrawn.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now, undecidedCandidates: 5);
+        Assert.Equal(CourtOrders.Withdrawn, withdrawn.Status);
+    }
+
+    [Fact]
+    public void A_set_aside_says_why_replaces_an_earlier_one_and_is_refused_for_a_record_in_the_scope()
+    {
+        var order = Log();
+        var arrest = Ref();
+        Assert.Equal("court-order.set-aside", Code(() => order.SetAside([arrest], "Unrelated", null, Clerk, Now)));
+        Assert.Equal("court-order.note", Code(() => order.SetAside([arrest], CourtOrders.NotCoveredByOrder, " ", Clerk, Now)));
+        Assert.Equal("court-order.note", Code(() => order.SetAside([arrest], CourtOrders.OtherSetAside, null, Clerk, Now)));
+        Assert.Equal("court-order.record", Code(() => order.SetAside([], CourtOrders.DifferentPerson, null, Clerk, Now)));
+        // A name record is never a candidate; it is a line of its own or nothing.
+        Assert.Equal("court-order.record", Code(() => order.SetAside([Ref(CourtOrders.NameRecord)], CourtOrders.DifferentPerson, null, Clerk, Now)));
+
+        var version = order.ScopeVersion;
+        order.SetAside([arrest, arrest], CourtOrders.DifferentPerson, null, Clerk, Now);
+        var setAside = Assert.Single(order.SetAsides);
+        Assert.Equal(CourtOrders.DifferentPerson, setAside.Reason);
+        Assert.Null(setAside.Note);
+        Assert.NotEqual(version, order.ScopeVersion);
+
+        order.SetAside([arrest], CourtOrders.NotCoveredByOrder, "Another arrest of the same person, not on the order.", Supervisor, Now);
+        setAside = Assert.Single(order.SetAsides);
+        Assert.Equal(CourtOrders.NotCoveredByOrder, setAside.Reason);
+        Assert.Equal(Supervisor, setAside.SetAsideByUserId);
+
+        var inScope = Guid.NewGuid();
+        order.AddScopeLine(CourtOrders.ArrestRecord, inScope, 41, CourtOrders.Remove, null, null, null, Clerk, Now);
+        Assert.Equal("court-order.record", Code(() => order.SetAside([Ref(id: inScope)], CourtOrders.DifferentPerson, null, Clerk, Now)));
+
+        // Putting a set-aside record in the scope decides it the second way.
+        order.AddScopeLine(CourtOrders.ArrestRecord, arrest.RecordId, 52, CourtOrders.Remove, null, null, null, Clerk, Now);
+        Assert.Empty(order.SetAsides);
+    }
+
+    [Fact]
+    public void Setting_a_candidate_aside_or_taking_it_back_opens_a_declared_scope_like_any_change_to_it()
+    {
+        var order = Scoped();
+        var events = order.DomainEvents.Count;
+        order.SetAside([Ref(CourtOrders.IncidentRecord)], CourtOrders.DifferentPerson, null, Clerk, Now);
+        Assert.Equal(CourtOrders.Received, order.Status);
+        Assert.Null(order.ScopedByUserId);
+        // The events name what changed in a fixed phrase, never the record or the note.
+        Assert.Contains(order.DomainEvents.Skip(events), e => e is CourtOrderChangedDomainEvent { What: "candidates set aside" });
+
+        order.DeclareScopeComplete(Clerk, Now, undecidedCandidates: 0);
+        order.Confirm(order.ScopeVersion, Supervisor, true, Now, undecidedCandidates: 0);
+        order.RemoveSetAside(order.SetAsides[0].Id);
+        Assert.Equal(CourtOrders.Received, order.Status);
+        Assert.Null(order.ConfirmedByUserId);
+        Assert.Equal("court-order.record", Code(() => order.RemoveSetAside(Guid.NewGuid())));
+    }
+
+    [Fact]
+    public void An_order_holds_a_bounded_number_of_set_asides_and_none_once_anything_is_carried_out()
+    {
+        var order = Log();
+        var many = Enumerable.Range(0, CourtOrders.MaxSetAsides).Select(_ => Ref()).ToList();
+        foreach (var chunk in many.Chunk(CourtOrders.MaxSetAsidesPerRequest))
+            order.SetAside(chunk, CourtOrders.DifferentPerson, null, Clerk, Now);
+        Assert.Equal(CourtOrders.MaxSetAsides, order.SetAsides.Count);
+        Assert.Equal("court-order.record", Code(() => order.SetAside([Ref()], CourtOrders.DifferentPerson, null, Clerk, Now)));
+        // Replacing one already there is not a new one.
+        order.SetAside([many[0]], CourtOrders.OtherSetAside, "Checked against the booking photo.", Clerk, Now);
+        Assert.Equal(CourtOrders.MaxSetAsides, order.SetAsides.Count);
+
+        var withdrawn = Log();
+        withdrawn.ProposeClose(CourtOrders.Withdrawn, "Logged twice.", Clerk, Now, undecidedCandidates: 0);
+        withdrawn.ConfirmClose(CourtOrders.Withdrawn, Supervisor, true, Now, undecidedCandidates: 0);
+        Assert.Equal("court-order.status", Code(() => withdrawn.SetAside([Ref()], CourtOrders.DifferentPerson, null, Clerk, Now)));
+    }
+
+    [Fact]
+    public void A_line_the_application_says_needs_the_advisers_instruction_is_refused_without_a_note()
+    {
+        var order = Log();
+        var arrest = Guid.NewGuid();
+        var refused = Assert.Throws<DomainException>(() => order.AddScopeLine(
+            CourtOrders.ArrestRecord, arrest, 41, CourtOrders.Remove, null, null, null, Clerk, Now,
+            CourtOrderKinds.TexasExpunctionJuvenileNote));
+        Assert.Equal("court-order.note", refused.Code);
+        Assert.Equal(CourtOrderKinds.TexasExpunctionJuvenileNote, refused.Message);
+
+        var line = order.AddScopeLine(CourtOrders.ArrestRecord, arrest, 41, CourtOrders.Remove, null,
+            "Adviser: the order was entered under art. 45A.463; proceed.", null, Clerk, Now, CourtOrderKinds.TexasExpunctionJuvenileNote);
+        Assert.Equal("court-order.note", Code(() => order.ChangeScopeLine(line, CourtOrders.Retain, null, null, true, CourtOrders.SharedReportNote)));
+        order.ChangeScopeLine(line, CourtOrders.Remove, null, null, null);
+        Assert.Null(order.ScopeLines[0].Note);
+    }
+
+    [Fact]
+    public void Only_a_texas_expunction_warns_about_juveniles_and_only_juvenile_sealing_reaches_the_whole_person()
+    {
+        foreach (var kind in StateProfile.Texas.CourtOrderKinds)
+        {
+            Assert.Equal(kind.Code == CourtOrderKinds.TexasExpunction, kind.JuvenileNote is not null);
+            Assert.Equal(kind.Code == CourtOrderKinds.TexasJuvenileSealing, kind.ReachesPersonNote is not null);
+        }
+        // An agency outside Texas is never shown a Texas statute: no juvenile warning, no note citing Family Code.
+        Assert.All(new StateProfile("OK").CourtOrderKinds, k =>
+        {
+            Assert.Null(k.JuvenileNote);
+            Assert.Null(k.ReachesPersonNote);
+        });
+        Assert.DoesNotContain("Code", CourtOrders.SharedReportNote);
+        Assert.DoesNotContain("art.", CourtOrders.SharedReportNote);
     }
 
     [Fact]

@@ -118,6 +118,37 @@ public static class CourtOrders
 
     public static readonly IReadOnlyList<string> HoldReasons = [AppealPending, LitigationHold, AdviserReview, OtherHold];
 
+    // ---- Candidates set aside (D8): a record the search proposed that a person decided the order does not cover ----
+
+    /// <summary>The record is someone else's: another person with the same name or date of birth.</summary>
+    public const string DifferentPerson = "DifferentPerson";
+    /// <summary>The record is the person's, but not one the order reaches (another arrest, another matter).</summary>
+    public const string NotCoveredByOrder = "NotCoveredByOrder";
+    public const string OtherSetAside = "Other";
+
+    public static readonly IReadOnlyList<string> SetAsideReasons = [DifferentPerson, NotCoveredByOrder, OtherSetAside];
+
+    /// <summary>A set-aside needs a note unless the record is plainly someone else's (D8).</summary>
+    public static bool SetAsideNeedsNote(string reason) => reason is NotCoveredByOrder or OtherSetAside;
+
+    // ---- Why the search proposed a candidate (D8) ----
+
+    /// <summary>The record's person is a name record the name index matches to the order's subject.</summary>
+    public const string MatchedName = "Name";
+    /// <summary>The person as recorded on the arrest or citation at the time matches the order's subject.</summary>
+    public const string MatchedRecordedName = "RecordedName";
+    /// <summary>The record's person, as indexed or as recorded, has the subject's date of birth.</summary>
+    public const string MatchedDateOfBirth = "DateOfBirth";
+    /// <summary>The arrest or citation is dated on a day the order lists for a matter.</summary>
+    public const string MatchedMatterDate = "MatterDate";
+    /// <summary>An incident or case linked to a candidate arrest or citation, or a case on a candidate incident.</summary>
+    public const string MatchedLinked = "Linked";
+    /// <summary>A matched person is on the record in some role: one of the person's other records.</summary>
+    public const string MatchedPersonInvolved = "PersonInvolved";
+
+    public static readonly IReadOnlyList<string> MatchReasons =
+        [MatchedName, MatchedRecordedName, MatchedDateOfBirth, MatchedMatterDate, MatchedLinked, MatchedPersonInvolved];
+
     // ---- The second-person setting (D32) ----
 
     /// <summary>The user who confirms a scope may not be the user who declared it complete.</summary>
@@ -142,6 +173,10 @@ public static class CourtOrders
     public const int DueBasisMaxLength = 200;
     public const int MaxMatters = 50;
     public const int MaxScopeLines = 500;
+    /// <summary>Candidates set aside on one order: a matter's date can match every arrest of that day (D8).</summary>
+    public const int MaxSetAsides = 2000;
+    /// <summary>Candidates one request may set aside together, with one reason.</summary>
+    public const int MaxSetAsidesPerRequest = 200;
 
     /// <summary>The label of a date no law sets (D9): never "deadline".</summary>
     public const string AgencyTargetBasis = "Agency target";
@@ -183,6 +218,14 @@ public static class CourtOrders
     public static bool NeedsPerson(string disposition, string recordType) =>
         disposition is Obliterate or ReIdentify
         || (disposition == Restrict && recordType is IncidentRecord or CaseRecord);
+
+    /// <summary>
+    /// D14: why removing a whole report that concerns someone else needs the adviser's instruction as the line's note. Cites
+    /// no statute: whether a shared report is "subject to the order" is a legal question for the adviser, in every state.
+    /// </summary>
+    public const string SharedReportNote =
+        "This report concerns someone else as well: another person on it, a victim, or another arrest or citation. Removing "
+        + "it whole removes their report too. Type the adviser's instruction as the note, or take the person out of it instead.";
 
     /// <summary>
     /// True when the disposition must carry a note: the order's retention clause, why the record is exempt (D16), or why
