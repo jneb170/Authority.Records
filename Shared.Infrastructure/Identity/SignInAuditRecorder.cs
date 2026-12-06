@@ -68,8 +68,8 @@ public sealed partial class SignInAuditRecorder(
 
     /// <summary>
     /// Records an attempt with no account behind it: a user name no account has, or an expired second step. The name
-    /// typed is never kept as it is, because it is often a password typed in the wrong box: only its keyed token (D11;
-    /// "provided" until the identifier key exists) and, when it reads as an e-mail address, its domain.
+    /// typed is never kept as it is, because it is often a password typed in the wrong box: only its keyed token, made with
+    /// the user-name key that no lookup holds (D11, PR 5b), and, when it reads as an e-mail address, its domain.
     /// </summary>
     public async Task RecordAnonymousAsync(string action, string step, string message, string? attemptedName = null)
     {

@@ -51,6 +51,7 @@ public static class DependencyInjection
         services.AddDataProtection();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<Audit.Integrity.AuditKeyRing>();
+        services.AddAuditIdentifierTokens();
         services.AddSingleton<Audit.Integrity.AuditSealSignal>();
         services.AddSingleton<Audit.Integrity.AuditRowMacInterceptor>();
         services.AddSingleton<Audit.Integrity.AuditEpochService>();
@@ -308,6 +309,23 @@ public static class DependencyInjection
     /// Requires <see cref="AuthDbContext"/> to be registered. Called by
     /// <see cref="AddInfrastructure"/>; public so integration tests can wire the same stack.
     /// </summary>
+    /// <summary>
+    /// Roadmap 1.4 PR 5b: the identifier key, the user-name key that no lookup holds, the tokenizer that uses them in place
+    /// of the keyless one, and the investigator's lookup. Needs Data Protection, configuration and the accounts database.
+    /// </summary>
+    public static IServiceCollection AddAuditIdentifierTokens(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<Audit.Integrity.AuditIdentifierKeyRing>();
+        services.TryAddSingleton<Audit.Integrity.AuditUserNameKeyRing>();
+        services.TryAddSingleton<Audit.Integrity.AuditIdentifierTokenizer>();
+        services.Replace(ServiceDescriptor.Singleton<Modules.Records.Application.Abstractions.Audit.IAuditIdentifierTokenizer>(
+            sp => sp.GetRequiredService<Audit.Integrity.AuditIdentifierTokenizer>()));
+        services.TryAddSingleton<Modules.Records.Application.Abstractions.Audit.IAuditIdentifierTokenLookup,
+            Audit.Integrity.AuditIdentifierTokenLookup>();
+        return services;
+    }
+
     public static IServiceCollection AddRecordsIdentity(this IServiceCollection services)
     {
         services.AddIdentityCore<ApplicationUser>(options =>
@@ -333,6 +351,8 @@ public static class DependencyInjection
 
         // Roadmap 1.4: every sign-in outcome is an audit row. The writer and origin come from AddApplication and the host.
         services.AddScoped<SignInAuditRecorder>();
+        // A host that wires Identity alone records identifiers as "provided"; AddInfrastructure has already registered the
+        // keyed tokenizer (AddAuditIdentifierTokens), which this leaves in place.
         services.TryAddSingleton<Modules.Records.Application.Abstractions.Audit.IAuditIdentifierTokenizer,
             Modules.Records.Application.Abstractions.Audit.NoAuditIdentifierTokenizer>();
         services.TryAddScoped<Modules.Records.Application.Abstractions.Audit.IAuditOrigin>(

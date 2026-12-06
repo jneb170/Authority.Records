@@ -46,6 +46,12 @@ public static class IntegrityActions
 
     /// <summary>The chain heads moved to a new epoch: the records database was created afresh, or its key was lost.</summary>
     public const string EpochStarted = "EpochStarted";
+
+    /// <summary>
+    /// An identifier or user-name key could not be read, so a new one was made (PR 5b): tokens made with the old one can
+    /// no longer be matched.
+    /// </summary>
+    public const string KeyReplaced = "KeyReplaced";
 }
 
 /// <summary>Where a request came from (CJIS AU-3: the source of the event).</summary>

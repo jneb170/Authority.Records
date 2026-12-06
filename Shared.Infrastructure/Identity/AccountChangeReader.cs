@@ -435,8 +435,10 @@ internal sealed class AccountChangeReader(
     }
 
     /// <summary>
-    /// A user name is often an e-mail address, so it is tokenized like one. The criteria serializer already masks an
-    /// e-mail address and a phone number by their names, and scrubs other text.
+    /// A user name is its token, made with the user-name key (PR 5b) as a name typed at sign-in is, never the identifier
+    /// key: the row names the account by its id already, and a user name tokenized with the shared key would let the
+    /// investigator's lookup test names, and so the passwords sometimes typed in their place, against the trail. The
+    /// criteria serializer already masks an e-mail address and a phone number by their names, and scrubs other text.
     /// </summary>
     private object? Mask(string name, object? value) =>
         name == nameof(ApplicationUser.UserName) && value is string userName

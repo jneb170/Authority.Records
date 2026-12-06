@@ -6,7 +6,7 @@ namespace Authority.Records.Testing;
 
 /// <summary>
 /// Asserts that an identifier (an SSN, a licence, FBI or phone number), or a fragment of one,
-/// appears nowhere in a result, without failing at random on the ids and timestamps around it.
+/// appears nowhere in a result, without failing at random on the ids, timestamps and tokens around it.
 /// <para>
 /// <c>Assert.DoesNotContain("1234", json)</c> fails now and then on its own: a random GUID holds
 /// a given run of four digits about once in 4,500, and the seven fractional digits of a timestamp
@@ -18,6 +18,13 @@ namespace Authority.Records.Testing;
 /// URL) and timestamps inside a longer string are blanked before the rest of it is checked, when
 /// no letter or digit touches them; a string that holds JSON (an audit payload, an outbox message)
 /// is walked in turn.
+/// </para>
+/// <para>
+/// A string that is wholly an audit identifier token (roadmap 1.4 PR 5b: <c>idt-</c>, eight letters naming its key, a
+/// dash and twenty-four letters, all from sixteen consonants, <c>AuditIdentifierTokens</c>) is left out too, by its shape
+/// as a whole value and never by the field it is in: a token is an HMAC, so it holds nothing of the identifier. It holds no
+/// digit either, so a token inside scrubbed text (<c>[SSN:idt-…]</c>) is checked as the text around it is and can never
+/// match a number's fragment; a string that is a token with anything added is checked in full.
 /// </para>
 /// <para>
 /// Nothing is left out by field name, so a field added later is checked as soon as it exists. A
@@ -37,6 +44,11 @@ public static class IdentifierLeakAssert
     private const string TimestampPattern = @"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?";
 
     private static readonly Regex WholeTimestamp = new($"^{TimestampPattern}$", RegexOptions.CultureInvariant);
+
+    // Kept here rather than read from AuditIdentifierTokens: this file is linked into a test project that does not
+    // reference the Application layer. AuditIdentifierTokenTests checks the two agree.
+    private static readonly Regex WholeIdentifierToken = new(
+        "^idt-[bcdfghjklmnpqrst]{8}-[bcdfghjklmnpqrst]{24}$", RegexOptions.CultureInvariant);
     private static readonly Regex EmbeddedIdOrTimestamp = new(
         $@"(?<![0-9A-Za-z])(?:{GuidPattern}|{TimestampPattern})(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
 
@@ -142,6 +154,7 @@ public static class IdentifierLeakAssert
     }
 
     private static bool IsWholeGuidOrTimestamp(string value) =>
+        WholeIdentifierToken.IsMatch(value) ||
         Guid.TryParseExact(value, "D", out _) ||
         Guid.TryParseExact(value, "N", out _) ||
         IsBase64OfSixteenBytes(value) ||

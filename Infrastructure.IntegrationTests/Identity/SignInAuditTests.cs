@@ -1,3 +1,6 @@
+using Shared.Infrastructure.Audit.Integrity;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.DataProtection;
 using System.Security.Claims;
 using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -42,6 +45,10 @@ public sealed class SignInAuditTests : IDisposable
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
+        // The keyed tokenizer, as AddInfrastructure registers it (roadmap 1.4 PR 5b).
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        services.AddAuditIdentifierTokens();
         services.AddSingleton<IAuditWriter>(_audit);
         services.Replace(ServiceDescriptor.Singleton<IAuthenticationService>(_auth));
         _provider = services.BuildServiceProvider();
@@ -105,10 +112,14 @@ public sealed class SignInAuditTests : IDisposable
         Assert.Null(row.AgencyId);
         Assert.Null(row.JurisdictionId);
         Assert.Equal("Sign-in refused: no account has that user name.", row.Message);
-        // The name is a token ("provided" until the identifier key exists); only an e-mail domain is kept as it is.
+        // The name is its token, made with the user-name key that no lookup holds; only an e-mail domain is kept as it is.
         Assert.DoesNotContain("nobody", row.Payload);
         var payload = JsonDocument.Parse(row.Payload).RootElement;
-        Assert.Equal(Modules.Records.Application.Common.Audit.AuditCriteria.Provided, payload.GetProperty("attemptedUserName").GetString());
+        var token = payload.GetProperty("attemptedUserName").GetString();
+        Assert.True(AuditIdentifierTokens.IsToken(token));
+        var userNameKey = _provider.GetRequiredService<AuditUserNameKeyRing>().Current();
+        Assert.Equal(AuditIdentifierTokens.KeyTag(userNameKey.Id), AuditIdentifierTokens.KeyTagOf(token));
+        Assert.Equal(AuditTokens.Make(userNameKey, AuditIdentifier.UserName, "nobody@example.com"), token);
         Assert.Equal("example.com", payload.GetProperty("attemptedDomain").GetString());
     }
 

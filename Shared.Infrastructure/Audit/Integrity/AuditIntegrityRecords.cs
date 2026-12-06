@@ -7,11 +7,15 @@ namespace Shared.Infrastructure.Audit.Integrity;
 /// </summary>
 public interface IAuditIntegrityRecord;
 
-/// <summary>Why an integrity key exists: the row MACs and chain hashes, or the identifier tokens (D11).</summary>
+/// <summary>
+/// Why an audit key exists: the row MACs and chain hashes, the identifier tokens (D11), or the tokens of user names typed
+/// at sign-in, which have a key of their own that no lookup holds (PR 5b).
+/// </summary>
 public static class AuditKeyPurposes
 {
     public const string Integrity = "integrity";
     public const string Identifier = "identifier";
+    public const string UserName = "username";
 }
 
 /// <summary>Where a key's secret is: generated and stored protected here, or in the host's configuration only.</summary>

@@ -228,7 +228,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
         IUserOrganization? organization = null,
-        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null,
+        IAuditIdentifierTokenizer? identifierTokenizer = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -237,11 +238,18 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _identifierTokenizer = identifierTokenizer;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
     private readonly IRecordAccessContext? _recordAccess;
     private readonly IUserOrganization? _organization;
+
+    /// <summary>
+    /// The host's identifier tokenizer (roadmap 1.4 PR 5b): an SSN- or phone-shaped run in a reason typed into a change is
+    /// written in its change row as its token. Null where a context is built by hand (tests): the run is then [SSN] or [PHONE].
+    /// </summary>
+    private readonly IAuditIdentifierTokenizer? _identifierTokenizer;
 
     /// <summary>
     /// Stamps each new agency record with its author's primary unit today (roadmap 1.3), once, before it is first
@@ -450,7 +458,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
         IUserOrganization? organization = null,
-        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null,
+        IAuditIdentifierTokenizer? identifierTokenizer = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -459,6 +468,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _identifierTokenizer = identifierTokenizer;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
@@ -574,7 +584,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                     // An event about one agency's records raised by a jurisdiction-wide aggregate names its agency (D35).
                     domainEvent is IAgencyAuditedDomainEvent agencyEvent
                         ? agencyEvent.AgencyId
-                        : ResolveAuditAgencyId(aggregate, actorAgencyId)));
+                        : ResolveAuditAgencyId(aggregate, actorAgencyId),
+                    _identifierTokenizer));
             }
         }
 
