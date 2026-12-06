@@ -96,6 +96,7 @@ public sealed class HotSpotGridTests
     [InlineData("100", 100)]
     [InlineData("101", 100)]
     [InlineData("150", 100)]
+    [InlineData("99999999999999999999", 100)]
     public void The_minimum_count_is_never_below_its_floor(string? stored, int expected) =>
         Assert.Equal(expected, HotSpotSettings.MinimumCount(stored));
 }

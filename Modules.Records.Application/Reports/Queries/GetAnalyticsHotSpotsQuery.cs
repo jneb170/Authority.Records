@@ -107,7 +107,7 @@ public sealed class GetAnalyticsHotSpotsHandler(
                 // The layer has no period or filters of its own to narrow: the window is the agency's setting.
                 throw new ReportTooLargeException(
                     $"The last {days:N0} days hold more records than the heat map can count. An administrator can shorten the window " +
-                    $"(the {ConfigurationKeys.HotSpotWindowDays} setting, under Maps).");
+                    "in the agency's settings, under Maps (Hot-spot window), unless it is already at the shortest.");
             }
 
             // Only the coordinates of the locations of the records counted, never every location of the jurisdiction.

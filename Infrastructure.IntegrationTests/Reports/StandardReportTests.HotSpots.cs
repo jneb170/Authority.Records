@@ -176,4 +176,28 @@ public sealed partial class StandardReportTests
         Assert.Equal(ReportAudience.Internal, summary.Audience);
         Assert.False(result.Refreshing);
     }
+
+    [Fact]
+    public async Task The_square_is_the_agencys_size_wide_at_its_map_starting_latitude_and_otherwise_at_the_records_own()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        await MoveIncidentsAsync(mapped, AgencyToday(), f.I1, f.I2);
+
+        // No map starting point stored: the records' own latitude (30.27, to the whole degree: 30) sizes the columns.
+        ActWith(Officer);
+        var unset = Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells);
+        Assert.Equal(250, (unset.North - unset.South) * HotSpotGrid.MetersPerDegree, 0);
+        Assert.Equal(250, (unset.East - unset.West) * HotSpotGrid.MetersPerDegree * Math.Cos(30 * Math.PI / 180), 0);
+
+        // A stored starting point sizes them at its latitude, and the agency's own size is used.
+        await SetAsync(ConfigurationKeys.MapStartCoordinates, "45.5,-97.74");
+        await SetAsync(ConfigurationKeys.HotSpotCellMeters, "500");
+        var stored = await Send(new GetAnalyticsHotSpotsQuery());
+        Assert.Equal(500, stored.CellMeters);
+        var cell = Assert.Single(stored.Cells);
+        Assert.Equal(500, (cell.North - cell.South) * HotSpotGrid.MetersPerDegree, 0);
+        Assert.Equal(500, (cell.East - cell.West) * HotSpotGrid.MetersPerDegree * Math.Cos(46 * Math.PI / 180), 0);
+    }
 }

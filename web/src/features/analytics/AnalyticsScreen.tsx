@@ -244,20 +244,22 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
           Activity map
         </h2>
         <div className={styles.controls}>
-          <SelectField
-            label="Window"
-            options={windows.map((w) => ({ id: w, label: windowLabels[w] }))}
-            selectedKey={window}
-            onSelectionChange={(w) =>
-              void navigate({
-                search: (prev: AnalyticsSearch) => ({
-                  ...prev,
-                  window: w === 'Last7Days' ? undefined : (w as AnalyticsSearch['window']),
-                  page: undefined,
-                }),
-              })
-            }
-          />
+          {!heat && (
+            <SelectField
+              label="Window"
+              options={windows.map((w) => ({ id: w, label: windowLabels[w] }))}
+              selectedKey={window}
+              onSelectionChange={(w) =>
+                void navigate({
+                  search: (prev: AnalyticsSearch) => ({
+                    ...prev,
+                    window: w === 'Last7Days' ? undefined : (w as AnalyticsSearch['window']),
+                    page: undefined,
+                  }),
+                })
+              }
+            />
+          )}
           <Button
             variant="quiet"
             onPress={() => void (heat ? hot.refetch() : map.refetch())}
@@ -347,10 +349,14 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               onSelect={setChosen}
             />
           ) : mapSettingsError ? (
-            <p className={styles.note}>The map settings could not be read, so the records are listed without a map.</p>
+            <p className={styles.note}>
+              The map settings could not be read, so the {heat ? 'squares are' : 'records are'} listed without a map.
+            </p>
           ) : (
             mapSettings && (
-              <p className={styles.note}>This jurisdiction has no map key, so the records are listed without a map.</p>
+              <p className={styles.note}>
+                This jurisdiction has no map key, so the {heat ? 'squares are' : 'records are'} listed without a map.
+              </p>
             )
           )}
           {heat ? (

@@ -21,7 +21,7 @@ public static class HotSpotSettings
     /// value that asks for more than the range holds. A value below the floor, or no number, is the default.
     /// </summary>
     public static int MinimumCount(string? stored) =>
-        int.TryParse(stored?.Trim(), out var value) && value > ConfigurationKeys.MaxHotSpotMinimumCount
+        System.Numerics.BigInteger.TryParse(stored?.Trim(), out var value) && value > ConfigurationKeys.MaxHotSpotMinimumCount
             ? ConfigurationKeys.MaxHotSpotMinimumCount
             : Whole(stored, ConfigurationKeys.MinHotSpotMinimumCount, ConfigurationKeys.MaxHotSpotMinimumCount, ConfigurationKeys.DefaultHotSpotMinimumCount);
 

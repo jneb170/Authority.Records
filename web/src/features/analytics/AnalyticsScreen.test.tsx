@@ -191,8 +191,10 @@ vi.mock('./api', async (original) => ({
 
 const { AnalyticsScreen } = await import('./AnalyticsScreen');
 
-function mount(search: AnalyticsSearch = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mount(
+  search: AnalyticsSearch = {},
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <AnalyticsScreen search={search} />
@@ -260,7 +262,8 @@ it('asks for no map without location.read, and says why', async () => {
 
 it('reads the heat map only when it is switched on, and says what it counts and what it leaves out', async () => {
   const user = userEvent.setup();
-  const { container } = mount();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container, rerender } = mount({}, client);
   await screen.findByRole('grid', { name: /Records on the activity map/ });
   expect(hotAsked).toBe(0);
 
@@ -279,6 +282,17 @@ it('reads the heat map only when it is switched on, and says what it counts and 
   // The record list gives way to the squares.
   expect(screen.queryByRole('grid', { name: /Records on the activity map/ })).toBeNull();
   expect((await axe(container)).violations).toEqual([]);
+
+  // With the heat map on, the points are not read again, whatever window the URL then names, and the window is not offered.
+  const pointsAsked = mapsAsked.length;
+  expect(screen.queryByRole('button', { name: /Window/ })).toBeNull();
+  rerender(
+    <QueryClientProvider client={client}>
+      <AnalyticsScreen search={{ window: 'Last90Days' }} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  expect(mapsAsked.length).toBe(pointsAsked);
 
   await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
   expect(await screen.findByRole('grid', { name: /Records on the activity map/ })).toBeInTheDocument();

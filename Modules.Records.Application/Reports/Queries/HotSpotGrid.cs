@@ -3,9 +3,10 @@ namespace Modules.Records.Application.Reports.Queries;
 /// <summary>
 /// The hot-spot layer's grid (roadmap 2.8): square cells of a chosen side in metres, laid over latitude and longitude. A cell
 /// is a row of latitude and a column of longitude: the rows are the same height everywhere, and the columns are as wide
-/// as the cell is tall at one reference latitude (the agency's map starting point, or the middle of its records), so the
-/// same point always falls in the same cell however the request is made. Away from the reference latitude a cell is a
-/// little narrower or wider than its side: a degree of latitude (about 111 km) changes its width by about one percent. A cell is a grid of its own and not an area of the
+/// as the cell is tall at one reference latitude: the agency's map starting point, or, where it has set none, the middle of
+/// the records counted. With a starting point set, the same point always falls in the same cell however the request is
+/// made. Away from the reference latitude a cell is a little narrower or wider than its side: a degree of latitude
+/// (about 111 km) changes its width by about one percent. A cell is a grid of its own and not an area of the
 /// agency's: a count is of the records inside it, never of a street or a house.
 /// </summary>
 public static class HotSpotGrid
