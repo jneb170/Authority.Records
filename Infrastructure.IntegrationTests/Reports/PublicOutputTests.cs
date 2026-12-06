@@ -69,12 +69,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
         var assaultRow = Row(blotter, assault);
         Assert.Equal("ZIP code 78702", assaultRow.Printed.Where);
         Assert.Equal("Aggravated Assault", assaultRow.Printed.What);
-        // An arrest for a property charge prints its catalog description, its masked location and the incident it is linked
-        // to; an assault arrest prints no location, since an assault's is often the victim's home (and, since the owner's
-        // ruling of 4 December, the agency's neutral label for its charge).
+        // An arrest for a property charge prints the charge by its NIBRS offense name (the owner's ruling of 6 December), its
+        // masked location and the incident it is linked to; an assault arrest prints no location, since an assault's is often
+        // the victim's home (and, since the owner's ruling of 4 December, the agency's neutral label for its charge).
         var arrestRow = Row(blotter, arrestOnBurglary);
         Assert.Equal(BlotterTreatment.Full, arrestRow.Treatment);
-        Assert.Equal($"BURGLARY OF BUILDING, {OffenseLevel.StateJailFelony.Label()}", arrestRow.Printed.What);
+        Assert.Equal($"Burglary/Breaking & Entering, {OffenseLevel.StateJailFelony.Label()}", arrestRow.Printed.What);
         Assert.Equal("1200 block of Main", arrestRow.Printed.Where);
         Assert.Equal("26-100001", arrestRow.Printed.LinkedIncident);
         Assert.Null(arrestRow.Printed.Number);
@@ -84,7 +84,7 @@ public sealed class PublicOutputTests : MasterIndexHarness
 
         // Nothing outside the allow-list reaches a row: no name, no street number, no date of birth.
         var printed = PrintedText(blotter);
-        foreach (var never in new[] { "SMITHERS", "WAYLON", "BOUVIER", "GUMBLE", "1234", "4521", "1980", "1975" })
+        foreach (var never in new[] { "SMITHERS", "WAYLON", "BOUVIER", "GUMBLE", "1234", "4521", "1980", "1975", "BURGLARY OF BUILDING" })
             Assert.DoesNotContain(never, printed);
         Assert.Equal(4, blotter.Entries);
     }
@@ -693,12 +693,180 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // one of zeros would say that agency-only offenses sit there.
         Assert.Equal(["78701", "none", "total"], table.Columns.Select(c => c.Key));
         var property = table.Rows.Single(r => r.Key == NibrsOffenseGroups.Property);
-        // The plain burglary and the burglary beside the rape (a sensitive code is left out by offense); never the hate crime's.
-        Assert.Equal([2, 0, 2], property.Cells.Select(c => c.Value));
-        Assert.All(table.Rows.Select(r => r.Cells.Single(c => c.Column == "total").Value), v => Assert.True(v <= 2));
+        // The plain burglary only. Never the hate crime's, and since the owner's ruling of 6 December not the burglary beside
+        // the rape either: the rape reduces that incident's blotter row, so the blotter does not place it.
+        Assert.Equal([1, 0, 1], property.Cells.Select(c => c.Value));
+        Assert.All(table.Rows.Select(r => r.Cells.Single(c => c.Column == "total").Value), v => Assert.True(v <= 1));
         Assert.Equal(0, table.Rows.Single(r => r.Key == NibrsOffenseGroups.Violent).Cells.Single(c => c.Column == "total").Value);
         Assert.Equal(0, table.Rows.Single(r => r.Key == NibrsOffenseGroups.Other).Cells.Single(c => c.Column == "total").Value);
         Assert.All(table.Rows, r => Assert.Contains("excluding sexual, family violence, hate crime and child-victim offenses", r.Label));
+    }
+
+    /// <summary>
+    /// The owner's ruling of 6 December (ruling 1): the area table leaves out every incident the media blotter would not
+    /// place, counts incidents (once each, in each category of its offenses), and says so.
+    /// </summary>
+    [Fact]
+    public async Task The_area_table_counts_only_the_incidents_the_blotter_places_each_once()
+    {
+        var (start, occurred) = LastMonth();
+        var main = await LocationAsync("1234", "Main", "78701");
+        var maple = await LocationAsync("4521", "Maple", "78702");
+        var noZip = await LocationAsync("300", "Oak", "");
+        // Placed: a burglary with a theft (one incident, counted once), an aggravated assault (by its area only), and a
+        // burglary at a street with no ZIP code (by its hundred block).
+        var placed = await IncidentAsync("26-915001", main, occurred, ("220", Plain()), ("23H", Plain()));
+        await OpenAsync(placed);
+        var assault = await IncidentAsync("26-915002", maple, occurred, ("13A", Plain(weapon: "20")));
+        await OpenAsync(assault);
+        var unzipped = await IncidentAsync("26-915003", noZip, occurred, ("220", Plain()));
+        await OpenAsync(unzipped);
+        // Not placed: a juvenile suspect's (left out), a sealed one (dropped, though public statistics count it), one with a
+        // witness whose age is unknown (held), an assault with no ZIP code (no place), and a burglary with no location.
+        var juvenile = await IncidentAsync("26-915004", main, occurred, ("220", Plain()));
+        await LinkAsync(juvenile, await CreateNameAsync("YOUNG", "SAM", occurred.Date.AddYears(-14)), "Suspect");
+        await OpenAsync(juvenile);
+        var sealedOne = await IncidentAsync("26-915005", main, occurred, ("220", Plain()));
+        await OpenAsync(sealedOne);
+        await RestrictAsync(sealedOne, RestrictableRecordTypes.Incident, RecordRestrictions.Sealed);
+        var held = await IncidentAsync("26-915006", main, occurred, ("220", Plain()));
+        await LinkAsync(held, await CreateNameAsync("NOBIRTH", "WITNESS", null), "Witness");
+        await OpenAsync(held);
+        var placeless = await IncidentAsync("26-915007", noZip, occurred, ("13A", Plain(weapon: "20")));
+        await OpenAsync(placeless);
+        var nowhere = await IncidentAsync("26-915008", null, occurred, ("220", Plain()));
+        await OpenAsync(nowhere);
+
+        var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start)).Table;
+
+        Assert.StartsWith("Incidents shown by place", table.Title, StringComparison.Ordinal);
+        Assert.Equal("Incidents", table.Unit);
+        Assert.Contains("the media blotter shows in full with a place", table.Counting, StringComparison.Ordinal);
+        Assert.Contains(table.Notes, n => n.Contains("only the reports the media blotter shows with a place", StringComparison.Ordinal));
+        Assert.Equal(["78701", "78702", "none", "total"], table.Columns.Select(c => c.Key));
+        int[] Figures(string row) => [.. (row == "total" ? table.Total! : table.Rows.Single(r => r.Key == row)).Cells.Select(c => c.Value!.Value)];
+        Assert.Equal([1, 0, 1, 2], Figures(NibrsOffenseGroups.Property));
+        Assert.Equal([0, 1, 0, 1], Figures(NibrsOffenseGroups.Violent));
+        Assert.Equal([1, 1, 1, 3], Figures("total"));
+
+        // The offenses table still counts every offense, as the NIBRS submission does, the sealed report's included.
+        var offenses = (await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false)).Table;
+        Assert.Equal(9, offenses.Total!.Cells.Single().Value);
+    }
+
+    /// <summary>
+    /// The owner's ruling of 6 December (ruling 5): of a record the preparer cannot open, the refusal says only that a record of
+    /// the period is not finished yet: not what kind, and not that it left Draft today.
+    /// </summary>
+    [Fact]
+    public async Task For_a_record_the_preparer_cannot_open_the_refusal_says_only_that_a_record_is_not_finished()
+    {
+        var (start, occurred) = LastMonth();
+        // A preparer who does not hold restricted.internal, so an Internal record nobody granted them stays hidden.
+        var preparer = RolePermissions.For(RoleNames.Command).Where(p => p != Permissions.RestrictedInternal).ToHashSet(StringComparer.Ordinal);
+        var hidden = await IncidentAsync("26-965001", null, occurred, ("220", Plain()));
+        await HiddenFromEveryoneAsync(hidden, RestrictableRecordTypes.Incident);
+
+        var draft = await PeriodOpenAsync(PublicTables.OffensesByMonth, start, preparer);
+        Assert.Contains("a record of it is not finished yet", draft.Message);
+        foreach (var never in new[] { "report", "draft", "approved today", "arrest", "26-965001" })
+            Assert.DoesNotContain(never, draft.Message, StringComparison.OrdinalIgnoreCase);
+        // Someone who can open it is told what it is.
+        Assert.Contains("has not left draft", (await PeriodOpenAsync(PublicTables.OffensesByMonth, start)).Message);
+
+        // Approved today, it says the same words: not that it left Draft today.
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.IgnoreQueryFilters().SingleAsync(i => i.Id == hidden);
+            incident.Open(new UserModificationContext(UserA), new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+            await db.SaveChangesAsync();
+        }
+        // The save stamps its restrictions and grants again, as a real approval would; hidden again as before.
+        await HiddenFromEveryoneAsync(hidden, RestrictableRecordTypes.Incident);
+        Assert.Equal(draft.Message, (await PeriodOpenAsync(PublicTables.OffensesByMonth, start, preparer)).Message);
+        await TodaysApprovalsClosedAsync();
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+
+        // Beside a draft the preparer can open, that one is described and the other is still only a record.
+        await IncidentAsync("26-965002", null, occurred, ("220", Plain()));
+        var other = await IncidentAsync("26-965003", null, occurred, ("220", Plain()));
+        await HiddenFromEveryoneAsync(other, RestrictableRecordTypes.Incident);
+        var mixed = await PeriodOpenAsync(PublicTables.OffensesByMonth, start, preparer);
+        Assert.Contains("has not left draft", mixed.Message);
+        Assert.Contains("a record of it is not finished yet", mixed.Message);
+
+        // An arrest the preparer cannot open holds a table of arrests open in the same words.
+        var arrest = await ArrestAsync(await CreateNameAsync("HIDDEN", "ARRESTEE", new DateTime(1980, 1, 1)), "AR-965001", null,
+            [await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor)], arrestedAt: occurred);
+        await using (var db = CreateDb())
+            await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == arrest).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, RecordStatus.Draft));
+        await HiddenFromEveryoneAsync(arrest, RestrictableRecordTypes.Arrest);
+        var arrests = await PeriodOpenAsync(PublicTables.ArrestsByMonth, start, preparer);
+        Assert.Contains("a record of it is not finished yet", arrests.Message);
+        Assert.DoesNotContain("arrest", arrests.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("an arrest made in it is still a draft", (await PeriodOpenAsync(PublicTables.ArrestsByMonth, start)).Message);
+    }
+
+    /// <summary>Restricted Internal, with no one's grant to it: a user without restricted.internal cannot open it.</summary>
+    private async Task HiddenFromEveryoneAsync(Guid recordId, string type)
+    {
+        await RestrictAsync(recordId, type, RecordRestrictions.Internal);
+        await using var db = CreateDb();
+        await db.Set<RecordAccessGrant>().IgnoreQueryFilters().Where(g => g.RecordId == recordId).ExecuteDeleteAsync();
+    }
+
+    /// <summary>
+    /// The owner's ruling of 6 December (ruling 3): the victim tables of a year print the same total, so it is withheld in all
+    /// of them when one needs it withheld, with a figure withheld too where the figures would add up to it.
+    /// </summary>
+    [Fact]
+    public async Task The_victim_tables_of_a_year_withhold_their_shared_total_together()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        await VictimAsync("26-930000", occurred, "M", age: "09");
+        for (var i = 1; i < 6; i++)
+            await VictimAsync($"26-93000{i}", occurred, "M");
+        var start = new DateOnly(year, 1, 1);
+
+        // By age: one victim under 10 and five aged 30. Withholding the five leaves 1 and 5 as the only way to make 6, so the
+        // total is withheld.
+        var byAge = await PrepareStatisticsAsync(PublicTables.VictimsByAge, PublicOutputs.Year, start);
+        Assert.NotEqual(PublicSuppression.None, byAge.Table.Total!.Cells.Single().Suppression);
+        // By sex: six males, nothing small; but the same total, so it is withheld here too, and so is the six that would add up to it.
+        var bySex = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, start, closeTodaysBlotter: false);
+        Assert.Equal((null, PublicSuppression.Complementary), (bySex.Table.Total!.Cells.Single().Value, bySex.Table.Total!.Cells.Single().Suppression));
+        Assert.Equal((null, PublicSuppression.Complementary), (Cell(bySex.Table, "M").Value, Cell(bySex.Table, "M").Suppression));
+        Assert.Equal(0, Cell(bySex.Table, "F").Value);
+    }
+
+    /// <summary>
+    /// The owner's ruling of 6 December (ruling 3): the year's arrests table prints the apprehensions' total, so the arrest
+    /// demographic tables never rely on withholding it. Six apprehensions, one a juvenile's: "fewer than 5" with the adults
+    /// withheld would give the one back against that total, so neither figure is marked "fewer than".
+    /// </summary>
+    [Fact]
+    public async Task A_juvenile_figure_the_arrests_tables_total_would_give_back_is_not_marked_fewer_than()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var at = new DateTime(year, 6, 15, 14, 0, 0);
+        var theft = await ChargeAsync("23990001", "THEFT", "23H", OffenseLevel.ClassBMisdemeanor);
+        for (var i = 0; i < 5; i++)
+            await ArrestAsync(await CreateNameAsync("ADULT" + i, "ARRESTEE", new DateTime(1980, 1, 1)), $"AR-Z{i}", null, [theft], arrestedAt: at.AddDays(i));
+        var young = await ArrestAsync(await CreateNameAsync("NOBIRTH", "YOUTH", null), "AR-Z9", null, [theft], arrestedAt: at.AddDays(9));
+        await Send(new AcquireArrestLockCommand(young));
+        await Send(new UpdateArrestNibrsCommand(young, new NibrsArresteeDetails { Age = "15" }));
+        var start = new DateOnly(year, 1, 1);
+
+        var byMonth = (await PrepareStatisticsAsync(PublicTables.ArrestsByMonth, PublicOutputs.Year, start)).Table;
+        Assert.Equal(6, byMonth.Total!.Cells.Single(c => c.Column == "total").Value);
+        var byAge = (await PrepareStatisticsAsync(PublicTables.ArrestsByAge, PublicOutputs.Year, start, closeTodaysBlotter: false)).Table;
+
+        Assert.Equal((null, PublicSuppression.Complementary), (Cell(byAge, "juvenile").Value, Cell(byAge, "juvenile").Suppression));
+        Assert.Equal((null, PublicSuppression.Complementary), (Cell(byAge, "adult").Value, Cell(byAge, "adult").Suppression));
+        // The total is the arrests table's, so withholding it here protects nothing (the figures were protected without it);
+        // it is withheld all the same, in case the arrests table is never issued.
+        Assert.Equal(PublicSuppression.Complementary, byAge.Total!.Cells.Single().Suppression);
     }
 
     [Fact]
@@ -1002,6 +1170,9 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await Send(new UpdateArrestNibrsCommand(familyOffense, new NibrsArresteeDetails { ArrestOffenseCode = "90Z" }));
         var robbery = await ArrestFor("AR-L10", await ChargeAsync("29990001", "ROBBERY", "120", OffenseLevel.SecondDegreeFelony));
         var today = PublicOutputRulesToday();
+        // Pornography is sensitive by default since the owner's ruling of 6 December, which reduces its row: taken out here so
+        // the label's own rule is seen (A_pornography_row_prints_no_place_by_default has the default).
+        await SetAsync(ConfigurationKeys.PublicSensitiveOffensesExtra, ReportSettingValues.None);
 
         var blotter = await PrepareBlotterAsync(today);
 
@@ -1012,9 +1183,9 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal($"Charge not described, {OffenseLevel.SecondDegreeFelony.Label()}", Row(blotter, pornography).Printed.What);
         // A charge with no NIBRS code: its category is not known, so it fails closed.
         Assert.Equal($"Charge not described, {OffenseLevel.ClassCMisdemeanor.Label()}", Row(blotter, unmapped).Printed.What);
-        // Other categories print the catalog description, as D38 says.
-        Assert.Equal($"BURGLARY OF VEHICLE, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(blotter, vehicleBurglary).Printed.What);
-        Assert.Equal($"DRIVING WHILE INTOXICATED, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, dwi).Printed.What);
+        // Other categories print the NIBRS offense name (the owner's ruling of 6 December), never the catalog description.
+        Assert.Equal($"Theft From Motor Vehicle, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(blotter, vehicleBurglary).Printed.What);
+        Assert.Equal($"Driving Under the Influence, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, dwi).Printed.What);
         Assert.Equal($"Charge not described, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, protectiveOrder).Printed.What);
         Assert.Equal($"Charge not described, {OffenseLevel.ClassCMisdemeanor.Label()}", Row(blotter, familyOffense).Printed.What);
         Assert.Equal($"Charge not described, {OffenseLevel.SecondDegreeFelony.Label()}", Row(blotter, robbery).Printed.What);
@@ -1025,9 +1196,10 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal("1200 block of Elm", Row(blotter, vehicleBurglary).Printed.Where);
         Assert.Equal("1200 block of Elm", Row(blotter, dwi).Printed.Where);
         var printed = PrintedText(blotter);
-        foreach (var never in new[] { "FAMILY", "CHILD", "PORNOGRAPHY", "MINOR" })
+        foreach (var never in new[] { "FAMILY", "CHILD", "PORNOGRAPHY", "MINOR", "BURGLARY OF VEHICLE", "INTOXICATED" })
             Assert.DoesNotContain(never, printed);
         Assert.Contains(blotter.Notes, n => n.Contains("\"Charge not described\", with its level", StringComparison.Ordinal));
+        Assert.Contains(blotter.Notes, n => n.Contains("an arrest's charge, are named as the FBI names them", StringComparison.Ordinal));
 
         // The label is the agency's own words.
         await SetAsync(ConfigurationKeys.BlotterNeutralChargeLabel, " Charge withheld ");
@@ -1035,6 +1207,70 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal($"Charge withheld, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(relabelled, familyAssault).Printed.What);
         Assert.Contains(relabelled.Notes, n => n.Contains("\"Charge withheld\", with its level", StringComparison.Ordinal));
         Assert.NotEqual(blotter.Fingerprint, relabelled.Fingerprint);
+
+        // The agency may choose the catalog's description instead: the labelled categories keep the label all the same.
+        await SetAsync(ConfigurationKeys.BlotterChargeWording, ReportSettingValues.CatalogDescription);
+        var described = await PrepareBlotterAsync(today);
+        Assert.Equal($"BURGLARY OF VEHICLE, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(described, vehicleBurglary).Printed.What);
+        Assert.Equal($"DRIVING WHILE INTOXICATED, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(described, dwi).Printed.What);
+        Assert.Equal($"Charge withheld, {OffenseLevel.ClassAMisdemeanor.Label()}", Row(described, familyAssault).Printed.What);
+        Assert.DoesNotContain(described.Notes, n => n.Contains("an arrest's charge, are named as the FBI names them", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The owner's ruling of 6 December (ruling 2): a charge is named by its NIBRS offense. One the catalog maps to several
+    /// offenses is named by the arrest's own NIBRS arrest offense (DE 45) when it is one of them; with none settled, it prints
+    /// the neutral label (failing closed: the description is what the ruling replaces), and no place.
+    /// </summary>
+    [Fact]
+    public async Task A_charge_mapped_to_several_offenses_is_named_by_the_arrests_offense_or_else_labelled()
+    {
+        var elm = await LocationAsync("1204", "Elm", "78704");
+        var theft = await ChargeAsync("23990777", "THEFT PROP FROM GROCERY STORE >=$100<$750", ["23C", "23H"], OffenseLevel.ClassBMisdemeanor);
+        async Task<Guid> ArrestFor(string number) =>
+            await ArrestAsync(await CreateNameAsync("SHOPPER" + number, "ADULT", new DateTime(1980, 1, 1)), number, elm, [theft]);
+        var unsettled = await ArrestFor("AR-S1");
+        var settled = await ArrestFor("AR-S2");
+        await Send(new AcquireArrestLockCommand(settled));
+        await Send(new UpdateArrestNibrsCommand(settled, new NibrsArresteeDetails { ArrestOffenseCode = "23C" }));
+
+        var blotter = await PrepareBlotterAsync(PublicOutputRulesToday());
+
+        Assert.Equal($"Charge not described, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, unsettled).Printed.What);
+        Assert.Null(Row(blotter, unsettled).Printed.Where);
+        Assert.Equal($"Shoplifting, {OffenseLevel.ClassBMisdemeanor.Label()}", Row(blotter, settled).Printed.What);
+        Assert.Equal("1200 block of Elm", Row(blotter, settled).Printed.Where);
+        Assert.DoesNotContain("GROCERY", PrintedText(blotter));
+    }
+
+    /// <summary>
+    /// The owner's ruling of 6 December (ruling 2): pornography (370) joins the sensitive list by default, so its incident and
+    /// arrest rows are reduced and print no place, number or offense; an agency may take it out.
+    /// </summary>
+    [Fact]
+    public async Task A_pornography_row_prints_no_place_by_default()
+    {
+        var elm = await LocationAsync("1204", "Elm", "78704");
+        var incident = await IncidentAsync("26-370001", elm, ("370", Plain()));
+        await OpenAsync(incident);
+        var arrest = await ArrestAsync(await CreateNameAsync("OBSCENE", "ADULT", new DateTime(1980, 1, 1)), "AR-P1", elm,
+            [await ChargeAsync("37990001", "OBSCENITY", "370", OffenseLevel.ClassAMisdemeanor)]);
+        var date = await ApprovedDateAsync(incident);
+
+        var blotter = await PrepareBlotterAsync(date);
+
+        foreach (var row in new[] { Row(blotter, incident), Row(blotter, arrest) })
+        {
+            Assert.Equal(BlotterTreatment.Reduced, row.Treatment);
+            Assert.Null(row.Printed.Where);
+            Assert.Null(row.Printed.Number);
+            Assert.Equal("Crime against society", row.Printed.What);
+        }
+
+        await SetAsync(ConfigurationKeys.PublicSensitiveOffensesExtra, ReportSettingValues.None);
+        var unreduced = await PrepareBlotterAsync(date);
+        Assert.Equal(BlotterTreatment.Full, Row(unreduced, incident).Treatment);
+        Assert.Equal("1200 block of Elm", Row(unreduced, incident).Printed.Where);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1125,10 +1361,10 @@ public sealed class PublicOutputTests : MasterIndexHarness
         return id;
     }
 
-    private async Task VictimAsync(string number, DateTime occurred, string sex)
+    private async Task VictimAsync(string number, DateTime occurred, string sex, string age = "30")
     {
         var incident = await IncidentAsync(number, null, occurred, ("13B", Plain(weapon: "40")));
-        await Send(new SaveIncidentVictimCommand(incident, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "30", Sex = sex, Race = "W" }));
+        await Send(new SaveIncidentVictimCommand(incident, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = age, Sex = sex, Race = "W" }));
         await OpenAsync(incident);
     }
 
@@ -1303,11 +1539,11 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     /// <summary>A month's table refused while its period is still being blottered (the owner's ruling of 4 December).</summary>
-    private async Task<DomainException> PeriodOpenAsync(string table, DateOnly start)
+    private async Task<DomainException> PeriodOpenAsync(string table, DateOnly start, IReadOnlySet<string>? permissions = null)
     {
         await FactsReadyAsync();
         ActAs(UserA, AgencyA);
-        ActInRole(RoleNames.Command);
+        ActInRole(RoleNames.Command, permissions);
         try
         {
             var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new PreparePublicStatisticsCommand(table, PublicOutputs.Month, start)));

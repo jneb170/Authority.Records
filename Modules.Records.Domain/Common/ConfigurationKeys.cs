@@ -731,6 +731,15 @@ public static class ConfigurationKeys
     public const int MaxBlotterNeutralChargeLabelLength = 60;
 
     /// <summary>
+    /// How the media blotter names an arrest's most serious charge outside the categories it labels (the owner's ruling of
+    /// 6 December, ruling 2; spec 1.21, D38): <c>NibrsOffense</c> (the default) prints the FBI's name for the charge's NIBRS
+    /// offense, as the blotter names an incident's offenses; <c>CatalogDescription</c> prints the charge catalog's description,
+    /// which can name a family member, a child or a protective order. A labelled charge prints
+    /// <see cref="BlotterNeutralChargeLabel"/> either way.
+    /// </summary>
+    public const string BlotterChargeWording = "BlotterChargeWording";
+
+    /// <summary>
     /// The roles whose members may prepare the media blotter and public statistics (D40; the owner's ruling on the spec's
     /// question 2): role names separated by commas, or <c>None</c>. Default <c>Command</c>. A named role must hold
     /// <c>reports.public</c>, <c>restricted.juvenile</c> and <c>restricted.sensitive</c> in the agency, or the setting refuses

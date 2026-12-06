@@ -26,7 +26,9 @@ namespace Modules.Records.Application.Reports.Public;
 /// </list>
 /// Each is read to decide, whatever the preparer can open and whatever its restrictions (a sealed or Internal record never
 /// reaches a blotter, but once counted a later correction would show it), deleted and voided ones excluded. Nothing is shown:
-/// the refusal says which kind of record holds the period open, never how many or which.
+/// for records the one asking can open, the refusal says which kind of record holds the period open, never how many or which;
+/// for a record they cannot open, it says only that a record of the period is not finished yet, not what kind of record, nor
+/// that one left Draft today (the owner's ruling of 6 December, ruling 5).
 /// </para>
 /// </summary>
 internal static class PublicPeriods
@@ -44,6 +46,15 @@ internal static class PublicPeriods
 
     private const string FinishArrests = "An arrest's draft is taken out of Draft, or deleted, by someone who can open it.";
 
+    /// <summary>
+    /// What the refusal says of a record the one asking cannot open (the owner's ruling of 6 December, ruling 5): the same
+    /// words whatever the kind of record, and whether it is a draft or left Draft today.
+    /// </summary>
+    internal const string NotFinished = "a record of it is not finished yet";
+
+    private const string FinishRecord =
+        "Someone who can open that record finishes it or deletes it; a record finished today keeps the period open until the day ends.";
+
     /// <summary>Refuses (<see cref="PublicOutputCodes.PeriodOpen"/>, 422) while the period of <paramref name="table"/> is still being blottered.</summary>
     public static async Task RequireBlottersClosedAsync(
         IApplicationDbContext db, ReportSettings settings, PublicTableDefinition table, string period, DateOnly from, DateOnly to,
@@ -57,7 +68,8 @@ internal static class PublicPeriods
     }
 
     /// <summary>
-    /// What holds the period open, one phrase per kind of record with what clears it; empty when its blotters have all closed.
+    /// What holds the period open, one phrase per kind of record the one asking can open, with what clears it, and one phrase
+    /// alike for every record they cannot open (<see cref="NotFinished"/>); empty when its blotters have all closed.
     /// </summary>
     internal static async Task<IReadOnlyList<(string Reason, string Advice)>> StillBlotteredAsync(
         IApplicationDbContext db, ReportSettings settings, PublicTableDefinition table, DateOnly from, DateOnly to, CancellationToken cancellationToken)
@@ -67,6 +79,17 @@ internal static class PublicPeriods
         var zone = settings.TimeZone;
         bool InPeriod(DateOnly date) => date >= from && date <= to;
         var open = new List<(string Reason, string Advice)>();
+        var unopenable = false;
+        // What the one asking may open, by the lists' own rule: only a record they can open is described.
+        var openableIncidents = db.Incidents.WhereVisibleTo(access).Select(i => i.Id);
+        var openableArrests = db.Arrests.WhereVisibleTo(access).Select(a => a.Id);
+
+        void Holds((bool Openable, bool Unopenable) found, string reason, string advice)
+        {
+            if (found.Openable)
+                open.Add((reason, advice));
+            unopenable |= found.Unopenable;
+        }
 
         if (table.Reads.Contains(Permissions.IncidentRead))
         {
@@ -78,10 +101,13 @@ internal static class PublicPeriods
                 .Where(i => !i.IsDeleted && i.Status == RecordStatus.Draft
                             && ((i.OccurredOn != null && i.OccurredOn >= low && i.OccurredOn < high)
                                 || (i.OccurredOn == null && i.CreatedAt >= low && i.CreatedAt < high)))
-                .Select(i => new { i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId, i.CreatedAt })
+                .Select(i => new { i.Id, i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId, i.CreatedAt })
                 .ToListAsync(cancellationToken);
-            if (drafts.Any(d => InPeriod(ReportFactBuilder.OccurredDateOf(d.OccurredOn, d.OccurredOnOffsetMinutes, d.TimeZoneId, d.CreatedAt, zone))))
-                open.Add(("a report of it has not left draft or is waiting for its first review", FinishReports));
+            var inPeriod = drafts
+                .Where(d => InPeriod(ReportFactBuilder.OccurredDateOf(d.OccurredOn, d.OccurredOnOffsetMinutes, d.TimeZoneId, d.CreatedAt, zone)))
+                .Select(d => d.Id).ToList();
+            Holds(await SplitAsync(openableIncidents, inPeriod, cancellationToken),
+                "a report of it has not left draft or is waiting for its first review", FinishReports);
 
             // An incident the table counts on today's blotter: the day it first left Draft has not ended. The clearance table
             // also counts a report of any earlier period cleared in this one (by an arrest or citation, or exceptionally).
@@ -93,8 +119,8 @@ internal static class PublicPeriods
                                            || (f.ExceptionalClearanceDay >= start && f.ExceptionalClearanceDay <= end)
                                            || db.ClearanceFacts.Any(c => c.IncidentId == f.IncidentId && c.ClearedDay >= start && c.ClearedDay <= end))
                 : approvedToday.Where(f => f.OccurredDay >= start && f.OccurredDay <= end);
-            if (await counted.AnyAsync(cancellationToken))
-                open.Add(("a report of it was approved today, so it is on today's blotter, which has not closed", Tomorrow));
+            Holds(await SplitAsync(openableIncidents, await counted.Select(f => f.IncidentId).ToListAsync(cancellationToken), cancellationToken),
+                "a report of it was approved today, so it is on today's blotter, which has not closed", Tomorrow);
 
             // And a draft of any period that the clearance table will count as cleared in this one once it leaves Draft: one
             // cleared exceptionally in the period, or linked as an arrestee's report to an arrest or citation of the period
@@ -105,12 +131,16 @@ internal static class PublicPeriods
                     .Where(i => !i.IsDeleted && i.Status == RecordStatus.Draft)
                     .Select(i => new { i.Id, i.ExceptionalClearanceDate });
                 var ids = draftIds.Select(i => i.Id);
-                if (await draftIds.AnyAsync(i => i.ExceptionalClearanceDate >= from && i.ExceptionalClearanceDate <= to, cancellationToken)
-                    || await db.IncidentArrestLinks.AsNoTracking().AnyAsync(l => l.ReportAsArrestee && ids.Contains(l.IncidentId)
-                        && db.ArrestFacts.Any(f => f.ArrestId == l.ArrestId && f.AgencyId == agencyId && f.ArrestDay >= start && f.ArrestDay <= end), cancellationToken)
-                    || await db.IncidentCitationLinks.AsNoTracking().AnyAsync(l => l.ReportAsArrestee && ids.Contains(l.IncidentId)
-                        && db.CitationFacts.Any(f => f.CitationId == l.CitationId && f.AgencyId == agencyId && f.IssueDay >= start && f.IssueDay <= end), cancellationToken))
-                    open.Add(("a report of an earlier period that the table counts as cleared in this one has not left draft", FinishReports));
+                var cleared = await draftIds.Where(i => i.ExceptionalClearanceDate >= from && i.ExceptionalClearanceDate <= to)
+                    .Select(i => i.Id).ToListAsync(cancellationToken);
+                cleared.AddRange(await db.IncidentArrestLinks.AsNoTracking().Where(l => l.ReportAsArrestee && ids.Contains(l.IncidentId)
+                        && db.ArrestFacts.Any(f => f.ArrestId == l.ArrestId && f.AgencyId == agencyId && f.ArrestDay >= start && f.ArrestDay <= end))
+                    .Select(l => l.IncidentId).ToListAsync(cancellationToken));
+                cleared.AddRange(await db.IncidentCitationLinks.AsNoTracking().Where(l => l.ReportAsArrestee && ids.Contains(l.IncidentId)
+                        && db.CitationFacts.Any(f => f.CitationId == l.CitationId && f.AgencyId == agencyId && f.IssueDay >= start && f.IssueDay <= end))
+                    .Select(l => l.IncidentId).ToListAsync(cancellationToken));
+                Holds(await SplitAsync(openableIncidents, cleared, cancellationToken),
+                    "a report of an earlier period that the table counts as cleared in this one has not left draft", FinishReports);
             }
         }
 
@@ -121,12 +151,27 @@ internal static class PublicPeriods
             var high = to.ToDateTime(TimeOnly.MinValue).AddDays(1 + MarginDays);
             var drafts = await db.Arrests.AsNoTracking().ReadToDecide(access)
                 .Where(a => !a.IsDeleted && a.Status == RecordStatus.Draft && a.ArrestedAt >= low && a.ArrestedAt < high)
-                .Select(a => new { a.ArrestedAt, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes, a.TimeZoneId })
+                .Select(a => new { a.Id, a.ArrestedAt, a.ArrestedAtUtc, a.ArrestedAtOffsetMinutes, a.TimeZoneId })
                 .ToListAsync(cancellationToken);
-            if (drafts.Any(d => InPeriod(ReportFactBuilder.ArrestDateOf(d.ArrestedAt, d.ArrestedAtUtc, d.ArrestedAtOffsetMinutes, d.TimeZoneId, zone))))
-                open.Add(("an arrest made in it is still a draft", FinishArrests));
+            var inPeriod = drafts
+                .Where(d => InPeriod(ReportFactBuilder.ArrestDateOf(d.ArrestedAt, d.ArrestedAtUtc, d.ArrestedAtOffsetMinutes, d.TimeZoneId, zone)))
+                .Select(d => d.Id).ToList();
+            Holds(await SplitAsync(openableArrests, inPeriod, cancellationToken), "an arrest made in it is still a draft", FinishArrests);
         }
 
+        // Every record the one asking cannot open, of whatever kind, in one phrase that says no more (ruling 5).
+        if (unopenable)
+            open.Add((NotFinished, FinishRecord));
         return open;
+    }
+
+    /// <summary>Whether any of <paramref name="ids"/> is one the one asking can open, and whether any is not.</summary>
+    private static async Task<(bool Openable, bool Unopenable)> SplitAsync(IQueryable<Guid> openable, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        var distinct = ids.Distinct().ToList();
+        if (distinct.Count == 0)
+            return (false, false);
+        var opened = await openable.Where(id => distinct.Contains(id)).Distinct().CountAsync(cancellationToken);
+        return (opened > 0, opened < distinct.Count);
     }
 }
