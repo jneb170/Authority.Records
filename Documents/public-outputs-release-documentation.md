@@ -60,9 +60,17 @@ These are accepted, and an agency should know them before it publishes.
    blotter arrests gives a count of withheld apprehensions, mixed with the citations and summonses the table also counts
    (the owner's ruling of 4 December, ruling 1). The area table no longer has this residue: it counts only what the
    blotter places (ruling 1 of 6 December).
-4. **A record printed on a blotter and later sealed, restricted or reclassified** leaves the area table when it is next
-   prepared, so an earlier blotter less a later table shows that one printed row changed, though not how.
-5. **What a refusal tells the preparer.** A table is not prepared while its period is still being blottered. Of a record
+4. **The area table follows today's rules, not the blotter's day.** A record printed on a blotter and later sealed,
+   restricted or reclassified leaves the area table when it is next prepared, so an earlier blotter less a later table
+   shows that one printed row changed, though not how. The other way, a row a blotter reduced, held or left out can be
+   placed by a later table once the rules no longer protect it (a family violence flag corrected, a date of birth
+   entered, a pseudonym ended, 370 taken out of the sensitive list), and that blotter less the table then gives its area
+   and kind of crime.
+5. **The offenses table less the area table** gives, by kind of crime and with no area, the offenses of every report the
+   blotter does not place: the sexual, family violence, hate crime and child-victim offenses, and the reports it leaves
+   out, drops or reduces. The offense totals stay in the offenses table so that they match the NIBRS submission (the
+   owner's ruling of 6 December, ruling 1).
+6. **What a refusal tells the preparer.** A table is not prepared while its period is still being blottered. Of a record
    the preparer cannot open, the refusal says only that a record of the period is not finished yet (the owner's ruling of
    6 December, ruling 5). Trying again the next day still tells a record approved that day (it clears by itself) from a
    draft (it does not).

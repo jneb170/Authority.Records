@@ -733,7 +733,10 @@ public static class ConfigurationKeys
     /// <summary>How precisely public outputs give a location (D42): <c>HundredBlock</c>, or <c>Area</c> where blocks hold one house.</summary>
     public const string PublicLocationPrecision = "PublicLocationPrecision";
 
-    /// <summary>NIBRS Group A codes the agency treats as sensitive on public outputs besides the fixed list (D39(b)); additions only.</summary>
+    /// <summary>
+    /// NIBRS Group A codes the agency treats as sensitive on public outputs besides the fixed list (D39(b)), which it cannot
+    /// remove. Default <c>370</c> (the owner's ruling of 6 December), which it may take out.
+    /// </summary>
     public const string PublicSensitiveOffensesExtra = "PublicSensitiveOffensesExtra";
 
     /// <summary>How precisely the media blotter gives when an offense occurred (D38): <c>Hour</c>, <c>FourHours</c> or <c>DateOnly</c>.</summary>

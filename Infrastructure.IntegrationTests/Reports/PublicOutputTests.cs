@@ -18,6 +18,8 @@ using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Abstractions.Audit;
 
 namespace Infrastructure.IntegrationTests.Reports;
 
@@ -736,6 +738,11 @@ public sealed class PublicOutputTests : MasterIndexHarness
         await OpenAsync(placeless);
         var nowhere = await IncidentAsync("26-915008", null, occurred, ("220", Plain()));
         await OpenAsync(nowhere);
+        // Reduced: pornography, sensitive by default (ruling 2), and a hate crime.
+        var obscene = await IncidentAsync("26-915009", main, occurred, ("370", Plain()));
+        await OpenAsync(obscene);
+        var hate = await IncidentAsync("26-915010", main, occurred, ("220", Plain(bias: "11")));
+        await OpenAsync(hate);
 
         var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start)).Table;
 
@@ -749,9 +756,17 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal([0, 1, 0, 1], Figures(NibrsOffenseGroups.Violent));
         Assert.Equal([1, 1, 1, 3], Figures("total"));
 
+        // Exactly the incidents the blotter of their day prints in full with a place.
+        var blotter = await PrepareBlotterAsync(await ApprovedDateAsync(placed));
+        Assert.Equal(new[] { placed, assault, unzipped }.Order(),
+            blotter.Rows.Where(r => r.RecordType == AuditSubjects.Incident && r.Treatment == BlotterTreatment.Full && r.Printed.Where is not null)
+                .Select(r => r.RecordId).Order());
+        Assert.Equal(BlotterTreatment.Reduced, Row(blotter, obscene).Treatment);
+        Assert.Equal(BlotterTreatment.Held, Row(blotter, held).Treatment);
+
         // The offenses table still counts every offense, as the NIBRS submission does, the sealed report's included.
         var offenses = (await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false)).Table;
-        Assert.Equal(9, offenses.Total!.Cells.Single().Value);
+        Assert.Equal(11, offenses.Total!.Cells.Single().Value);
     }
 
     /// <summary>
@@ -838,6 +853,40 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Equal((null, PublicSuppression.Complementary), (bySex.Table.Total!.Cells.Single().Value, bySex.Table.Total!.Cells.Single().Suppression));
         Assert.Equal((null, PublicSuppression.Complementary), (Cell(bySex.Table, "M").Value, Cell(bySex.Table, "M").Suppression));
         Assert.Equal(0, Cell(bySex.Table, "F").Value);
+    }
+
+    /// <summary>
+    /// The owner's ruling of 6 December (ruling 3): a total another victim table of the year printed is known, so a table
+    /// that would have withheld it protects its figures without it, and where they would still give a figure back, none is
+    /// marked "fewer than".
+    /// </summary>
+    [Fact]
+    public async Task A_victim_total_another_table_of_the_year_printed_protects_nothing()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        var first = await VictimAsync("26-940000", occurred, "M");
+        for (var i = 1; i < 6; i++)
+            await VictimAsync($"26-94000{i}", occurred, "M");
+        var start = new DateOnly(year, 1, 1);
+        // Six male victims aged 30: nothing is small, so the table by sex prints the total, and is issued.
+        var bySex = await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, start);
+        Assert.Equal((6, PublicSuppression.None), (bySex.Table.Total!.Cells.Single().Value, bySex.Table.Total.Cells.Single().Suppression));
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        await Send(new IssuePublicOutputCommand(bySex.Id, Guid.Parse(bySex.Version)));
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+
+        // One victim turns out to have been nine: the same six victims, so the same total the issued table printed. By age,
+        // "fewer than 5" under 10 beside a withheld five could only be 1 and 5, so neither is marked.
+        await Send(new AcquireIncidentLockCommand(first.Incident));
+        await Send(new SaveIncidentVictimCommand(first.Incident, first.Victim,
+            new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "09", Sex = "M", Race = "W" }));
+        var byAge = (await PrepareStatisticsAsync(PublicTables.VictimsByAge, PublicOutputs.Year, start)).Table;
+
+        Assert.Equal((null, PublicSuppression.Complementary), (Cell(byAge, ReportAgeBands.Under10).Value, Cell(byAge, ReportAgeBands.Under10).Suppression));
+        Assert.DoesNotContain(byAge.Rows, r => r.Cells.Single().Suppression == PublicSuppression.Small);
     }
 
     /// <summary>
@@ -1361,11 +1410,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
         return id;
     }
 
-    private async Task VictimAsync(string number, DateTime occurred, string sex, string age = "30")
+    private async Task<(Guid Incident, Guid Victim)> VictimAsync(string number, DateTime occurred, string sex, string age = "30")
     {
         var incident = await IncidentAsync(number, null, occurred, ("13B", Plain(weapon: "40")));
-        await Send(new SaveIncidentVictimCommand(incident, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = age, Sex = sex, Race = "W" }));
+        var victim = await Send(new SaveIncidentVictimCommand(incident, null, new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = age, Sex = sex, Race = "W" }));
         await OpenAsync(incident);
+        return (incident, victim);
     }
 
     private async Task LinkAsync(Guid incidentId, Guid nameId, string role) =>

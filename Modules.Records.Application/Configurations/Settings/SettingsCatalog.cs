@@ -1249,9 +1249,9 @@ public static class SettingsCatalog
             Title = "More offenses kept off public outputs",
             Description = "Offenses the media blotter reduces to the kind of crime and the date, and public statistics give only " +
                           "agency-wide, besides those always treated so: rape, sodomy, sexual assault with an object, criminal sexual " +
-                          "contact, incest, statutory rape and human trafficking. An agency can add to them, never remove one. " +
-                          "Pornography/obscene material (370), which holds child pornography, is added by default, so its rows print " +
-                          "no place; an agency may take it out.",
+                          "contact, incest, statutory rape and human trafficking, which an agency can never remove. " +
+                          "Pornography/obscene material (370), which holds child pornography, is added here by default, so its rows " +
+                          "print no place; an agency may take it out.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = ReportSettingValues.ExtraSensitiveOffenseChoices.Select(o => new SettingChoice(o.Code, $"{o.Code} {o.Name}")).ToList(),
             DefaultFor = _ => ReportSettingValues.DefaultExtraSensitiveOffenses,
@@ -1373,7 +1373,8 @@ public static class SettingsCatalog
             Title = "Charge label on the media blotter",
             Description = "What the media blotter prints in place of an arrest charge's name when the charge is an offense against a " +
                           "person, a robbery, a nonviolent family offense or pornography, or has no NIBRS code, since a charge's name " +
-                          "can say that a family member or a child was involved. The charge's level still prints. From 1 to " +
+                          "can say that a family member or a child was involved; and, when charges are named by their NIBRS offense, " +
+                          "when the charge's offense is not settled. The charge's level still prints. From 1 to " +
                           $"{ConfigurationKeys.MaxBlotterNeutralChargeLabelLength} characters.",
             Kind = SettingKind.Text,
             MaxLength = ConfigurationKeys.MaxBlotterNeutralChargeLabelLength,
