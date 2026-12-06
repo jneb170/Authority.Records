@@ -55,16 +55,20 @@ public sealed class GetCitationsByIncidentHandler
         return citations.Select(c =>
         {
             var copy = c.AtTimeOfName;
+            var screened = c with { Description = screen.Text(c.Description) ?? c.Description };
             if (screen.Person(c.DefendantNameId, copy is null ? null : ScreenSubstitution.PrintedName(copy.FirstName, copy.MiddleName, copy.LastOrBusinessName),
                     copy?.DateOfBirth) is not { } shown)
-                return c;
+                return screened;
+            // A cited victim the caller may not see: nothing on the row names them, the signature typed for them and
+            // their vehicle included.
             return shown.Hide
-                ? c with
+                ? screened with
                 {
                     DefendantNameId = null, DefendantName = shown.NameCell, DefendantNameRecordNumber = null, AtTimeOfName = null,
+                    Vehicle = null, OffenseDetails = c.OffenseDetails is null ? null : c.OffenseDetails with { DefendantSignatureText = null },
                     Pseudonym = shown.Pseudonym, NameWithheld = true,
                 }
-                : c with { Pseudonym = shown.Pseudonym };
+                : screened with { Pseudonym = shown.Pseudonym };
         }).ToList();
     }
 }

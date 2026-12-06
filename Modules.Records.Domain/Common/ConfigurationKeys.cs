@@ -685,12 +685,14 @@ public static class ConfigurationKeys
 
     /// <summary>
     /// Whether internal screens show a victim's pseudonym in place of their true name (roadmap 1.27): <c>On</c> or
-    /// <c>Off</c>. With it on, the incident's people, the people on its linked arrests and citations, the name's
-    /// involvements and search counts, the relationships, protection orders, property owners, the audit trail and the name
-    /// print show the pseudonym and withhold the victim's date of birth, address and phone, and free text has their name
-    /// replaced, except to a user holding <c>records.pseudonym</c>, whose every view of the true name is audited. The default
-    /// follows the state (<see cref="StateProfile.RequiresPseudonymOnInternalRecords"/>): on in Texas, which may not turn it
-    /// off; off elsewhere.
+    /// <c>Off</c>. With it on, the incident's screens (its people and linked arrestees, NIBRS segments, narratives,
+    /// property, linked arrests and citations, relationships), the daily activity screen, case activities, review queues
+    /// and locks that name a narrative, a name's links and profile sources, and the name print show the pseudonym and
+    /// withhold the victim's date of birth, address, phone and name record id, and free text has their details replaced,
+    /// except to a user holding <c>records.pseudonym</c> at a scope covering the incident, whose every view of the true
+    /// name is audited. The citation's own screens and the prosecutor's filing packet keep the true name. The default
+    /// follows the state (<see cref="StateProfile.RequiresPseudonymOnInternalRecords"/>): on in Texas, which may not turn
+    /// it off; off elsewhere.
     /// </summary>
     public const string PseudonymOnScreens = "PseudonymOnScreens";
 

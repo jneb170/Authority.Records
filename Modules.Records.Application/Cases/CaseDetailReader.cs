@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
@@ -21,7 +22,7 @@ internal static class CaseDetailReader
     /// itself is gone.
     /// </summary>
     public static async Task<CaseDetailDto?> ReadAsync(
-        IApplicationDbContext db, IUserLookupService users, CaseReadModel row, CancellationToken cancellationToken)
+        IApplicationDbContext db, IUserLookupService users, ICurrentUserContext currentUser, CaseReadModel row, CancellationToken cancellationToken)
     {
         // History lives on the aggregate (append-only child tables); the agency filter applies here too. A case on a
         // deleted incident follows it (roadmap 1.3, D30).
@@ -156,6 +157,9 @@ internal static class CaseDetailReader
                 .Select(n => new { n.Id, n.RecordNumber, n.Title })
                 .ToListAsync(cancellationToken))
                 .ToDictionary(n => n.Id, n => (n.RecordNumber, n.Title));
+        // Victim pseudonyms (roadmap 1.27): a title naming one is shown with it replaced to a caller who may not see it.
+        var shownTitles = await ScreenPseudonyms.TitlesAsync(db, currentUser, narratives.ToDictionary(n => n.Key, n => n.Value.Title), cancellationToken);
+        narratives = narratives.ToDictionary(n => n.Key, n => (n.Value.RecordNumber, shownTitles.GetValueOrDefault(n.Key, n.Value.Title)));
 
         var activityDtos = activities.Select(a =>
         {

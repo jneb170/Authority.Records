@@ -52,16 +52,17 @@ public sealed class GetNarrativesByOwnerHandler
                 .Select(l => new { l.NarrativeId, l.ReviewStatus })
                 .ToDictionaryAsync(l => l.NarrativeId, l => l.ReviewStatus, cancellationToken);
 
-        // Victim pseudonyms (roadmap 1.27): the text as the caller may see it.
-        var incidents = results.Count == 0 || request.AsRecorded
-            ? []
-            : await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
-        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        // Victim pseudonyms (roadmap 1.27): the text as the caller may see it, each narrative by every record it is on, as
+        // its save decides.
+        var incidentsOf = results.Count == 0 || request.AsRecorded
+            ? new Dictionary<Guid, IReadOnlyList<Guid?>>()
+            : await ScreenPseudonyms.IncidentsOfNarrativesAsync(_dbContext, results.Select(r => r.narrative.Id).ToList(), cancellationToken);
+        var screens = await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidentsOf.Values.SelectMany(x => x), cancellationToken);
 
         return results.Select(r => (r.narrative.ToDto() with
         {
             IsSupplement = r.IsSupplement,
             SupplementReviewStatus = r.IsSupplement ? reviewStates.GetValueOrDefault(r.narrative.Id) : null,
-        }).Screened(screen)).ToList();
+        }).Screened(screens.For(incidentsOf.GetValueOrDefault(r.narrative.Id, [])))).ToList();
     }
 }

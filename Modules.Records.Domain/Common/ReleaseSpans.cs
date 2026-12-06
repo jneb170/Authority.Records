@@ -213,12 +213,19 @@ public static class ReleaseSpanFinder
         if (Enumerable.Range(1, end - 1).All(i => optional[i]))
             Array.Clear(optional);
 
+        // A direction the stored line does not have may be written all the same, before the street or after its type
+        // ("4418 W Larkspur Ln" for a stored "4418 Larkspur Ln").
+        var anyDirection = $"(?:{Gap}(?:{string.Join('|', Directions.Keys.OrderByDescending(k => k.Length).Select(Regex.Escape))}))?";
         var body = new StringBuilder(Forms(words[0]));
+        if (!Directions.ContainsKey(words[1].ToUpperInvariant()))
+            body.Append(anyDirection);
         for (var i = 1; i < end; i++)
         {
             var piece = Gap + Forms(words[i]);
             body.Append(optional[i] ? $"(?:{piece})?" : piece);
         }
+        if (!Directions.ContainsKey(words[end - 1].ToUpperInvariant()))
+            body.Append(anyDirection);
         if (unitAt >= 0)
             body.Append("(?:").Append(string.Concat(words[unitAt..].Select(w => Gap + Forms(w)))).Append(")?");
         body.Append(@"\.?");
@@ -273,20 +280,27 @@ public static class ReleaseSpanFinder
         var month = Padded(date.Month);
         var day = Padded(date.Day);
         var year = date.Year.ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
-        var years = $"(?:{year}|{year[2..]})";
         var monthName = MonthNames[date.Month - 1];
         var named = $"(?:{string.Join('|', monthName.Select(m => m.Length > 4 || m == "JUNE" || m == "JULY" ? m : m + @"\.?"))})";
         var dayWord = $@"{day}(?:st|nd|rd|th)?";
-        const string Gap = @"(?:\s*,\s*|\s+)";
+        // Between the day and the year: a comma, a space or "of" ("June 1st of 1980").
+        const string Gap = @"(?:\s*,\s*|\s+)(?:of\s+)?";
         const string Before = @"(?<![\p{L}\p{N}])";
-        const string After = @"(?![\p{L}\p{N}]|[/.\-]\d)";
+        // After a four-digit year anything but a letter or digit may follow (a range, "6/1/1980-6/2/1980"); after a
+        // two-digit year not another separator and digit ("6/1/80/2" is something else); a year-first date may go on
+        // with its time ("1980-06-01T00:00").
+        const string After = @"(?![\p{L}\p{N}])";
+        const string AfterShortYear = @"(?![\p{L}\p{N}]|[/.\-]\d)";
+        const string AfterIso = @"(?![\p{N}]|[\p{L}-[Tt]])";
         var options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         // Month, day and year with one separator throughout; year, month and day.
-        yield return new Regex($@"{Before}{month}(?<sep>[/.\-]){day}\k<sep>{years}{After}", options, Timeout);
-        yield return new Regex($@"{Before}{year}(?<sep>[/.\-]){month}\k<sep>{day}{After}", options, Timeout);
-        // "June 1, 1980", "Jun. 1st 1980"; "1 June 1980", "the 1st of June, 1980".
+        yield return new Regex($@"{Before}{month}(?<sep>[/.\-]){day}\k<sep>(?:{year}{After}|{year[2..]}{AfterShortYear})", options, Timeout);
+        yield return new Regex($@"{Before}{year}(?<sep>[/.\-]){month}\k<sep>{day}{AfterIso}", options, Timeout);
+        // "June 1, 1980", "Jun. 1st 1980", "June 1st of 1980"; "1 June 1980", "the 1st of June, 1980".
         yield return new Regex($@"{Before}{named}\s+{dayWord}{Gap}{year}{After}", options, Timeout);
         yield return new Regex($@"{Before}{dayWord}\s+(?:of\s+)?{named}{Gap}{year}{After}", options, Timeout);
+        // Day, month and year run together or with one hyphen, dot or slash throughout: "1-Jun-1980", "01JUN1980".
+        yield return new Regex($@"{Before}{day}(?<sep>[\-./]?){named}\k<sep>{year}{After}", options, Timeout);
     }
 
     /// <summary>Each month's name and its abbreviations, longest first.</summary>

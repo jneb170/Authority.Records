@@ -110,6 +110,9 @@ public sealed class PseudonymTextTests
     [InlineData("born 06.01.1980.")]
     [InlineData("born 1980-06-01.")]
     [InlineData("born 1980/6/1.")]
+    [InlineData("born June 1st of 1980.")]
+    [InlineData("born 1-Jun-1980.")]
+    [InlineData("born 01JUN1980.")]
     public void A_date_of_birth_is_withheld_in_figures_and_in_words(string written)
     {
         var text = PseudonymText.Substitute(written, [new ProtectedTerm("1980-06-01", IsPhone: false, null, IsDate: true)]);
@@ -117,12 +120,21 @@ public sealed class PseudonymTextTests
         Assert.Equal($"born {PseudonymText.Withheld}.", text);
     }
 
+    [Fact]
+    public void A_date_of_birth_in_a_range_or_with_a_time_is_withheld()
+    {
+        var terms = new[] { new ProtectedTerm("1980-06-01", IsPhone: false, null, IsDate: true) };
+
+        Assert.Equal($"Between {PseudonymText.Withheld}-6/2/1980.", PseudonymText.Substitute("Between 6/1/1980-6/2/1980.", terms));
+        Assert.Equal($"DOB {PseudonymText.Withheld}T00:00:00.", PseudonymText.Substitute("DOB 1980-06-01T00:00:00.", terms));
+    }
+
     [Theory]
     [InlineData("June 1, 1981")]
     [InlineData("June 11, 1980")]
     [InlineData("July 1, 1980")]
     [InlineData("06/01/1981")]
-    [InlineData("06/01/1980/2")]
+    [InlineData("06/01/80/2")]
     [InlineData("16/01/1980")]
     [InlineData("06/01-1980")]
     [InlineData("in 1980, on June 1")]
@@ -139,11 +151,20 @@ public sealed class PseudonymTextTests
     [InlineData("4418 North Larkspur Ln")]
     [InlineData("4418 Larkspur")]
     [InlineData("4418 Larkspur Ln, Apartment 2")]
+    [InlineData("4418 N. Larkspur Lane West")]
     public void A_street_line_is_withheld_in_its_other_written_forms(string written)
     {
         var terms = new[] { new ProtectedTerm("4418 N Larkspur Ln Apt 2", IsPhone: false, null) };
 
         Assert.DoesNotContain("Larkspur", PseudonymText.Substitute($"Went to {written} at noon.", terms), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_direction_the_stored_street_line_lacks_is_found_too()
+    {
+        var terms = new[] { new ProtectedTerm("4418 Larkspur Ln", IsPhone: false, null) };
+
+        Assert.Equal($"Went to {PseudonymText.Withheld}.", PseudonymText.Substitute("Went to 4418 W Larkspur Ln.", terms));
     }
 
     [Fact]

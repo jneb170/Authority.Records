@@ -1,3 +1,4 @@
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -24,7 +25,20 @@ public sealed record RecordNamePrintCommand(long RecordNumber) : IRequest<Record
 }
 
 /// <summary>A print the browser draws: its output number, the handling line, and who printed it, to print with it.</summary>
-public sealed record RecordedPrint(string OutputNumber, string Marking, string PrintedBy);
+public sealed record RecordedPrint(string OutputNumber, string Marking, string PrintedBy)
+{
+    /// <summary>
+    /// The name print of a victim with a pseudonym in force (roadmap 1.27): the pseudonym, printed beside the true name or,
+    /// where <see cref="NameWithheld"/>, in its place.
+    /// </summary>
+    public string? Pseudonym { get; init; }
+
+    /// <summary>
+    /// The printer may not see the victim's true name: the print shows the pseudonym and withholds the name, date and place
+    /// of birth, identifiers, phones and the record number.
+    /// </summary>
+    public bool NameWithheld { get; init; }
+}
 
 /// <summary>
 /// Records a print of a state citation form (1.7), the copy handed to the defendant. Printing the form is part of
@@ -69,7 +83,9 @@ public sealed class RecordNamePrintHandler(
         await db.SaveChangesAsync(cancellationToken);
         var (_, marking) = await PrintSettings.ExportSettingsAsync(db, tenant.GetAgencyId(), cancellationToken);
         var printedBy = await users.GetDisplayNameAsync(reservation.UserId, cancellationToken) ?? "Unknown user";
-        return new RecordedPrint(reservation.DisplayNumber, marking, printedBy);
+        // Victim pseudonyms (roadmap 1.27): the name print uses the pseudonym (the owner's ruling of 6 December 2026).
+        var shown = await ScreenPseudonyms.ForNameAsync(db, currentUser, nameId, cancellationToken);
+        return new RecordedPrint(reservation.DisplayNumber, marking, printedBy) { Pseudonym = shown?.Pseudonym, NameWithheld = shown?.Hide == true };
     }
 }
 

@@ -437,7 +437,8 @@ public sealed class GetSupplementsAwaitingReviewHandler(
     ITenantProvider tenantProvider,
     IModificationContext modificationContext,
     IUserLookupService users,
-    IReportReviewerScope reviewerScope)
+    IReportReviewerScope reviewerScope,
+    ICurrentUserContext currentUser)
     : IRequestHandler<GetSupplementsAwaitingReviewQuery, PagedResult<SupplementQueueItemDto>>
 {
     public async Task<PagedResult<SupplementQueueItemDto>> Handle(GetSupplementsAwaitingReviewQuery request, CancellationToken cancellationToken)
@@ -502,8 +503,11 @@ public sealed class GetSupplementsAwaitingReviewHandler(
         var names = ids.Count == 0 ? new Dictionary<Guid, string>() : await users.GetNamesInJurisdictionAsync(ids, jurisdictionId, cancellationToken);
         string? NameOf(Guid id) => names.TryGetValue(id, out var n) ? n : null;
 
+        // Victim pseudonyms (roadmap 1.27): a title naming one, replaced for a reviewer who may not see the name.
+        var shownTitles = await Release.Pseudonyms.ScreenPseudonyms.TitlesAsync(
+            db, currentUser, items.Select(x => x.Link.NarrativeId).Distinct().ToDictionary(id => id, id => titles[id]), cancellationToken);
         var dtos = items.Select(x => new SupplementQueueItemDto(
-            x.IncidentId, x.RecordNumber, x.IncidentNum, x.Link.NarrativeId, titles[x.Link.NarrativeId], x.Review.Id,
+            x.IncidentId, x.RecordNumber, x.IncidentNum, x.Link.NarrativeId, shownTitles[x.Link.NarrativeId], x.Review.Id,
             x.Review.SubmittedByUserId, NameOf(x.Review.SubmittedByUserId), x.Review.SubmittedAtUtc,
             x.Link.LinkedByUserId, NameOf(x.Link.LinkedByUserId))).ToList();
 

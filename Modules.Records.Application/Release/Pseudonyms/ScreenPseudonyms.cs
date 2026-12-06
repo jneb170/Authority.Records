@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Printing;
 using Modules.Records.Domain.Common;
@@ -38,6 +39,13 @@ public static class PseudonymScreens
     public const string TextWithheldMessage =
         "This text names a victim who has a pseudonym, so it is shown with their details replaced. Only a user who may see the victim's name can change it.";
 
+    /// <summary>
+    /// Why a change to the person a segment or entry is linked to is refused when that person is a victim the screen hid
+    /// (roadmap 1.27): the same answer whoever is named, so a guess at the hidden person is never confirmed.
+    /// </summary>
+    public const string LinkWithheldMessage =
+        "This person is a victim who has a pseudonym. Only a user who may see the victim's name can change who is linked here.";
+
     /// <summary>Whether the agency's internal screens show victim pseudonyms in place of the names.</summary>
     public static async Task<bool> IsOnAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
         (await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).Effective(ConfigurationKeys.PseudonymOnScreens) == On;
@@ -61,15 +69,19 @@ public static class PseudonymScreens
 internal sealed class ScreenPseudonyms
 {
     /// <summary>Nothing to honour: the screens show true names, or no incident given has a pseudonym in force.</summary>
-    public static readonly ScreenPseudonyms None = new(PrintPseudonyms.None, seesTrueName: true);
+    public static readonly ScreenPseudonyms None = new(PrintPseudonyms.None, new HashSet<Guid>(), new HashSet<Guid>());
 
     private readonly PrintPseudonyms _pseudonyms;
-    private readonly bool _seesTrueName;
+    private readonly IReadOnlySet<Guid> _protecting;
+    private readonly IReadOnlySet<Guid> _seenOn;
 
-    private ScreenPseudonyms(PrintPseudonyms pseudonyms, bool seesTrueName)
+    /// <param name="protecting">The incidents read that have a pseudonym in force.</param>
+    /// <param name="seenOn">Those on which the caller holds <see cref="Permissions.RecordsPseudonym"/> at a scope covering them.</param>
+    private ScreenPseudonyms(PrintPseudonyms pseudonyms, IReadOnlySet<Guid> protecting, IReadOnlySet<Guid> seenOn)
     {
         _pseudonyms = pseudonyms;
-        _seesTrueName = seesTrueName;
+        _protecting = protecting;
+        _seenOn = seenOn;
     }
 
     /// <summary>No incident read has a pseudonym in force, or the agency's screens show true names.</summary>
@@ -80,19 +92,39 @@ internal sealed class ScreenPseudonyms
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<Guid?> incidentIds, CancellationToken cancellationToken)
     {
         var ids = incidentIds.OfType<Guid>().Distinct().ToList();
-        // Most records have none: one read decides that before the agency's setting is read.
-        if (ids.Count == 0
-            || !await db.VictimPseudonyms.AsNoTracking().ReadToDecide(db.Access)
-                .AnyAsync(x => x.OwnerType == InvolvementOwnerTypes.Incident && ids.Contains(x.OwnerId) && x.WithdrawnAtUtc == null, cancellationToken)
-            || !await PseudonymScreens.IsOnAsync(db, db.Access.AgencyId, cancellationToken))
+        if (ids.Count == 0)
             return None;
-        var pseudonyms = await PrintPseudonyms.LoadAsync(db, ids.Cast<Guid?>(), cancellationToken);
-        return pseudonyms.IsEmpty ? None : new ScreenPseudonyms(pseudonyms, user.HasPermission(Permissions.RecordsPseudonym));
+        // Most records have none: one read decides that before the agency's setting is read.
+        var protecting = (await db.VictimPseudonyms.AsNoTracking().ReadToDecide(db.Access)
+                .Where(x => x.OwnerType == InvolvementOwnerTypes.Incident && ids.Contains(x.OwnerId) && x.WithdrawnAtUtc == null)
+                .Select(x => x.OwnerId).Distinct().ToListAsync(cancellationToken))
+            .ToHashSet();
+        if (protecting.Count == 0 || !await PseudonymScreens.IsOnAsync(db, db.Access.AgencyId, cancellationToken))
+            return None;
+        var pseudonyms = await PrintPseudonyms.LoadAsync(db, protecting.Cast<Guid?>(), cancellationToken);
+        if (pseudonyms.IsEmpty)
+            return None;
+        // The permission at the scope a role holds it (own, assigned, unit, division or agency), incident by incident: a
+        // grant the agency narrowed shows the true name only on the incidents it covers.
+        var seenOn = new HashSet<Guid>();
+        if (user.HasPermission(Permissions.RecordsPseudonym))
+            foreach (var incident in protecting)
+                if (await RecordScopeCheck.HoldsForAsync(db, user, Permissions.RecordsPseudonym, RecordTarget.Incident(incident), cancellationToken))
+                    seenOn.Add(incident);
+        return new ScreenPseudonyms(pseudonyms, protecting, seenOn);
     }
 
-    /// <summary>What a screen about <paramref name="incidentIds"/> shows: every victim with a pseudonym on any of them.</summary>
-    public ScreenSubstitution For(IEnumerable<Guid?> incidentIds) =>
-        IsEmpty ? ScreenSubstitution.Nothing : new ScreenSubstitution(_pseudonyms.For(incidentIds), _seesTrueName);
+    /// <summary>
+    /// What a screen about <paramref name="incidentIds"/> shows: every victim with a pseudonym on any of them. The caller
+    /// sees the true names only when their permission covers every one of those incidents that has a pseudonym in force.
+    /// </summary>
+    public ScreenSubstitution For(IEnumerable<Guid?> incidentIds)
+    {
+        if (IsEmpty)
+            return ScreenSubstitution.Nothing;
+        var ids = incidentIds.OfType<Guid>().Distinct().ToList();
+        return new ScreenSubstitution(_pseudonyms.For(ids.Cast<Guid?>()), ids.Where(_protecting.Contains).All(_seenOn.Contains));
+    }
 
     /// <inheritdoc cref="For(IEnumerable{Guid?})"/>
     public ScreenSubstitution For(Guid? incidentId) => For([incidentId]);
@@ -105,29 +137,89 @@ internal sealed class ScreenPseudonyms
 
     /// <summary>
     /// The incidents whose pseudonyms a record's people and text are shown under: an incident itself, or the incidents an
-    /// arrest or citation is linked to, whatever the caller can see (the prints read them the same way).
+    /// arrest is linked to, whatever the caller can see (the prints read them the same way). A citation's own screens keep
+    /// the true name (the owner's ruling of 6 December 2026), so a citation gives none.
     /// </summary>
     public static async Task<IReadOnlyList<Guid?>> IncidentsOfAsync(
         IApplicationDbContext db, string? ownerType, Guid ownerId, CancellationToken cancellationToken) => ownerType switch
     {
         InvolvementOwnerTypes.Incident => [ownerId],
         InvolvementOwnerTypes.Arrest => (await PrintPseudonyms.IncidentsOfArrestsAsync(db, [ownerId], cancellationToken))[ownerId].Cast<Guid?>().ToList(),
-        InvolvementOwnerTypes.Citation => (await PrintPseudonyms.IncidentsOfCitationsAsync(db, [ownerId], cancellationToken))[ownerId].Cast<Guid?>().ToList(),
         _ => [],
     };
 
     /// <summary>The incidents whose pseudonyms a narrative is shown under: those of every record it is written on.</summary>
     public static async Task<IReadOnlyList<Guid?>> IncidentsOfNarrativeAsync(
-        IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid narrativeId, CancellationToken cancellationToken) =>
+        (await IncidentsOfNarrativesAsync(db, [narrativeId], cancellationToken)).GetValueOrDefault(narrativeId, []);
+
+    /// <summary>
+    /// The person a name record stands for as the name print shows them (roadmap 1.27, the owner's ruling of 6 December
+    /// 2026): null when they have no pseudonym in force on any incident; otherwise the pseudonym, and whether the print
+    /// withholds their name and identifiers from this caller (who may not see the true name on every such incident). A
+    /// caller who may see it has the view audited. The record is matched with every name merged into it.
+    /// </summary>
+    public static async Task<ScreenSubstitution.Shown?> ForNameAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken)
     {
-        var owners = await db.NarrativeLinks.AsNoTracking()
-            .Where(l => l.NarrativeId == narrativeId)
-            .Select(l => new { l.OwnerType, l.OwnerId })
-            .ToListAsync(cancellationToken);
-        var incidents = new List<Guid?>();
-        foreach (var owner in owners.Distinct())
-            incidents.AddRange(await IncidentsOfAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken));
-        return incidents.Distinct().ToList();
+        var access = db.Access;
+        var names = new HashSet<Guid> { nameId };
+        var frontier = new List<Guid> { nameId };
+        for (var round = 0; round < 10 && frontier.Count > 0; round++)
+        {
+            var batch = frontier;
+            frontier = (await db.Names.AsNoTracking().ReadToDecide(access)
+                    .Where(n => n.MergedIntoNameId != null && batch.Contains(n.MergedIntoNameId.Value))
+                    .Select(n => n.Id).ToListAsync(cancellationToken))
+                .Where(names.Add).ToList();
+        }
+        var ids = names.ToList();
+        var incidents = (await db.VictimPseudonyms.AsNoTracking().ReadToDecide(access)
+                .Where(p => p.OwnerType == InvolvementOwnerTypes.Incident && p.WithdrawnAtUtc == null && ids.Contains(p.NameId))
+                .Select(p => p.OwnerId).ToListAsync(cancellationToken))
+            .Concat(await db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+                .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && ids.Contains(i.NameId))
+                .Select(i => i.OwnerId).ToListAsync(cancellationToken))
+            .Distinct().Cast<Guid?>().ToList();
+        var screens = await LoadAsync(db, user, incidents, cancellationToken);
+        var protecting = screens.IncidentsProtecting(nameId);
+        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).Person(nameId);
+    }
+
+    /// <summary>
+    /// Narrative titles as a screen shows them (roadmap 1.27), by narrative id: each with the details of the victims with a
+    /// pseudonym on any record it is on replaced, unless the caller may see them (audited).
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, string>> TitlesAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyDictionary<Guid, string> titles, CancellationToken cancellationToken)
+    {
+        if (titles.Count == 0)
+            return titles;
+        var incidentsOf = await IncidentsOfNarrativesAsync(db, titles.Keys.ToList(), cancellationToken);
+        var screens = await LoadAsync(db, user, incidentsOf.Values.SelectMany(x => x), cancellationToken);
+        return screens.IsEmpty
+            ? titles
+            : titles.ToDictionary(t => t.Key, t => screens.For(incidentsOf.GetValueOrDefault(t.Key, [])).Text(t.Value) ?? t.Value);
+    }
+
+    /// <summary>
+    /// <see cref="IncidentsOfNarrativeAsync"/> for several narratives at once, so a list screens each by every record it
+    /// is on, as its save does.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<Guid?>>> IncidentsOfNarrativesAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> narrativeIds, CancellationToken cancellationToken)
+    {
+        var links = narrativeIds.Count == 0
+            ? []
+            : await db.NarrativeLinks.AsNoTracking()
+                .Where(l => narrativeIds.Contains(l.NarrativeId))
+                .Select(l => new { l.NarrativeId, l.OwnerType, l.OwnerId })
+                .ToListAsync(cancellationToken);
+        var byOwner = new Dictionary<(string, Guid), IReadOnlyList<Guid?>>();
+        foreach (var owner in links.Select(l => (l.OwnerType, l.OwnerId)).Distinct())
+            byOwner[owner] = await IncidentsOfAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken);
+        return narrativeIds.Distinct().ToDictionary(id => id, id => (IReadOnlyList<Guid?>)links.Where(l => l.NarrativeId == id)
+            .SelectMany(l => byOwner[(l.OwnerType, l.OwnerId)]).Distinct().ToList());
     }
 
     /// <summary>
@@ -141,7 +233,7 @@ internal sealed class ScreenPseudonyms
         IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<Guid?> incidentIds, string? stored, string? submitted,
         string field, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(stored) || string.Equals(stored, submitted, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(stored))
             return submitted;
         var screen = (await LoadAsync(db, user, incidentIds, cancellationToken)).For(incidentIds);
         if (screen.SeesTrueName)
@@ -149,6 +241,8 @@ internal sealed class ScreenPseudonyms
         var shown = screen.Text(stored);
         if (string.Equals(shown, stored, StringComparison.Ordinal))
             return submitted;
+        // From here the caller was shown a copy: only that copy, sent back, is accepted (it keeps the stored text).
+        // Anything else is refused alike, the stored text included, so a guess at it is never confirmed.
         // What the form sends back may differ from what it was shown by line endings or surrounding spaces only.
         static string Plain(string? text) => (text ?? "").Replace("\r\n", "\n").Trim();
         if (Plain(shown) == Plain(submitted))
@@ -211,20 +305,17 @@ internal sealed class ScreenSubstitution
         var replaced = _substitution.Text(text);
         if (!SeesTrueName)
             return replaced;
+        // Only the victims whose own details the text holds were shown.
         if (!string.Equals(replaced, text, StringComparison.Ordinal))
             foreach (var victim in _substitution.Victims)
-                Record(victim);
+                if (!string.Equals(PseudonymText.Substitute(text, victim.Terms, victim.Kept), text, StringComparison.Ordinal))
+                    Record(victim);
         return text;
     }
 
     /// <summary>The person <paramref name="nameId"/> names is a pseudonym victim here; nothing is recorded on the audit row.</summary>
     public bool Matches(Guid nameId) => _substitution.VictimOf(nameId) is not null;
 
-    /// <summary>The location or address is a victim's here, and the caller may not see it.</summary>
-    public bool HidesAddress(Guid? locationId, string? address) => !SeesTrueName && _substitution.IsVictimAddress(locationId, address);
-
-    /// <summary>The phone is a victim's here, and the caller may not see it.</summary>
-    public bool HidesPhone(string? phone) => !SeesTrueName && _substitution.IsVictimPhone(phone);
 
     /// <summary>A person's name as matched against a victim's full names: first, middle and last, or null.</summary>
     public static string? PrintedName(string? first, string? middle, string? last) =>

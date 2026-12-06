@@ -71,13 +71,18 @@ public sealed class UpdatePropertyInvolvementHandler : IRequestHandler<UpdatePro
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("The property item is not in the index.");
 
-        // Victim pseudonyms (roadmap 1.27): an owner the screen hid came with no id, so none sent back keeps them; remarks
-        // shown with a victim's details replaced are kept as stored, or refused if changed.
+        // Victim pseudonyms (roadmap 1.27): an owner the screen hid came with no id, so none sent back keeps them and any
+        // other is refused alike (a guess is never confirmed); remarks shown with a victim's details replaced are kept as
+        // stored, or refused if changed.
         var submitted = request.Facts;
         var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, involvement.OwnerType, involvement.OwnerId, cancellationToken);
-        if (submitted.OwnerNameId is null && involvement.OwnerNameId is { } owner
-            && await ScreenPseudonyms.HidesPersonAsync(_dbContext, _currentUser, incidents, owner, cancellationToken))
+        if (involvement.OwnerNameId is { } owner && await ScreenPseudonyms.HidesPersonAsync(_dbContext, _currentUser, incidents, owner, cancellationToken))
+        {
+            if (submitted.OwnerNameId is not null)
+                throw new FluentValidation.ValidationException([new FluentValidation.Results.ValidationFailure(
+                    $"{nameof(request.Facts)}.{nameof(submitted.OwnerNameId)}", PseudonymScreens.LinkWithheldMessage)]);
             submitted = submitted with { OwnerNameId = owner };
+        }
         submitted = submitted with
         {
             Remarks = await ScreenPseudonyms.TextToSaveAsync(_dbContext, _currentUser, incidents, involvement.Remarks, submitted.Remarks,

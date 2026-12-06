@@ -484,9 +484,14 @@
                                 <td class="text-muted">@v.SequenceLabel</td>
                                 <td>
                                     <div>@NibrsCodes.VictimType.MeaningOf(d.VictimType)@(v.NameDisplay is null ? "" : ": ")
-                                        @if (v.NameDisplay is not null)
+                                        @if (v.NameDisplay is not null && v.NameRecordNumber is { } victimNumber)
                                         {
-                                            <a href="/names/@v.NameRecordNumber">@v.NameDisplay</a>
+                                            <a href="/names/@victimNumber">@v.NameDisplay</a>
+                                        }
+                                        else if (v.NameDisplay is not null)
+                                        {
+                                            @* A victim with a pseudonym the user may not see (roadmap 1.27): its name, no record to open. *@
+                                            <span>@v.NameDisplay</span>
                                         }
                                     </div>
                                     @if (NibrsCodes.PersonVictimTypes.Contains(d.VictimType))
@@ -763,9 +768,13 @@
                                     }
                                     else
                                     {
-                                        @if (o.NameDisplay is not null)
+                                        @if (o.NameDisplay is not null && o.NameRecordNumber is { } offenderNumber)
                                         {
-                                            <a href="/names/@o.NameRecordNumber" class="me-2">@o.NameDisplay</a>
+                                            <a href="/names/@offenderNumber" class="me-2">@o.NameDisplay</a>
+                                        }
+                                        else if (o.NameDisplay is not null)
+                                        {
+                                            <span class="me-2">@o.NameDisplay</span>
                                         }
                                         <span class="small text-muted">@PersonSummary(o.Details.Age, o.Details.Sex, o.Details.Race, o.Details.Ethnicity)</span>
                                     }

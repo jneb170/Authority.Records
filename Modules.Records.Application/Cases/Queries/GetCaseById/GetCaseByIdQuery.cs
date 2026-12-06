@@ -21,7 +21,8 @@ public sealed record GetCaseByIdQuery(Guid CaseId) : IRequest<CaseDetailDto?>;
 public sealed class GetCaseByIdHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
-    IUserLookupService users) : IRequestHandler<GetCaseByIdQuery, CaseDetailDto?>
+    IUserLookupService users,
+    ICurrentUserContext currentUser) : IRequestHandler<GetCaseByIdQuery, CaseDetailDto?>
 {
     public async Task<CaseDetailDto?> Handle(GetCaseByIdQuery request, CancellationToken cancellationToken)
     {
@@ -30,6 +31,6 @@ public sealed class GetCaseByIdHandler(
             .WhereVisibleTo(db.Access)
             .FirstOrDefaultAsync(c => c.Id == request.CaseId, cancellationToken);
 
-        return row is null ? null : await CaseDetailReader.ReadAsync(db, users, row, cancellationToken);
+        return row is null ? null : await CaseDetailReader.ReadAsync(db, users, currentUser, row, cancellationToken);
     }
 }

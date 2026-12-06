@@ -1,3 +1,4 @@
+using FluentValidation.Results;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
@@ -67,11 +68,15 @@ public sealed class SaveIncidentVictimHandler(
         if (request.VictimId is { } named && named != Guid.Empty && existing is null)
             incident.UpdateVictim(named, details, context);
         var stored = existing?.Details;
-        // A victim with a pseudonym the screen hid from this caller came with no name id (roadmap 1.27): none sent back keeps the link.
+        // A victim with a pseudonym the screen hid from this caller came with no name id (roadmap 1.27): none sent back keeps
+        // the link, and any other is refused alike, the right one included, so a guess is never confirmed.
         var opened = request.OpenedNameId;
-        if (existing?.NameId is { } linked && details.NameId is null && opened is null
-            && await ScreenPseudonyms.HidesPersonAsync(db, currentUser, [incident.Id], linked, cancellationToken))
+        if (existing?.NameId is { } linked && await ScreenPseudonyms.HidesPersonAsync(db, currentUser, [incident.Id], linked, cancellationToken))
+        {
+            if (details.NameId is not null)
+                throw new ValidationException([new ValidationFailure($"{nameof(request.Details)}.{nameof(IncidentVictimDetails.NameId)}", PseudonymScreens.LinkWithheldMessage)]);
             (details, opened) = (details with { NameId = linked }, linked);
+        }
         if (existing is not null)
             await IncidentNibrsSupport.EnsureLinkUnchangedAsync(db, incident, existing.NameId, opened, $"Victim {existing.SequenceLabel}", cancellationToken);
         var fromName = await IncidentNibrsSupport.EnsureMayLinkAsync(db, incident, details.NameId, existing?.NameId, cancellationToken);
@@ -164,11 +169,14 @@ public sealed class SaveIncidentOffenderHandler(
         if (request.OffenderId is { } named && named != Guid.Empty && existing is null)
             incident.UpdateOffender(named, details, context);
         var stored = existing?.Details;
-        // As for a victim (roadmap 1.27): no name id sent back for a person the screen hid keeps the link.
+        // As for a victim (roadmap 1.27): no name id sent back for a person the screen hid keeps the link; any other is refused.
         var opened = request.OpenedNameId;
-        if (existing?.NameId is { } linked && details.NameId is null && opened is null
-            && await ScreenPseudonyms.HidesPersonAsync(db, currentUser, [incident.Id], linked, cancellationToken))
+        if (existing?.NameId is { } linked && await ScreenPseudonyms.HidesPersonAsync(db, currentUser, [incident.Id], linked, cancellationToken))
+        {
+            if (details.NameId is not null)
+                throw new ValidationException([new ValidationFailure($"{nameof(request.Details)}.{nameof(IncidentOffenderDetails.NameId)}", PseudonymScreens.LinkWithheldMessage)]);
             (details, opened) = (details with { NameId = linked }, linked);
+        }
         if (existing is not null)
             await IncidentNibrsSupport.EnsureLinkUnchangedAsync(db, incident, existing.NameId, opened, $"Offender {existing.SequenceLabel}", cancellationToken);
         var fromName = await IncidentNibrsSupport.EnsureMayLinkAsync(db, incident, details.NameId, existing?.NameId, cancellationToken);

@@ -23,6 +23,7 @@ using Modules.Records.Application.Narratives.Commands.ReleaseNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Narratives.Queries.GetNarrativeById;
 using Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.PropertyItems;
@@ -302,6 +303,114 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         Assert.DoesNotContain(links, l => l.Url.Contains(report.RecordNumber.ToString(), StringComparison.Ordinal));
         // The suspect's own link is untouched.
         Assert.Contains(await Send(new GetNameLinksQuery(report.SuspectNameId)), l => l.Url.EndsWith($"/{report.RecordNumber}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_incident_print_substitutes_alike_for_a_user_without_the_permission()
+    {
+        // The print reads the screens' queries as recorded and substitutes itself, so a non-holder's print is the same.
+        var report = await ReportAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Statement", "Alma Pseudovictim called."));
+        ActWith(NonHolder);
+
+        var printed = await Send(new PrintIncidentReportCommand(report.IncidentId));
+
+        var text = string.Join("\n", RecordPrintFlowTests.AllText(printed));
+        Assert.DoesNotContain("Pseudovictim", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("A.B. (pseudonym)", text);
+        Assert.Contains("[A.B.] called.", text);
+    }
+
+    [Fact]
+    public async Task A_grant_narrowed_to_a_users_own_records_shows_the_true_name_only_on_their_own_incidents()
+    {
+        ActAs(UserA, AgencyA);
+        var report = await ReportAsync();
+        var ownOnly = new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own };
+
+        ActAs(UserB, AgencyA);
+        ActWith(Holder, ownOnly);
+        var notTheirs = (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report.IncidentId))).People
+            .Single(p => p.InvolvementId == report.VictimInvolvement);
+
+        ActAs(UserA, AgencyA);
+        ActWith(Holder, ownOnly);
+        var theirs = (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report.IncidentId))).People
+            .Single(p => p.InvolvementId == report.VictimInvolvement);
+
+        Assert.True(notTheirs.NameWithheld);
+        Assert.False(theirs.NameWithheld);
+    }
+
+    [Fact]
+    public async Task A_guess_at_a_hidden_victim_is_refused_alike_whether_right_or_wrong()
+    {
+        var report = await ReportAsync();
+        await Send(new AcquireIncidentLockCommand(report.IncidentId));
+        var victimId = await Send(new SaveIncidentVictimCommand(report.IncidentId, null,
+            new IncidentVictimDetails { VictimType = "I", NameId = report.VictimNameId }));
+        var victimRole = await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim");
+        const string stored = "Alma Pseudovictim wore a red coat.";
+        await Send(new UpdateReportPersonCommand(report.VictimInvolvement, victimRole, null, null, null, stored));
+        ActWith(NonHolder);
+        var shown = (await Send(new GetIncidentNibrsQuery(report.IncidentId))).Victims.Single(v => v.Id == victimId);
+
+        // The right person and someone else are refused with the same answer, whatever the opened link says.
+        var right = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SaveIncidentVictimCommand(
+            report.IncidentId, victimId, shown.Details with { NameId = report.VictimNameId }, report.VictimNameId)));
+        var wrong = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SaveIncidentVictimCommand(
+            report.IncidentId, victimId, shown.Details with { NameId = report.SuspectNameId }, report.SuspectNameId)));
+        Assert.Equal(Assert.Single(right.Errors).ErrorMessage, Assert.Single(wrong.Errors).ErrorMessage);
+        Assert.Equal(PseudonymScreens.LinkWithheldMessage, Assert.Single(right.Errors).ErrorMessage);
+
+        // Text: the stored description sent back word for word is refused like any other change.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new UpdateReportPersonCommand(report.VictimInvolvement, victimRole, null, null, null, stored)));
+    }
+
+    [Fact]
+    public async Task The_name_print_uses_the_pseudonym_for_a_user_without_the_permission_and_audits_a_holders_print()
+    {
+        var report = await ReportAsync();
+        long recordNumber;
+        await using (var db = CreateDb())
+            recordNumber = await db.Names.Where(n => n.Id == report.VictimNameId).Select(n => n.RecordNumber).SingleAsync();
+
+        ActWith(NonHolder);
+        var hidden = await Send(new RecordNamePrintCommand(recordNumber));
+        ActWith(Holder);
+        _audit.Clear();
+        var shown = await Send(new RecordNamePrintCommand(recordNumber));
+
+        Assert.True(hidden.NameWithheld);
+        Assert.Equal("A.B.", hidden.Pseudonym);
+        Assert.False(shown.NameWithheld);
+        Assert.Equal("A.B.", shown.Pseudonym);
+        Assert.Contains(Rows(nameof(RecordNamePrintCommand)), r => NamesPseudonym(r, report.PseudonymId));
+        // The suspect's own print names no pseudonym.
+        await using (var db = CreateDb())
+        {
+            var suspectNumber = await db.Names.Where(n => n.Id == report.SuspectNameId).Select(n => n.RecordNumber).SingleAsync();
+            Assert.Null((await Send(new RecordNamePrintCommand(suspectNumber))).Pseudonym);
+        }
+    }
+
+    [Fact]
+    public async Task A_holders_view_of_text_names_only_the_victims_whose_details_it_holds()
+    {
+        var report = await ReportAsync();
+        var other = await CreateNameAsync("Secondvictim", "Cora", new DateTime(1990, 2, 3));
+        var otherInvolvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, other,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var otherPseudonym = await Send(new RecordVictimPseudonymCommand(otherInvolvement, "C.D.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Statement", "Alma Pseudovictim called."));
+        _audit.Clear();
+
+        await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, report.IncidentId));
+
+        var row = Assert.Single(Rows(nameof(GetNarrativesByOwnerQuery)));
+        Assert.True(NamesPseudonym(row, report.PseudonymId));
+        Assert.False(NamesPseudonym(row, otherPseudonym));
     }
 
     [Fact]
