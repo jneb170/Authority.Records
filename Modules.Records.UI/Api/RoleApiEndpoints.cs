@@ -28,7 +28,7 @@ public static class RoleApiEndpoints
 
         roles.MapPut("/{role}/grants", async (string role, SetAgencyRoleGrantsRequest request, ISender sender, CancellationToken ct) =>
                 new AgencyRoleVersionResponse(role, await sender.Send(new SetAgencyRoleGrantsCommand(
-                    role, (request.Grants ?? []).Select(g => new RoleGrantInput(g.Permission ?? "", g.Scope ?? "")).ToList(),
+                    role, (request.Grants ?? []).Select(g => new RoleGrantInput(g?.Permission ?? "", g?.Scope ?? "")).ToList(),
                     request.ExpectedVersion), ct)))
             .WithSummary("Give a role exactly these grants")
             .WithDescription("Each grant is a permission and a scope. You may give a role only permissions you hold, at a scope no "

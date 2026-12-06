@@ -497,7 +497,7 @@ public sealed class GetIssuedPublicOutputFileHandler(IApplicationDbContext db, I
         // are: the read permission of each type it reads, its module on. Not the restricted permissions: it holds no juvenile
         // or sensitive record (D39(a)).
         var reads = issued.Kind == PublicOutputs.MediaBlotter ? MediaBlotter.Reads : PublicTables.Find(issued.Table)?.Reads ?? [];
-        if (reads.FirstOrDefault(r => modules.Allows(agencyId, r) && !currentUser.HasPermission(r)) is { } missing)
+        if (reads.FirstOrDefault(r => modules.Allows(agencyId, r) && !PublicOutputAccess.HoldsAgencyWide(currentUser, r)) is { } missing)
             throw new ReportNeedsPermissionException(missing);
         var outcome = await db.RecordOutputs.AsNoTracking().Where(o => o.Id == issued.OutputId).Select(o => o.Outcome).FirstOrDefaultAsync(cancellationToken);
         if (outcome != RecordOutputs.Completed)
@@ -600,7 +600,7 @@ internal static class PublicOutputRules
             reads = table.Reads;
         else
             return false;
-        return reads.All(r => !modules.Allows(agencyId, r) || user.HasPermission(r));
+        return reads.All(r => !modules.Allows(agencyId, r) || PublicOutputAccess.HoldsAgencyWide(user, r));
     }
 
     /// <summary>What earlier issues of the same table and period withheld and printed (D43, across issues).</summary>

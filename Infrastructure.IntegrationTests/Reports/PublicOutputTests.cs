@@ -378,6 +378,12 @@ public sealed class PublicOutputTests : MasterIndexHarness
             Assert.Equal(lacking, refused.Permission);
         }
 
+        // A read held narrower than agency (roadmap 1.3, PR 5) is refused as one not held: what leaves the agency covers all of it.
+        ActInRole(RoleNames.Command, command);
+        ActWith(command, new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Unit });
+        Assert.Equal(Permissions.IncidentRead,
+            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new PrepareMediaBlotterCommand(date)))).Permission);
+
         // Holding everything is not enough outside the agency's preparer roles (Command by default).
         ActInRole(RoleNames.Supervisor, command);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrepareMediaBlotterCommand(date)));
@@ -483,6 +489,11 @@ public sealed class PublicOutputTests : MasterIndexHarness
             Assert.All(refusals, r => Assert.Equal((Modules.Records.Application.Abstractions.Audit.AuditOutcomes.Denied, "PublicOutput", issued.Id),
                 (r.Outcome, r.RecordType, r.AggregateId)));
         }
+        // Nor to one who reads narrower than agency (roadmap 1.3, PR 5).
+        ActInRole(RoleNames.Command, command);
+        ActWith(command, new Dictionary<string, PermissionScope> { [Permissions.ArrestRead] = PermissionScope.Own });
+        Assert.Equal(Permissions.ArrestRead,
+            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetIssuedPublicOutputFileQuery(issued.Id)))).Permission);
         ActInRole(RoleNames.Command, command.Where(p => p is not (Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive)).ToHashSet(StringComparer.Ordinal));
         Assert.Equal(file.Content, (await Send(new GetIssuedPublicOutputFileQuery(issued.Id))).Content);
         ActInRole(RoleNames.Command);

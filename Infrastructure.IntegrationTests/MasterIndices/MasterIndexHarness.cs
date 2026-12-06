@@ -340,11 +340,12 @@ public abstract class MasterIndexHarness : IDisposable
         _actor.Scopes = scopes;
     }
 
-    /// <summary>Acts in <paramref name="role"/>, holding its default permissions unless <paramref name="permissions"/> says otherwise.</summary>
+    /// <summary>Acts in <paramref name="role"/>, holding its default permissions unless <paramref name="permissions"/> says otherwise, each agency-wide.</summary>
     protected void ActInRole(string role, IReadOnlySet<string>? permissions = null)
     {
         _actor.Roles = new HashSet<string>(StringComparer.Ordinal) { role };
         _actor.Permissions = permissions ?? RolePermissions.For(role);
+        _actor.Scopes = null;
     }
 
     /// <summary>Another user's access from <see cref="UserRoles"/>, with their units from the harness's organisation, if any.</summary>

@@ -84,7 +84,7 @@ else if (_roles.Count > 0 && Selected is { } role)
                                         @if (isChecked && ScopeOf(role, permission.Permission) is { } scope)
                                         {
                                             @* A grant narrower than agency (roadmap 1.3, PR 5), set through the roles API; saving here keeps it. *@
-                                            <span class="badge text-bg-light border ms-1" title="Held for these records only. Saving this page keeps the scope.">@ScopeLabel(scope)</span>
+                                            <span class="badge text-bg-light border ms-1" title="Held for these records only (unit and division: once the agency organises access by unit). Saving this page keeps the scope.">@ScopeLabel(scope)</span>
                                         }
                                         @if (locked)
                                         {
@@ -106,8 +106,9 @@ else if (_roles.Count > 0 && Selected is { } role)
                     @if (role.Grants.Any(g => g.Scope != "agency"))
                     {
                         <p class="small text-muted">
-                            A permission marked with a scope reaches only those records. Saving this page keeps each scope; "Use the
-                            Default" puts every one back to the whole agency.
+                            A permission marked with a scope reaches only those records; a unit or division scope reaches the whole
+                            agency until the agency organises access by unit (its OrganizationScope setting). Saving this page keeps
+                            each scope; "Use the Default" puts every one back to the whole agency.
                         </p>
                     }
                     @if (role.LockedPermissions.Count > 0)

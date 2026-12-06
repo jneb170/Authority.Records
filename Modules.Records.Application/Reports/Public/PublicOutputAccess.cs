@@ -35,12 +35,20 @@ internal static class PublicOutputAccess
         {
             if (!modules.Allows(agencyId, read))
                 continue;
-            if (!user.HasPermission(read))
+            if (!HoldsAgencyWide(user, read))
                 throw new ReportNeedsPermissionException(read);
             on.Add(read);
         }
         return on;
     }
+
+    /// <summary>
+    /// True when the user holds <paramref name="read"/> at agency scope (roadmap 1.3, PR 5): an output that leaves the agency is
+    /// prepared, issued and handed out only by someone who reads all of what it covers, so two preparers get the same figures
+    /// (D37). A read held narrower is refused as one not held.
+    /// </summary>
+    public static bool HoldsAgencyWide(ICurrentUserContext user, string read)
+        => user.HasPermission(read) && user.ScopeOf(read) == PermissionScope.Agency;
 
     /// <summary>Refuses a preparer who is in none of the agency's preparer roles (question 2).</summary>
     public static void RequirePreparerRole(ICurrentUserContext user, ReportSettings settings)
