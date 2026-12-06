@@ -127,6 +127,15 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                     .ToList()))
             .ToList();
 
+        // The arrests the filings name that the reader may not see (restricted, or outside their arrest scope, roadmap 1.3
+        // PR 5): live ones the reader's view leaves out, read to decide and never shown.
+        var namedArrests = filings.Where(f => f.ArrestId is not null).Select(f => f.ArrestId!.Value).Distinct().ToList();
+        var seenArrests = namedArrests.Count == 0 || !access.CanReadArrests ? [] : await db.Arrests.AsNoTracking().WhereVisibleTo(access)
+            .Where(a => namedArrests.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken);
+        var unseen = namedArrests.Except(seenArrests).ToList();
+        var hiddenArrests = unseen.Count == 0 || !access.CanReadArrests ? [] : (await db.Arrests.AsNoTracking().ReadToDecide(access)
+            .Where(a => unseen.Contains(a.Id) && !a.IsDeleted).Select(a => a.Id).ToListAsync(cancellationToken)).ToHashSet();
+
         var nowUtc = DateTime.UtcNow;
         var filingDtos = filings.Select(f =>
         {
@@ -135,7 +144,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 ? Math.Max(0, (int)(nowUtc - RecordTimes.Instant(arrest.ArrestedAtUtc, arrest.ArrestedAt, clock.TimeZone)).TotalDays)
                 : null;
             var undisclosed = f.TakesDisclosures ? Undisclosed(disclosable.NotYetDisclosedTo(f), f) : [];
-            var hiddenArrest = f.ArrestId is not null && !access.CanReadArrests;
+            // Withheld from a reader who cannot read arrests, or this arrest (restricted, or outside their arrest scope, PR 5).
+            var hiddenArrest = f.ArrestId is { } named && (!access.CanReadArrests || hiddenArrests.Contains(named));
 
             return new CaseFilingDto(
                 f.Id, f.Number, f.Status, CaseFilings.StatusLabel(f.Status),

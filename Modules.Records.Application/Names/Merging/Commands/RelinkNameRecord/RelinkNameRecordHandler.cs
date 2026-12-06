@@ -88,7 +88,10 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 break;
 
             case NameLinkRecordTypes.CaseFiling:
-                var filing = await _db.CaseFilings.FirstOrDefaultAsync(f => f.Id == request.RecordId, cancellationToken)
+                // A filing goes with its case, which goes with its incident: one the reader may not see (restricted, deleted
+                // for them, or outside their read scope, roadmap 1.3) is not found, as on the name's links.
+                var filing = await NameMergeLinkView.FilingsOnVisibleCases(_db, access).AsTracking()
+                    .FirstOrDefaultAsync(f => f.Id == request.RecordId, cancellationToken)
                     ?? throw NotFound();
                 filing.MoveDefendantLink(request.FromNameId, target.Id, null, reason, userId);
                 await _db.SaveChangesAsync(cancellationToken);

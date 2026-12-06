@@ -122,6 +122,29 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
+    public async Task A_role_that_reads_wider_than_the_assigner_is_refused()
+    {
+        // Roadmap 1.3, PR 5 (D37 for user roles): agency A's administrators read incidents at own scope only, so they may not
+        // give a role that reads them agency-wide, nor reset the sign-in of someone who holds one.
+        _grants.Narrow(AgencyA, RoleNames.Admin, Permissions.IncidentRead, PermissionScope.Own);
+        var admin = await UserAsync("admin@own.test", [RoleNames.Admin], AgencyA);
+        var officer = await UserAsync("officer@own.test", [RoleNames.Dispatcher], AgencyA);
+
+        var refused = await UpdateAsync(admin, officer, [RoleNames.Officer], agencies: [AgencyA]);
+
+        var error = Assert.Single(refused.Errors);
+        Assert.Equal(UserRoleAssignmentRule.RoleNotHeldCode, error.Code);
+        Assert.Contains("incident.read at agency scope (you hold it at own)", error.Description);
+        Assert.Equal([RoleNames.Dispatcher], await RolesOfAsync(officer));
+        Assert.True(UserRoleAssignmentRule.RefusesAccountTakeover(_grants, r => r == RoleNames.Admin, new HashSet<Guid> { AgencyA },
+            [RoleNames.Officer], [AgencyA]));
+
+        // A role that reads them no wider than the administrator does is given.
+        _grants.Narrow(AgencyA, RoleNames.Officer, Permissions.IncidentRead, PermissionScope.Own);
+        Assert.True((await UpdateAsync(admin, officer, [RoleNames.Officer], agencies: [AgencyA])).Succeeded);
+    }
+
+    [Fact]
     public async Task Taking_a_role_away_is_allowed_whatever_the_assigner_holds_or_the_user_belongs_to()
     {
         _grants.Set(AgencyA, RoleNames.Admin, RolePermissions.For(RoleNames.Admin).Where(p => p != Permissions.AuditRead));
@@ -504,12 +527,23 @@ public sealed class UserRoleAssignmentTests : IDisposable
     private sealed class AgencyRoleGrants : IAgencyRolePermissions
     {
         private readonly Dictionary<(Guid, string), IReadOnlySet<string>> _changed = [];
+        private readonly Dictionary<(Guid, string), IReadOnlyDictionary<string, PermissionScope>> _scopes = [];
 
         public void Set(Guid agencyId, string role, IEnumerable<string> permissions) =>
             _changed[(agencyId, role)] = permissions.ToHashSet(StringComparer.Ordinal);
 
+        /// <summary>Holds <paramref name="permission"/> in <paramref name="role"/> at <paramref name="scope"/> (roadmap 1.3, PR 5).</summary>
+        public void Narrow(Guid agencyId, string role, string permission, PermissionScope scope) =>
+            _scopes[(agencyId, role)] = new Dictionary<string, PermissionScope>(
+                _scopes.TryGetValue((agencyId, role), out var held) ? held : new Dictionary<string, PermissionScope>()) { [permission] = scope };
+
         public IReadOnlySet<string> For(Guid agencyId, string role) =>
             _changed.TryGetValue((agencyId, role), out var held) ? held : RolePermissions.For(role);
+
+        public IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role) =>
+            For(agencyId, role).ToDictionary(p => p,
+                p => _scopes.TryGetValue((agencyId, role), out var narrower) && narrower.TryGetValue(p, out var scope) ? scope : PermissionScope.Agency,
+                StringComparer.Ordinal);
 
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
             RoleNames.All.Any(role => isInRole(role) && For(agencyId, role).Contains(permission));

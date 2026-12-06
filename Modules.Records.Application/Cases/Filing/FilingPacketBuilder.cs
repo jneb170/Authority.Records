@@ -85,8 +85,12 @@ public static class FilingPacketBuilder
             ? await db.Arrests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == arrestId, cancellationToken)
             : null;
         // The packet is what the prosecutor is given, so it is never built without an arrest it names: a user who
-        // cannot read arrests (roadmap 1.3) is refused rather than handed a packet that silently leaves it out.
-        if (arrest is not null && !db.Access.CanReadArrests)
+        // cannot read arrests (roadmap 1.3), or this arrest (restricted, or outside their arrest read scope, PR 5), is
+        // refused rather than handed a packet that silently leaves it out. Whether a live arrest stands behind the filing is
+        // read to decide, and never shown.
+        if ((arrest is not null && !db.Access.CanReadArrests)
+            || (arrest is null && filing.ArrestId is { } namedArrest
+                && await db.Arrests.AsNoTracking().ReadToDecide(db.Access).AnyAsync(a => a.Id == namedArrest && !a.IsDeleted, cancellationToken)))
             throw new InvalidOperationException(CaseFilingSupport.HiddenArrest);
 
         // Likewise for the rest of what it carries: the case and its incident (reading cases needs incident.read), the

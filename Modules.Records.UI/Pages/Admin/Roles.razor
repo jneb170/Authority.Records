@@ -4,6 +4,7 @@
 @inject IActiveAgencyContext AgencyContext
 @using MediatR
 @using Microsoft.AspNetCore.Authorization
+@using Modules.Records.Application.Roles.Commands.ResetAgencyRole
 @using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions
 @using Modules.Records.Application.Roles.Queries.GetAgencyRoles
 
@@ -105,8 +106,8 @@ else if (_roles.Count > 0 && Selected is { } role)
                     @if (role.Grants.Any(g => g.Scope != "agency"))
                     {
                         <p class="small text-muted">
-                            A permission marked with a scope reaches only those records. Saving this page keeps each scope; choosing the
-                            default permissions puts every one back to the whole agency.
+                            A permission marked with a scope reaches only those records. Saving this page keeps each scope; "Use the
+                            Default" puts every one back to the whole agency.
                         </p>
                     }
                     @if (role.LockedPermissions.Count > 0)
@@ -247,7 +248,11 @@ else if (_roles.Count > 0 && Selected is { } role)
         try
         {
             var chosen = Permissions.Agency.Where(Pending(role).Contains).ToList();
-            await Mediator.Send(new SetAgencyRolePermissionsCommand(role.Name, chosen, role.Version));
+            // "Use the Default" puts the role back to its default, scopes included; any other save keeps each scope.
+            if (_reset.Contains(role.Name) && Pending(role).SetEquals(role.DefaultPermissions.Concat(role.LockedPermissions)))
+                await Mediator.Send(new ResetAgencyRoleCommand(role.Name, role.Version));
+            else
+                await Mediator.Send(new SetAgencyRolePermissionsCommand(role.Name, chosen, role.Version));
             _pending.Remove(role.Name);
             _reset.Remove(role.Name);
             _roles = await Mediator.Send(new GetAgencyRolesQuery());

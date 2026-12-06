@@ -123,11 +123,20 @@ public sealed class ReadScopeTests : OrganizationHarness
         var layout = await LayoutAsync();
         await UnitsOnAsync();
 
-        // Every role an agency edited before PR 5 is stored as bare permission names (D24): agency scope.
-        await SetRolePermissionsAsync(AgencyA, RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer)]);
+        // Every role an agency edited before PR 5 is stored as bare permission names (D24): agency scope. One taken away, so
+        // the row really holds a list rather than following the default.
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Officer,
+            [.. RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.CitationWrite)]);
+        await using (var db = CreateDb())
+        {
+            var stored = (await db.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyA && r.RoleName == RoleNames.Officer)).Permissions;
+            Assert.NotNull(stored);
+            Assert.DoesNotContain(PermissionScopes.Separator, stored);
+        }
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
-        foreach (var permission in RolePermissions.For(RoleNames.Officer))
+        foreach (var permission in RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.CitationWrite))
             Assert.Equal(PermissionScope.Agency, CurrentUserScopeOf(permission));
+        Assert.Null(CurrentUserScopeOf(Permissions.CitationWrite));
         Assert.Equal(4, (await IncidentsSeenAsync(OfficerA, layout)).Count);
 
         // And a role the agency never edited holds its default, agency-wide, too.

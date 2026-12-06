@@ -63,7 +63,7 @@ public sealed class UpdateCaseFilingHandler(
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
         CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "change a filing on");
-        CaseFilingSupport.EnsureArrestReadable(db, filing);
+        await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
         var details = await CaseFilingSupport.ResolveDetailsAsync(
             db, caseRecord, request.DefendantNameId, request.ArrestId, request.ProsecutorOfficeId,

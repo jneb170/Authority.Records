@@ -345,6 +345,7 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         _actor.Roles = roles.ToHashSet();
         _actor.Withheld = [];
         _actor.Permissions = null;
+        _actor.Scopes = [];
     }
 
     /// <summary>Acts as a user whose role an agency has edited to hold exactly <paramref name="permissions"/>.</summary>
@@ -385,6 +386,9 @@ public sealed partial class CaseManagementFlowTests : IDisposable
 
         /// <summary>The permissions an edited role holds; null for the roles' defaults.</summary>
         public HashSet<string>? Permissions { get; set; }
+
+        /// <summary>Permissions the actor's roles hold at a scope narrower than agency (roadmap 1.3, PR 5).</summary>
+        public Dictionary<string, PermissionScope> Scopes { get; set; } = [];
     }
 
     private sealed class ActorTenantProvider(Actor actor) : ITenantProvider
@@ -401,6 +405,8 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         public bool HasPermission(string permission) =>
             !actor.Withheld.Contains(permission)
             && (actor.Permissions?.Contains(permission) ?? RolePermissions.IsGranted(permission, IsInRole));
+        public PermissionScope? ScopeOf(string permission) =>
+            !HasPermission(permission) ? null : actor.Scopes.TryGetValue(permission, out var scope) ? scope : PermissionScope.Agency;
         public bool IsDemoUser => false;
     }
 
