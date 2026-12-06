@@ -46,6 +46,18 @@ public static class IntegrityActions
 
     /// <summary>The chain heads moved to a new epoch: the records database was created afresh, or its key was lost.</summary>
     public const string EpochStarted = "EpochStarted";
+
+    /// <summary>
+    /// The key a purpose's identifier tokens are made with, named in the trail (PR 5b): on its first start, and on the
+    /// first start over a records database created afresh.
+    /// </summary>
+    public const string KeyRecorded = "KeyRecorded";
+
+    /// <summary>
+    /// An identifier or user-name key the trail named was replaced (PR 5b): still readable, or lost, in which case the
+    /// tokens made with it can no longer be matched.
+    /// </summary>
+    public const string KeyReplaced = "KeyReplaced";
 }
 
 /// <summary>Where a request came from (CJIS AU-3: the source of the event).</summary>

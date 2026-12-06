@@ -1,3 +1,6 @@
+using Shared.Infrastructure.Audit.Integrity;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.DataProtection;
 using System.Security.Claims;
 using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -42,6 +45,10 @@ public sealed class SignInAuditTests : IDisposable
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
+        // The keyed tokenizer, as AddInfrastructure registers it (roadmap 1.4 PR 5b).
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        services.AddAuditIdentifierTokens();
         services.AddSingleton<IAuditWriter>(_audit);
         services.Replace(ServiceDescriptor.Singleton<IAuthenticationService>(_auth));
         _provider = services.BuildServiceProvider();
@@ -105,11 +112,53 @@ public sealed class SignInAuditTests : IDisposable
         Assert.Null(row.AgencyId);
         Assert.Null(row.JurisdictionId);
         Assert.Equal("Sign-in refused: no account has that user name.", row.Message);
-        // The name is a token ("provided" until the identifier key exists); only an e-mail domain is kept as it is.
+        // The name is its token, made with the user-name key that no lookup holds; only an e-mail domain is kept as it is.
         Assert.DoesNotContain("nobody", row.Payload);
         var payload = JsonDocument.Parse(row.Payload).RootElement;
-        Assert.Equal(Modules.Records.Application.Common.Audit.AuditCriteria.Provided, payload.GetProperty("attemptedUserName").GetString());
+        var token = payload.GetProperty("attemptedUserName").GetString();
+        Assert.True(AuditIdentifierTokens.IsToken(token));
+        var userNameKey = _provider.GetRequiredService<AuditUserNameKeyRing>().Current();
+        Assert.Equal(AuditIdentifierTokens.KeyTag(userNameKey.Id), AuditIdentifierTokens.KeyTagOf(token));
+        Assert.Equal(AuditTokens.Make(userNameKey, AuditIdentifier.UserName, "nobody@example.com"), token);
         Assert.Equal("example.com", payload.GetProperty("attemptedDomain").GetString());
+    }
+
+    [Fact]
+    public async Task A_name_that_cannot_be_tokenized_is_recorded_as_provided_and_never_logged()
+    {
+        // 1.4 PR 5b: the keyed tokenizer throws when it has no key. The refusal is still recorded, the name only as
+        // "provided", and the log names the error's type, never the name.
+        var log = new CapturingLogger();
+        var recorder = new SignInAuditRecorder(_audit, SystemAuditOrigin.Instance, _provider.GetRequiredService<IServiceScopeFactory>(),
+            new ThrowingTokenizer(), log);
+
+        await recorder.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "PasswordSignIn",
+            "Sign-in refused: no account has that user name.", "Tr0ub4dor&3@nowhere.example");
+
+        var row = Assert.Single(_audit.Entries);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Equal(Modules.Records.Application.Common.Audit.AuditCriteria.Provided,
+            JsonDocument.Parse(row.Payload).RootElement.GetProperty("attemptedUserName").GetString());
+        Assert.DoesNotContain("Tr0ub4dor", row.Payload);
+        var line = Assert.Single(log.Lines);
+        Assert.Contains(nameof(InvalidOperationException), line);
+        Assert.DoesNotContain("Tr0ub4dor", line, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class ThrowingTokenizer : IAuditIdentifierTokenizer
+    {
+        public string? Tokenize(AuditIdentifier identifier, string value) =>
+            throw new InvalidOperationException("No key " + value);
+    }
+
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<SignInAuditRecorder>
+    {
+        public List<string> Lines { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Add(formatter(state, exception) + (exception is null ? "" : " " + exception));
     }
 
     [Fact]

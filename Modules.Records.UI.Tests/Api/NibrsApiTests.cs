@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
@@ -392,8 +393,13 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Contains(rows, r => r.RequestName == nameof(RecordNibrsAcceptanceCommand) && r.Outcome == AuditOutcomes.Rejected);
         var accepted = Assert.Single(rows, r => r.RecordType == "NibrsReport" && r.ActionType == "Accepted");
         Assert.Equal(AuditSources.Api, accepted.Source);
-        Assert.Contains("[SSN]", accepted.Message);
-        Assert.Contains("[PHONE]", accepted.Message);
+        // Each run is its token under the host's identifier key (1.4 PR 5b), which the investigator's lookup finds.
+        var lookup = host.Services.GetRequiredService<IAuditIdentifierTokenLookup>();
+        var ssnToken = Assert.Single(await lookup.TokensForAsync(AuditIdentifier.SocialSecurityNumber, ssn, default));
+        var phoneToken = Assert.Single(await lookup.TokensForAsync(AuditIdentifier.Phone, phone, default));
+        Assert.Contains($"[SSN:{ssnToken}]", accepted.Message);
+        Assert.Contains($"[PHONE:{phoneToken}]", accepted.Message);
+        Assert.Contains($"[SSN:{ssnToken}]", accepted.Payload);
         Assert.All(rows, r =>
         {
             Assert.DoesNotContain(ssn, r.Message + r.Payload);

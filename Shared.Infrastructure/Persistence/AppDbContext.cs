@@ -231,7 +231,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
         IUserOrganization? organization = null,
-        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null,
+        IAuditIdentifierTokenizer? identifierTokenizer = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -240,11 +241,18 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _identifierTokenizer = identifierTokenizer;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
     private readonly IRecordAccessContext? _recordAccess;
     private readonly IUserOrganization? _organization;
+
+    /// <summary>
+    /// The host's identifier tokenizer (roadmap 1.4 PR 5b): an SSN- or phone-shaped run in a reason typed into a change is
+    /// written in its change row as its token. Null where a context is built by hand (tests): the run is then [SSN] or [PHONE].
+    /// </summary>
+    private readonly IAuditIdentifierTokenizer? _identifierTokenizer;
 
     /// <summary>
     /// Stamps each new agency record with its author's primary unit today (roadmap 1.3), once, before it is first
@@ -467,7 +475,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         IUserLookupService? userLookupService = null,
         IRecordAccessContext? recordAccess = null,
         IUserOrganization? organization = null,
-        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null)
+        IOptions<ApplicationMaintenanceOptions>? maintenanceOptions = null,
+        IAuditIdentifierTokenizer? identifierTokenizer = null)
         : base(options)
     {
         _tenantProvider = tenantProvider;
@@ -476,6 +485,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _userLookupService = userLookupService;
         _recordAccess = recordAccess;
         _organization = organization;
+        _identifierTokenizer = identifierTokenizer;
         _immediateDispatchTimeout = ImmediateDispatchTimeoutOrDefault(maintenanceOptions?.Value);
     }
 
@@ -591,7 +601,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
                     // An event about one agency's records raised by a jurisdiction-wide aggregate names its agency (D35).
                     domainEvent is IAgencyAuditedDomainEvent agencyEvent
                         ? agencyEvent.AgencyId
-                        : ResolveAuditAgencyId(aggregate, actorAgencyId)));
+                        : ResolveAuditAgencyId(aggregate, actorAgencyId),
+                    _identifierTokenizer));
             }
         }
 
@@ -853,8 +864,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     }
 
     /// <summary>
-    /// Stamps each change row added in this save with the current request's correlation id and origin (roadmap 1.4), and
-    /// says whether there were any. Access rows (<see cref="AuditLogReadModel.Category"/> other than <c>Change</c>) are
+    /// Stamps each change row added in this save with the current request's correlation id and origin (roadmap 1.4), masks
+    /// the typed text in its payload (PR 5b), and says whether there were any. Access rows (<see cref="AuditLogReadModel.Category"/> other than <c>Change</c>) are
     /// already stamped by their writer. Outside a request (background work) the rows stay <c>System</c>.
     /// </summary>
     private bool StampChangeRows()
@@ -871,6 +882,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             any = true;
             if (scope is not null)
                 entry.Entity.StampOrigin(scope.CorrelationId, scope.Source, scope.ClientAddress, scope.SessionId);
+
+            // A reason a handler wrote into its own row (a duplicate override's) is typed text, masked as an event's is.
+            entry.Entity.ScrubPayload(payload => AuditLogEntryFactory.ScrubTypedTextPayload(payload, _identifierTokenizer));
         }
         return any;
     }

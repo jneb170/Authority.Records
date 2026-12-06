@@ -179,6 +179,52 @@ public sealed class AuditCriteriaTests
     }
 
     [Fact]
+    public void An_arguments_phone_number_and_e_mail_address_are_their_tokens()
+    {
+        // 1.4 PR 5b: an account's phone number (AccountChangeReader) and e-mail address are tokens; a password "provided".
+        var tokenizer = new RecordingTokenizer();
+
+        var json = JsonDocument.Parse(AuditCriteria.SerializeArguments(
+            [("phoneNumber", "512-555-0147"), ("email", "jane@example.com"), ("newPassword", "hunter2")], tokenizer)).RootElement;
+
+        Assert.Contains((AuditIdentifier.Phone, "512-555-0147"), tokenizer.Calls);
+        Assert.Contains((AuditIdentifier.Email, "jane@example.com"), tokenizer.Calls);
+        Assert.DoesNotContain(tokenizer.Calls, c => c.Item2 == "hunter2");
+        Assert.Equal(AuditCriteria.Provided, json.GetProperty("NewPassword").GetString());
+        Assert.DoesNotContain("0147", json.GetRawText());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(150)]
+    [InlineData(170)]
+    [InlineData(180)]
+    [InlineData(195)]
+    public void Typed_text_cut_to_its_length_never_keeps_part_of_a_token(int lead)
+    {
+        // 1.4 PR 5b: a token is longer than the run it replaces, so a cut can fall inside one. It falls before it instead.
+        var typed = new string('x', lead) + " 212-55-1234 and 512-555-0147 " + new string('y', 300);
+
+        foreach (IAuditIdentifierTokenizer tokenizer in new IAuditIdentifierTokenizer[] { new FixedTokenizer(), new NoAuditIdentifierTokenizer() })
+        {
+            var kept = JsonDocument.Parse(AuditCriteria.SerializeArguments([("remark", typed)], tokenizer))
+                .RootElement.GetProperty("Remark").GetString()!;
+
+            Assert.EndsWith("…", kept);
+            Assert.True(kept.Length <= 201, kept);
+            var open = kept.LastIndexOf('[');
+            Assert.True(open < 0 || kept.IndexOf(']', open) > open, $"A run's replacement was cut: {kept}");
+            Assert.DoesNotContain("1234", kept);
+            Assert.DoesNotContain("0147", kept);
+        }
+    }
+
+    private sealed class FixedTokenizer : IAuditIdentifierTokenizer
+    {
+        public string? Tokenize(AuditIdentifier identifier, string value) => "idt-bbbbbbbb-" + new string(identifier == AuditIdentifier.Phone ? 'c' : 'd', 24);
+    }
+
+    [Fact]
     public void Two_reads_that_differ_only_in_a_masked_list_are_told_apart()
     {
         // The comparison digest once turned any list into its type name, so these would have coalesced as one read.

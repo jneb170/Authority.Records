@@ -7,9 +7,9 @@ public enum AuditMask
     Omit,
 
     /// <summary>
-    /// A keyed token of the normalized value, so an investigator can ask "who searched this number?" by tokenizing the
-    /// number they hold, while the number itself is never stored (CJIS AU-3(3)). Falls back to <see cref="Omit"/> when
-    /// the host has no identifier key.
+    /// A keyed token of the normalized value (<see cref="AuditIdentifierTokens"/>), so an investigator can ask "who
+    /// searched this number?" by tokenizing the number they hold, while the number itself is never stored (CJIS AU-3(3)).
+    /// Falls back to <see cref="Omit"/> only in a host with no audit key ring at all.
     /// </summary>
     Token,
 
@@ -17,7 +17,8 @@ public enum AuditMask
     /// Text a user typed into a search (a search term, a "contains" filter): kept readable, so record numbers, CFS
     /// numbers and names stay searchable in the trail, but every run shaped like an SSN (nine digits, or 3-2-4 with
     /// dashes or spaces; a bare nine-digit run is always taken as one) or like a phone number (ten digits, with optional
-    /// separators and a leading 1) is replaced by its keyed token, or by <c>[SSN]</c> or <c>[PHONE]</c> without a key.
+    /// separators and a leading 1) is replaced by its keyed token, <c>[SSN:idt-…]</c> or <c>[PHONE:idt-…]</c>, or by
+    /// <c>[SSN]</c> or <c>[PHONE]</c> in a host with no audit key ring.
     /// </summary>
     FreeText,
 }
@@ -47,7 +48,11 @@ public enum AuditIdentifier
     /// <summary>An NCIC miscellaneous number (MNU) or another agency's number for a person.</summary>
     MiscellaneousNumber,
 
-    /// <summary>A user name typed at sign-in that no account has (often a password typed in the wrong box).</summary>
+    /// <summary>
+    /// A user name: one typed at sign-in that no account has (often a password typed in the wrong box), or an account's
+    /// own. Tokenized with a key of its own, never the identifier key, and never offered by the investigator's lookup
+    /// (<see cref="IAuditIdentifierTokenLookup"/>).
+    /// </summary>
     UserName,
 
     /// <summary>
