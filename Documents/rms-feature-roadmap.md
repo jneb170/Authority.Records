@@ -244,7 +244,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 2.6 | Completeness checklist before submit | 2 | S | 4 | Incidents: a readiness list (`GET /readiness`) on the classic page and in the React editor, where each missing item links to its field; other record types not yet |
 | 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. In the HTTP API as `POST /api/v1/incidents/possible-duplicates` |
 | 2.8 | Hot-spot layer on the activity map | 2 | S | 3 | Map exists |
-| 2.9 | Maintenance banner and release notes | 2 | S | 3 | Not built |
+| 2.9 | Maintenance banner and release notes | 2 | S | 3 | Built: an administrator schedules a notice with two settings (`MaintenanceNoticeMessage`, `MaintenanceNoticeAtUtc`, area Notices, `admin.config`); `GET /api/v1/agency/maintenance-notice` (`config.read`) serves it until its time, and the React shell and the classic pages show it as a banner, dismissible for the session. After an update the React app opens a "What's new" panel once per user and version, from `web/public/release-notes.json` (newest first; the newest `version` is the version, remembered in the browser). Per agency: no all-agency notice yet |
 | 3.1 | Data portability guarantee | 3 | M | 5 | Not built |
 | 3.2 | Legacy import toolkit with reconciliation | 3 | L | 5 | Specified (`Documents/specs/3.2-legacy-import.md`); nothing built |
 | 3.3 | Expunction that reaches every copy, with a compliance certificate | 3 | M | 5 | Needs 1.20; shared copies need 4.10 |

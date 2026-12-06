@@ -1,0 +1,59 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { WhatsNewPanel } from './WhatsNewPanel';
+import { lastSeenVersion, releaseNotesQuery, type ReleaseNotes } from './releaseNotes';
+
+const notes: ReleaseNotes = {
+  releases: [
+    { version: '2026-12-06', date: '2026-12-06', title: 'Newest release', items: ['Something new'] },
+    { version: '2026-11-29', date: '2026-11-29', title: 'Older release', items: ['Something older'] },
+  ],
+};
+
+function mount(userId = 'u1', data: ReleaseNotes = notes) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(releaseNotesQuery.queryKey, data);
+  return render(
+    <QueryClientProvider client={client}>
+      <WhatsNewPanel userId={userId} />
+    </QueryClientProvider>,
+  );
+}
+
+describe('WhatsNewPanel', () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it('opens for a user who has not seen the newest version, listing releases newest first', () => {
+    mount();
+    const panel = screen.getByTestId('whats-new');
+    const headings = Array.from(panel.querySelectorAll('h3')).map((h) => h.textContent);
+    expect(headings).toEqual(['Newest release', 'Older release']);
+  });
+
+  it('closing remembers the version for that user only, and it does not open again', async () => {
+    const { unmount } = mount('u1');
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('whats-new')).toBeNull();
+    expect(lastSeenVersion('u1')).toBe('2026-12-06');
+    unmount();
+
+    mount('u1');
+    expect(screen.queryByTestId('whats-new')).toBeNull();
+    // Another user in the same browser has not seen it.
+    document.body.innerHTML = '';
+    mount('u2');
+    expect(screen.getByTestId('whats-new')).toBeInTheDocument();
+  });
+
+  it('opens again when a newer version ships', () => {
+    window.localStorage.setItem('authority.releaseNotes.seen.u1', '2026-11-29');
+    mount('u1');
+    expect(screen.getByTestId('whats-new')).toBeInTheDocument();
+  });
+
+  it('stays closed with no release notes', () => {
+    mount('u1', { releases: [] });
+    expect(screen.queryByTestId('whats-new')).toBeNull();
+  });
+});

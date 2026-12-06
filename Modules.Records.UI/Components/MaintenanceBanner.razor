@@ -1,0 +1,35 @@
+@* The maintenance notice (roadmap 2.9) on the classic pages: shown to every signed-in user until the maintenance time,
+   dismissed for this circuit only (a new sign-in or a reload shows it again). *@
+@using MediatR
+@using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice
+@inject ISender Sender
+
+@if (_notice is not null && !_dismissed)
+{
+    <div class="alert alert-warning maintenance-banner d-flex align-items-start gap-2" role="status">
+        <span><i class="bi bi-tools me-1" aria-hidden="true"></i><strong>Maintenance.</strong>
+            @_notice.Message
+            <span class="maintenance-banner-time">(@_notice.AtUtc.ToString("yyyy-MM-dd HH:mm") UTC)</span></span>
+        <button type="button" class="btn-close ms-auto" aria-label="Dismiss the maintenance notice" @onclick="Dismiss"></button>
+    </div>
+}
+
+@code {
+    private MaintenanceNoticeDto? _notice;
+    private bool _dismissed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _notice = await Sender.Send(new GetMaintenanceNoticeQuery());
+        }
+        catch (Exception)
+        {
+            // A banner must never stop a page: no notice, no banner.
+            _notice = null;
+        }
+    }
+
+    private void Dismiss() => _dismissed = true;
+}
