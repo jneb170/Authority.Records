@@ -5453,6 +5453,40 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("IssuedPublicOutputFiles", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.JuvenileOnlyNameRecord", b =>
+                {
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("RecordDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("RecordType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("StampedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("NameId", "RecordId");
+
+                    b.HasIndex("RecordId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("JuvenileOnlyNameRecords", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.Location", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9748,6 +9782,20 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasKey("Id");
 
                     b.ToTable("OutboxMessages");
+                });
+
+            modelBuilder.Entity("Shared.Infrastructure.Persistence.CompletedDataStep", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("CompletedDataSteps", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel", b =>

@@ -10,6 +10,42 @@ namespace Shared.Infrastructure.Persistence;
 /// <inheritdoc cref="IRecordRestrictionMaintenance"/>
 public sealed class RecordRestrictionMaintenance(AppDbContext db) : IRecordRestrictionMaintenance
 {
+    /// <summary>The key of the one-time step that worked out the juvenile-only names of the records before them (D15).</summary>
+    internal const string JuvenileOnlyNamesStep = "1.3/juvenile-only-names";
+
+    /// <summary>
+    /// Works out the juvenile-only names (D15) of every Juvenile record, and marks the step done, in one transaction: only a
+    /// name on a Juvenile record can be one, so the records' own flags are left as they are and only those names are read.
+    /// </summary>
+    public async Task StampJuvenileOnlyNamesAsync(CancellationToken cancellationToken)
+    {
+        using var system = SystemAccess.Begin();
+        var own = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        try
+        {
+            var touched = new RecordRestrictionStamper.Touched();
+            foreach (var record in await db.Set<RestrictedRecord>().AsNoTracking()
+                         .Where(r => (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0)
+                         .Select(r => new { r.RecordType, r.RecordId })
+                         .ToListAsync(cancellationToken))
+                touched.Add(record.RecordType, record.RecordId, contributed: false);
+            if (touched.Any)
+                await RecordRestrictionStamper.ApplyAsync(db, touched, userId: null, actor: null, db.SaveStampsAsync, cancellationToken);
+            if (!await db.Set<CompletedDataStep>().AnyAsync(s => s.Key == JuvenileOnlyNamesStep, cancellationToken))
+            {
+                db.Set<CompletedDataStep>().Add(new CompletedDataStep(JuvenileOnlyNamesStep, DateTime.UtcNow));
+                await db.SaveStampsAsync(cancellationToken);
+            }
+            if (own is not null)
+                await own.CommitAsync(cancellationToken);
+        }
+        finally
+        {
+            if (own is not null)
+                await own.DisposeAsync();
+        }
+    }
+
     public async Task RecomputeAsync(Guid? jurisdictionId, CancellationToken cancellationToken)
     {
         using var system = SystemAccess.Begin();
@@ -31,7 +67,8 @@ public sealed class RecordRestrictionMaintenance(AppDbContext db) : IRecordRestr
 }
 
 /// <summary>
-/// Idempotent (roadmap 1.3, D14): computes the restrictions and access grants of records that existed before 1.3. Every
+/// Idempotent (roadmap 1.3, D14): computes the restrictions and access grants of records that existed before 1.3, and once
+/// (D15) the names that are only a juvenile subject of the records that existed before those were hidden. Every
 /// save since writes its record's author grant, so a record that has an author and no author grant is one that neither a
 /// save nor this backfill has reached; while any is left the backfill runs at start-up, and once none is it is a no-op.
 /// Records with no author (a seed or an import that names none) are covered by the first run, when both tables are still
@@ -47,11 +84,20 @@ public static class RecordRestrictionBackfill
             using var system = SystemAccess.Begin();
             using var scope = services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            if (!await IsNeededAsync(db, cancellationToken))
-                return;
+            var maintenance = new RecordRestrictionMaintenance(db);
+            if (await IsNeededAsync(db, cancellationToken))
+            {
+                await maintenance.RecomputeAsync(null, cancellationToken);
+                logger.LogWarning("Computed the restrictions and access grants of the records that existed before them (roadmap 1.3).");
+            }
 
-            await new RecordRestrictionMaintenance(db).RecomputeAsync(null, cancellationToken);
-            logger.LogWarning("Computed the restrictions and access grants of the records that existed before them (roadmap 1.3).");
+            // Once (D15, PR 4c fourth part): the juvenile-only names of the Juvenile records saved before names were hidden.
+            // Every save since keeps them, so a database that has run it, or started empty, needs it no more.
+            if (!await db.Set<CompletedDataStep>().AnyAsync(s => s.Key == RecordRestrictionMaintenance.JuvenileOnlyNamesStep, cancellationToken))
+            {
+                await maintenance.StampJuvenileOnlyNamesAsync(cancellationToken);
+                logger.LogWarning("Worked out the names that are only a juvenile subject, for the records saved before them (roadmap 1.3, D15).");
+            }
         }
         catch (Exception ex)
         {

@@ -57,9 +57,26 @@ internal static class RecordRestrictionStamper
         /// <summary>True for the rebuild and the backfill: every touched record's access-list grants are set to its list.</summary>
         public bool EveryAccessList { get; set; }
 
+        /// <summary>
+        /// Names whose place on a record the save changed or moved (D15): linked, unlinked, relinked by a merge, made a
+        /// record's arrestee or defendant or no longer. With the names on every record the save touched, their juvenile-only
+        /// rows are worked out again (<see cref="JuvenileOnlyNames"/>).
+        /// </summary>
+        public HashSet<Guid> NameIds { get; } = [];
+
         public bool Any =>
             Incidents.Count + Arrests.Count + Citations.Count + Names.Count + Narratives.Count
-            + CaseIncidents.Count + Agencies.Count + Contributed.Count + AccessLists.Count > 0;
+            + CaseIncidents.Count + Agencies.Count + Contributed.Count + AccessLists.Count + NameIds.Count > 0;
+
+        /// <summary>The name ids <paramref name="entry"/>'s <paramref name="property"/> holds now and held when it was read.</summary>
+        public void AddNameIds(EntityEntry entry, string property)
+        {
+            var member = entry.Property(property);
+            if (member.CurrentValue is Guid now && now != Guid.Empty)
+                NameIds.Add(now);
+            if (entry.State != EntityState.Added && member.OriginalValue is Guid before && before != Guid.Empty)
+                NameIds.Add(before);
+        }
 
         public void Add(string? ownerType, Guid ownerId, bool contributed)
         {
@@ -105,21 +122,41 @@ internal static class RecordRestrictionStamper
                 case Arrest arrest:
                     touched.Add(RestrictableRecordTypes.Arrest, arrest.Id, hasUser && !OnlyTakesTheLock(db, entry, arrest));
                     if (entry.State == EntityState.Added) touched.Created.Add(arrest.Id);
+                    touched.AddNameIds(entry, nameof(Arrest.NameId));
                     break;
                 case Citation citation:
                     touched.Add(RestrictableRecordTypes.Citation, citation.Id, hasUser && !OnlyTakesTheLock(db, entry, citation));
                     if (entry.State == EntityState.Added) touched.Created.Add(citation.Id);
+                    touched.AddNameIds(entry, nameof(Citation.DefendantNameId));
                     break;
                 case IncidentOffender offender:
                     touched.Add(RestrictableRecordTypes.Incident, offender.IncidentId, hasUser);
+                    touched.AddNameIds(entry, nameof(IncidentOffender.NameId));
+                    break;
+                // A NIBRS victim decides no restriction, but a name that is one is not only a juvenile subject (D15).
+                case IncidentVictim victim:
+                    touched.AddNameIds(entry, nameof(IncidentVictim.NameId));
                     break;
                 case NameInvolvement involvement:
                     touched.Add(involvement.OwnerType, involvement.OwnerId, hasUser);
+                    touched.AddNameIds(entry, nameof(NameInvolvement.NameId));
                     break;
                 case InvolvementLink link:
                     // Locations, vehicles and property on a report decide nothing, but whoever puts them there took part.
                     if (hasUser)
                         touched.Add(link.OwnerType, link.OwnerId, contributed: true);
+                    // A vehicle's driver or owner and a property item's owner are on the report (D15).
+                    if (link is VehicleInvolvement)
+                    {
+                        touched.AddNameIds(entry, nameof(VehicleInvolvement.DriverNameId));
+                        touched.AddNameIds(entry, nameof(VehicleInvolvement.OwnerNameId));
+                    }
+                    else if (link is PropertyInvolvement)
+                        touched.AddNameIds(entry, nameof(PropertyInvolvement.OwnerNameId));
+                    break;
+                // A filing's defendant is on the incident's case (D15).
+                case CaseFiling:
+                    touched.AddNameIds(entry, nameof(CaseFiling.DefendantNameId));
                     break;
                 case ArrestNameSnapshot snapshot:
                     touched.Arrests.Add(snapshot.ArrestId);
@@ -139,6 +176,9 @@ internal static class RecordRestrictionStamper
                     break;
                 case Name name when entry.State == EntityState.Modified:
                     touched.Names.Add(name.Id);
+                    // Merged into another, or unmerged: it follows another name's records now, or its own again (D15).
+                    touched.NameIds.Add(name.Id);
+                    touched.AddNameIds(entry, nameof(Name.MergedIntoNameId));
                     break;
                 case NarrativeLink link:
                     touched.Add(link.OwnerType, link.OwnerId, hasUser);
@@ -188,10 +228,13 @@ internal static class RecordRestrictionStamper
         await LockRecordsAsync(db, [.. touched.Incidents, .. touched.Arrests, .. touched.Citations], cancellationToken);
         await EndOrphanedListsAsync(db, touched, userId, now, cancellationToken);
 
+        var facts = new FactsCache(db);
         var changes = new List<FlagChange>();
-        changes.AddRange(await StampAsync(db, RestrictableRecordTypes.Incident, touched.Incidents, now, cancellationToken));
-        changes.AddRange(await StampAsync(db, RestrictableRecordTypes.Arrest, touched.Arrests, now, cancellationToken));
-        changes.AddRange(await StampAsync(db, RestrictableRecordTypes.Citation, touched.Citations, now, cancellationToken));
+        changes.AddRange(await StampAsync(db, facts, RestrictableRecordTypes.Incident, touched.Incidents, now, cancellationToken));
+        changes.AddRange(await StampAsync(db, facts, RestrictableRecordTypes.Arrest, touched.Arrests, now, cancellationToken));
+        changes.AddRange(await StampAsync(db, facts, RestrictableRecordTypes.Citation, touched.Citations, now, cancellationToken));
+        // The names on those records that are only a juvenile subject (D15), from the same facts.
+        await JuvenileOnlyNames.StampAsync(db, touched, facts, now, cancellationToken);
 
         var grants = new GrantWriter(db, now);
         await grants.LoadAsync([.. touched.Incidents, .. touched.Arrests, .. touched.Citations], cancellationToken);
@@ -521,18 +564,13 @@ internal static class RecordRestrictionStamper
     }
 
     private static async Task<IReadOnlyList<FlagChange>> StampAsync(
-        AppDbContext db, string recordType, IReadOnlyCollection<Guid> ids, DateTime now, CancellationToken cancellationToken)
+        AppDbContext db, FactsCache cache, string recordType, IReadOnlyCollection<Guid> ids, DateTime now, CancellationToken cancellationToken)
     {
         if (ids.Count == 0)
             return [];
         var idList = ids.ToList();
 
-        var juvenile = recordType switch
-        {
-            RestrictableRecordTypes.Incident => await JuvenileIncidentsAsync(db, idList, cancellationToken),
-            RestrictableRecordTypes.Arrest => await JuvenileArrestsAsync(db, idList, cancellationToken),
-            _ => await JuvenileCitationsAsync(db, idList, cancellationToken),
-        };
+        var juvenile = await cache.GetAsync(recordType, idList, cancellationToken);
 
         var existing = await db.Set<RestrictedRecord>().Where(r => idList.Contains(r.RecordId)).ToDictionaryAsync(r => r.RecordId, cancellationToken);
 
@@ -571,7 +609,45 @@ internal static class RecordRestrictionStamper
         return changes;
     }
 
-    private sealed record RecordFacts(Guid JurisdictionId, Guid AgencyId, long? RecordNumber, bool IsJuvenile);
+    /// <summary>
+    /// What decides a record's Juvenile flag and its names' juvenile-only rows (D15): whether it is Juvenile, whether it is
+    /// deleted, and its juvenile subjects (the names whose own part made it Juvenile: a person in a restricting role, a NIBRS
+    /// offender, an arrestee or defendant, the arrestee of an arrest linked to an incident, under the juvenile age then).
+    /// </summary>
+    internal sealed record RecordFacts(
+        Guid JurisdictionId, Guid AgencyId, long? RecordNumber, bool IsJuvenile, bool IsDeleted, IReadOnlySet<Guid> JuvenileSubjects);
+
+    private static readonly IReadOnlySet<Guid> NoSubjects = new HashSet<Guid>();
+
+    /// <summary>The facts of the records one save stamps or reads, each worked out once.</summary>
+    internal sealed class FactsCache(AppDbContext db)
+    {
+        private readonly Dictionary<Guid, RecordFacts> _known = [];
+        private readonly HashSet<Guid> _missing = [];
+
+        /// <summary>The facts of <paramref name="ids"/>, records of <paramref name="recordType"/>; a record that does not exist has none.</summary>
+        public async Task<Dictionary<Guid, RecordFacts>> GetAsync(string recordType, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+        {
+            var wanted = ids.Where(id => !_known.ContainsKey(id) && !_missing.Contains(id)).Distinct().ToList();
+            if (wanted.Count > 0)
+            {
+                var found = recordType switch
+                {
+                    RestrictableRecordTypes.Incident => await JuvenileIncidentsAsync(db, wanted, cancellationToken),
+                    RestrictableRecordTypes.Arrest => await JuvenileArrestsAsync(db, wanted, cancellationToken),
+                    _ => await JuvenileCitationsAsync(db, wanted, cancellationToken),
+                };
+                foreach (var id in wanted)
+                {
+                    if (found.TryGetValue(id, out var f))
+                        _known[id] = f;
+                    else
+                        _missing.Add(id);
+                }
+            }
+            return ids.Distinct().Where(_known.ContainsKey).ToDictionary(id => id, id => _known[id]);
+        }
+    }
 
     /// <summary>
     /// Ends, under the stamper's lock, the access list of a record this save touched that has no restriction a person
@@ -620,10 +696,10 @@ internal static class RecordRestrictionStamper
     }
 
     /// <summary>The first key of the stamper's advisory locks; other locks in this database use other numbers.</summary>
-    private const int StampLockSpace = 0x13C4;
+    internal const int StampLockSpace = 0x13C4;
 
     /// <summary>Above this many records a save locks the flags table instead of each record (PostgreSQL's lock table is small).</summary>
-    private const int MostRecordLocks = 256;
+    internal const int MostRecordLocks = 256;
 
     /// <summary>
     /// Serialises the stamps of a record for the rest of the save's transaction (PostgreSQL only; SQLite, the tests'
@@ -658,7 +734,7 @@ internal static class RecordRestrictionStamper
     {
         var incidents = await db.Set<Incident>().IgnoreQueryFilters().AsNoTracking()
             .Where(i => ids.Contains(i.Id))
-            .Select(i => new { i.Id, i.JurisdictionId, i.AgencyId, i.RecordNumber, i.OccurredOn, i.OccurredOnOffsetMinutes, i.CreatedAt })
+            .Select(i => new { i.Id, i.JurisdictionId, i.AgencyId, i.RecordNumber, i.OccurredOn, i.OccurredOnOffsetMinutes, i.CreatedAt, i.IsDeleted })
             .ToListAsync(cancellationToken);
         if (incidents.Count == 0)
             return [];
@@ -704,17 +780,26 @@ internal static class RecordRestrictionStamper
                 ? OccurrenceDates(occurred, incident.OccurredOnOffsetMinutes)
                 : AroundUtc(incident.CreatedAt);
 
-            var juvenile =
-                involvementsOf[incident.Id].Where(i => rule.RoleIds.Contains(i.RoleId))
-                    .Any(i => JuvenileRule.IsJuvenile([i.Born, births.GetValueOrDefault(i.NameId)], i.EstimatedAgeHigh, conduct, rule.JuvenileAge))
-                || offendersOf[incident.Id]
-                    .Any(o => JuvenileRule.IsJuvenile(
-                        [o.NameId is { } n ? births.GetValueOrDefault(n) : null], NibrsAgeHigh(o.Age), conduct, rule.JuvenileAge))
-                || arresteesOf[incident.Id]
-                    .Any(a => JuvenileRule.IsJuvenile(
-                        [a.NameId is { } n ? births.GetValueOrDefault(n) : null, .. arresteeCopiesOf[a.Id]],
-                        null, conduct, rule.JuvenileAge));
-            result[incident.Id] = new RecordFacts(incident.JurisdictionId, incident.AgencyId, incident.RecordNumber, juvenile);
+            var juvenileInvolvements = involvementsOf[incident.Id].Where(i => rule.RoleIds.Contains(i.RoleId))
+                .Where(i => JuvenileRule.IsJuvenile([i.Born, births.GetValueOrDefault(i.NameId)], i.EstimatedAgeHigh, conduct, rule.JuvenileAge))
+                .ToList();
+            var juvenileOffenders = offendersOf[incident.Id]
+                .Where(o => JuvenileRule.IsJuvenile(
+                    [o.NameId is { } n ? births.GetValueOrDefault(n) : null], NibrsAgeHigh(o.Age), conduct, rule.JuvenileAge))
+                .ToList();
+            var juvenileArrestees = arresteesOf[incident.Id]
+                .Where(a => JuvenileRule.IsJuvenile(
+                    [a.NameId is { } n ? births.GetValueOrDefault(n) : null, .. arresteeCopiesOf[a.Id]],
+                    null, conduct, rule.JuvenileAge))
+                .ToList();
+            var juvenile = juvenileInvolvements.Count + juvenileOffenders.Count + juvenileArrestees.Count > 0;
+            var subjects = juvenileInvolvements.Select(i => (Guid?)i.NameId)
+                .Concat(juvenileOffenders.Select(o => o.NameId))
+                .Concat(juvenileArrestees.Select(a => a.NameId))
+                .OfType<Guid>()
+                .ToHashSet();
+            result[incident.Id] = new RecordFacts(incident.JurisdictionId, incident.AgencyId, incident.RecordNumber, juvenile,
+                incident.IsDeleted, subjects.Count == 0 ? NoSubjects : subjects);
         }
         return result;
     }
@@ -723,7 +808,7 @@ internal static class RecordRestrictionStamper
     {
         var arrests = await db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking()
             .Where(a => ids.Contains(a.Id))
-            .Select(a => new { a.Id, a.JurisdictionId, a.AgencyId, a.RecordNumber, a.NameId, a.ArrestedAt })
+            .Select(a => new { a.Id, a.JurisdictionId, a.AgencyId, a.RecordNumber, a.NameId, a.ArrestedAt, a.IsDeleted })
             .ToListAsync(cancellationToken);
         if (arrests.Count == 0)
             return [];
@@ -751,8 +836,9 @@ internal static class RecordRestrictionStamper
             var rule = rules[arrest.AgencyId];
             DateTime?[] conduct = [arrest.ArrestedAt, .. occurredOf[arrest.Id].SelectMany(dates => dates)];
             DateTime?[] born = [arrest.NameId is { } n ? births.GetValueOrDefault(n) : null, .. copiesOf[arrest.Id]];
-            result[arrest.Id] = new RecordFacts(arrest.JurisdictionId, arrest.AgencyId, arrest.RecordNumber,
-                JuvenileRule.IsJuvenile(born, null, conduct, rule.JuvenileAge));
+            var juvenile = JuvenileRule.IsJuvenile(born, null, conduct, rule.JuvenileAge);
+            result[arrest.Id] = new RecordFacts(arrest.JurisdictionId, arrest.AgencyId, arrest.RecordNumber, juvenile, arrest.IsDeleted,
+                juvenile && arrest.NameId is { } arrestee ? new HashSet<Guid> { arrestee } : NoSubjects);
         }
         return result;
     }
@@ -761,7 +847,7 @@ internal static class RecordRestrictionStamper
     {
         var citations = await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
             .Where(c => ids.Contains(c.Id))
-            .Select(c => new { c.Id, c.JurisdictionId, c.AgencyId, c.RecordNumber, c.DefendantNameId, c.IssueDate })
+            .Select(c => new { c.Id, c.JurisdictionId, c.AgencyId, c.RecordNumber, c.DefendantNameId, c.IssueDate, c.IsDeleted })
             .ToListAsync(cancellationToken);
         if (citations.Count == 0)
             return [];
@@ -780,8 +866,9 @@ internal static class RecordRestrictionStamper
             var rule = rules[citation.AgencyId];
             // A citation is written at the offense, so the issue date is the conduct date.
             DateTime?[] born = [citation.DefendantNameId is { } n ? births.GetValueOrDefault(n) : null, .. copiesOf[citation.Id]];
-            result[citation.Id] = new RecordFacts(citation.JurisdictionId, citation.AgencyId, citation.RecordNumber,
-                JuvenileRule.IsJuvenile(born, null, [citation.IssueDate], rule.JuvenileAge));
+            var juvenile = JuvenileRule.IsJuvenile(born, null, [citation.IssueDate], rule.JuvenileAge);
+            result[citation.Id] = new RecordFacts(citation.JurisdictionId, citation.AgencyId, citation.RecordNumber, juvenile,
+                citation.IsDeleted, juvenile && citation.DefendantNameId is { } defendant ? new HashSet<Guid> { defendant } : NoSubjects);
         }
         return result;
     }
