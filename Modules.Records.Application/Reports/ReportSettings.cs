@@ -238,10 +238,21 @@ public static class PublicOutputPreparerRoles
     public static string Canonical(string value) =>
         TryParse(value) is { } roles ? (roles.Count == 0 ? None : string.Join(",", roles)) : value.Trim();
 
-    /// <summary>The named roles that lack something a preparer needs in the agency, each with what it lacks.</summary>
+    /// <summary>
+    /// The named roles that lack something a preparer needs in the agency, each with what it lacks. Preparing needs each at
+    /// agency scope (roadmap 1.3, PR 5: <c>PublicOutputAccess</c>), so a restricted permission the role holds for some units only
+    /// is named as lacking, "at agency scope".
+    /// </summary>
     public static IReadOnlyList<(string Role, IReadOnlyList<string> Missing)> Lacking(
         IEnumerable<string> roles, IAgencyRolePermissions agencyRoles, Guid agencyId) =>
-        roles.Select(r => (Role: r, Missing: (IReadOnlyList<string>)Needs.Where(p => !agencyRoles.For(agencyId, r).Contains(p)).ToList()))
+        roles.Select(r =>
+            {
+                var grants = agencyRoles.GrantsFor(agencyId, r);
+                return (Role: r, Missing: (IReadOnlyList<string>)Needs
+                    .Where(p => !grants.TryGetValue(p, out var scope) || scope != PermissionScope.Agency)
+                    .Select(p => grants.ContainsKey(p) ? $"{p} at agency scope" : p)
+                    .ToList());
+            })
             .Where(x => x.Missing.Count > 0)
             .ToList();
 }

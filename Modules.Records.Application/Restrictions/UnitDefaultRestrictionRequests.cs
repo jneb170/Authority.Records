@@ -52,11 +52,12 @@ public sealed class SetUnitDefaultRestrictionHandler(IApplicationDbContext db, I
             : RestrictionCategories.Parse(request.Category)!.Value;
 
         // D37: the category set keeps out of the unit's new records everyone who does not hold it, and the one it replaces
-        // or clears lets them in; both are the decision of a holder of the category, by role.
+        // or clears lets them in; both are the decision of a holder of the category, by role, agency-wide (a category held at
+        // unit or division scope does not count, roadmap 1.3, PR 5, second part: the unit's records reach every reader).
         var decides = category | unit.DefaultRestriction;
         if (((int)decides & db.Access.UnqualifiedRestrictions) != 0)
             throw new UnauthorizedAccessException(
-                $"Only a holder of the permission for {string.Join(" and ", RestrictionCategories.Names(decides))} records can set or clear "
+                $"Only a holder of the permission for {string.Join(" and ", RestrictionCategories.Names(decides))} records agency-wide can set or clear "
                 + "a unit's default restriction to or from it.");
 
         var userId = tenant.GetUserId();
