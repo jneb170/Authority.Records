@@ -182,7 +182,19 @@ public sealed class SetMyHotkeysHandler(
                 message: $"Own keyboard shortcuts changed: {string.Join(", ", changed.Keys)}.",
                 payload: JsonSerializer.Serialize(new { Changed = changed }),
                 agencyId: agencyId));
-            await db.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                // The same user saved from another tab at the same moment (the unique key, or a row already removed): theirs
+                // came first, so answer with what is stored now rather than failing. Anything else is a failure.
+                var stored = await MyHotkeysReader.ReadAsync(db, tenant, jurisdiction, cancellationToken);
+                if (stored.Overrides != mine.Overrides)
+                    throw;
+                return stored;
+            }
         }
 
         return mine;
