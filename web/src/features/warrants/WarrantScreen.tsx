@@ -82,6 +82,7 @@ export function WarrantScreen({ id }: { id: string }) {
     <>
       <PageHeader
         eyebrow="Warrant"
+        pin={{ recordType: 'Warrant', recordId: warrant.id }}
         title={`Warrant #${warrant.recordNumber}`}
         meta={[warrant.typeLabel, warrant.isSealed ? 'Sealed' : null].filter(Boolean).join(' · ') || undefined}
       />

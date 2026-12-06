@@ -23,6 +23,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - sign-in
 - incidents
 - narratives
+- narrative-templates
 - arrests
 - citations
 - cases
@@ -40,7 +41,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`)
 - the record prints and list exports
 - NIBRS
-- the signed-in user's own work (`/me/recent-work`, the React home page)
+- the signed-in user's own work (`/me/recent-work`, the React home page) and pinned records (`/me/pins`, roadmap 5.5)
 - incident reopen requests (1.1 PR 8: `/incidents/{id}/reopen-request`, its `withdraw`, `approve` and `decline`, `/incidents/reopen-requests/awaiting`)
 - arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)

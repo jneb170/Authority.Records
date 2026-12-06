@@ -107,6 +107,7 @@ public static class DeletedRecordCatalog
         // Reference data, configuration and logs.
         new("Charge", Kind.NotARecord, null, null, null, "The agency's charge catalog: retired rows leave the pickers; seen by its administrators."),
         new("PicklistItem", Kind.NotARecord, null, null, null, "Picklist values: deactivated, seen by their administrators."),
+        new("NarrativeTemplate", Kind.NotARecord, null, null, null, "An agency's narrative template (2.4): switched off, never deleted; seen by its administrators."),
         new("PicklistSetting", Kind.NotARecord, null, null, null, "Picklist configuration."),
         new("AgencyConfiguration", Kind.NotARecord, null, null, null, "An agency setting: deleting it restores the default."),
         new("AgencyRole", Kind.NotARecord, null, null, null, "An agency's changed role."),

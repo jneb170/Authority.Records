@@ -218,3 +218,49 @@ test('the defendant snapshot: edited as the citation’s own record, its SSN mas
   await expect(defendant).not.toContainText(middle);
   noErrors();
 });
+
+test('the vehicle, violation, flags, court appearance and officer: edited under the lock and read back', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/citations/new');
+  const word = uniqueWord('citparts');
+  await page.getByRole('textbox', { name: 'Description' }).fill(`E2E citation ${word}`);
+  const defendant = page.getByRole('combobox', { name: 'Defendant' });
+  await defendant.focus();
+  await page.keyboard.type('Reyes');
+  await page.getByRole('option', { name: /Reyes/ }).first().click();
+  await page.getByRole('button', { name: /^Create the citation/ }).click();
+  await expect(page.getByText(/Citation #\d+ created\./)).toBeVisible();
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+  await page.getByRole('textbox', { name: 'Plate number' }).fill(`P${word.slice(-6).toUpperCase()}`);
+  await page.getByRole('textbox', { name: 'Make' }).fill('Ford');
+  await page.getByRole('textbox', { name: 'Speed (mph)' }).fill('52');
+  await page.getByRole('textbox', { name: 'Zone (mph)' }).fill('35');
+  // The flags come from the server's catalogue, by their labels and in its sections.
+  const flagName = 'Unable to stop in assured clear distance ahead';
+  // A React Aria checkbox: Space on the box, as from the keyboard.
+  const flag = page.getByRole('checkbox', { name: flagName });
+  await flag.focus();
+  await page.keyboard.press('Space');
+  await expect(flag).toBeChecked();
+  await page.getByLabel('Court appearance date and time').fill('2027-03-04T09:30');
+  await page.getByRole('textbox', { name: 'Officer name' }).fill(`Ofc. ${word}`);
+  await page.getByRole('textbox', { name: 'Badge or ID' }).fill('412');
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+
+  await page.reload();
+  const vehicle = page.getByRole('region', { name: 'Vehicle' });
+  await expect(vehicle).toContainText(`P${word.slice(-6).toUpperCase()}`);
+  await expect(vehicle).toContainText('Ford');
+  const violation = page.getByRole('region', { name: 'Violation' });
+  await expect(violation).toContainText('52 mph');
+  await expect(violation).toContainText(flagName);
+  await expect(page.getByRole('region', { name: 'Court appearance' })).toContainText('Mar 4, 2027');
+  await expect(page.getByRole('region', { name: 'Officer or complainant' })).toContainText(`Ofc. ${word}`);
+  noErrors();
+});

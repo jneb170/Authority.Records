@@ -239,7 +239,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Built on the classic new-name page: a scan prefills a new name (#202). Not on citations or in the React app |
 | 2.2 | "My work" queue | 2 | S | 4 | In progress: the React home lists the user's drafts, the reports returned to them and the records they last created or changed, kept after a colleague's later change (`GET /api/v1/me/recent-work`), beside the review queues and the case counts; open locks not yet |
 | 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Unblocked: the 1.4 audit records the records each request touched (`AuditEntrySubjects`); no per-record tab yet |
-| 2.4 | Narrative templates by offense | 2 | S | 3 | Not built |
+| 2.4 | Narrative templates by offense | 2 | S | 3 | Built: agency templates (name, optional NIBRS offense codes, plain text), managed on the React Narrative templates screen with `admin.picklists`, offered by the picker on a new narrative of the incident report and inserted without replacing typed text; three examples in the demo seed |
 | 2.5 | Command palette and jump-to-record | 2 | S | 3 | Built in the React app: Ctrl+K (Cmd+K on a Mac) or the header's "Go to…" button opens a palette that jumps to any screen the sidebar shows, or opens an incident, arrest, citation or protection order by a typed number (the by-number routes; no endpoint of its own). Names and other types have no by-number route yet; no name search in the palette |
 | 2.6 | Completeness checklist before submit | 2 | S | 4 | Incidents: a readiness list (`GET /readiness`) on the classic page and in the React editor, where each missing item links to its field; other record types not yet |
 | 2.7 | Possible-duplicate warning on incident create | 2 | S | 3 | Built on the pages: same CFS number on create; same CFS number, or same location within `IncidentDuplicateWindowMinutes` (default 60), while the draft is edited. In the HTTP API as `POST /api/v1/incidents/possible-duplicates` |
@@ -270,7 +270,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 5.2 | Agency logo and header on prints | 5 | S | 2 | Built with 1.7: header text is an agency setting (`PrintHeaderText`), and the Agency Settings page uploads (PNG or JPEG) and removes the logo that prints on reports (#277) |
 | 5.3 | Per-user hotkey overrides | 5 | S | 1 | Jurisdiction hotkeys only |
 | 5.4 | Dark theme | 5 | S | 1 | In the React app (system, light or dark); not on the classic pages |
-| 5.5 | Pinned or favourite records | 5 | S | 1 | Not built |
+| 5.5 | Pinned or favourite records | 5 | S | 1 | Built: a Pin toggle on the React page of an incident, arrest, citation, case, name, location, property item or warrant (vehicles are pinnable over the API; they have no React page yet), and "Pinned records" on the React home beside "My recent work". At most 25 per user and agency; read through the same visibility rules as everything else |
 | 5.6 | Weather lookup on incidents | 5 | S | 1 | Not built |
 | 5.7 | Spanish user interface | 5 | M | 2 | Not built |
 | 5.8 | Pawn and secondhand dealer matching | 5 | M | 2 | Needs 1.10 |
@@ -510,7 +510,7 @@ and when, and an altered audit row is detected.
 
 ### 1.5 Session and password hardening
 
-Effort S · Value 4 · Status: TOTP MFA, lockout after 5 failures, 8-hour sliding cookie · Depends on: none
+Effort S · Value 4 · Status: specified, not yet built (`Documents/specs/1.5-session-and-password-hardening.md`: server-side sessions, the idle lock, the absolute limit, the logon notice, the second factor, passwords, privileged re-authentication and account inactivity, in eleven build PRs; the spec reads the size as M). Built before it: TOTP MFA, lockout after 5 failures, 8-hour sliding cookie · Depends on: none
 
 **Scope.** Idle timeout with re-authentication, an absolute session limit, a logon banner
 the user acknowledges, and a breached-password check on set and change. See the gap list in

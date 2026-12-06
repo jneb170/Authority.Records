@@ -293,6 +293,7 @@ function PropertyEditor({
       </nav>
       <PageHeader
         eyebrow={`Property item · No. ${item.recordNumber}`}
+        pin={{ recordType: 'PropertyItem', recordId: item.id }}
         title={title}
         meta={
           <span className={styles.headerMeta}>

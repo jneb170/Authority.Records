@@ -136,9 +136,9 @@ internal static partial class AuditLogEntryFactory
     /// record content: the record keeps it as typed, and the audit row keeps it readable for the auditor, but every
     /// SSN- or phone-shaped run is replaced as in search text (<see cref="AuditCriteria.ScrubFreeText"/>). A property
     /// of an event is typed text when it holds text and its name ends in one of these; a custom report's or a code group's
-    /// name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>.
+    /// name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a narrative template's (2.4) <c>TemplateName</c>.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName|TemplateName)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 
@@ -523,6 +523,16 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", ReportCodeGroupRecordType, "Deleted", Truncate(
                     $"Report code group \"{Scrubbed(groupDeleted.GroupName, tokenizer)}\" deleted{(groupDeleted.ByOwner ? "." : " by an administrator.")}", AuditMessageMaxLength));
         }
+
+        // Narrative templates (roadmap 2.4): the name, scrubbed as typed text, and what kind of change; never the template's text.
+        if (domainEvent is NarrativeTemplateSavedDomainEvent template)
+            return new AuditLogMetadata("Information", "NarrativeTemplate", template.Created ? "Created" : "Updated", Truncate(
+                $"Narrative template \"{Scrubbed(template.TemplateName)}\" {(template.Created ? "added" : "changed")} ({template.CodeCount} offense codes{(template.Created || !template.TextChanged ? "" : ", text changed")}).",
+                AuditMessageMaxLength));
+        if (domainEvent is NarrativeTemplateActiveChangedDomainEvent templateActive)
+            return new AuditLogMetadata("Information", "NarrativeTemplate", templateActive.IsActive ? "Activated" : "Deactivated", Truncate(
+                $"Narrative template \"{Scrubbed(templateActive.TemplateName)}\" switched {(templateActive.IsActive ? "on" : "off")}.",
+                AuditMessageMaxLength));
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
         {

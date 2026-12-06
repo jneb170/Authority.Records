@@ -19,7 +19,9 @@ describe('homeRedirect', () => {
     expect(homeRedirect(user('records.read', 'incident.read'))).toBeUndefined();
     expect(landingEntry(user('records.read', 'incident.read'))?.to).toBe('/');
     expect(homeRedirect(user('incident.read', 'name.read'))).toBe('/incidents');
-    expect(homeRedirect(user('admin.picklists'))).toBeUndefined();
+    expect(homeRedirect(user('admin.config'))).toBeUndefined();
+    // The narrative templates screen (2.4) is a React screen the administrator of picklists can read.
+    expect(homeRedirect(user('admin.picklists'))).toBe('/narrative-templates');
     expect(homeRedirect(undefined)).toBeUndefined();
   });
 });
@@ -35,7 +37,7 @@ describe('landingEntry', () => {
   });
 
   it('skips classic pages and is undefined when no screen here is readable', () => {
-    expect(landingEntry(user('admin.picklists'))).toBeUndefined();
+    expect(landingEntry(user('admin.config'))).toBeUndefined();
     expect(landingEntry(user())).toBeUndefined();
     expect(landingEntry(undefined)).toBeUndefined();
   });
