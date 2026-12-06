@@ -55,7 +55,7 @@ public static class PublicOutputApiEndpoints
                 + "and the date. An arrest's charge prints by its NIBRS offense name (or, where the agency's BlotterChargeWording says "
                 + "CatalogDescription, the catalog's description) with its level. One whose offense category can reveal family violence "
                 + "or a child (a crime against a person, a robbery, a nonviolent family offense, pornography, or a charge with no NIBRS "
-                + "code), or whose NIBRS offense is not settled, prints as the agency's BlotterNeutralChargeLabel with its level, and its "
+                + "code), or, under NibrsOffense, whose NIBRS offense is not settled, prints as the agency's BlotterNeutralChargeLabel with its level, and its "
                 + "row prints no place. A row concerning a person whose age is unknown is held: list in confirmedAges the keys of its heldPeople "
                 + "you confirm were not under the age at the time, or its key in leftOutRows to leave it out, and prepare again. "
                 + "printed is exactly what each row prints. Audited as a List naming every record on it, held rows included.");

@@ -770,6 +770,41 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// The owner's ruling of 6 December (ruling 1), for a day whose blotter was issued: the area table counts what that blotter
+    /// printed in full with a place, whatever happened since. A protection a report gains later never moves it out of a later
+    /// table, which would tie the issued row to that protection; and a held row its preparer confirmed counts.
+    /// </summary>
+    [Fact]
+    public async Task An_incident_an_issued_blotter_placed_stays_in_the_area_table_whatever_happens_to_it_later()
+    {
+        var (start, occurred) = LastMonth();
+        var main = await LocationAsync("1234", "Main", "78701");
+        var later = await IncidentAsync("26-916001", main, occurred, ("220", Plain()));
+        await OpenAsync(later);
+        var confirmed = await IncidentAsync("26-916002", main, occurred, ("220", Plain()));
+        await LinkAsync(confirmed, await CreateNameAsync("NOBIRTH", "WITNESS", null), "Witness");
+        await OpenAsync(confirmed);
+        await TodaysApprovalsClosedAsync();
+        var date = await ApprovedDateAsync(later);
+
+        // Their day's blotter, the witness confirmed not under the age, prints both in full with a place, and is issued.
+        var witness = Row(await PrepareBlotterAsync(date), confirmed).HeldPeople.Single().Key;
+        var blotter = await PrepareBlotterAsync(date, [witness]);
+        Assert.All(new[] { later, confirmed }, id => Assert.Equal((BlotterTreatment.Full, "1200 block of Main"),
+            (Row(blotter, id).Treatment, Row(blotter, id).Printed.Where)));
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        await Send(new IssuePublicOutputCommand(blotter.Id, Guid.Parse(blotter.Version)));
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+
+        // Then one is restricted Sensitive, which today's blotter would leave out: the table still counts both.
+        await RestrictAsync(later, RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive);
+        var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start, closeTodaysBlotter: false)).Table;
+        Assert.Equal(2, table.Rows.Single(r => r.Key == NibrsOffenseGroups.Property).Cells.Single(c => c.Column == "78701").Value);
+    }
+
+    /// <summary>
     /// The owner's ruling of 6 December (ruling 5): of a record the preparer cannot open, the refusal says only that a record of
     /// the period is not finished yet: not what kind, and not that it left Draft today.
     /// </summary>
@@ -887,6 +922,40 @@ public sealed class PublicOutputTests : MasterIndexHarness
 
         Assert.Equal((null, PublicSuppression.Complementary), (Cell(byAge, ReportAgeBands.Under10).Value, Cell(byAge, ReportAgeBands.Under10).Suppression));
         Assert.DoesNotContain(byAge.Rows, r => r.Cells.Single().Suppression == PublicSuppression.Small);
+    }
+
+    /// <summary>
+    /// The owner's ruling of 6 December (ruling 3): a total an earlier issue of another victim table withheld stays withheld,
+    /// though no table needs it withheld now, or that issue's small figure would come back.
+    /// </summary>
+    [Fact]
+    public async Task A_victim_total_an_earlier_issue_of_another_table_withheld_stays_withheld()
+    {
+        var year = PublicOutputRulesToday().Year - 1;
+        var occurred = new DateTime(year, 6, 15, 14, 0, 0);
+        await VictimAsync("26-950000", occurred, "M", age: "09");
+        var adults = new List<(Guid Incident, Guid Victim)>();
+        for (var i = 1; i < 6; i++)
+            adults.Add(await VictimAsync($"26-95000{i}", occurred, "M"));
+        var start = new DateOnly(year, 1, 1);
+        // By age: under 10 "fewer than 5" and the five withheld, so the total (6) is withheld; issued.
+        var byAge = await PrepareStatisticsAsync(PublicTables.VictimsByAge, PublicOutputs.Year, start);
+        Assert.NotEqual(PublicSuppression.None, byAge.Table.Total!.Cells.Single().Suppression);
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        await Send(new IssuePublicOutputCommand(byAge.Id, Guid.Parse(byAge.Version)));
+        ActAs(UserA, AgencyA);
+        ActWith(null);
+
+        // One adult was in fact 45: by age now 1, 4 and 1, which needs no total withheld. The six males by sex would print
+        // the 6, and with the issued table give its "fewer than 5" back as 1: the total stays withheld, and so does the six.
+        await Send(new AcquireIncidentLockCommand(adults[0].Incident));
+        await Send(new SaveIncidentVictimCommand(adults[0].Incident, adults[0].Victim,
+            new IncidentVictimDetails { VictimType = "I", OffenseCodes = ["13B"], Age = "45", Sex = "M", Race = "W" }));
+        var bySex = (await PrepareStatisticsAsync(PublicTables.VictimsBySex, PublicOutputs.Year, start)).Table;
+
+        Assert.Equal((null, PublicSuppression.Complementary), (bySex.Total!.Cells.Single().Value, bySex.Total.Cells.Single().Suppression));
+        Assert.Equal(PublicSuppression.Complementary, Cell(bySex, "M").Suppression);
     }
 
     /// <summary>

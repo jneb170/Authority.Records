@@ -349,7 +349,8 @@ internal static class MediaBlotter
 
     /// <summary>An incident the blotter may carry, from its facts: what its row prints when it prints in full.</summary>
     private sealed record IncidentCandidate(
-        Guid IncidentId, string Status, DateOnly OccurredDate, int? OccurredHour, bool OccurredEstimated, string? AreaZip, string? HundredBlock);
+        Guid IncidentId, string Status, DateOnly OccurredDate, int? OccurredHour, bool OccurredEstimated, string? AreaZip, string? HundredBlock,
+        int ApprovedDay);
 
     /// <summary>One offense of an incident, from its facts.</summary>
     private sealed record OffenseRow(Guid IncidentId, string OffenseCode, bool Attempted, bool Unfounded, string? CrimeAgainst);
@@ -357,7 +358,8 @@ internal static class MediaBlotter
     /// <summary>The incidents of <paramref name="facts"/> with a Group A offense that is not unfounded: none other is on a blotter (D38).</summary>
     private static Task<List<IncidentCandidate>> IncidentCandidatesAsync(IQueryable<IncidentFact> facts, CancellationToken cancellationToken) =>
         facts.Where(f => f.HasGroupAOffense)
-            .Select(f => new IncidentCandidate(f.IncidentId, f.Status, f.OccurredDate, f.OccurredHour, f.OccurredEstimated, f.AreaZip, f.HundredBlock))
+            .Select(f => new IncidentCandidate(f.IncidentId, f.Status, f.OccurredDate, f.OccurredHour, f.OccurredEstimated, f.AreaZip, f.HundredBlock,
+                f.ApprovedDay))
             .ToListAsync(cancellationToken);
 
     private static async Task<ILookup<Guid, OffenseRow>> OffensesAsync(IApplicationDbContext db, IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken) =>
@@ -466,13 +468,18 @@ internal static class MediaBlotter
     }
 
     /// <summary>
-    /// The incidents of <paramref name="incidentIds"/> the media blotter places (the owner's ruling of 6 December, ruling 1):
-    /// on the blotter of the day it first left Draft, the incident's row would print in full, with a place, as
-    /// <see cref="BuildAsync"/> decides it today. So the area table of public statistics counts no incident the blotters
-    /// leave out, drop, reduce or print without a place. A row held for a person whose age is unknown counts as not placed,
-    /// whatever a preparer confirmed on its blotter, and so does one whose protections cannot be read (fails closed). Read to
-    /// decide, whatever the preparer can open, as public statistics read (D37): the restrictions decide what the blotter's
-    /// visibility would. Nothing here is shown.
+    /// The incidents of <paramref name="incidentIds"/> the media blotter places (the owner's ruling of 6 December, ruling 1),
+    /// so the area table of public statistics counts no incident the blotters leave out, drop, reduce or print without a place:
+    /// <list type="bullet">
+    /// <item>where a blotter was issued for the day the incident first left Draft, as the issued blotters printed it: placed
+    /// when one of them printed its row in full with a place, and not otherwise, whatever the rules say of it today. So a
+    /// protection the incident gains later (a sealing, a linked juvenile arrest) never moves it out of a later table, which
+    /// would tie the issued row to that protection; nor does one it loses move it in;</item>
+    /// <item>for a day no blotter was issued for, as <see cref="BuildAsync"/> would print the row today. A row held for a person
+    /// whose age is unknown counts as not placed, and so does one whose protections cannot be read (fails closed).</item>
+    /// </list>
+    /// Read to decide, whatever the preparer can open, as public statistics read (D37): the restrictions decide what the
+    /// blotter's visibility would. Nothing here is shown.
     /// </summary>
     internal static async Task<IReadOnlySet<Guid>> PlacedIncidentsAsync(
         IApplicationDbContext db, ReportPrinter printer, ReportSettings settings, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
@@ -483,12 +490,15 @@ internal static class MediaBlotter
         var ids = incidentIds.Distinct().ToList();
         var incidents = await IncidentCandidatesAsync(
             db.IncidentFacts.AsNoTracking().Where(f => f.AgencyId == agencyId && ids.Contains(f.IncidentId)), cancellationToken);
+        var (issuedDays, placedWhenIssued) = await IssuedPlacementsAsync(db, incidents.Select(i => i.ApprovedDay).Distinct().ToList(), cancellationToken);
+        var placed = incidents.Where(i => issuedDays.Contains(i.ApprovedDay) && placedWhenIssued.Contains(i.IncidentId)).Select(i => i.IncidentId).ToHashSet();
+        incidents = incidents.Where(i => !issuedDays.Contains(i.ApprovedDay)).ToList();
+
         var candidateIds = incidents.Select(i => i.IncidentId).ToList();
         var offenses = await OffensesAsync(db, candidateIds, cancellationToken);
         var rules = await IncidentRules.LoadAsync(db, printer, settings, candidateIds, [], cancellationToken);
         var none = new HashSet<string>(StringComparer.Ordinal);
 
-        var placed = new HashSet<Guid>();
         foreach (var i in incidents)
         {
             var own = offenses[i.IncidentId].ToList();
@@ -505,6 +515,32 @@ internal static class MediaBlotter
                 placed.Add(i.IncidentId);
         }
         return placed;
+    }
+
+    /// <summary>
+    /// The days among <paramref name="approvedDays"/> a blotter was issued for, and the incidents an issued blotter of those
+    /// days printed in full with a place (its stored content, which the issue checked against what it printed, D40).
+    /// </summary>
+    private static async Task<(IReadOnlySet<int> Days, IReadOnlySet<Guid> Placed)> IssuedPlacementsAsync(
+        IApplicationDbContext db, IReadOnlyList<int> approvedDays, CancellationToken cancellationToken)
+    {
+        var dates = approvedDays.Select(DateOnly.FromDayNumber).ToList();
+        var issued = dates.Count == 0
+            ? []
+            : await db.IssuedPublicOutputs.AsNoTracking()
+                .Where(o => o.Kind == PublicOutputs.MediaBlotter && o.BlotterDate != null && dates.Contains(o.BlotterDate.Value))
+                .Select(o => new { Date = o.BlotterDate!.Value, o.PreparedOutputId })
+                .ToListAsync(cancellationToken);
+        var preparedIds = issued.Select(o => o.PreparedOutputId).Distinct().ToList();
+        var contents = preparedIds.Count == 0
+            ? []
+            : await db.PreparedPublicOutputs.AsNoTracking().Where(p => preparedIds.Contains(p.Id)).Select(p => p.ContentJson).ToListAsync(cancellationToken);
+        var placed = contents.Select(PublicOutputContent.Deserialize<BlotterContent>)
+            .SelectMany(c => c.Rows)
+            .Where(r => r.RecordType == IncidentType && r.Treatment == BlotterTreatment.Full && r.Printed.Where is not null)
+            .Select(r => r.RecordId)
+            .ToHashSet();
+        return (issued.Select(o => o.Date.DayNumber).ToHashSet(), placed);
     }
 
     /// <summary>What a blotter says about itself: what it holds and how it is masked.</summary>
