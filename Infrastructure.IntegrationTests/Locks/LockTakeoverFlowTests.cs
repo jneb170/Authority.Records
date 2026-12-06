@@ -32,6 +32,7 @@ using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
 using Modules.Records.Application.ProtectionOrders.Commands;
 using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -311,7 +312,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         Assert.Equal("record.lock.takeover.free", ex.Code);
     }
 
-    public static TheoryData<string> OtherRecordTypes => ["arrest", "citation", "name", "location", "narrative", "property", "protection-order"];
+    public static TheoryData<string> OtherRecordTypes => ["arrest", "citation", "name", "location", "narrative", "property", "protection-order", "vehicle"];
 
     [Theory]
     [MemberData(nameof(OtherRecordTypes))]
@@ -436,6 +437,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "narrative" => LockableRecord.Narrative,
         "property" => LockableRecord.PropertyItem,
         "protection-order" => LockableRecord.ProtectionOrder,
+        "vehicle" => LockableRecord.Vehicle,
         _ => LockableRecord.Incident,
     };
 
@@ -547,6 +549,14 @@ public sealed class LockTakeoverFlowTests : IDisposable
                 db.PropertyItems.Add(item);
                 id = item.Id;
                 break;
+            case "vehicle":
+                var vehicle = new Vehicle(_jurisdictionId, _agencyId, new VehicleDetails
+                {
+                    VinState = VehicleVinStates.Known, Vin = "1HGCM82633A004352", ModelYear = 2003, MakeCode = "HOND", Model = "Accord"
+                });
+                db.Vehicles.Add(vehicle);
+                id = vehicle.Id;
+                break;
             case "protection-order":
                 var issued = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-2);
                 var order = new ProtectionOrderFactory().Create(_jurisdictionId, _agencyId, new ProtectionOrderDetails
@@ -601,6 +611,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "narrative" => Send(new AcquireNarrativeLockCommand(id)),
         "property" => Send(new AcquirePropertyItemLockCommand(id)),
         "protection-order" => Send(new AcquireProtectionOrderLockCommand(id)),
+        "vehicle" => Send(new AcquireVehicleLockCommand(id)),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
@@ -613,6 +624,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "narrative" => Send(new TakeOverNarrativeLockCommand(id, Reason)),
         "property" => Send(new TakeOverPropertyItemLockCommand(id, Reason)),
         "protection-order" => Send(new TakeOverProtectionOrderLockCommand(id, Reason)),
+        "vehicle" => Send(new TakeOverVehicleLockCommand(id, Reason)),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
@@ -625,6 +637,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
         "narrative" => await db.Narratives.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
         "property" => await db.PropertyItems.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
         "protection-order" => await db.ProtectionOrders.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
+        "vehicle" => await db.Vehicles.Where(r => r.Id == id).Select(r => r.LockedByUserId).SingleAsync(),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 

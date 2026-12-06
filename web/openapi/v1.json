@@ -6684,6 +6684,93 @@
         ],
         "type": "object"
       },
+      "CreateVehicleRequest": {
+        "properties": {
+          "createdFromOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdFromOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VehicleDetailsRequest"
+              }
+            ]
+          },
+          "notDuplicateReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plate": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VehiclePlateRequest"
+              }
+            ]
+          },
+          "reviewedMatchVehicleIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "vinOverrideReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
+      "CreateVehicleResult": {
+        "properties": {
+          "crossReferences": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleMatchCandidateDto"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "crossReferences"
+        ],
+        "type": "object"
+      },
       "CreateWarrantRequest": {
         "properties": {
           "details": {
@@ -7468,6 +7555,21 @@
         },
         "required": [
           "endsOn"
+        ],
+        "type": "object"
+      },
+      "EndDateRequest": {
+        "properties": {
+          "toDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "toDate"
         ],
         "type": "object"
       },
@@ -8449,6 +8551,61 @@
             ]
           },
           "serialNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "FindVehicleMatchesQuery": {
+        "properties": {
+          "excludeVehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "makeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ownerAppliedNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateStateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vin": {
             "type": [
               "null",
               "string"
@@ -10696,6 +10853,118 @@
         },
         "required": [
           "link"
+        ],
+        "type": "object"
+      },
+      "LinkVehiclePersonRequest": {
+        "properties": {
+          "basis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "nameId",
+          "role",
+          "basis"
+        ],
+        "type": "object"
+      },
+      "LinkVehicleRequest": {
+        "properties": {
+          "facts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportVehicleFactsInput"
+              }
+            ]
+          },
+          "involvedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "vehicleId",
+          "roleId"
+        ],
+        "type": "object"
+      },
+      "LinkVehicleResponse": {
+        "properties": {
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linkedToExisting": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "involvementId",
+          "linkedToExisting"
         ],
         "type": "object"
       },
@@ -16298,6 +16567,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfVehicleListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfWarrantListItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -20409,6 +20719,67 @@
         ],
         "type": "object"
       },
+      "RecordVehiclePlateResult": {
+        "properties": {
+          "crossReferences": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleMatchCandidateDto"
+            },
+            "type": "array"
+          },
+          "plateId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plateId",
+          "crossReferences"
+        ],
+        "type": "object"
+      },
+      "RecordVehicleStatusRequest": {
+        "properties": {
+          "effectiveDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statusId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "statusId",
+          "effectiveDate"
+        ],
+        "type": "object"
+      },
       "RecordVictimPseudonymBody": {
         "properties": {
           "basis": {
@@ -23222,6 +23593,73 @@
         },
         "type": "object"
       },
+      "ReportPropertyVehicleDto": {
+        "properties": {
+          "involvedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isValueUnknown": {
+            "type": "boolean"
+          },
+          "itemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "nibrsLossType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "propertyItemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": "string"
+          },
+          "roleValue": {
+            "type": "string"
+          },
+          "value": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "involvementId",
+          "propertyItemId",
+          "vehicleId",
+          "itemNumber",
+          "roleId",
+          "roleValue",
+          "roleLabel",
+          "nibrsLossType",
+          "involvedOn",
+          "value",
+          "isValueUnknown"
+        ],
+        "type": "object"
+      },
       "ReportRecordRow": {
         "properties": {
           "date": {
@@ -23506,6 +23944,341 @@
         ],
         "type": "object"
       },
+      "ReportVehicleDto": {
+        "properties": {
+          "carriesHazardousMaterial": {
+            "type": "boolean"
+          },
+          "copiedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "damage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driverNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "features": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "involvedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "involvementId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isCommercial": {
+            "type": "boolean"
+          },
+          "makeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "makeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ownerAppliedNumberAsMarked": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateExpiryYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "plateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateIsNonExpiring": {
+            "type": "boolean"
+          },
+          "plateNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateStateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryColorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryColorLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": "string"
+          },
+          "roleValue": {
+            "type": "string"
+          },
+          "secondaryColorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secondaryColorLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequenceNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "styleCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "styleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "vehicleNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "vehicleRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "vehicleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vinState": {
+            "type": "string"
+          },
+          "vinWarnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "involvementId",
+          "vehicleId",
+          "vehicleRecordNumber",
+          "vehicleNumber",
+          "roleId",
+          "roleValue",
+          "roleLabel",
+          "sequenceNumber",
+          "involvedOn",
+          "vinState",
+          "vin",
+          "vinWarnings",
+          "modelYear",
+          "makeCode",
+          "makeLabel",
+          "modelCode",
+          "model",
+          "styleCode",
+          "styleLabel",
+          "primaryColorCode",
+          "primaryColorLabel",
+          "secondaryColorCode",
+          "secondaryColorLabel",
+          "vehicleTypeCode",
+          "vehicleTypeLabel",
+          "ownerAppliedNumberAsMarked",
+          "features",
+          "plateId",
+          "plateNumber",
+          "plateStateCode",
+          "plateExpiryYear",
+          "plateIsNonExpiring",
+          "plateTypeCode",
+          "driverNameId",
+          "ownerNameId",
+          "isCommercial",
+          "carriesHazardousMaterial",
+          "damage",
+          "remarks",
+          "copiedAtUtc"
+        ],
+        "type": "object"
+      },
+      "ReportVehicleFactsInput": {
+        "properties": {
+          "carriesHazardousMaterial": {
+            "type": "boolean"
+          },
+          "damage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "driverNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isCommercial": {
+            "type": "boolean"
+          },
+          "noPlateSeen": {
+            "type": "boolean"
+          },
+          "ownerNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ReportVehiclesDto": {
+        "properties": {
+          "propertyVehicles": {
+            "items": {
+              "$ref": "#/components/schemas/ReportPropertyVehicleDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/ReportVehicleDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "vehicles",
+          "propertyVehicles"
+        ],
+        "type": "object"
+      },
       "ReportWithheld": {
         "properties": {
           "reason": {
@@ -23533,6 +24306,27 @@
         "required": [
           "applied"
         ],
+        "type": "object"
+      },
+      "RestoreVehicleRequest": {
+        "properties": {
+          "notDuplicateReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedMatchVehicleIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
         "type": "object"
       },
       "RestrictRecordRequest": {
@@ -26687,6 +27481,24 @@
         ],
         "type": "object"
       },
+      "UpdateReportVehicleRequest": {
+        "properties": {
+          "facts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReportVehicleFactsInput"
+              }
+            ]
+          }
+        },
+        "required": [
+          "facts"
+        ],
+        "type": "object"
+      },
       "UpdateShiftRequest": {
         "properties": {
           "endsAt": {
@@ -26720,6 +27532,74 @@
         ],
         "type": "object"
       },
+      "UpdateVehicleDetailsResult": {
+        "properties": {
+          "changedFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "crossReferences": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleMatchCandidateDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changedFields",
+          "crossReferences"
+        ],
+        "type": "object"
+      },
+      "UpdateVehicleRequest": {
+        "properties": {
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VehicleDetailsRequest"
+              }
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notDuplicateReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedMatchVehicleIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "vinOverrideReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
       "UpdateWarrantRequest": {
         "properties": {
           "details": {
@@ -26742,6 +27622,1082 @@
         },
         "required": [
           "details"
+        ],
+        "type": "object"
+      },
+      "VehicleDetailsRequest": {
+        "properties": {
+          "features": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "makeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ownerAppliedNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryColorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secondaryColorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "styleCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vinState": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vinState"
+        ],
+        "type": "object"
+      },
+      "VehicleDto": {
+        "properties": {
+          "createdAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdBy": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdFromOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdFromOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enteredByYourAgency": {
+            "type": "boolean"
+          },
+          "features": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isIdentified": {
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "makeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "makeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ownerAppliedNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "personLinks": {
+            "items": {
+              "$ref": "#/components/schemas/VehiclePersonLinkDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "plates": {
+            "items": {
+              "$ref": "#/components/schemas/VehiclePlateDto"
+            },
+            "type": "array"
+          },
+          "primaryColorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryColorLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "secondaryColorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secondaryColorLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statusNotices": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleStatusNoticeDto"
+            },
+            "type": "array"
+          },
+          "styleCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "styleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "vin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vinState": {
+            "type": "string"
+          },
+          "vinWarnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "vinState",
+          "vin",
+          "vinWarnings",
+          "isIdentified",
+          "modelYear",
+          "makeCode",
+          "makeLabel",
+          "modelCode",
+          "model",
+          "styleCode",
+          "styleLabel",
+          "primaryColorCode",
+          "primaryColorLabel",
+          "secondaryColorCode",
+          "secondaryColorLabel",
+          "vehicleTypeCode",
+          "vehicleTypeLabel",
+          "ownerAppliedNumber",
+          "features",
+          "plates",
+          "isLocked",
+          "lockedByUserId",
+          "enteredByYourAgency",
+          "createdBy",
+          "createdAtUtc",
+          "createdFromOwnerType",
+          "createdFromOwnerId"
+        ],
+        "type": "object"
+      },
+      "VehicleListItemDto": {
+        "properties": {
+          "currentPlateNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentPlateStateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasVinWarnings": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isIdentified": {
+            "type": "boolean"
+          },
+          "isLocked": {
+            "type": "boolean"
+          },
+          "lockedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "makeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "makeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "primaryColorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryColorLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "secondaryColorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "styleCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updatedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "vehicleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vinState": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "vinState",
+          "vin",
+          "hasVinWarnings",
+          "isIdentified",
+          "modelYear",
+          "makeCode",
+          "makeLabel",
+          "model",
+          "styleCode",
+          "primaryColorCode",
+          "primaryColorLabel",
+          "secondaryColorCode",
+          "vehicleTypeCode",
+          "currentPlateNumber",
+          "currentPlateStateCode",
+          "isLocked",
+          "lockedByUserId",
+          "updatedAtUtc"
+        ],
+        "type": "object"
+      },
+      "VehicleMatchCandidateDto": {
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEvidenceDto"
+            },
+            "type": "array"
+          },
+          "hasConflicts": {
+            "type": "boolean"
+          },
+          "makeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "makeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "primaryColorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "primaryColorLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "score": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "statusNotices": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleStatusNoticeDto"
+            },
+            "type": "array"
+          },
+          "strength": {
+            "$ref": "#/components/schemas/MatchStrength"
+          },
+          "styleCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "vehicleTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "vehicleId",
+          "recordNumber",
+          "modelYear",
+          "makeCode",
+          "makeLabel",
+          "model",
+          "styleCode",
+          "primaryColorCode",
+          "primaryColorLabel",
+          "vehicleTypeCode",
+          "score",
+          "strength",
+          "hasConflicts",
+          "evidence"
+        ],
+        "type": "object"
+      },
+      "VehiclePersonLinkDto": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "basisLabel": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "isRemoved": {
+            "type": "boolean"
+          },
+          "lastOrBusinessName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mergedIntoNameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "nameType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedByYourAgency": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": "string"
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "nameId",
+          "nameRecordNumber",
+          "nameType",
+          "lastOrBusinessName",
+          "firstName",
+          "middleName",
+          "role",
+          "roleLabel",
+          "basis",
+          "basisLabel",
+          "fromDate",
+          "toDate",
+          "isCurrent",
+          "isRemoved",
+          "recordedByYourAgency",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "sourceOwnerType",
+          "sourceOwnerId"
+        ],
+        "type": "object"
+      },
+      "VehiclePlateDto": {
+        "properties": {
+          "expiryYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "fromDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "isNonExpiring": {
+            "type": "boolean"
+          },
+          "isRemoved": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": "string"
+          },
+          "plateTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedByYourAgency": {
+            "type": "boolean"
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "stateCode",
+          "stateLabel",
+          "expiryYear",
+          "isNonExpiring",
+          "plateTypeCode",
+          "plateTypeLabel",
+          "fromDate",
+          "toDate",
+          "isCurrent",
+          "isRemoved",
+          "recordedByYourAgency",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "sourceOwnerType",
+          "sourceOwnerId"
+        ],
+        "type": "object"
+      },
+      "VehiclePlateRequest": {
+        "properties": {
+          "expiryYear": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "fromDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isNonExpiring": {
+            "default": false,
+            "type": "boolean"
+          },
+          "number": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plateTypeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateUnknown": {
+            "default": false,
+            "type": "boolean"
+          },
+          "toDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "type": "object"
+      },
+      "VehiclePlateSearchRequest": {
+        "properties": {
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pattern": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stateCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "pattern"
+        ],
+        "type": "object"
+      },
+      "VehicleReportsDto": {
+        "properties": {
+          "involvements": {
+            "items": {
+              "$ref": "#/components/schemas/InvolvementDto"
+            },
+            "type": "array"
+          },
+          "propertyInvolvements": {
+            "items": {
+              "$ref": "#/components/schemas/InvolvementDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "involvements",
+          "propertyInvolvements"
+        ],
+        "type": "object"
+      },
+      "VehicleStatusEntryDto": {
+        "properties": {
+          "effectiveDate": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isRemoved": {
+            "type": "boolean"
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "removedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "removedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "removedReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statusId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "statusLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "statusId",
+          "status",
+          "statusLabel",
+          "effectiveDate",
+          "sourceOwnerType",
+          "sourceOwnerId",
+          "remarks",
+          "recordedByUserId",
+          "recordedAtUtc",
+          "isRemoved",
+          "removedByUserId",
+          "removedAtUtc",
+          "removedReason"
+        ],
+        "type": "object"
+      },
+      "VehicleStatusHistoryDto": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleStatusEntryDto"
+            },
+            "type": "array"
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleStatusNoticeDto"
+            },
+            "type": "array"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicleId",
+          "recordNumber",
+          "entries",
+          "notices"
+        ],
+        "type": "object"
+      },
+      "VehicleStatusNoticeDto": {
+        "properties": {
+          "agencyName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "statusLabel",
+          "agencyName"
+        ],
+        "type": "object"
+      },
+      "VehicleVinSearchRequest": {
+        "properties": {
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "vin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "vin"
         ],
         "type": "object"
       },
@@ -38362,6 +40318,248 @@
         ]
       }
     },
+    "/api/v1/incidents/{id}/vehicles": {
+      "get": {
+        "description": "propertyVehicles lists the property entries on the incident whose item is a vehicle record (a stolen or recovered vehicle), read-only here; null, withheld rather than empty, without property.read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportVehiclesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The vehicles on the incident, by vehicle number then role: the report's copy of each vehicle and plate, and what the report says about it",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "post": {
+        "description": "roleId is an item of the agency's VehicleInvolvementRole picklist; Stolen and Recovered are refused (a stolen vehicle is property naming the vehicle). Needs records.write and vehicle.read. With no facts.plateId the vehicle's current plate is taken as the plate seen when it has exactly one, unless facts.noPlateSeen. The same vehicle in the same role again is a 200 with the existing entry's id and linkedToExisting, the facts not applied. An id in the body that is not there (the vehicle, the plate, the driver or owner) is a 422.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkVehicleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkVehicleResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkVehicleResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Put a vehicle on the incident in a role, with the report's facts; 201 with the entry's id",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/vehicles/{involvementId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take the vehicle off the incident (kept as history)",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "put": {
+        "description": "Replaces every fact in facts; a fact left out is cleared, and facts itself is required. A change of the plate seen replaces the report's copy of the plate, so a closed incident refuses it. The role and date change through PUT .../role.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReportVehicleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save what the incident says about the vehicle: the plate seen, driver, owner, damage, commercial and hazardous-material flags, remarks",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/vehicles/{involvementId}/refresh": {
+      "post": {
+        "description": "Reaches every role the vehicle has on the incident. Refused once the incident is closed: it keeps what it was closed with.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Replace the incident's copy of the vehicle with the vehicle as it is now",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/vehicles/{involvementId}/role": {
+      "put": {
+        "description": "A role change moves the entry to a new entry in the new role (a new id); a date change alone keeps the id.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "involvementId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeInvolvementRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvolvementIdResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change the vehicle's role or date on the incident; 200 with the id of the entry that now holds it",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/void": {
       "post": {
         "parameters": [
@@ -45788,6 +47986,976 @@
         ]
       }
     },
+    "/api/v1/vehicles": {
+      "get": {
+        "description": "Every filter is optional. makeCode, styleCode, colorCode (either colour) and vehicleTypeCode are exact codes; model is contained in the model, ignoring case. personNameId lists the vehicles that person is or was linked to (needs name.read). identifiedOnly (default true) false adds your agency's own vehicles that carry no VIN, owner-applied number or plate. No VIN or plate filter: search those with POST /vehicles/search/vin, /vehicles/search/plate or /vehicles/matches. sort is RecordNumber (the default), Make, ModelYear or Updated. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "MakeCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Model",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "StyleCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ColorCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "VehicleTypeCode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ModelYearFrom",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ModelYearTo",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "IdentifiedOnly",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PersonNameId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfVehicleListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the jurisdiction's vehicle index, filtered and sorted",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "post": {
+        "description": "details.vinState (Known or Unknown) is required (400 bad-request). A VIN that fails the standard checks is a 422 (vehicle.vin-warning) with the warning codes; send it again with vinOverrideReason to keep it as entered. A strong match, or a VIN another vehicle already has, is a 409 (vehicle.possible-duplicate) listing the candidates under the agency's VehicleDuplicateMatch and VehicleDuplicateVinMatch settings; send again naming every candidate in reviewedMatchVehicleIds, and with notDuplicateReason when reasonRequired. When blocked, no reason will do: use the vehicle offered. No reason may repeat a VIN, plate or owner-applied number. createdFromOwnerType and createdFromOwnerId name your agency's report you were working on, if any (a report out of reach is a 422). A role that may add vehicles but not read the index gets the record number only, and a 409 with no candidates.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVehicleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateVehicleResult"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a vehicle to the index, with its first plate if one is given (201 with its id, record number and cross-references)",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/by-number/{recordNumber}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One vehicle by its record number",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/matches": {
+      "post": {
+        "description": "A POST so that a VIN, plate or owner-applied number never travels in a URL. Needs a VIN of at least 5 letters and digits, or a plate or owner-applied number of at least 3. excludeVehicleId leaves out the vehicle being edited. Nothing is created or changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindVehicleMatchesQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleMatchCandidateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Search before create: existing vehicles that may be the vehicle described, best first, with the evidence",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/search/plate": {
+      "post": {
+        "description": "A POST so that the plate never travels in a URL. ? is one unknown character and * any run; at least 4 letters and digits must be known. stateCode is optional, and a plate recorded with its state unknown still matches a state. Capped at 200 vehicles, with no total beyond the cap.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehiclePlateSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfVehicleListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Vehicles with a current or past plate matching a pattern, newest first, paged",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/search/vin": {
+      "post": {
+        "description": "A POST so that the VIN never travels in a URL. Capped at 200 vehicles, with no total beyond the cap.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleVinSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfVehicleListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Vehicles by their whole VIN, or the last 6 to 8 characters of it, newest first, paged",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}": {
+      "delete": {
+        "description": "Needs vehicle.delete. Refused while any agency's report, status entry or property item names the vehicle (422 vehicle.in-use), and while someone else is editing it (409).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete the vehicle (it can be restored)",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "get": {
+        "description": "Removed plates and person links go only to the agency that recorded them. personLinks is null, withheld rather than empty, without name.read. Who entered the vehicle, and what from, is given to the entering agency only. version goes back as expectedVersion with a save.",
+        "operationId": "api.v1.vehicles.get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One vehicle, with its plates, the people linked to it and other agencies' status notices",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field in details; a field left out is cleared, but details.vinState is required (400 bad-request). expectedVersion is the vehicle's version as read; a save over a newer one is a 409 (concurrency), checked before the VIN. A new VIN that fails the checks needs vinOverrideReason (422 vehicle.vin-warning). A save that sets or changes the VIN, or that makes the vehicle agree with another that has its VIN, meets the duplicate check as a create does (409 vehicle.possible-duplicate). Any other match never refuses a save and comes back as crossReferences. A save that would take away the last identifier of a vehicle other agencies' records use is refused (422 vehicle.identity). A role that may edit vehicles but not read them gets a 204.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVehicleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateVehicleDetailsResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save the vehicle's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/cross-references": {
+      "get": {
+        "description": "Worked out now from the index. The candidates carry no VIN, plate or owner-applied number.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleMatchCandidateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The vehicles in the index that may be the same vehicle as this one, best first, with the evidence",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/lock": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Release the edit lock you hold",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "get": {
+        "description": "Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordLockResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The vehicle's edit lock as it stands, without taking it",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Acquire the vehicle's edit lock",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/lock/renew": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Renew the edit lock you hold",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/lock/take-over": {
+      "post": {
+        "description": "Allowed where the agency's lock takeover setting includes one of your roles, you may edit vehicles, and the holder works for your agency (the vehicle is shared).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeOverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take over another user's live lock on the vehicle, with the reason",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/persons": {
+      "post": {
+        "description": "Needs name.read as well as vehicle.write. role and basis are fixed values (the agency's picklists label them). A name out of reach, or a source report out of reach, is a 422; a name merged into another is a 422 naming the survivor.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkVehiclePersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Link a person in the name index to the vehicle (registered owner, lessee, lienholder, known user ...); 201 with the link's id",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/persons/{linkId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "linkId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take a person link entered in error off the vehicle (kept, shown as removed, only to the agency that recorded it)",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/persons/{linkId}/end": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "linkId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndDateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record the day a person stopped holding their role on the vehicle",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/plates": {
+      "post": {
+        "description": "Under the vehicle's lock rules. A plate current on another vehicle is accepted; crossReferences lists the vehicles it matches. stateCode is an active state in your agency's list, or stateUnknown. sourceOwnerType and sourceOwnerId name your agency's report it was seen on, if any (out of reach: 422). A role that may edit vehicles but not read them gets plateId only, with no crossReferences.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehiclePlateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordVehiclePlateResult"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record a plate seen on the vehicle; 201 with the plate's id and the other vehicles with that plate",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/plates/{plateId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "plateId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take a plate entered in error off the vehicle (kept, shown as removed, only to the agency that recorded it)",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/plates/{plateId}/end": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "plateId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndDateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Record the day a plate came off the vehicle",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/reports": {
+      "get": {
+        "description": "Another agency's reports are never listed. propertyInvolvements is null, withheld rather than empty, without property.read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleReportsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your agency's reports the vehicle is on, with its role on each, and the property entries naming it",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/restore": {
+      "post": {
+        "description": "The body is optional. Another vehicle given this VIN while it was deleted meets the VIN rule as a create would (409 vehicle.possible-duplicate): send reviewedMatchVehicleIds and, when reasonRequired, notDuplicateReason.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RestoreVehicleRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Restore a deleted vehicle",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/status": {
+      "get": {
+        "description": "Another agency's entries are never listed; its notices name the status and the agency only, as its VehicleStatusNotice setting allows.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleStatusHistoryDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your agency's status history of the vehicle, newest first, and what other agencies let be known of theirs",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "post": {
+        "description": "statusId is an active item of your agency's VehicleStatus picklist. A status your agency lists in VehicleStatusSupervised (Released by default) needs vehicle.supervise (403). sourceOwnerType and sourceOwnerId name your agency's report, if any (out of reach: 422). Needs no lock: the entry is your agency's own record.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordVehicleStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItemResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Record a status on your agency's history of the vehicle (stolen, towed, impounded ...); 201 with the entry's id",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/status/{entryId}": {
+      "delete": {
+        "description": "Needs vehicle.supervise, whatever the agency's settings say. The entry stays in the history, shown as removed.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entryId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a status entry made in error, with the reason in the body",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
     "/api/v1/warrants": {
       "get": {
         "description": "Every filter is optional. status may be given more than once (any of them). validationDueWithinDays is the validation worklist: active warrants this agency enters whose validation falls due within that many days of today in the agency's calendar (0: overdue or due today). needsAttention lists what a person must act on (found no longer valid, not confirmed, a late recall, located, a deceased subject, the state file clear pending). sort is received (the default), issued or num; newest first unless descending=false. A number search (warrant, court case or record number) is POST /warrants/search, so the number never travels in a URL. pageSize defaults to 50; over 200 is a 400.",
@@ -47158,6 +50326,9 @@
     },
     {
       "name": "Property"
+    },
+    {
+      "name": "Vehicles"
     },
     {
       "name": "Protection orders"

@@ -12,4 +12,5 @@ public enum LockableRecord
     PropertyItem,
     ProtectionOrder,
     Warrant,
+    Vehicle,
 }

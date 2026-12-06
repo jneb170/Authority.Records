@@ -345,8 +345,8 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>
-    /// Test arrangement only: adds a vehicle to the vehicle index as entered by <paramref name="agencyId"/> (the vehicle
-    /// API comes with roadmap 1.9 PR 5); its id. With no VIN it is the agency's only (1.9 D1).
+    /// Test arrangement only: adds a vehicle to the vehicle index as entered by <paramref name="agencyId"/>, without the
+    /// vehicle API's checks (for other areas' tests); its id. With no VIN it is the agency's only (1.9 D1).
     /// </summary>
     public async Task<Guid> AddVehicleAsync(Guid agencyId, string? vin, int? modelYear = 2003, string? makeCode = "HOND", string? model = "Accord")
     {
