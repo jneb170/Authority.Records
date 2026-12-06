@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Citations.Commands.CreateCitation;
 
+[CreatesRecord]
 [RequiresPermission(Permissions.CitationWrite)]
 [Audited(AuditKind.Change)]
 public sealed record CreateCitationCommand(
@@ -23,4 +24,8 @@ public sealed record CreateCitationCommand(
     Guid? DefendantNameId = null,
     Guid? LocationId = null,
     Guid? CourtId = null,
-    IReadOnlyList<Guid>? ChargeIds = null) : IRequest<long>, IRateLimitedCommand;
+    IReadOnlyList<Guid>? ChargeIds = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [.. RecordTarget.IncidentNumbers(IncidentRecordNumbers)];
+}

@@ -6,12 +6,15 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Domain.Common.Exceptions;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Common.Actions;
 
 /// <summary>
 /// Asks a lifecycle command whether it would go through now (1.25 PR 10), by running its own handler's checks
 /// (<see cref="ITransitionCheck{TRequest}"/>) on a handler and database context of its own, which is never saved. The
-/// command's permission is checked first, as <c>AuditBehavior</c>'s neighbour <c>AuthorizationBehavior</c> checks it.
+/// command's permission is checked first, as <c>AuditBehavior</c>'s neighbour <c>AuthorizationBehavior</c> checks it, and
+/// then its scope against the records the command names, as <c>RecordScopeBehavior</c> checks it (roadmap 1.3, PR 5).
 /// Nothing else of the pipeline runs: there is no change to audit, and a reason the command needs is the caller's to
 /// type later, so the request carries a placeholder (<see cref="PlaceholderReason"/>).
 /// </summary>
@@ -24,26 +27,33 @@ internal static class TransitionChecks
     public static Task<RecordActionDto> CheckAsync<TRequest>(
         IServiceProvider services, ICurrentUserContext currentUser, TRequest request, CancellationToken cancellationToken)
         where TRequest : IRequest =>
-        RunAsync(services.GetRequiredService<IRequestHandler<TRequest>>(), currentUser, request, cancellationToken);
+        RunAsync(services, services.GetRequiredService<IRequestHandler<TRequest>>(), currentUser, request, cancellationToken);
 
     /// <summary>Asks a command that answers with a value (<see cref="IRequest{TResponse}"/>, a submit's review id).</summary>
     public static Task<RecordActionDto> CheckAsync<TRequest, TResponse>(
         IServiceProvider services, ICurrentUserContext currentUser, TRequest request, CancellationToken cancellationToken)
         where TRequest : IRequest<TResponse> =>
-        RunAsync(services.GetRequiredService<IRequestHandler<TRequest, TResponse>>(), currentUser, request, cancellationToken);
+        RunAsync(services, services.GetRequiredService<IRequestHandler<TRequest, TResponse>>(), currentUser, request, cancellationToken);
 
     /// <param name="handler">The command's handler: transient, so it, and the database context it was given, are this check's own.</param>
     private static async Task<RecordActionDto> RunAsync<TRequest>(
-        object handler, ICurrentUserContext currentUser, TRequest request, CancellationToken cancellationToken)
+        IServiceProvider services, object handler, ICurrentUserContext currentUser, TRequest request, CancellationToken cancellationToken)
     {
-        if (typeof(TRequest).GetCustomAttribute<RequiresPermissionAttribute>() is { } required &&
-            !currentUser.HasPermission(required.Permission))
+        var required = typeof(TRequest).GetCustomAttribute<RequiresPermissionAttribute>();
+        if (required is not null && !currentUser.HasPermission(required.Permission))
             return RecordActionDto.No("forbidden", "You don't have permission to do this.");
 
         var check = handler as ITransitionCheck<TRequest>
                     ?? throw new InvalidOperationException($"The handler of {typeof(TRequest).Name} cannot be asked whether it would go through.");
         try
         {
+            // The permission's scope against each record the command names, as the pipeline checks it (1.3 PR 5).
+            if (required is not null && request is ITargetsRecords targeting
+                && currentUser.ScopeOf(required.Permission) is not (null or PermissionScope.Agency))
+            {
+                using var lease = services.GetRequiredService<IApplicationDbContextFactory>().Create();
+                await RecordScopeCheck.EnsureCoversAsync(lease.Context, required.Permission, targeting.Targets, cancellationToken);
+            }
             await check.CheckAsync(request, cancellationToken);
             return RecordActionDto.Yes;
         }

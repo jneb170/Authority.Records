@@ -136,8 +136,9 @@ public static class OrganizationApiEndpoints
             .WithTags("Organization")
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Move an incident, arrest or citation to another of the agency's active units")
-            .WithDescription("type is incidents, arrests or citations. Needs records.write and the record type's write permission; "
-                + "refused (409) while another user has the record open. Audited on the record.");
+            .WithDescription("type is incidents, arrests or citations. Needs records.route, at a scope that covers both the record and "
+                + "the new unit, and the record type's write permission; refused (409) while another user has the record open. "
+                + "Audited on the record.");
 
         return units;
     }

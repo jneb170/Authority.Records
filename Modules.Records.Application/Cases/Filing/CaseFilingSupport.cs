@@ -62,8 +62,9 @@ public static class CaseFilingSupport
     }
 
     /// <summary>Filing, deciding and disclosing are for the case's primary investigator, or a supervisor or admin.</summary>
-    public static void EnsureCanFile(Case caseRecord, Guid userId, ICurrentUserContext currentUser, string action)
-        => CaseCommandSupport.EnsureCanWork(caseRecord, userId, currentUser, action);
+    public static Task EnsureCanFileAsync(
+        IApplicationDbContext db, Case caseRecord, Guid userId, ICurrentUserContext currentUser, string action, CancellationToken cancellationToken)
+        => CaseCommandSupport.EnsureCanWorkAsync(db, caseRecord, userId, currentUser, action, cancellationToken);
 
     /// <summary>
     /// Checks a filing's defendant, arrest, office and charges against the case and the agency, and

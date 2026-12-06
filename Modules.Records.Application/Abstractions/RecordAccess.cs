@@ -74,7 +74,8 @@ public sealed class RecordAccess
         IQueryable<JuvenileOnlyNameRecord>? juvenileOnlyNames = null,
         Lazy<ReadScopes>? readScopes = null,
         Lazy<ScopeUnits>? scopeUnits = null,
-        RecordUnitSources? recordUnits = null)
+        RecordUnitSources? recordUnits = null,
+        Func<string, PermissionScope?>? scopeOf = null)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -101,7 +102,23 @@ public sealed class RecordAccess
         _readScopes = readScopes ?? AgencyWideScopes;
         _scopeUnits = scopeUnits ?? NoScopeUnits;
         RecordUnits = recordUnits;
+        _scopeOf = scopeOf ?? HeldAgencyWide;
     }
+
+    // The scope at which the user's roles hold a permission, before OrganizationScope applies (PR 5, third part).
+    private readonly Func<string, PermissionScope?> _scopeOf;
+    private static readonly Func<string, PermissionScope?> HeldAgencyWide = _ => PermissionScope.Agency;
+
+    /// <summary>
+    /// The scope at which the user holds <paramref name="permission"/>, as it applies in the agency (roadmap 1.3, PR 5, third
+    /// part): unit and division become agency while the agency's <c>OrganizationScope</c> is <c>AgencyWide</c> (D8); null when
+    /// they do not hold it. What a command's permission reaches, record by record (<c>RecordScopeCheck</c>).
+    /// </summary>
+    public PermissionScope? ScopeFor(string permission) => Effective(_scopeOf(permission));
+
+    /// <summary><paramref name="scope"/> as it applies in the agency: unit and division are agency until it organises access by unit (D8).</summary>
+    public PermissionScope? Effective(PermissionScope? scope)
+        => scope is PermissionScope.Unit or PermissionScope.Division && !_scopeUnits.Value.ByUnit ? PermissionScope.Agency : scope;
 
     private readonly DeletedRecordTypes _deleted;
 
@@ -286,7 +303,7 @@ public sealed class RecordAccess
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
             CanReadVehicles, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames,
-            _readScopes, _scopeUnits, recordUnits);
+            _readScopes, _scopeUnits, recordUnits, _scopeOf);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -458,7 +475,9 @@ public sealed class RecordAccess
             qualifies,
             coveringUnits: coveringUnits is null ? null : new Lazy<IReadOnlyList<Guid>>(() => coveringUnits() is { } covering ? [.. covering] : []),
             readScopes: readScopes,
-            scopeUnits: units);
+            scopeUnits: units,
+            // Any permission's scope, for the checks a command's own permission takes (PR 5, third part); as Held above.
+            scopeOf: permission => hasPermission(permission) ? Held(permission, true) : null);
     }
 
     /// <summary>

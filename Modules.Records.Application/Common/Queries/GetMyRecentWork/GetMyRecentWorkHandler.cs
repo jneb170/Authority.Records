@@ -53,7 +53,9 @@ public sealed class GetMyRecentWorkHandler(
         var myCitationChanges = MyChanges(UserRecordChangeTypes.Citation);
 
         var returned = access.CanReadIncidents
-            ? await ReturnedReports.ToUserAsync(db, access, jurisdictionId, agencyId, me, cancellationToken)
+            // As the returned queue lists them: only those the user's incident.write reaches (roadmap 1.3, PR 5).
+            ? await ReturnedReports.ToUserAsync(db, access, jurisdictionId, agencyId, me, cancellationToken,
+                scopedBy: Permissions.IncidentWrite)
             : [];
         var returnedIds = returned.Select(x => x.Incident.Id).ToList();
 

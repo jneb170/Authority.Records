@@ -20,7 +20,11 @@ namespace Modules.Records.Application.Nibrs.Arrestees;
 /// </summary>
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
-public sealed record UpdateArrestNibrsCommand(Guid ArrestId, NibrsArresteeDetails Details) : IRequest;
+public sealed record UpdateArrestNibrsCommand(Guid ArrestId, NibrsArresteeDetails Details) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
+}
 
 public sealed class UpdateArrestNibrsValidator : AbstractValidator<UpdateArrestNibrsCommand>
 {
@@ -54,7 +58,11 @@ public sealed class UpdateArrestNibrsHandler(
 /// <summary>As <see cref="UpdateArrestNibrsCommand"/>, for a citation (DE 45 to DE 52; DE 43 is always S).</summary>
 [RequiresPermission(Permissions.CitationWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Citation, SubjectKey = nameof(CitationId))]
-public sealed record UpdateCitationNibrsCommand(Guid CitationId, NibrsArresteeDetails Details) : IRequest;
+public sealed record UpdateCitationNibrsCommand(Guid CitationId, NibrsArresteeDetails Details) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Citation(CitationId)];
+}
 
 public sealed class UpdateCitationNibrsValidator : AbstractValidator<UpdateCitationNibrsCommand>
 {
@@ -107,7 +115,11 @@ public static class NibrsArresteeErrors
 /// </summary>
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
-public sealed record SetArrestLinkReportingCommand(Guid ArrestId, Guid IncidentId, bool ReportAsArrestee) : IRequest;
+public sealed record SetArrestLinkReportingCommand(Guid ArrestId, Guid IncidentId, bool ReportAsArrestee) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId), RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class SetArrestLinkReportingValidator : AbstractValidator<SetArrestLinkReportingCommand>
 {
@@ -148,7 +160,11 @@ public sealed class SetArrestLinkReportingHandler(
 /// <summary>As <see cref="SetArrestLinkReportingCommand"/>, for a citation.</summary>
 [RequiresPermission(Permissions.CitationWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Citation, SubjectKey = nameof(CitationId))]
-public sealed record SetCitationLinkReportingCommand(Guid CitationId, Guid IncidentId, bool ReportAsArrestee) : IRequest;
+public sealed record SetCitationLinkReportingCommand(Guid CitationId, Guid IncidentId, bool ReportAsArrestee) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Citation(CitationId), RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class SetCitationLinkReportingValidator : AbstractValidator<SetCitationLinkReportingCommand>
 {

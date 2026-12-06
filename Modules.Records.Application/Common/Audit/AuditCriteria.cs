@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 
 namespace Modules.Records.Application.Common.Audit;
@@ -166,10 +167,15 @@ public static partial class AuditCriteria
     public static string Bound(string json) =>
         json.Length <= MaxJsonLength ? json : JsonSerializer.Serialize(new { Truncated = true, Length = json.Length }, Json);
 
-    /// <summary>The public properties the criteria read for <paramref name="type"/>: what the coverage test checks.</summary>
+    /// <summary>
+    /// The public properties the criteria read for <paramref name="type"/>: what the coverage test checks. Not a request's
+    /// <see cref="ITargetsRecords.Targets"/> (roadmap 1.3, PR 5), which repeats the ids its own properties carry for the
+    /// scope check and is not something the user asked for.
+    /// </summary>
     public static IReadOnlyList<PropertyInfo> PropertiesOf(Type type) => Properties.GetOrAdd(type, static t => t
         .GetProperties(BindingFlags.Public | BindingFlags.Instance)
         .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract")
+        .Where(p => !(p.Name == nameof(ITargetsRecords.Targets) && typeof(ITargetsRecords).IsAssignableFrom(t)))
         .ToArray());
 
     /// <summary>True for a type the criteria never write: file content.</summary>

@@ -27,6 +27,7 @@ public sealed record GetIncidentsPageQuery(
 /// The same page over the agency's soft-deleted incidents, so a supervisor can find a deleted
 /// draft to restore (issue #122). Limited to the roles that can restore.
 /// </summary>
+[ScopeCheckedInHandler("Lists only the deleted incidents the user's incident.delete scope covers.")]
 [RequiresPermission(Permissions.IncidentDelete)]
 [Audited(AuditKind.List)]
 public sealed record GetDeletedIncidentsPageQuery(

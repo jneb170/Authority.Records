@@ -62,12 +62,15 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var scopes = roles.GetProperty("scopes").EnumerateArray()
             .ToDictionary(s => s.GetProperty("permission").GetString()!, s => s.GetProperty("scopes").EnumerateArray().Select(x => x.GetString()).ToList());
         Assert.Equal(["own", "assigned", "unit", "division", "agency"], scopes[Permissions.IncidentRead]);
-        Assert.Equal(["agency"], scopes[Permissions.IncidentWrite]);
+        // Since PR 5's third part every command on a record checks its permission's scope against the record.
+        Assert.Equal(["own", "assigned", "unit", "division", "agency"], scopes[Permissions.IncidentWrite]);
+        Assert.Equal(["agency"], scopes[Permissions.RecordsRead]);
+        Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RecordsRoute]);
         Assert.Equal(["agency"], scopes[Permissions.NameRead]);
         // Restricted access at unit or division scope (PR 5, second part); own and assigned would add nothing to a part in a record.
         Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RestrictedJuvenile]);
         Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RestrictedInternal]);
-        Assert.Equal(["agency"], scopes[Permissions.RecordRestrict]);
+        Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RecordRestrict]);
     }
 
     [Fact]
@@ -131,7 +134,8 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     }
 
     [Theory]
-    [InlineData(Permissions.IncidentWrite, "unit")]
+    [InlineData(Permissions.RecordsRead, "unit")]
+    [InlineData(Permissions.RecordsRoute, "own")]
     [InlineData(Permissions.NameRead, "own")]
     [InlineData(Permissions.IncidentRead, "nearby")]
     public async Task A_scope_a_permission_does_not_take_is_refused(string permission, string scope)

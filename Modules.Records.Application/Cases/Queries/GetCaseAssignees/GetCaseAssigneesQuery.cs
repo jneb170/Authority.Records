@@ -11,6 +11,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseAssignees;
 /// directory leaves them out. Open to everyone who can assign tasks, since an investigator hands
 /// tasks to colleagues.
 /// </summary>
+[ScopeCheckedInHandler("Names no record: it lists the agency's users a case or a task can be given to.")]
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Reference)]
 public sealed record GetCaseAssigneesQuery : IRequest<IReadOnlyList<CaseAssigneeDto>>;

@@ -8,6 +8,8 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities.Organization;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Restrictions;
 
 /// <summary>
@@ -23,7 +25,11 @@ namespace Modules.Records.Application.Restrictions;
 /// </remarks>
 [RequiresPermission(Permissions.RecordRestrict)]
 [Audited(AuditKind.Admin)]
-public sealed record SetUnitDefaultRestrictionCommand(Guid UnitId, string? Category, string? Reason) : IRequest;
+public sealed record SetUnitDefaultRestrictionCommand(Guid UnitId, string? Category, string? Reason) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Unit(UnitId)];
+}
 
 public sealed class SetUnitDefaultRestrictionValidator : AbstractValidator<SetUnitDefaultRestrictionCommand>
 {
@@ -52,13 +58,13 @@ public sealed class SetUnitDefaultRestrictionHandler(IApplicationDbContext db, I
             : RestrictionCategories.Parse(request.Category)!.Value;
 
         // D37: the category set keeps out of the unit's new records everyone who does not hold it, and the one it replaces
-        // or clears lets them in; both are the decision of a holder of the category, by role, agency-wide (a category held at
-        // unit or division scope does not count, roadmap 1.3, PR 5, second part: the unit's records reach every reader).
+        // or clears lets them in; both are the decision of a holder of the category, by role, at a scope that reaches the
+        // unit's records (roadmap 1.3, PR 5, third part: record.restrict's own scope covers the unit, as the pipeline checks).
         var decides = category | unit.DefaultRestriction;
-        if (((int)decides & db.Access.UnqualifiedRestrictions) != 0)
+        if (db.Access.UnqualifiedOn((int)decides, unit.Id) != 0)
             throw new UnauthorizedAccessException(
-                $"Only a holder of the permission for {string.Join(" and ", RestrictionCategories.Names(decides))} records agency-wide can set or clear "
-                + "a unit's default restriction to or from it.");
+                $"Only a holder of the permission for {string.Join(" and ", RestrictionCategories.Names(decides))} records, at a scope that "
+                + "reaches this unit's records, can set or clear its default restriction to or from it.");
 
         var userId = tenant.GetUserId();
         if (userId == Guid.Empty)

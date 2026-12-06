@@ -19,7 +19,11 @@ namespace Modules.Records.Application.Cases.Commands.ApproveCaseClosure;
 /// since (409 <c>concurrency</c>) when another request is waiting now. The API requires it.</param>
 [RequiresPermission(Permissions.CaseSupervise)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record ApproveCaseClosureCommand(Guid CaseId, string? Note = null, Guid? RequestId = null) : IRequest;
+public sealed record ApproveCaseClosureCommand(Guid CaseId, string? Note = null, Guid? RequestId = null) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId)];
+}
 
 public sealed class ApproveCaseClosureValidator : AbstractValidator<ApproveCaseClosureCommand>
 {
@@ -46,7 +50,7 @@ public sealed class ApproveCaseClosureHandler(
         var pending = caseRecord.PendingClosureRequest;
         var clearance = pending?.Kind == Domain.Common.CaseClosureRequests.Close ? pending.ExceptionalClearance : null;
         if (clearance is not null)
-            CaseClearance.EnsureMayClear(currentUser);
+            await CaseClearance.EnsureMayClearAsync(db, currentUser, caseRecord.IncidentId, cancellationToken);
 
         var selfApproval = await CaseCommandSupport.AllowsSelfApprovalAsync(db, caseRecord.AgencyId, cancellationToken);
         if (pending?.Kind == Domain.Common.CaseClosureRequests.Close)

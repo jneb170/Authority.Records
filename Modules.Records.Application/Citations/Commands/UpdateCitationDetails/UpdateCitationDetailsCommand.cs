@@ -24,4 +24,8 @@ public sealed record UpdateCitationDetailsCommand(
     string? EntryTimeZoneId = null,
     AmbiguousTimeChoice? IssueDateChoice = null,
     // Why an issued citation is being changed: see SaveCitationPageCommand.
-    [property: AuditRedact(AuditMask.FreeText)] string? CorrectionReason = null) : IRequest;
+    [property: AuditRedact(AuditMask.FreeText)] string? CorrectionReason = null) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Citation(CitationId)];
+}

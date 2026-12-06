@@ -34,8 +34,11 @@ namespace Modules.Records.Application.Printing.Reports;
 [Audited(AuditKind.Print)]
 public sealed record PrintIncidentReportCommand(
     Guid? Id = null, long? RecordNumber = null, IReadOnlyList<string>? Sections = null, string? Recipient = null)
-    : IRequest<RecordReport>, IAuditSubjectSource
+    : IRequest<RecordReport>, IAuditSubjectSource, ITargetsRecords
 {
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(Id ?? Guid.Empty), .. RecordNumber is { } number ? [RecordTarget.ByNumber(InvolvementOwnerTypes.Incident, number)] : Array.Empty<RecordTarget>()];
+
     /// <summary>The incident printed, by whichever key the caller gave (roadmap 1.4).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
         Id is { } id ? [AuditSubject.ById(AuditSubjects.Incident, id)]

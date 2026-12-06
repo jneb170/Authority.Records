@@ -25,7 +25,11 @@ namespace Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 /// <param name="DisclosureNumber">Which disclosure's packet; null for a draft's preview.</param>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Export, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
-public sealed record ExportFilingPacketCommand(Guid FilingId, int? DisclosureNumber) : IRequest<FilingPacket>;
+public sealed record ExportFilingPacketCommand(Guid FilingId, int? DisclosureNumber) : IRequest<FilingPacket>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseFiling(FilingId)];
+}
 
 public sealed class ExportFilingPacketValidator : AbstractValidator<ExportFilingPacketCommand>
 {
@@ -47,7 +51,7 @@ public sealed class ExportFilingPacketHandler(
     {
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
-        CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "print the filing packet of");
+        await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "print the filing packet of", cancellationToken);
 
         var now = DateTime.UtcNow;
         db.CaseFilingExports.Add(filing.RecordExport(request.DisclosureNumber, userId, now));
