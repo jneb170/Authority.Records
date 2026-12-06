@@ -71,9 +71,30 @@ public static class EditedAdminAuditManageGrant
         }
         catch (Exception ex)
         {
+            if (await CompletedMeanwhileAsync(services))
+            {
+                // Another start ran the step at the same time and won (a duplicate mark, or a role it changed first).
+                logger.LogInformation(ex, "Another start gave audit.manage to edited Admin roles at the same time; nothing to do.");
+                return;
+            }
             logger.LogError(ex,
                 "Giving audit.manage to edited Admin roles failed. Continuing startup; nothing of it was kept, and the next " +
                 "start tries again. Until then those agencies hold no audit.manage (the runbook: restore the role to its default).");
+        }
+    }
+
+    /// <summary>Whether the step is marked done now, read afresh; false when that cannot be read either.</summary>
+    private static async Task<bool> CompletedMeanwhileAsync(IServiceProvider services)
+    {
+        try
+        {
+            await using var scope = services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<CompletedDataStep>()
+                .AnyAsync(s => s.Key == StepKey);
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 

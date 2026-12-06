@@ -69,9 +69,24 @@ public sealed class EditedAdminAuditManageGrantTests
     }
 
     [Fact]
-    public async Task A_failure_part_way_keeps_nothing_and_the_next_start_completes_the_step()
+    public async Task On_SQLite_a_failure_part_way_keeps_nothing_and_the_next_start_completes_the_step()
     {
         await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await FailurePartWayKeepsNothingAsync(h);
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_a_failure_part_way_keeps_nothing_and_the_next_start_completes_the_step()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await FailurePartWayKeepsNothingAsync(h);
+    }
+
+    private static async Task FailurePartWayKeepsNothingAsync(AuditIntegrityHarness h)
+    {
         await h.StartAllAsync();
         var first = await EditAsync(h, AuditIntegrityHarness.Jurisdiction, Guid.NewGuid(), RoleNames.Admin,
             AllButAuditManage.Where(p => p != Permissions.RecordsExport), defaults: AllButAuditManage);

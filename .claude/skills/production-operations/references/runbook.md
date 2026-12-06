@@ -484,7 +484,8 @@ restores the role: take a snapshot, then delete that agency's row for the role f
 recommended default. Record who asked, why, and the row's `Permissions` value before deleting
 it; the audit trail keeps the role's earlier changes. An agency whose Admin role was edited before roadmap 1.4 PR 5c
 gets `audit.manage` from the start-up step `EditedAdminAuditManageGrant`, once; an Admin role it skipped (one the agency
-took it off, or whose list could not take it: the log says which) is restored this way if the agency asks.
+took it off, one holding it only at a scope it cannot be held at, or one whose list could not take it: a warning in the
+log names each) is restored this way if the agency asks.
 
 ## When something is wrong
 
