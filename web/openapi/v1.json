@@ -14843,6 +14843,69 @@
         ],
         "type": "object"
       },
+      "NarrativeTemplateChoiceDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "offenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "offenseCodes",
+          "text"
+        ],
+        "type": "object"
+      },
+      "NarrativeTemplateDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "lastChangedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "offenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "offenseCodes",
+          "text",
+          "isActive",
+          "lastChangedUtc"
+        ],
+        "type": "object"
+      },
       "NibrsAge": {
         "properties": {
           "high": {
@@ -24779,6 +24842,37 @@
         ],
         "type": "object"
       },
+      "SaveNarrativeTemplateRequest": {
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "offenseCodes",
+          "text"
+        ],
+        "type": "object"
+      },
       "SaveReportRequest": {
         "properties": {
           "definition": {
@@ -25045,6 +25139,17 @@
         },
         "required": [
           "created"
+        ],
+        "type": "object"
+      },
+      "SetActiveRequest": {
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
         ],
         "type": "object"
       },
@@ -43706,6 +43811,179 @@
         ]
       }
     },
+    "/api/v1/narrative-templates": {
+      "get": {
+        "description": "Needs admin.picklists. Each has a name, the NIBRS offense codes it is offered for (none: every report) and its text.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NarrativeTemplateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every narrative template of the agency, switched-off ones too",
+        "tags": [
+          "Narrative templates"
+        ]
+      },
+      "post": {
+        "description": "Needs admin.picklists. offenseCodes are NIBRS offense codes (at most 20, none for every report); text is 1 to 20,000 characters of plain text: headings or prompts for the writer to replace, never facts of a record. An agency keeps at most 200.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveNarrativeTemplateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeTemplateDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a narrative template",
+        "tags": [
+          "Narrative templates"
+        ]
+      }
+    },
+    "/api/v1/narrative-templates/for-report": {
+      "get": {
+        "description": "Needs picklist.read. Active templates that list no code, and those that list one of the offenseCode values (repeat the parameter, at most 50). The codes are matched as sent: the answer names no record.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offenseCode",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NarrativeTemplateChoiceDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The templates to offer for a new narrative on a report with these offense codes",
+        "tags": [
+          "Narrative templates"
+        ]
+      }
+    },
+    "/api/v1/narrative-templates/{id}": {
+      "put": {
+        "description": "Needs admin.picklists. Narratives already written from it are not changed. Another agency's template is a 404.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveNarrativeTemplateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeTemplateDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change a narrative template's name, offense codes and text",
+        "tags": [
+          "Narrative templates"
+        ]
+      }
+    },
+    "/api/v1/narrative-templates/{id}/active": {
+      "put": {
+        "description": "Needs admin.picklists. A template is never deleted; one switched off is no longer offered to writers.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetActiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NarrativeTemplateDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Switch a narrative template off or on",
+        "tags": [
+          "Narrative templates"
+        ]
+      }
+    },
     "/api/v1/narratives/{id}": {
       "delete": {
         "parameters": [
@@ -50567,6 +50845,9 @@
     },
     {
       "name": "Narratives"
+    },
+    {
+      "name": "Narrative templates"
     },
     {
       "name": "Arrests"
