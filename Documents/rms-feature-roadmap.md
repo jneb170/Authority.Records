@@ -221,7 +221,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Built (`Documents/specs/1.18-protection-orders.md`): order, parties, history, HTTP API and the React screens (#367) |
 | 1.19 | Records release and redaction (Public Information Act) | 1 | L | 5 | Built (`Documents/specs/1.19-records-release.md`): request log, calendar, pseudonyms, release copies decided and issued, the HTTP API and the React screens, with demo data, and pseudonyms on the internal prints and exports |
-| 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register is built; no order changes a record yet |
+| 1.20 | Sealing, nondisclosure and expunction | 1 | L | 5 | Specified; the order register, its candidate search and its HTTP API are built; no order changes a record yet |
 | 1.21 | Standard reports and statistics | 1 | L | 4 | Specified with 1.28 (`Documents/specs/1.21-reports.md`); built: the permissions, module, `Report` audit kind and settings (PR 2), the fact projections and their worker (PR 3), the measure catalog, the internal standard reports with drill-down, daily activity and the analytics tiles and map over HTTP (PR 4), their prints and CSV files through 1.7 (PR 5), the React screens for the catalog, standard reports with drill-down, daily activity and the analytics page (PR 6), and the classic home page's counts, recent activity and activity map |
 | 1.22 | Booking record | 1 | L | 3 | Not built |
 | 1.23 | Field-usable layout on tablets and phones | 1 | M | 4 | Desktop-first |
@@ -796,7 +796,7 @@ reason for each redaction, and see every request approaching its deadline.
 
 ### 1.20 Sealing, nondisclosure and expunction
 
-Effort L · Value 5 · Status: specified (`Documents/specs/3.3-sealing-and-expunction.md`, with 3.3); the court order register is built (orders logged, scoped and confirmed by a second person; no order changes a record yet, so removal is still soft delete only; changing the two-person rule `CourtOrderConfirmation` takes `court-order.confirm` as well as `admin.config`, #413) · Depends on: before go-live, 1.3
+Effort L · Value 5 · Status: specified (`Documents/specs/3.3-sealing-and-expunction.md`, with 3.3); the court order register is built (orders logged, scoped and confirmed by a second person; no order changes a record yet, so removal is still soft delete only; changing the two-person rule `CourtOrderConfirmation` takes `court-order.confirm` as well as `admin.config`, #413), with its candidate search, set-asides and HTTP API (`/api/v1/court-orders`, PR 3); no screen yet · Depends on: before go-live, 1.3
 
 **Why.** An expunction order (Code Crim. Proc. ch. 55A) requires the agency to return or
 destroy the records and delete index references. Soft delete does not do that, and the
