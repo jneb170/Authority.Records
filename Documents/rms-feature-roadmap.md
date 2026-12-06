@@ -204,7 +204,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.3 | Permissions model: units, assignments, module access, scoped permissions, record restrictions, default roles | 1 | L | 5 | In progress: permission catalogue, default roles editable per agency, modules per agency, the agency structure (API only), deleted-record and juvenile restrictions, Sensitive and Internal applied by a person with access lists, a unit's default restriction, audit-viewer redaction with each row stamped with its record, juvenile-only names hidden from the index; scopes, default roles and separation of duties remain (`Documents/specs/1.3-permissions-remaining.md`) |
 | 1.3R | Role editor and unit setup: agencies change the default roles or create their own | 1 | M | 4 | Default roles editable; creating roles and units not built |
 | 1.4 | Complete audit: views, searches, prints, exports, sign-ins | 1 | M | 5 | In progress: changes, every MediatR request (views, searches, lists, prints, exports, refusals), refusals before MediatR (page and endpoint policies), sign-ins and account changes audited; tamper evidence built (row MACs, hash chains, the verifier); identifiers in criteria and account rows kept only as keyed tokens; `audit.manage`, retention, alerting and audit search remain (`Documents/specs/1.4-complete-audit.md`) |
-| 1.5 | Session and password hardening | 1 | S | 4 | Partial |
+| 1.5 | Session and password hardening | 1 | M | 4 | Partial |
 | 1.6D | PostgreSQL for production and the demo, replacing SQLite and SQL Server | 1 | M | 5 | In progress: the demo runs PostgreSQL since the cutover (PR 6); SQL Server's code removed (PR 7); the account import and the deploy script's SQLite handling still to remove (PR 8) |
 | 1.6I | AWS platform as code, with development and production settings, deployed to development | 1 | L | 5 | Single Lightsail instance |
 | 1.6 | Production readiness for real criminal justice information, and the CJIS evidence package | 1 | L | 5 | Demo hosting |
@@ -510,7 +510,7 @@ and when, and an altered audit row is detected.
 
 ### 1.5 Session and password hardening
 
-Effort S · Value 4 · Status: specified, not yet built (`Documents/specs/1.5-session-and-password-hardening.md`: server-side sessions, the idle lock, the absolute limit, the logon notice, the second factor, passwords, privileged re-authentication and account inactivity, in eleven build PRs; the spec reads the size as M). Built before it: TOTP MFA, lockout after 5 failures, 8-hour sliding cookie · Depends on: none
+Effort M · Value 4 · Status: specified, not yet built; the owner's questions were answered on 6 December 2026 (`Documents/specs/1.5-session-and-password-hardening.md`: server-side sessions, the idle lock, the absolute limit, the logon notice, the second factor, passwords, privileged re-authentication and account inactivity, in eleven build PRs). Built before it: TOTP MFA, lockout after 5 failures, 8-hour sliding cookie · Depends on: none
 
 **Scope.** Idle timeout with re-authentication, an absolute session limit, a logon banner
 the user acknowledges, and a breached-password check on set and change. See the gap list in

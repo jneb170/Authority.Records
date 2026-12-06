@@ -58,7 +58,7 @@ Add them after the line, separated by commas.
 ### `lean`: token-saving mode
 
 The owner turned this on for the open-ended run of 6 December 2026. Quality rules don't change. Only the number of Opus sessions, the number of review rounds and who watches CI change.
-1. At most two Opus sessions at once. One builds; the other alternates build and spec work. Sonnet sessions as needed.
+1. At most two Opus sessions at once. One builds; the other alternates build and spec work. Sonnet-level items of any tier may run as freely as the queue allows, since they are cheap (the owner, 6 December 2026, 17:05 UTC). The only limit is that they must not noticeably slow the Opus work, for example by editing the same files, or by repeated migration or OpenAPI snapshot churn the Opus sessions must regenerate.
 2. Effort strictly by the `next-steps` skill: `xhigh` only for its `xhigh` list (access control, audit, legal documents, NIBRS, migrations on existing data, the HTTP API and so on); `high` for screens and indexes. Sonnet for docs, test-only fixes (tests added for code that already exists, no product code changed) and test-gap follow-ups.
 3. Review rounds stay as "Rounds and reviewers by risk" in the `ship` skill sets them. The conductor asks for no extra rounds. `security-review` is skipped where no access, audit or input-handling code changes.
 4. Size each work item to one PR. Bundle small follow-ups that share an area and a risk level.
