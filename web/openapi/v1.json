@@ -41450,7 +41450,7 @@
         ]
       },
       "get": {
-        "description": "Needs records.read. pinned is false for a record you have not pinned and for one you cannot see.",
+        "description": "Needs records.read. pinned is false for a record you have not pinned. 404 for a record you may not see (or that is not there), as opening it.",
         "parameters": [
           {
             "in": "path",

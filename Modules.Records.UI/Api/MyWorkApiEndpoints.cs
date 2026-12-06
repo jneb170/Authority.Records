@@ -41,7 +41,7 @@ public static class MyWorkApiEndpoints
                     sender.Send(new IsRecordPinnedQuery(recordType, recordId), ct))
             .Produces<RecordPinStatusDto>()
             .WithSummary("Whether you pinned a record")
-            .WithDescription("Needs records.read. pinned is false for a record you have not pinned and for one you cannot see.");
+            .WithDescription("Needs records.read. pinned is false for a record you have not pinned. 404 for a record you may not see (or that is not there), as opening it.");
 
         me.MapPut("/pins/{recordType}/{recordId:guid}", async (string recordType, Guid recordId, ISender sender, CancellationToken ct) =>
             {

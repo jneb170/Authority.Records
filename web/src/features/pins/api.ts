@@ -21,7 +21,7 @@ export const myPinsQuery = queryOptions({
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/me/pins', { signal })),
 });
 
-/** Whether the user pinned this record (false too for one they cannot see), for the pin button. */
+/** Whether the user pinned this record (a not-found for one they cannot see), for the pin button. */
 export const pinStatusQuery = (recordType: PinRecordType, recordId: string) =>
   queryOptions({
     queryKey: [...pinsKey, recordType, recordId] as const,
