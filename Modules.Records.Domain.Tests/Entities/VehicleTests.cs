@@ -138,6 +138,20 @@ public sealed class VehicleTests
     }
 
     [Fact]
+    public void ARemovedPlate_IsVisibleToItsRecordingAgencyOnly()
+    {
+        var vehicle = new Vehicle(Jurisdiction, Agency, Accord());
+        var other = Guid.NewGuid();
+        var plate = vehicle.RecordPlate(Plate(), Context(), Agency, Today);
+        Assert.True(plate.IsVisibleTo(Agency));
+        Assert.True(plate.IsVisibleTo(other));
+
+        vehicle.RemovePlate(plate.Id, Context());
+        Assert.True(plate.IsVisibleTo(Agency));
+        Assert.False(plate.IsVisibleTo(other));
+    }
+
+    [Fact]
     public void Plate_NeedsAStateOrUnknown()
     {
         var vehicle = new Vehicle(Jurisdiction, Agency, Accord());

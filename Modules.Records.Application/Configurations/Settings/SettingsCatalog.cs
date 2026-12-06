@@ -1278,10 +1278,12 @@ public static class SettingsCatalog
             Title = "More offenses kept off public outputs",
             Description = "Offenses the media blotter reduces to the kind of crime and the date, and public statistics give only " +
                           "agency-wide, besides those always treated so: rape, sodomy, sexual assault with an object, criminal sexual " +
-                          "contact, incest, statutory rape and human trafficking. An agency can add to them, never remove one.",
+                          "contact, incest, statutory rape and human trafficking, which an agency can never remove. " +
+                          "Pornography/obscene material (370), which holds child pornography, is added here by default, so its rows " +
+                          "print no place; an agency may take it out.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = ReportSettingValues.ExtraSensitiveOffenseChoices.Select(o => new SettingChoice(o.Code, $"{o.Code} {o.Name}")).ToList(),
-            DefaultFor = _ => ReportSettingValues.None,
+            DefaultFor = _ => ReportSettingValues.DefaultExtraSensitiveOffenses,
             ToCanonical = ReportSettingValues.CanonicalExtraSensitiveOffenses,
             Check = v => ReportSettingValues.TryParseExtraSensitiveOffenses(v) is null
                 ? $"PublicSensitiveOffensesExtra must be \"{ReportSettingValues.None}\" or NIBRS Group A offense codes separated by commas, " +
@@ -1289,7 +1291,7 @@ public static class SettingsCatalog
                 : null,
             // ReportSettingValues.ExtraSensitiveOffenses: a stored code no longer accepted is left out and the others kept.
             ResolveWith = (stored, _state) =>
-                stored is null ? ReportSettingValues.None
+                stored is null ? ReportSettingValues.DefaultExtraSensitiveOffenses
                 : ReportSettingValues.ExtraSensitiveOffenses(stored) is { Count: > 0 } codes ? string.Join(",", codes)
                 : ReportSettingValues.None,
         },
@@ -1400,7 +1402,8 @@ public static class SettingsCatalog
             Title = "Charge label on the media blotter",
             Description = "What the media blotter prints in place of an arrest charge's name when the charge is an offense against a " +
                           "person, a robbery, a nonviolent family offense or pornography, or has no NIBRS code, since a charge's name " +
-                          "can say that a family member or a child was involved. The charge's level still prints. From 1 to " +
+                          "can say that a family member or a child was involved; and, when charges are named by their NIBRS offense, " +
+                          "when the charge's offense is not settled. The charge's level still prints. From 1 to " +
                           $"{ConfigurationKeys.MaxBlotterNeutralChargeLabelLength} characters.",
             Kind = SettingKind.Text,
             MaxLength = ConfigurationKeys.MaxBlotterNeutralChargeLabelLength,
@@ -1408,6 +1411,23 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= ConfigurationKeys.MaxBlotterNeutralChargeLabelLength ? null
                 : $"BlotterNeutralChargeLabel is printed in place of a charge's name, from 1 to {ConfigurationKeys.MaxBlotterNeutralChargeLabelLength} characters.",
+        },
+        new()
+        {
+            Key = ConfigurationKeys.BlotterChargeWording,
+            Area = SettingAreas.Reports,
+            Title = "Charge names on the media blotter",
+            Description = "How the media blotter names an arrest's charge. NibrsOffense prints the FBI's name for the charge's NIBRS " +
+                          "offense (\"Burglary/Breaking & Entering\"), as it names an incident's offenses. CatalogDescription prints the " +
+                          "charge catalog's description, which can name a family member, a child or a protective order. Either way, a " +
+                          "charge whose kind can reveal family violence or a child prints the charge label above, and a charge the " +
+                          "catalog maps to several NIBRS offenses, none of them settled for the arrest, prints it too under NibrsOffense.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((ReportSettingValues.NibrsOffenseName, "The NIBRS offense name"),
+                                    (ReportSettingValues.CatalogDescription, "The charge catalog's description")),
+            DefaultFor = _ => ReportSettingValues.NibrsOffenseName,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.BlotterChargeWording, ReportSettingValues.ChargeWordings),
         },
 
         // ---- Maps ----
@@ -1482,7 +1502,7 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.MaintenanceNoticeMessage,
             Area = SettingAreas.Notices,
             Title = "Maintenance notice",
-            Description = $"A message shown as a banner to everyone signed in to your agency until the time below, for example \"The system restarts for an update at 9:07 UTC; save your work first.\" At most {ConfigurationKeys.MaxMaintenanceNoticeLength} characters. Unset, no banner. Reset it after the maintenance.",
+            Description = $"A message shown as a banner to everyone signed in to your agency until the time below, for example \"The system restarts for an update; save your work first.\" The banner shows the scheduled time in your agency's time zone, so the message need not repeat it. At most {ConfigurationKeys.MaxMaintenanceNoticeLength} characters. Unset, no banner. Reset it after the maintenance.",
             Kind = SettingKind.Text,
             MaxLength = ConfigurationKeys.MaxMaintenanceNoticeLength,
             UnsetMeans = "No banner",

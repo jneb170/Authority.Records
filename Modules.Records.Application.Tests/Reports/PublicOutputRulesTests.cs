@@ -143,6 +143,57 @@ public sealed class PublicOutputRulesTests
         Assert.Equal([1], possible);
     }
 
+    /// <summary>
+    /// The owner's ruling of 6 December (ruling 3): a total another table prints (the year's arrests table) is known, so the
+    /// line protects its figures without withholding it; and where even every figure withheld leaves a "fewer than" figure
+    /// with one possible value against it, no figure is marked "fewer than".
+    /// </summary>
+    [Fact]
+    public void A_total_another_table_prints_protects_nothing_and_a_figure_it_would_give_back_is_not_marked_fewer_than()
+    {
+        // Six apprehensions, one a juvenile's: with the total known, a withheld five and "fewer than 5" can only be 5 and 1.
+        var (cells, _) = PublicSuppressionRules.Line([1, 5], 5, null, null, totalKnownBefore: false, totalPrintedElsewhere: true);
+        Assert.Equal([Complement, Complement], cells);
+        // Without the other table, withholding the total protects the one, as before.
+        (cells, var withholdTotal) = PublicSuppressionRules.Line([1, 5], 5, null, null, totalKnownBefore: false);
+        Assert.Equal([Small, Complement], cells);
+        Assert.True(withholdTotal);
+        // Where a complement is enough against the known total, "fewer than" stays.
+        (cells, _) = PublicSuppressionRules.Line([1, 9], 5, null, null, totalKnownBefore: false, totalPrintedElsewhere: true);
+        Assert.Equal([Small, Complement], cells);
+        // A line under the minimum with its total known: three juveniles and no adult would be three.
+        (cells, _) = PublicSuppressionRules.Line([3, 0], 5, null, null, totalKnownBefore: false, totalPrintedElsewhere: true);
+        Assert.Equal([Complement, Complement], cells);
+    }
+
+    [Fact]
+    public void A_total_withheld_with_another_table_withholds_a_figure_so_the_figures_do_not_add_up_to_it()
+    {
+        // Nothing withheld: the smallest figure above zero is.
+        Assert.Equal([Complement, None, None], PublicSuppressionRules.HideTotal([6, 0, 9], [None, None, None], null));
+        // A figure already withheld, and not known from an earlier issue, hides the total already.
+        Assert.Equal([Small, Complement, None], PublicSuppressionRules.HideTotal([3, 120, 0], [Small, Complement, None], null));
+        // A withheld figure an earlier issue printed unchanged hides nothing: another is withheld.
+        Assert.Equal([Complement, Complement, None], PublicSuppressionRules.HideTotal([6, 7, 0], [Complement, None, None], new HashSet<int> { 0 }));
+        // Only zeros: one is withheld (a withheld figure is 0 or at least the minimum to a reader).
+        Assert.Equal([Complement, None], PublicSuppressionRules.HideTotal([0, 0], [None, None], null));
+        // Every figure known: their sum is, and nothing here can hide it.
+        Assert.Equal([None, None], PublicSuppressionRules.HideTotal([6, 5], [None, None], new HashSet<int> { 0, 1 }));
+    }
+
+    [Fact]
+    public void The_tables_of_a_year_that_share_a_total_are_the_victim_tables_and_the_arrest_tables()
+    {
+        Assert.All(PublicTables.VictimTables, t => Assert.Equal(PublicTables.VictimTables, PublicTables.SharedTotalGroup(t)));
+        Assert.All(PublicTables.ArrestDemographicTables, t => Assert.Equal(PublicTables.ArrestDemographicTables, PublicTables.SharedTotalGroup(t)));
+        Assert.Equal([PublicTables.OffensesByMonth], PublicTables.SharedTotalGroup(PublicTables.OffensesByMonth));
+        // Every demographic table is in one of the two groups; the arrests' total is the arrests table's, always printed.
+        Assert.Equal(PublicTables.All.Where(t => t.Demographic).Select(t => t.Key).Order(),
+            PublicTables.VictimTables.Concat(PublicTables.ArrestDemographicTables).Order());
+        Assert.All(PublicTables.ArrestDemographicTables, t => Assert.True(PublicTables.TotalPrintedByAnotherTable(t)));
+        Assert.All(PublicTables.VictimTables, t => Assert.False(PublicTables.TotalPrintedByAnotherTable(t)));
+    }
+
     [Fact]
     public void A_lone_figure_above_zero_withholds_the_zeros_so_it_is_never_the_lines_total()
     {
@@ -231,6 +282,31 @@ public sealed class PublicOutputRulesTests
     public void A_charge_whose_category_can_reveal_family_violence_or_a_child_prints_the_neutral_label(
         string codes, string? crimeAgainst, string? arrestOffense, bool neutral) =>
         Assert.Equal(neutral, BlotterChargeNames.UsesNeutralLabel(codes.Split(',', StringSplitOptions.TrimEntries), crimeAgainst, arrestOffense));
+
+    /// <summary>The owner's ruling of 6 December (ruling 2): a charge is named as the FBI names its NIBRS offense.</summary>
+    [Theory]
+    [InlineData("23F", "", null, "Theft From Motor Vehicle")]            // its own code
+    [InlineData("90D", "", "35A", "Driving Under the Influence")]        // its own code, whatever the arrest's offense
+    [InlineData("", "23C, 23H", "23C", "Shoplifting")]                   // several: the arrest's NIBRS arrest offense (DE 45) among them
+    [InlineData("", "23C, 23H", "35A", null)]                            // DE 45 not among them: not settled
+    [InlineData("", "23C, 23H", null, null)]                             // several, no DE 45: not settled
+    [InlineData("", "35A", null, "Drug/Narcotic Violations")]            // one listed code
+    [InlineData("", "", null, null)]                                      // none
+    [InlineData("999", "", null, null)]                                   // not a NIBRS offense
+    public void A_charge_is_named_by_its_nibrs_offense_where_one_is_settled(string own, string listed, string? arrestOffense, string? expected) =>
+        Assert.Equal(expected, BlotterChargeNames.NibrsName(own, listed.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), arrestOffense));
+
+    [Fact]
+    public void The_blotter_says_whether_it_names_charges_as_the_fbi_does()
+    {
+        var settings = new ReportSettings(StateProfile.Texas, DayOfWeek.Sunday, 10, new DateOnly(2026, 1, 4), 5, ReportSettingValues.HundredBlock, [],
+            ReportSettingValues.ToTheHour, ReportSettingValues.AnotherUser, "Marking");
+        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings), n => n.Contains("an arrest's charge, are named as the FBI names them", StringComparison.Ordinal));
+        Assert.Contains(MediaBlotter.Notes(new DateOnly(2026, 12, 2), settings), n => n.Contains("or where its offense is not settled", StringComparison.Ordinal));
+        var described = settings with { BlotterChargeWording = ReportSettingValues.CatalogDescription };
+        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described), n => n.Contains("an arrest's charge", StringComparison.Ordinal));
+        Assert.DoesNotContain(MediaBlotter.Notes(new DateOnly(2026, 12, 2), described), n => n.Contains("not settled", StringComparison.Ordinal));
+    }
 
     [Fact]
     public void The_blotter_says_how_it_names_those_charges_in_the_agencys_words()

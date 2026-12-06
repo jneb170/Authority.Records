@@ -113,7 +113,7 @@ public sealed class CreateVehicleHandler : IRequestHandler<CreateVehicleCommand,
         var scored = await new VehicleMatchFinder(_db)
             .FindAsync(jurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), excludeVehicleId: null, cancellationToken);
         // Both reasons are kept in clear in jurisdiction-wide audit rows (D21).
-        var numbers = VehicleReasonRules.NumbersOf(vehicle).Concat(VehicleReasonRules.NumbersOf(scored)).ToList();
+        var numbers = VehicleReasonRules.NumbersOf(vehicle, agencyId).Concat(VehicleReasonRules.NumbersOf(scored)).ToList();
         VehicleReasonRules.EnsureNumbersLeftOut(request.VinOverrideReason, numbers);
         VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason, numbers);
         var overridden = await VehicleDuplicateCheck.CheckAsync(
@@ -209,7 +209,8 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
         var presentBefore = VehicleRequiredFields.Present(vehicle, hasPlate: vehicle.GetCurrentPlates().Count > 0);
         var wasIdentified = vehicle.IsIdentified;
         var vinBefore = vehicle.VinState == VehicleVinStates.Known ? vehicle.Vin : null;
-        var numbersBefore = VehicleReasonRules.NumbersOf(vehicle).ToList();
+        var agencyId = _tenantProvider.GetAgencyId();
+        var numbersBefore = VehicleReasonRules.NumbersOf(vehicle, agencyId).ToList();
         var (makeBefore, yearBefore) = (vehicle.MakeCode, vehicle.ModelYear);
         var newWarnings = vehicle.NewVinWarnings(details);
 
@@ -231,7 +232,7 @@ public sealed class UpdateVehicleDetailsHandler : IRequestHandler<UpdateVehicleD
 
         var scored = await new VehicleMatchFinder(_db)
             .FindAsync(vehicle.JurisdictionId, VehicleMatchFinder.ProfileOf(vehicle), vehicle.Id, cancellationToken);
-        var numbers = numbersBefore.Concat(VehicleReasonRules.NumbersOf(vehicle)).Concat(VehicleReasonRules.NumbersOf(scored)).ToList();
+        var numbers = numbersBefore.Concat(VehicleReasonRules.NumbersOf(vehicle, agencyId)).Concat(VehicleReasonRules.NumbersOf(scored)).ToList();
         VehicleReasonRules.EnsureNumbersLeftOut(request.VinOverrideReason, numbers);
         VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason, numbers);
 
@@ -491,7 +492,7 @@ public sealed class VehicleDeleteHandlers : IRequestHandler<SoftDeleteVehicleCom
                 .Where(s => s.HasSameVin)
                 .ToList();
             VehicleReasonRules.EnsureNumbersLeftOut(request.NotDuplicateReason,
-                VehicleReasonRules.NumbersOf(vehicle).Concat(VehicleReasonRules.NumbersOf(twins)));
+                VehicleReasonRules.NumbersOf(vehicle, _tenantProvider.GetAgencyId()).Concat(VehicleReasonRules.NumbersOf(twins)));
             overridden = await VehicleDuplicateCheck.CheckAsync(_db, _tenantProvider, _directory,
                 await VehicleSettings.GetAsync(_db, _tenantProvider.GetAgencyId(), cancellationToken), twins,
                 request.ReviewedMatchVehicleIds, request.NotDuplicateReason, cancellationToken);
@@ -531,7 +532,7 @@ internal static class VehicleCommandSupport
     public static void EnsurePlateVisible(Vehicle vehicle, Guid plateId, Guid agencyId)
     {
         var plate = vehicle.Plates.FirstOrDefault(p => p.Id == plateId);
-        if (plate is null || (plate.IsRemoved && plate.RecordedByAgencyId != agencyId))
+        if (plate is null || !plate.IsVisibleTo(agencyId))
             throw new InvalidOperationException("Plate not found.");
     }
 }
