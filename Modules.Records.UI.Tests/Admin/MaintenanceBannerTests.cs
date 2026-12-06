@@ -39,7 +39,7 @@ public sealed class MaintenanceBannerTests : IDisposable
         var alert = banner.Find(".maintenance-banner");
         Assert.Equal("status", alert.GetAttribute("role"));
         Assert.Contains("Restart for an update.", alert.TextContent);
-        // The agency's zone and clock, as the React banner shows it: 09:07 UTC is 01:07 PST in Chicago.
+        // The agency's zone and clock, as the React banner shows it: 09:07 UTC is 01:07 PST in Los Angeles.
         Assert.Contains("(12/07/2026 01:07 PST)", alert.TextContent);
         Assert.Equal("2026-12-07T09:07:00Z", banner.Find("time").GetAttribute("datetime"));
 
