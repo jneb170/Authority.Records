@@ -396,6 +396,24 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | Repeated outbox failures or dead-letter writes | A projection handler is throwing; read models will be stale |
 | Caddy certificate errors | DNS not pointing at the instance, or ports 80 and 443 blocked |
 | Circuit disconnects for one user | Their network; for everyone at once, an app restart or memory pressure |
+| `Audit integrity break in chain …` (critical) | The verifier or the sealer found an audit row altered, inserted outside the app, or missing, a deleted chain, or an altered head. Treat as a suspected security incident (below) until explained; each break is also an `Integrity` row. Roadmap 1.4, `Documents/specs/1.4-complete-audit.md`, "Integrity" |
+| `The audit integrity key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced: a new audit key and epoch began, and rows sealed with the old key can no longer be verified (`KeyUnavailable`). Restore the keys volume if it can be found |
+
+**Audit integrity (roadmap 1.4 PR 5a).** Every audit row is MAC'd with the installation's integrity key, generated on
+first start and stored in the accounts database (`auth.AuditKeys`) protected by the Data Protection keys; chain heads
+are in the accounts database too. So the Data Protection keys volume (`app-keys`) is now also what makes the audit trail
+verifiable: back it up with the databases, and never restore one database without the other and the keys unless you
+expect the verifier to report it. `Audit__IntegrityKey` in `app.env` (base64, at least 32 bytes) overrides the
+generated key; it is never stored, and changing it keeps the earlier rows verifiable only while the earlier key is
+readable (a generated one, or the same configured one). A rollback to an image from before 1.4 PR 5a writes audit rows
+with no MAC; once the new image returns, the sealer seals them as unauthenticated inserts and reports each, which is
+expected after such a rollback. The nightly reset sets the records database aside and the app creates a new one, which
+starts a new epoch (an `EpochStarted` row), so a reset reports nothing. `deploy.sh undo-reset` puts the set-aside
+records database back while the accounts database keeps the reset's epoch: the verifier then reports the put-back
+chains against the reset's heads (altered rows, deleted tails). That is what a records database restored on its own
+looks like, so it is expected after an undo; acknowledging breaks arrives with 1.4 PR 5e. Known limits: both databases sit in one PostgreSQL cluster under one role, so the heads
+protect against a copy or restore of one database, not against someone holding the role (1.6 and 1.6I); a row deleted in
+the seconds before the sealer reaches it leaves no trace.
 
 ## Background processing
 
