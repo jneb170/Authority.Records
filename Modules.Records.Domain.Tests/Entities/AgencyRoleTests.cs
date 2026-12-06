@@ -103,6 +103,23 @@ public sealed class AgencyRoleTests
         Assert.Equal(["incident.read"], changed.Removed);
     }
 
+    [Theory]
+    [InlineData("incident.read@unit", "incident.read")]
+    [InlineData("incident.read@unit", "incident.read@division")]
+    [InlineData("incident.read@division", "incident.read@own")]
+    public void Changing_only_a_scope_is_recorded_as_the_old_grant_removed_and_the_new_one_added(string from, string to)
+    {
+        var role = NewRole();
+        role.SetPermissions([from, "name.merge"], Defaults);
+        role.ClearDomainEvents();
+
+        role.SetPermissions([to, "name.merge"], Defaults);
+
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal([to], changed.Added);
+        Assert.Equal([from], changed.Removed);
+    }
+
     [Fact]
     public void A_row_stored_before_scopes_reads_exactly_as_it_did()
     {

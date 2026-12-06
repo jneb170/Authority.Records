@@ -317,8 +317,10 @@ public sealed class RecordAccess
         if (hasPermission(Permissions.RestrictedInternal)) qualifies |= RecordRestrictions.Internal;
 
         // Read scopes (PR 5). A type the user does not read is left agency-wide here: its read permission keeps them out.
+        // A permission held by the first answer but with no scope by the second (the roles changed between the two) is
+        // held at own scope: the narrowest, so a change caught half-way never reaches further than either answer.
         PermissionScope Held(string permission, bool isHeld)
-            => isHeld && scopeOf?.Invoke(permission) is { } scope ? scope : PermissionScope.Agency;
+            => !isHeld || scopeOf is null ? PermissionScope.Agency : scopeOf(permission) ?? PermissionScope.Own;
         var cases = incidents && hasPermission(Permissions.CaseRead);
         var heldScopes = new ReadScopes(
             Held(Permissions.IncidentRead, incidents),

@@ -103,7 +103,8 @@ internal static partial class ConfigurationImportPlan
         var heldByImporter = currentUser is null
             ? new Dictionary<string, PermissionScope>()
             : Permissions.Agency.Where(currentUser.HasPermission)
-                .ToDictionary(p => p, p => currentUser.ScopeOf(p) ?? PermissionScope.Agency, StringComparer.Ordinal);
+                // A permission whose scope cannot be told (the roles changed between the two answers) grants only at own.
+                .ToDictionary(p => p, p => currentUser.ScopeOf(p) ?? PermissionScope.Own, StringComparer.Ordinal);
         var notHeld = Roles.RoleGrants.NotHeldBy(
             Roles.RoleGrants.Widened(PermissionScopes.Read(current), PermissionScopes.Read(chosen)), heldByImporter);
         var change = Describe(added, removed);

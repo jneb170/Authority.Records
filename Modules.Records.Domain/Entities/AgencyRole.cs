@@ -96,7 +96,7 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
 
         var chosen = Normalize(permissions);
         var defaultSet = Normalize(defaults);
-        var previous = EffectivePermissions(defaults);
+        var previous = EffectiveGrants(defaults);
         var wasCustomized = IsCustomized;
 
         var stored = chosen.SetEquals(defaultSet) ? null : Join(chosen);

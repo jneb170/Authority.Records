@@ -30,9 +30,13 @@ internal sealed class AgencyRolePermissions(
     // row gives it a narrower scope.
     public IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role)
     {
-        if (agencyId == Guid.Empty || !AgencyRoles.Contains(role) || !cache.Get(agencyId, Load).Permissions.TryGetValue(role, out var permissions))
+        if (agencyId == Guid.Empty || !AgencyRoles.Contains(role))
             return RoleGrants.Defaults(role);
-        var narrower = cache.Get(agencyId, Load).Scopes.TryGetValue(role, out var scopes) ? scopes : NoScopes;
+        // One read of the cache, so a change saved meanwhile cannot mix two versions of the role.
+        var stored = cache.Get(agencyId, Load);
+        if (!stored.Permissions.TryGetValue(role, out var permissions))
+            return RoleGrants.Defaults(role);
+        var narrower = stored.Scopes.TryGetValue(role, out var scopes) ? scopes : NoScopes;
         return permissions.ToDictionary(
             p => p, p => narrower.TryGetValue(p, out var scope) ? scope : PermissionScope.Agency, StringComparer.Ordinal);
     }
@@ -48,9 +52,8 @@ internal sealed class AgencyRolePermissions(
         PermissionScope? widest = null;
         foreach (var role in RoleNames.All)
         {
-            if (!isInRole(role) || !For(agencyId, role).Contains(permission))
+            if (!isInRole(role) || ScopeIn(agencyId, role, permission) is not { } scope)
                 continue;
-            var scope = ScopeIn(agencyId, role, permission);
             if (widest is null || scope > widest)
                 widest = scope;
             if (widest == PermissionScope.Agency)
@@ -59,14 +62,17 @@ internal sealed class AgencyRolePermissions(
         return widest;
     }
 
-    // The scope a role holds a permission it holds at: its row's, else its default's.
-    private PermissionScope ScopeIn(Guid agencyId, string role, string permission)
+    // The scope at which a role holds a permission (its row's, else its default's), from one read of the cache; null when it
+    // does not hold it.
+    private PermissionScope? ScopeIn(Guid agencyId, string role, string permission)
     {
         if (agencyId == Guid.Empty || !AgencyRoles.Contains(role))
-            return RolePermissions.ScopeFor(role, permission);
+            return RolePermissions.For(role).Contains(permission) ? RolePermissions.ScopeFor(role, permission) : null;
         var stored = cache.Get(agencyId, Load);
-        if (!stored.Permissions.ContainsKey(role))
-            return RolePermissions.ScopeFor(role, permission);
+        if (!stored.Permissions.TryGetValue(role, out var held))
+            return RolePermissions.For(role).Contains(permission) ? RolePermissions.ScopeFor(role, permission) : null;
+        if (!held.Contains(permission))
+            return null;
         return stored.Scopes.TryGetValue(role, out var scopes) && scopes.TryGetValue(permission, out var scope) ? scope : PermissionScope.Agency;
     }
 
