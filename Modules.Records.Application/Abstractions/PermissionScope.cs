@@ -54,14 +54,29 @@ public static class PermissionScopes
     };
 
     /// <summary>
-    /// The permissions a narrower scope is enforced for in this release (PR 5, first part): reading incidents, arrests,
-    /// citations and cases, which join the visibility rule. A narrower scope on any other scopable permission is refused
-    /// until the check that enforces it lands (PR 5's later parts), so no role can be given a limit nothing applies.
+    /// The permissions every narrower scope is enforced for (PR 5, first part): reading incidents, arrests, citations and
+    /// cases, which join the visibility rule. The restricted-access permissions take unit and division scope
+    /// (<see cref="RestrictedByUnit"/>, second part). A narrower scope on any other scopable permission is refused until the
+    /// check that enforces it lands (PR 5's third part), so no role can be given a limit nothing applies.
     /// </summary>
     private static readonly HashSet<string> EnforcedNarrower = new(StringComparer.Ordinal)
     {
         Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.CaseRead,
     };
+
+    /// <summary>
+    /// The restricted-access permissions (PR 5, second part), which take unit and division scope: a holder qualifies for the
+    /// category on the records their unit or division subtree owns, or no unit owns (D9). Not own or assigned: those cover
+    /// only records the user wrote or is assigned to, which their part in the record lets them see already (D21), so such a
+    /// grant would read as access while giving none.
+    /// </summary>
+    private static readonly HashSet<string> RestrictedByUnit = new(StringComparer.Ordinal)
+    {
+        Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RestrictedInternal,
+    };
+
+    private static readonly IReadOnlyList<PermissionScope> UnitDivisionAgency =
+        [PermissionScope.Unit, PermissionScope.Division, PermissionScope.Agency];
 
     /// <summary>The name of <paramref name="scope"/> in a grant and in the API: <c>own</c>, <c>assigned</c>, <c>unit</c>, <c>division</c>, <c>agency</c>.</summary>
     public static string NameOf(PermissionScope scope) => scope switch
@@ -95,7 +110,9 @@ public static class PermissionScopes
 
     /// <summary>The scopes a role may hold <paramref name="permission"/> at now, narrowest first; agency alone for most.</summary>
     public static IReadOnlyList<PermissionScope> AllowedFor(string permission)
-        => EnforcedNarrower.Contains(permission) ? All : [PermissionScope.Agency];
+        => EnforcedNarrower.Contains(permission) ? All
+            : RestrictedByUnit.Contains(permission) ? UnitDivisionAgency
+            : [PermissionScope.Agency];
 
     /// <summary>
     /// Why a role may not hold <paramref name="permission"/> at <paramref name="scope"/>, in words for the administrator;
@@ -105,6 +122,9 @@ public static class PermissionScopes
     {
         if (AllowedFor(permission).Contains(scope))
             return null;
+        if (RestrictedByUnit.Contains(permission))
+            return $"\"{permission}\" is held at unit, division or agency scope: at {NameOf(scope)} scope it would add nothing to "
+                   + "the sight of a record its user has through their part in it.";
         return IsScopable(permission)
             ? $"\"{permission}\" can only be held agency-wide for now: a narrower scope on it is not enforced yet."
             : $"\"{permission}\" is not about the agency's own records, so it is held agency-wide only.";

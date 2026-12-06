@@ -64,6 +64,10 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(["own", "assigned", "unit", "division", "agency"], scopes[Permissions.IncidentRead]);
         Assert.Equal(["agency"], scopes[Permissions.IncidentWrite]);
         Assert.Equal(["agency"], scopes[Permissions.NameRead]);
+        // Restricted access at unit or division scope (PR 5, second part); own and assigned would add nothing to a part in a record.
+        Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RestrictedJuvenile]);
+        Assert.Equal(["unit", "division", "agency"], scopes[Permissions.RestrictedInternal]);
+        Assert.Equal(["agency"], scopes[Permissions.RecordRestrict]);
     }
 
     [Fact]

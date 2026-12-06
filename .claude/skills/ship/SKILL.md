@@ -121,7 +121,8 @@ everything (about an hour of billed minutes).
    list any off-diff declined findings in the review body, and **leave every declined
    thread unresolved** for the user to read and resolve.
 6. Subscribe to the PR's activity (`subscribe_pr_activity`, or watch CI runs via `gh`) so
-   CI results arrive as events.
+   CI results arrive as events. When the brief says the conductor watches CI (the `lean` mode),
+   mark the PR ready, send your line and end your turn instead.
 
 The skill does not request a GitHub Copilot review. If one arrives anyway (for example,
 because a repository ruleset requests one), do not act on it: leave its threads open and

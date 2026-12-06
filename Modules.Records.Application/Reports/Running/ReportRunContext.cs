@@ -50,8 +50,16 @@ internal sealed class ReportRunContext
     public void Require(bool readable, string permission)
     {
         if (!readable)
-            throw ReportRefusal.Needs(Modules, AgencyId, permission);
+            throw ReportRefusal.Needs(Modules, AgencyId, permission, heldNarrower: RestrictedHeldNarrower(User, permission));
     }
+
+    /// <summary>
+    /// True when <paramref name="permission"/> is a restricted-access permission the reader holds, but for some units only
+    /// (roadmap 1.3, PR 5, second part): a report's juvenile parts need it agency-wide, and the refusal says so.
+    /// </summary>
+    public static bool RestrictedHeldNarrower(ICurrentUserContext user, string permission)
+        => permission is Permissions.RestrictedJuvenile or Permissions.RestrictedSensitive or Permissions.RestrictedInternal
+           && user.HasPermission(permission);
 
     public static async Task<ReportRunContext> CreateAsync(
         IApplicationDbContext db,

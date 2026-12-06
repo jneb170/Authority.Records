@@ -23,8 +23,9 @@ internal sealed class CurrentRecordAccess(IServiceProvider services) : IRecordAc
         }
     }
 
-    // What unit and division scope cover for the user (roadmap 1.3, PR 5): asked only when they read something at one of
-    // them. Unknown (no unit covered) without a user, an agency or the service, which fails closed.
+    // What unit and division scope cover for the user (roadmap 1.3, PR 5): asked only when they read something, or hold a
+    // restricted-access permission, at one of them. Unknown (no unit covered) without a user, an agency or the service,
+    // which fails closed.
     private ScopeUnits UnitsForScopes(Guid agencyId, Guid userId)
     {
         if (agencyId == Guid.Empty || userId == Guid.Empty || services.GetService<IUserOrganization>() is not { } organization)
