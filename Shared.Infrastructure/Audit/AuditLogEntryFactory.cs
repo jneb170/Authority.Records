@@ -529,11 +529,11 @@ internal static partial class AuditLogEntryFactory
         // Narrative templates (roadmap 2.4): the name, scrubbed as typed text, and what kind of change; never the template's text.
         if (domainEvent is NarrativeTemplateSavedDomainEvent template)
             return new AuditLogMetadata("Information", "NarrativeTemplate", template.Created ? "Created" : "Updated", Truncate(
-                $"Narrative template \"{Scrubbed(template.TemplateName)}\" {(template.Created ? "added" : "changed")} ({template.CodeCount} offense codes{(template.Created || !template.TextChanged ? "" : ", text changed")}).",
+                $"Narrative template \"{Scrubbed(template.TemplateName, tokenizer)}\" {(template.Created ? "added" : "changed")} ({template.CodeCount} offense codes{(template.Created || !template.TextChanged ? "" : ", text changed")}).",
                 AuditMessageMaxLength));
         if (domainEvent is NarrativeTemplateActiveChangedDomainEvent templateActive)
             return new AuditLogMetadata("Information", "NarrativeTemplate", templateActive.IsActive ? "Activated" : "Deactivated", Truncate(
-                $"Narrative template \"{Scrubbed(templateActive.TemplateName)}\" switched {(templateActive.IsActive ? "on" : "off")}.",
+                $"Narrative template \"{Scrubbed(templateActive.TemplateName, tokenizer)}\" switched {(templateActive.IsActive ? "on" : "off")}.",
                 AuditMessageMaxLength));
 
         if (domainEvent is AgencyPrintLogoChangedDomainEvent logo)
