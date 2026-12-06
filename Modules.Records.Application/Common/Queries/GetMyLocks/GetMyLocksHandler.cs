@@ -2,7 +2,9 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.PropertyItems;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Common.Queries.GetMyLocks;
@@ -34,6 +36,8 @@ public sealed class GetMyLocksHandler(
         // A lock older than this has lapsed: free for the next user and cleared by the sweep.
         var oldestLive = now - timeout;
 
+        // The shared indices (locations, narratives, property, vehicles) keep the agency a lock was taken under, which also
+        // decides its timeout: a lock taken as another agency of a user with two memberships is not listed here.
         // The contexts are not thread-safe, so every read runs after the one before.
         var incidentLocks = await db.Incidents.AsNoTracking()
             .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
@@ -45,6 +49,25 @@ public sealed class GetMyLocksHandler(
             .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
             .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
         var nameLocks = await db.Names.AsNoTracking()
+            .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
+
+        var locationLocks = await db.Locations.AsNoTracking()
+            .Where(x => x.LockedByUserId == me && x.LockedByAgencyId == agencyId && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
+        var narrativeLocks = await db.Narratives.AsNoTracking().WhereVisibleTo(access)
+            .Where(x => x.LockedByUserId == me && x.LockedByAgencyId == agencyId && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
+        var propertyLocks = await db.PropertyItems.AsNoTracking()
+            .Where(x => x.LockedByUserId == me && x.LockedByAgencyId == agencyId && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
+        var vehicleLocks = await db.Vehicles.AsNoTracking()
+            .Where(x => x.LockedByUserId == me && x.LockedByAgencyId == agencyId && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
+        var orderLocks = await db.ProtectionOrders.AsNoTracking()
+            .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
+            .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
+        var warrantLocks = await db.Warrants.AsNoTracking()
             .Where(x => x.LockedByUserId == me && x.LockedAtUtc != null && x.LockedAtUtc > oldestLive)
             .Select(x => new HeldLock(x.Id, x.LockedAtUtc!.Value)).ToListAsync(cancellationToken);
 
@@ -96,6 +119,76 @@ public sealed class GetMyLocksHandler(
                     null, null, at)));
         }
 
+        if (locationLocks.Count > 0)
+        {
+            var at = locationLocks.ToDictionary(l => l.Id, l => l.AtUtc);
+            var ids = at.Keys.ToList();
+            rows.AddRange((await db.LocationReadModels.AsNoTracking().WhereVisibleTo(access)
+                    .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
+                    .Select(r => new { r.Id, r.RecordNumber, r.Address, r.CommonPlaceName, r.StreetAddress })
+                    .ToListAsync(cancellationToken))
+                .Select(r => Row("Location", r.Id, r.RecordNumber,
+                    FirstText(r.Address, r.CommonPlaceName, r.StreetAddress) ?? $"#{r.RecordNumber}", null, null, at)));
+        }
+        if (narrativeLocks.Count > 0)
+        {
+            var at = narrativeLocks.ToDictionary(l => l.Id, l => l.AtUtc);
+            var ids = at.Keys.ToList();
+            // A narrative is readable through its owner records, as its own page decides; a few rows, so one check each.
+            var readable = new List<Guid>();
+            foreach (var id in ids)
+                if (await AgencyRecordAccess.CanAccessNarrativeAsync(db, id, cancellationToken))
+                    readable.Add(id);
+            rows.AddRange((await db.NarrativeReadModels.AsNoTracking()
+                    .Where(r => r.JurisdictionId == jurisdictionId && readable.Contains(r.Id))
+                    .Select(r => new { r.Id, r.RecordNumber, r.Title })
+                    .ToListAsync(cancellationToken))
+                .Select(r => Row("Narrative", r.Id, r.RecordNumber, FirstText(r.Title) ?? $"#{r.RecordNumber}", null, null, at)));
+        }
+        if (propertyLocks.Count > 0 && access.CanReadProperty)
+        {
+            var at = propertyLocks.ToDictionary(l => l.Id, l => l.AtUtc);
+            var ids = at.Keys.ToList();
+            rows.AddRange((await db.PropertyItems.AsNoTracking()
+                    .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
+                    .Select(r => new { r.Id, r.RecordNumber, r.PropertyDescriptionCode })
+                    .ToListAsync(cancellationToken))
+                .Select(r => Row("PropertyItem", r.Id, r.RecordNumber,
+                    $"{PropertyItemRules.DescriptionLabel(r.PropertyDescriptionCode)} #{r.RecordNumber}", null, null, at)));
+        }
+        if (vehicleLocks.Count > 0 && access.CanReadVehicles)
+        {
+            var at = vehicleLocks.ToDictionary(l => l.Id, l => l.AtUtc);
+            var ids = at.Keys.ToList();
+            rows.AddRange((await db.Vehicles.AsNoTracking()
+                    .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
+                    .Select(r => new { r.Id, r.RecordNumber, r.ModelYear, r.Model })
+                    .ToListAsync(cancellationToken))
+                .Select(r => Row("Vehicle", r.Id, r.RecordNumber, VehicleIdentifier(r.RecordNumber, r.ModelYear, r.Model), null, null, at)));
+        }
+        if (orderLocks.Count > 0)
+        {
+            var at = orderLocks.ToDictionary(l => l.Id, l => l.AtUtc);
+            var ids = at.Keys.ToList();
+            // No status: an order's standing is derived from its dates and the agency's rules, not stored.
+            rows.AddRange((await db.ProtectionOrders.AsNoTracking().WhereVisibleTo(access)
+                    .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
+                    .Select(r => new { r.Id, r.RecordNumber, r.CourtCaseNumber })
+                    .ToListAsync(cancellationToken))
+                .Select(r => Row("ProtectionOrder", r.Id, r.RecordNumber, FirstText(r.CourtCaseNumber) ?? $"#{r.RecordNumber}", null, null, at)));
+        }
+        if (warrantLocks.Count > 0)
+        {
+            var at = warrantLocks.ToDictionary(l => l.Id, l => l.AtUtc);
+            var ids = at.Keys.ToList();
+            rows.AddRange((await db.Warrants.AsNoTracking().WhereVisibleTo(access)
+                    .Where(r => r.JurisdictionId == jurisdictionId && ids.Contains(r.Id))
+                    .Select(r => new { r.Id, r.RecordNumber, r.WarrantNumber, r.WarrantStatus })
+                    .ToListAsync(cancellationToken))
+                .Select(r => Row("Warrant", r.Id, r.RecordNumber, FirstText(r.WarrantNumber) ?? $"#{r.RecordNumber}", null,
+                    r.WarrantStatus.ToString(), at)));
+        }
+
         return new MyLocksDto(rows.OrderBy(l => l.LockedAtUtc).ThenBy(l => l.RecordType, StringComparer.Ordinal)
             .ThenBy(l => l.RecordNumber).ToList());
     }
@@ -111,6 +204,15 @@ public sealed class GetMyLocksHandler(
         if (nameType.Equals("Business", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(first))
             return last;
         return $"{last}, {first.Trim()}";
+    }
+
+    private static string? FirstText(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
+
+    private static string VehicleIdentifier(long recordNumber, int? year, string? model)
+    {
+        var text = string.Join(' ', new[] { year?.ToString(System.Globalization.CultureInfo.InvariantCulture), model?.Trim() }
+            .Where(v => !string.IsNullOrWhiteSpace(v)));
+        return text.Length == 0 ? $"#{recordNumber}" : $"{text} #{recordNumber}";
     }
 
     private sealed record HeldLock(Guid Id, DateTime AtUtc);

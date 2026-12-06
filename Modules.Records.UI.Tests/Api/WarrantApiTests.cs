@@ -846,7 +846,7 @@ public sealed class WarrantApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     private static Guid Option(JsonElement options, string list, string? value = null) =>
         options.GetProperty(list).EnumerateArray().First(o => value is null || o.GetProperty("value").GetString() == value).GetProperty("id").GetGuid();
 
-    private static async Task<Guid> CreateWarrantAsync(ApiClient client, Guid subject, string? number = null, DateOnly? issuedOn = null) =>
+    internal static async Task<Guid> CreateWarrantAsync(ApiClient client, Guid subject, string? number = null, DateOnly? issuedOn = null) =>
         (await JsonAsync(await client.PostAsync("/api/v1/warrants", await CreateBodyAsync(client, subject, number ?? Unique("CPF"), issuedOn: issuedOn)),
             HttpStatusCode.Created)).GetProperty("id").GetGuid();
 

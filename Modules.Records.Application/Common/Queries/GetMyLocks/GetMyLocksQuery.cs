@@ -6,7 +6,7 @@ namespace Modules.Records.Application.Common.Queries.GetMyLocks;
 
 /// <summary>
 /// The record locks the signed-in user holds now, for the home page's "My work" queue (roadmap 2.2): the incidents,
-/// arrests, citations and names they are editing, each with when the lock was taken or last renewed and when it lapses unless they keep
+/// arrests, citations, names, locations, narratives, property, vehicles, protection orders and warrants they are editing, each with when the lock was taken or last renewed and when it lapses unless they keep
 /// working. Only the user's own locks in their current agency; a colleague's lock is never listed, whoever holds
 /// what. Releasing one is the type's own release command, which checks ownership.
 /// </summary>
