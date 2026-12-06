@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using Modules.Records.Application.ProtectionOrders.Commands;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Warrants.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
@@ -50,6 +51,7 @@ public sealed class CanTakeOverRecordLockHandler(
         LockableRecord.PropertyItem => typeof(TakeOverPropertyItemLockCommand),
         LockableRecord.ProtectionOrder => typeof(TakeOverProtectionOrderLockCommand),
         LockableRecord.Warrant => typeof(TakeOverWarrantLockCommand),
+        LockableRecord.Vehicle => typeof(TakeOverVehicleLockCommand),
         _ => throw new ArgumentOutOfRangeException(nameof(record), record, null),
     };
 
@@ -79,6 +81,9 @@ public sealed class CanTakeOverRecordLockHandler(
                 // reader of sealed warrants (D21).
                 LockableRecord.Warrant => await AllowedAsync(
                     await db.Warrants.WhereVisibleTo(db.Access).FirstOrDefaultAsync(w => w.Id == id, cancellationToken)),
+                // As the takeover finds it (VehicleRules.FindAsync): in the jurisdiction, through the query filters, so another
+                // agency's unidentified vehicle is not there (1.9 D1).
+                LockableRecord.Vehicle => await AllowedAsync(await LockTakeover.FindAsync(db.Vehicles, id, tenant, cancellationToken)),
                 _ => false,
             };
         }

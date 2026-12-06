@@ -29,6 +29,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - names
 - locations
 - property
+- vehicles (1.9 PR 5: `/vehicles` with its plates, people, statuses, lock and searches, `/incidents/{id}/vehicles`)
 - persons on an incident
 - protection orders
 - warrants
@@ -212,9 +213,10 @@ in the remarks on `ApiProblems`:
 | 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
 | 409 | `property.possible-duplicate` | The property item duplicate check (1.10, D9), with `matches`, `reasonRequired`, `reasonMissing` |
+| 409 | `vehicle.possible-duplicate` | The vehicle duplicate check (1.9, D10) on a create, a VIN change or a restore, with `matches`, `blocked`, `vinIndexed`, `reasonRequired`, `reasonMissing` |
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
 | 422 | `incident.link.voided`, `incident.link.archived` | A link to or from a voided or archived incident (`IncidentLinkRefusedException`, 1.25 PR 8), with `incidentId` and `incidentRecordNumber` |
-| 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it |
+| 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it; a VIN that fails its checks without a reason is `vehicle.vin-warning` with the `warnings` (codes, never the VIN) |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
 | 500 | `server-error` | Anything else, logged with the trace id |
 | 503 | `audit-unavailable` | A read (view, search, list, print, export, audit read) refused because its access audit row could not be written (roadmap 1.4); the client may retry |
