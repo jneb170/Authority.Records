@@ -40,7 +40,7 @@ public sealed class GetArrestReadinessHandler(
         [ArrestReadinessItems.Arrestee] = "a linked name",
         [ArrestReadinessItems.ArrestDate] = "an arrest time that is not in the future",
         [ArrestReadinessItems.ArrestType] = "an arrest type",
-        [ArrestReadinessItems.Finalized] = "to mark the arrest final",
+        [ArrestReadinessItems.Finalized] = "the arrest marked final",
     };
 
     public async Task<ArrestReadinessDto?> Handle(GetArrestReadinessQuery request, CancellationToken cancellationToken)

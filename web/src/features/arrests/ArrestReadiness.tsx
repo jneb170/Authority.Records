@@ -19,7 +19,7 @@ const labels: Record<string, string> = {
   Arrestee: 'a linked name',
   ArrestDate: 'an arrest time that is not in the future',
   ArrestType: 'an arrest type',
-  Finalized: 'to mark the arrest final',
+  Finalized: 'the arrest marked final',
 };
 
 export const ArrestReadiness = forwardRef<HTMLDivElement, { arrestId: string; targets: ArrestReadinessTargets }>(

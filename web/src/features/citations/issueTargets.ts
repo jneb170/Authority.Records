@@ -13,7 +13,8 @@ const targets: Record<string, string[]> = {
   DefendantDateOfBirth: [field('sDateOfBirth'), 'citation-defendant-title'],
   DriversLicense: [field('sDriversLicenseNumber'), 'citation-defendant-title'],
   Offense: [field('fPrimary'), field('violationFlags'), field('description'), 'citation-violation-title'],
-  ViolationStatute: [field('fSection'), 'citation-violation-title'],
+  // Met only by the source and the section together: the source comes first.
+  ViolationStatute: [field('fSourceTypeId'), field('fSection'), 'citation-violation-title'],
   // The offense's date and time is the citation's issue date.
   OffenseDateTime: [field('issueDate'), 'citation-details-title'],
   OffenseLocation: [field('locationId'), field('fOccurredAt'), 'citation-place-title', 'citation-details-title'],

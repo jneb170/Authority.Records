@@ -51,14 +51,14 @@ describe('the arrest completeness checklist', () => {
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       'a linked name',
       'an arrest type',
-      'to mark the arrest final',
+      'the arrest marked final',
     ]);
     // The arrestee search is not on the page (not editing): the card heading takes the focus.
     await userEvent.click(screen.getByRole('link', { name: 'a linked name' }));
     expect(document.getElementById('arrest-sec-details')).toHaveFocus();
     await userEvent.click(screen.getByRole('link', { name: 'an arrest type' }));
     expect(screen.getByLabelText('Arrest type')).toHaveFocus();
-    await userEvent.click(screen.getByRole('link', { name: 'to mark the arrest final' }));
+    await userEvent.click(screen.getByRole('link', { name: 'the arrest marked final' }));
     expect(document.getElementById('arrest-sec-actions')).toHaveFocus();
     expect((await axe(container)).violations).toEqual([]);
   });

@@ -79,7 +79,7 @@ public sealed partial class IncidentReviewFlowTests
 
         var readiness = await Send(new GetArrestReadinessQuery(arrest.Id));
         Assert.Equal([ArrestReadinessItems.Finalized], readiness!.Missing);
-        Assert.Equal("to mark the arrest final", readiness.MissingText);
+        Assert.Equal("the arrest marked final", readiness.MissingText);
 
         await SetAsync(ConfigurationKeys.ReportApprovalRequired, "Incident,Supplement");
         await Send(new OpenArrestCommand(arrest.Id));
@@ -102,7 +102,7 @@ public sealed partial class IncidentReviewFlowTests
         var readiness = await Send(new GetArrestReadinessQuery(arrest.Id));
 
         Assert.Equal([ArrestReadinessItems.Arrestee, ArrestReadinessItems.ArrestType, ArrestReadinessItems.Finalized], readiness!.Missing);
-        Assert.Equal("a linked name, an arrest type and to mark the arrest final", readiness.MissingText);
+        Assert.Equal("a linked name, an arrest type and the arrest marked final", readiness.MissingText);
     }
 
     [Fact]
