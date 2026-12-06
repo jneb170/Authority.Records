@@ -602,6 +602,7 @@ internal static class AuditLogQueryExecutor
             rows, "Incident",
             ids => Visible(db.IncidentReadModels, static (q, a) => a.CanReadIncidents && a.AgencyId != Guid.Empty
                     ? q.Where(x => x.AgencyId == a.AgencyId).WhereRestrictionsAllow(a, x => x.Id)
+                        .WhereInReadScope(a, RestrictableRecordTypes.Incident, x => x.Id, x => x.OwningUnitId)
                     : q.Where(_ => false))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, x.IsDeleted)),

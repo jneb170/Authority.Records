@@ -61,6 +61,15 @@ public sealed class BlazorCurrentUserContext : ICurrentUserContext
             : _rolePermissions.IsGranted(_tenantProvider.GetAgencyId(), UserIdOf(user), permission, user.IsInRole);
     }
 
+    /// <summary>The widest scope among the user's roles in the active agency (roadmap 1.3, PR 5), as <see cref="HasPermission"/> decides.</summary>
+    public PermissionScope? ScopeOf(string permission)
+    {
+        var user = GetUser();
+        if (user?.Identity?.IsAuthenticated != true)
+            return null;
+        return _rolePermissions.ScopeOfForUser(_tenantProvider.GetAgencyId(), HomeAgencyOf(user), UserIdOf(user), permission, user.IsInRole);
+    }
+
     /// <summary>The user's own agency (their <c>agency</c> claim); <see cref="Guid.Empty"/> when they have none.</summary>
     internal static Guid HomeAgencyOf(ClaimsPrincipal user)
         => Guid.TryParse(user.FindFirst("agency")?.Value, out var agencyId) ? agencyId : Guid.Empty;

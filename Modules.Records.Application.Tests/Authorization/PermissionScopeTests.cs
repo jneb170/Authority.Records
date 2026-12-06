@@ -1,0 +1,153 @@
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Tests.Authorization;
+
+/// <summary>
+/// Roadmap 1.3, PR 5: a role's grant carries a scope, stored as <c>permission@scope</c> beside the permission alone, which
+/// is agency scope (D24). Every role stored before scopes, and every default role, therefore holds each permission
+/// agency-wide: existing agencies and roles keep exactly the access they have. Only permissions on the agency's own records
+/// can be scoped (D25), and in this release only the reads of incidents, arrests, citations and cases, the ones the
+/// visibility rule enforces.
+/// </summary>
+public sealed class PermissionScopeTests
+{
+    [Fact]
+    public void Every_default_role_holds_every_permission_agency_wide()
+    {
+        foreach (var role in RoleNames.All)
+            foreach (var (permission, scope) in RoleGrants.Defaults(role))
+                Assert.True(scope == PermissionScope.Agency, $"{role} holds {permission} at {scope} by default.");
+    }
+
+    [Fact]
+    public void A_role_stored_before_scopes_holds_each_of_its_permissions_agency_wide()
+    {
+        // As every row an agency saved on the Roles page before PR 5 reads: permission names, no scope.
+        foreach (var role in RoleNames.Agency)
+        {
+            var row = AgencyRole.Create(Guid.NewGuid(), Guid.NewGuid(), role);
+            var chosen = RolePermissions.For(role).Where(p => p != Permissions.IncidentDelete).ToList();
+            row.SetPermissions(chosen, RolePermissions.For(role));
+
+            var held = RoleGrants.Held(row);
+
+            Assert.All(held, g => Assert.Equal(PermissionScope.Agency, g.Value));
+            Assert.Equal(chosen.Concat(RolePermissions.LockedFor(role)).ToHashSet().Order(), held.Keys.Order());
+        }
+    }
+
+    [Theory]
+    [InlineData(Permissions.IncidentRead, true)]
+    [InlineData(Permissions.ArrestRead, true)]
+    [InlineData(Permissions.CitationRead, true)]
+    [InlineData(Permissions.CaseRead, true)]
+    [InlineData(Permissions.IncidentWrite, false)]
+    [InlineData(Permissions.RecordsRead, false)]
+    [InlineData(Permissions.RestrictedJuvenile, false)]
+    [InlineData(Permissions.NameRead, false)]
+    [InlineData(Permissions.AdminRoles, false)]
+    public void Only_the_enforced_reads_take_a_scope_narrower_than_agency(string permission, bool narrower)
+    {
+        Assert.Equal(narrower ? PermissionScopes.All : new[] { PermissionScope.Agency }, PermissionScopes.AllowedFor(permission));
+        Assert.Null(PermissionScopes.Refusal(permission, PermissionScope.Agency));
+        Assert.Equal(narrower, PermissionScopes.Refusal(permission, PermissionScope.Unit) is null);
+    }
+
+    [Theory]
+    [InlineData(Permissions.IncidentWrite, true)]
+    [InlineData(Permissions.CaseWork, true)]
+    [InlineData(Permissions.RecordsRead, true)]
+    [InlineData(Permissions.NibrsReport, true)]
+    [InlineData(Permissions.RestrictedJuvenile, true)]
+    [InlineData(Permissions.RecordRestrict, true)]
+    [InlineData(Permissions.NameRead, false)]
+    [InlineData(Permissions.LocationWrite, false)]
+    [InlineData(Permissions.ChargeRead, false)]
+    [InlineData(Permissions.AdminUsers, false)]
+    [InlineData(Permissions.ProtectionOrderRead, false)]
+    public void Only_permissions_on_the_agencys_own_records_are_scopable(string permission, bool scopable)
+    {
+        Assert.Equal(scopable, PermissionScopes.IsScopable(permission));
+    }
+
+    [Fact]
+    public void A_scope_narrower_than_agency_is_only_offered_on_a_scopable_permission()
+    {
+        foreach (var permission in Permissions.Agency.Where(p => PermissionScopes.AllowedFor(p).Count > 1))
+            Assert.True(PermissionScopes.IsScopable(permission), permission);
+    }
+
+    [Theory]
+    [InlineData("incident.read", "incident.read", PermissionScope.Agency)]
+    [InlineData("incident.read@agency", "incident.read", PermissionScope.Agency)]
+    [InlineData("incident.read@unit", "incident.read", PermissionScope.Unit)]
+    [InlineData("case.read@DIVISION", "case.read", PermissionScope.Division)]
+    [InlineData("arrest.read@own", "arrest.read", PermissionScope.Own)]
+    [InlineData("citation.read@assigned", "citation.read", PermissionScope.Assigned)]
+    public void A_stored_grant_reads_as_a_permission_and_a_scope(string grant, string permission, PermissionScope scope)
+    {
+        Assert.True(PermissionScopes.TryReadGrant(grant, out var readPermission, out var readScope));
+        Assert.Equal((permission, scope), (readPermission, readScope));
+        Assert.Equal(scope == PermissionScope.Agency ? permission : $"{permission}@{PermissionScopes.NameOf(scope)}",
+            PermissionScopes.Grant(permission, scope));
+    }
+
+    [Fact]
+    public void A_grant_whose_scope_cannot_be_read_or_is_not_allowed_is_not_held()
+    {
+        var row = AgencyRole.Create(Guid.NewGuid(), Guid.NewGuid(), RoleNames.Officer);
+        row.SetPermissions(["incident.read@nearby", "incident.write@unit", "arrest.read@own"], RolePermissions.For(RoleNames.Officer));
+
+        var held = RoleGrants.Held(row);
+
+        Assert.Equal(new[] { Permissions.ArrestRead }, held.Keys);
+        Assert.Equal(PermissionScope.Own, held[Permissions.ArrestRead]);
+    }
+
+    [Fact]
+    public void A_change_grants_what_it_adds_or_widens_and_nothing_for_what_it_removes_or_narrows()
+    {
+        var before = new Dictionary<string, PermissionScope>
+        {
+            [Permissions.IncidentRead] = PermissionScope.Unit,
+            [Permissions.ArrestRead] = PermissionScope.Agency,
+            [Permissions.CitationRead] = PermissionScope.Agency,
+        };
+        var after = new Dictionary<string, PermissionScope>
+        {
+            [Permissions.IncidentRead] = PermissionScope.Agency,   // widened
+            [Permissions.ArrestRead] = PermissionScope.Own,        // narrowed
+            [Permissions.CaseRead] = PermissionScope.Division,     // added
+        };                                                         // citation.read removed
+
+        Assert.Equal(
+            new[]
+            {
+                new KeyValuePair<string, PermissionScope>(Permissions.CaseRead, PermissionScope.Division),
+                new KeyValuePair<string, PermissionScope>(Permissions.IncidentRead, PermissionScope.Agency),
+            },
+            RoleGrants.Widened(before, after));
+    }
+
+    [Fact]
+    public void Nobody_grants_wider_than_they_hold()
+    {
+        var widened = new[]
+        {
+            new KeyValuePair<string, PermissionScope>(Permissions.IncidentRead, PermissionScope.Agency),
+            new KeyValuePair<string, PermissionScope>(Permissions.ArrestRead, PermissionScope.Unit),
+            new KeyValuePair<string, PermissionScope>(Permissions.CaseRead, PermissionScope.Own),
+        };
+        var editor = new Dictionary<string, PermissionScope>
+        {
+            [Permissions.IncidentRead] = PermissionScope.Division,
+            [Permissions.ArrestRead] = PermissionScope.Unit,
+        };
+
+        Assert.Equal(
+            new[] { "incident.read at agency scope (you hold it at division)", Permissions.CaseRead },
+            RoleGrants.NotHeldBy(widened, editor));
+    }
+}

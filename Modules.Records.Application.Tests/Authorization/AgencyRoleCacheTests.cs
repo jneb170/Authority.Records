@@ -5,8 +5,8 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// <summary>The cache behind every permission check (roadmap 1.3): when it reloads an agency's roles.</summary>
 public sealed class AgencyRoleCacheTests
 {
-    private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> Before = Roles("incident.read");
-    private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> After = Roles("incident.write");
+    private static readonly StoredRoles Before = Roles("incident.read");
+    private static readonly StoredRoles After = Roles("incident.write");
 
     [Fact]
     public void An_agencys_roles_are_loaded_once_and_reloaded_after_a_change()
@@ -68,8 +68,9 @@ public sealed class AgencyRoleCacheTests
         Assert.Same(Before, cache.Get(b, _ => After));
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlySet<string>> Roles(string permission)
-        => new Dictionary<string, IReadOnlySet<string>> { ["Officer"] = new HashSet<string> { permission } };
+    private static StoredRoles Roles(string permission)
+        => new(new Dictionary<string, IReadOnlySet<string>> { ["Officer"] = new HashSet<string> { permission } },
+            new Dictionary<string, IReadOnlyDictionary<string, Modules.Records.Application.Abstractions.PermissionScope>>());
 
     private sealed class ManualClock : TimeProvider
     {

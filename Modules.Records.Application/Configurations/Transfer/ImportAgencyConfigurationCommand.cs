@@ -135,12 +135,11 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             .ToListAsync(cancellationToken);
         foreach (var change in changes)
         {
-            var defaults = RolePermissions.For(change.Role);
+            var defaults = Roles.RoleGrants.StoredDefaults(change.Role);
             var role = existing.FirstOrDefault(r => r.RoleName == change.Role);
             // Read again for the save: a role changed since the plan was read means the plan is stale.
             if (role?.IsCustomized == true != target.CustomizedRoles.ContainsKey(change.Role)
-                || (role?.IsCustomized == true && !target.PermissionsOf(change.Role).SetEquals(
-                    role.EffectivePermissions(defaults).Where(p => Permissions.Agency.Contains(p)).Concat(RolePermissions.LockedFor(change.Role)))))
+                || (role?.IsCustomized == true && !target.PermissionsOf(change.Role).SetEquals(Roles.RoleGrants.Stored(Roles.RoleGrants.Held(role)))))
                 throw Changed();
             if (role is null)
             {

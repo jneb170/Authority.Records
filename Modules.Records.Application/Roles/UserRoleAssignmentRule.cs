@@ -119,7 +119,7 @@ public static class UserRoleAssignmentRule
     {
         var notIn = new SortedSet<string>(StringComparer.Ordinal);
         var unheld = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
-        var held = new Dictionary<Guid, IReadOnlySet<string>>();
+        var held = new Dictionary<Guid, IReadOnlyDictionary<string, PermissionScope>>();
 
         foreach (var (role, agencyId) in grants.Distinct())
         {
@@ -129,20 +129,22 @@ public static class UserRoleAssignmentRule
                 continue;
             }
 
+            // What the assigner's roles grant there, each at the widest scope they hold it (roadmap 1.3, PR 5): a role that reaches
+            // further than the assigner, even only by scope, is a grant they cannot make (D37).
             if (!held.TryGetValue(agencyId, out var assignerHolds))
-                held[agencyId] = assignerHolds = roles.GrantedBy(agencyId, assignerIsInRole);
+                held[agencyId] = assignerHolds = roles.ScopesGrantedBy(agencyId, assignerIsInRole);
 
             // A restricted-access permission (D27) the assigner lacks does not stop the grant: user administration and
             // restricted access are separate duties, so the administrator who gives a records clerk their role need not
             // hold what the role opens. D27's mode decides (Off, Warn, Enforce; default Warn): until 1.3 PR 7 adds the
             // setting, Warn applies, and the service logs the grant. Never for the assigner's own roles (D27, refused
             // before this) nor outside the assigner's agencies (above).
-            foreach (var permission in roles.For(agencyId, role)
-                         .Where(p => !assignerHolds.Contains(p) && !RolePermissions.RestrictedAccess.Contains(p)))
+            foreach (var missingGrant in RoleGrants.NotHeldBy(
+                         roles.GrantsFor(agencyId, role).Where(g => !RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds))
             {
                 if (!unheld.TryGetValue(role, out var missing))
                     unheld[role] = missing = new SortedSet<string>(StringComparer.Ordinal);
-                missing.Add(permission);
+                missing.Add(missingGrant);
             }
         }
 

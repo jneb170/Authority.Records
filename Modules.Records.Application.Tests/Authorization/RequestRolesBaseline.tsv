@@ -431,6 +431,8 @@ Modules.Records.Application.Reports.Saved.SaveReportCodeGroupCommand	Admin,Analy
 Modules.Records.Application.Reports.Saved.SaveReportCommand	Admin,Analyst,Command,Records,Supervisor	reports
 Modules.Records.Application.Reports.Saved.ShareReportCodeGroupCommand	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Saved.ShareReportCommand	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
+Modules.Records.Application.Roles.Commands.ResetAgencyRole.ResetAgencyRoleCommand	Admin	administration
+Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants.SetAgencyRoleGrantsCommand	Admin	administration
 Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand	Admin	administration
 Modules.Records.Application.Roles.Queries.GetAgencyRoles.GetAgencyRolesQuery	Admin	administration
 Modules.Records.Application.Users.Queries.GetUserDisplayNames.GetUserDisplayNamesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records

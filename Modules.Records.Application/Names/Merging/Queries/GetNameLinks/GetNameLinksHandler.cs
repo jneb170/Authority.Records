@@ -50,10 +50,12 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .ToListAsync(cancellationToken))
             .Select(c => new NameLinkDto(NameLinkRecordTypes.Citation, c.Id, $"Citation {c.CitationNum}", $"/citations/{c.RecordNumber}", c.IssueDate)));
 
-        // The agency filter limits filings to the reader's agency; a filing is part of a case (roadmap 1.3).
+        // The agency filter limits filings to the reader's agency; a filing is part of a case (roadmap 1.3), and only of one
+        // within the reader's case read scope (PR 5).
+        var visibleCases = _db.CaseReadModels.WhereVisibleTo(access);
         var filings = !access.CanReadCases ? [] : await _db.CaseFilings
             .AsNoTracking()
-            .Where(f => f.DefendantNameId == request.NameId)
+            .Where(f => f.DefendantNameId == request.NameId && visibleCases.Any(c => c.Id == f.CaseId))
             .Select(f => new { f.Id, f.IncidentId, f.Number, f.DraftedAtUtc })
             .ToListAsync(cancellationToken);
         if (filings.Count > 0)

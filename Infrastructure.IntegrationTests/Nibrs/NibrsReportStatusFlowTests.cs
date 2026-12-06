@@ -244,6 +244,35 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_work_queue_lists_a_report_only_where_the_readers_scope_covers_its_source()
+    {
+        // Roadmap 1.3, PR 5: a NIBRS report goes with its source for the read scope too. Both written by user A.
+        var incidentId = await OpenRobberyAsync();
+        await AcceptIncidentAsync(incidentId);
+        var arrestId = await DisorderlyConductArrestAsync();
+        await AcceptArrestAsync(arrestId);
+        await Send(new LinkArrestToIncidentCommand(arrestId, incidentId));
+        Assert.Equal(2, (await Send(new GetNibrsWorkQueueQuery())).TotalCount);
+
+        var reader = Holding(Permissions.NibrsReport, Permissions.IncidentRead, Permissions.ArrestRead);
+        ActAs(UserB, AgencyA);
+        ActWith(reader, new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        Assert.Equal([arrestId], (await Send(new GetNibrsWorkQueueQuery())).Items.Select(i => i.SourceId));
+        ActWith(reader, new Dictionary<string, PermissionScope> { [Permissions.ArrestRead] = PermissionScope.Assigned });
+        Assert.Equal([incidentId], (await Send(new GetNibrsWorkQueueQuery())).Items.Select(i => i.SourceId));
+
+        // Their author reads both at own scope.
+        ActAs(UserA, AgencyA);
+        ActWith(reader, new Dictionary<string, PermissionScope>
+        {
+            [Permissions.IncidentRead] = PermissionScope.Own,
+            [Permissions.ArrestRead] = PermissionScope.Own,
+        });
+        Assert.Equal(2, (await Send(new GetNibrsWorkQueueQuery())).TotalCount);
+        ActWith(null);
+    }
+
+    [Fact]
     public async Task Acceptance_against_a_stale_fingerprint_is_refused_and_records_nothing()
     {
         var incidentId = await OpenRobberyAsync();

@@ -27,7 +27,7 @@ public sealed class DiscardCaseFilingHandler(
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
         CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "discard a filing on");
-        CaseFilingSupport.EnsureArrestReadable(db, filing);
+        await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
         filing.Discard(userId, DateTime.UtcNow);
         await CaseFilingSupport.SaveAsync(db, cancellationToken);

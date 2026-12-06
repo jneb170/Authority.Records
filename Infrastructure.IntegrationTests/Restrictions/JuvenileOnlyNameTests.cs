@@ -227,6 +227,39 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_juvenile_only_name_shows_only_through_a_record_within_the_readers_scope()
+    {
+        // Roadmap 1.3, PR 5: a contributor sees the juvenile's name through the report they took part in, but only while their
+        // read scope covers the report; a contributor is not "assigned" (D21), so own and assigned scope do not.
+        var people = await ReportAsync();
+        var reads = new HashSet<string>(Officer);
+
+        async Task<bool> SeesAsync()
+            => await Send(new GetNameByIdQuery(people.Juvenile)) is not null
+               & (await Send(new GetNamesPageQuery(PageSize: 100))).Items.Any(n => n.Id == people.Juvenile)
+               & (await Send(new SearchNamesQuery(NameContains: people.JuvenileFirst))).Any(n => n.Id == people.Juvenile);
+
+        ActAs(Contributor, AgencyA);
+        ActWith(reads);
+        Assert.True(await SeesAsync());
+
+        foreach (var scope in new[] { PermissionScope.Own, PermissionScope.Assigned })
+        {
+            ActWith(reads, new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = scope, [Permissions.ArrestRead] = scope });
+            Assert.False(await SeesAsync());
+        }
+
+        // The juvenile is also on the arrest, which the contributor took no part in: reading arrests agency-wide does not show it.
+        ActWith(reads, new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        Assert.False(await SeesAsync());
+
+        // The author reads both records at own scope, and still sees the name.
+        ActAs(UserA, AgencyA);
+        ActWith(reads, new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own, [Permissions.ArrestRead] = PermissionScope.Own });
+        Assert.True(await SeesAsync());
+    }
+
+    [Fact]
     public async Task The_audit_viewer_keeps_a_hidden_names_rows_and_withholds_their_text()
     {
         var people = await ReportAsync();

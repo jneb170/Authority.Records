@@ -173,7 +173,9 @@ internal static partial class ConfigurationImportPlan
 
         var preview = new ConfigurationImportPreview(
             configuration.Fingerprint(document, chosen, changeStateAndTimeZone,
-                currentUser is null ? null : string.Join(' ', Permissions.Agency.Where(currentUser.HasPermission))),
+                // With the scope each is held at (PR 5): a narrower one changes which grants the importer may make.
+                currentUser is null ? null : string.Join(' ', Permissions.Agency.Where(currentUser.HasPermission)
+                    .Select(p => PermissionScopes.Grant(p, currentUser.ScopeOf(p) ?? PermissionScope.Agency)))),
             document.Source,
             chosen,
             target.State.Code,

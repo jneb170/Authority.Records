@@ -41,16 +41,23 @@ public static class CaseFilingSupport
 
     /// <summary>Refusal for a filing naming an arrest the user cannot read (roadmap 1.3).</summary>
     public const string HiddenArrest =
-        "This filing names an arrest, and you cannot read arrests. Ask someone who can to work on it.";
+        "This filing names an arrest you cannot read. Ask someone who can to work on it.";
 
     /// <summary>
-    /// A user who cannot read arrests (roadmap 1.3) cannot change, discard, refile, file or disclose a filing that names
-    /// an arrest: they cannot see what it says about the arrest, and the packet the prosecutor is given must never leave
-    /// the arrest out because of who built it.
+    /// A user who cannot read arrests (roadmap 1.3), or the arrest a filing names (restricted, or outside their arrest read
+    /// scope, PR 5), cannot change, discard, refile, file or disclose that filing: they cannot see what it says about the
+    /// arrest, and the packet the prosecutor is given must never leave the arrest out because of who built it. Whether a live
+    /// arrest stands behind the filing is read to decide, and never shown.
     /// </summary>
-    public static void EnsureArrestReadable(IApplicationDbContext db, CaseFiling filing)
+    public static async Task EnsureArrestReadableAsync(IApplicationDbContext db, CaseFiling filing, CancellationToken cancellationToken)
     {
-        if (filing.ArrestId is not null && !db.Access.CanReadArrests)
+        if (filing.ArrestId is not { } arrestId)
+            return;
+        var access = db.Access;
+        if (!access.CanReadArrests)
+            throw new InvalidOperationException(HiddenArrest);
+        if (!await db.Arrests.AsNoTracking().AnyAsync(a => a.Id == arrestId, cancellationToken)
+            && await db.Arrests.AsNoTracking().ReadToDecide(access).AnyAsync(a => a.Id == arrestId && !a.IsDeleted, cancellationToken))
             throw new InvalidOperationException(HiddenArrest);
     }
 

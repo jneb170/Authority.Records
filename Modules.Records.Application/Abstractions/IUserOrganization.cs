@@ -50,6 +50,14 @@ public interface IUserOrganization
     /// <summary>Today in the agency's time zone.</summary>
     DateOnly TodayIn(Guid agencyId);
 
+    /// <summary>
+    /// True when the agency's <c>OrganizationScope</c> setting is <c>Units</c>, so unit and division scope reach only as far
+    /// as the user's units (roadmap 1.3, D8); false at its default, <c>AgencyWide</c>, when they reach as far as agency
+    /// scope. Cached with the structure, and dropped when the setting changes. The default answers false, the setting's
+    /// default.
+    /// </summary>
+    bool ScopesByUnit(Guid agencyId) => false;
+
     /// <summary>Forgets the cached structure of <paramref name="agencyId"/>, after a unit or assignment changed.</summary>
     void Invalidate(Guid agencyId);
 }

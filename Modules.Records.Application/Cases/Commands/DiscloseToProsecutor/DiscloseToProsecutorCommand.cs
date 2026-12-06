@@ -42,7 +42,7 @@ public sealed class DiscloseToProsecutorHandler(
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
         CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "disclose on");
-        CaseFilingSupport.EnsureArrestReadable(db, filing);
+        await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
         var undisclosed = (await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken)).NotYetDisclosedTo(filing);
         if (undisclosed.Count == 0)

@@ -20,11 +20,10 @@ public sealed class GetAgencyRolesHandler(IApplicationDbContext db, ITenantProvi
         {
             var defaults = InCatalogueOrder(RolePermissions.For(role));
             stored.TryGetValue(role, out var row);
-            // As the resolver does: a stored role always holds its locked permissions, and only agency permissions
-            // (InCatalogueOrder drops any other name, such as one a later release removed).
-            var held = row is null
-                ? defaults
-                : InCatalogueOrder(new HashSet<string>(row.EffectivePermissions(defaults).Concat(RolePermissions.LockedFor(role))));
+            // As the resolver does (RoleGrants.Held): a stored role always holds its locked permissions, and only agency
+            // permissions at a scope they may be held at (InCatalogueOrder keeps the catalogue's order).
+            var grants = RoleGrants.Held(role, row);
+            var held = InCatalogueOrder(grants.Keys.ToHashSet(StringComparer.Ordinal));
             return new AgencyRoleDto(
                 role,
                 PermissionCatalog.DescribeRole(role),
@@ -32,7 +31,8 @@ public sealed class GetAgencyRolesHandler(IApplicationDbContext db, ITenantProvi
                 defaults,
                 InCatalogueOrder(RolePermissions.LockedFor(role)),
                 row?.IsCustomized == true,
-                row?.Version ?? 0);
+                row?.Version ?? 0,
+                held.Select(p => new RoleGrantDto(p, PermissionScopes.NameOf(grants[p]))).ToList());
         }).ToList();
     }
 

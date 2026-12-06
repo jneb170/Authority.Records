@@ -53,15 +53,17 @@ internal sealed class NameMergeLinkView
 
     /// <summary>
     /// The user's agency's filings on a case they can see: a case follows its incident (D30), so a filing on a deleted
-    /// incident's case only for those who may see deleted incidents. Read for <see cref="Permissions.CaseRead"/>
-    /// holders only; the merge preview counts these too.
+    /// incident's case only for those who may see deleted incidents; and the case itself must be within the user's case
+    /// read scope (roadmap 1.3, PR 5). Read for <see cref="Permissions.CaseRead"/> holders only; the merge preview counts
+    /// these too.
     /// </summary>
     public static IQueryable<CaseFiling> FilingsOnVisibleCases(IApplicationDbContext db, RecordAccess access)
     {
         var agencyId = access.AgencyId;
         var incidents = db.IncidentReadModels.WhereVisibleTo(access);
+        var cases = db.CaseReadModels.WhereVisibleTo(access);
         return db.CaseFilings.AsNoTracking()
-            .Where(f => f.AgencyId == agencyId && incidents.Any(i => i.Id == f.IncidentId));
+            .Where(f => f.AgencyId == agencyId && incidents.Any(i => i.Id == f.IncidentId) && cases.Any(c => c.Id == f.CaseId));
     }
 
     /// <summary>Looks up, for the current user, the records behind <paramref name="links"/>.</summary>

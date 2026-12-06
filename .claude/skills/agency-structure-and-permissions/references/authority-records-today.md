@@ -89,8 +89,9 @@ every check for the user's active agency from a cache that the command clears; t
 from the user's home agency instead), so the screens and the server agree. Safeguards: `super.*` and
 `jurisdiction.*` cannot be given to an agency role, `Super` is not editable, and `Admin` always keeps `admin.users` and
 `admin.roles` (`RolePermissions.LockedFor`). Each change is audited with what was added and removed.
-Not yet: creating, renaming or retiring roles, per-agency or dated role assignments (a user's roles are
-still Identity roles, the same in every agency they belong to) and scope.
+Since 1.3 PR 5 a stored grant may carry a scope (`permission@scope`); the Roles page keeps each scope when it saves and
+shows it beside the permission, and `/api/v1/roles` sets them. Not yet: creating, renaming or retiring roles, per-agency or
+dated role assignments (a user's roles are still Identity roles, the same in every agency they belong to).
 
 **Modules (1.3, the first build slice).** `ModuleCatalog` (`Modules.Records.Application/Abstractions`) groups the
 permissions into modules by area: incidents, arrests, citations and cases can be switched off per agency; names,
@@ -242,7 +243,16 @@ for a read that keeps its own permission check), both reading `JuvenileOnlyNameR
 save. A new read of the name read model or the duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
 a duty that must reach every name (a business merge's employer rows) lifts the filter by name, and the duplicate scan runs
 in system mode. A protection order and a warrant name their people to all their readers alike, past D15, and a court
-order's candidate search matches the whole index. Not built yet: scopes. When a new feature reads a record another record points at only to decide
+order's candidate search matches the whole index. Since 1.3 PR 5's first part a role's grant carries a scope (own, assigned,
+unit, division or agency; stored as `permission@scope`, the permission alone being agency, so every role stored before is
+agency-wide): `ICurrentUserContext.ScopeOf` answers the widest among the user's roles, and the read of incidents, arrests,
+citations and cases at a narrower scope narrows the `Visibility` filter and `WhereVisibleTo` record by record (own: an author
+grant; assigned: an author, investigator or task assignee grant; unit and division: those, or an owning unit in the user's
+unit or division subtree, or none, and only once `OrganizationScope` is `Units`). Only those four reads take a narrower scope
+yet; restricted access and commands at a scope are its second and third parts. A query that reads one of these records, or
+what hangs off one, outside `WhereVisibleTo` and the aggregates applies `ReadScopeExtensions.WhereInReadScope` beside the
+restrictions. The roles are listed and changed with their scopes at `/api/v1/roles` (`SetAgencyRoleGrantsCommand`,
+`ResetAgencyRoleCommand`), and nobody gives a grant wider than they hold it (D37). When a new feature reads a record another record points at only to decide
 something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not
 say a hidden record exists, as the incident close check does.
 
@@ -318,9 +328,9 @@ take a database context. Tamper evidence, retention and audit search are later s
 | Gap | Consequence |
 |---|---|
 | Roles cannot be created, renamed or retired, and role assignments are not per agency or dated | An agency can retune the default roles but not add a "Reserve officer"; a multi-agency user has the same roles everywhere |
-| No scope: no "own", no unit | A supervisor is a supervisor of the whole agency |
+| Scopes on reads only (1.3 PR 5, first part) | A role can read incidents, arrests, citations and cases at own, assigned, unit or division scope, but every command is still checked agency-wide against what the user can see, and restricted access is qualified agency-wide |
 | No organisation structure | No routing of approvals, no unit queues |
-| No scoped restriction | Restrictions hold agency-wide: `restricted.*` is not yet limited to a unit (PR 5) |
+| No scoped restriction | Restrictions hold agency-wide: `restricted.*` is not yet limited to a unit (PR 5, second part) |
 | Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
 | No tamper evidence or retention for the audit trail yet (1.4 PR 5) | Every request, refusal, sign-in and account change is recorded (1.4 PR 3 to 4c), but an altered or deleted row is not detected, and access rows have no stated retention |
