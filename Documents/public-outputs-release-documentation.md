@@ -63,8 +63,9 @@ These are accepted, and an agency should know them before it publishes.
    blotter arrests gives a count of withheld apprehensions, mixed with the citations and summonses the table also counts
    (the owner's ruling of 4 December, ruling 1). The area table no longer has this residue: it counts only what the
    blotter places (ruling 1 of 6 December).
-4. **The area table follows the issued blotters.** For a day whose blotter was issued, it counts exactly the reports that
-   blotter printed in full with a place, whatever happened to them since. For a day whose blotter was never issued, it
+4. **The area table follows the issued blotters.** For a day whose blotter was issued, it counts exactly the reports the
+   blotter in force for that day (the last issued, a correction included) printed in full with a place, whatever happened
+   to them since. For a day whose blotter was never issued, it
    follows the rules as they stand when the table is prepared, so a blotter issued for that day only later can differ
    from it where a report's protections changed in between. An offense later reclassified as sexual, or a report later
    found to have a child victim, leaves the areas of a later table, as it always has.

@@ -805,6 +805,61 @@ public sealed class PublicOutputTests : MasterIndexHarness
     }
 
     /// <summary>
+    /// The owner's ruling of 6 December (ruling 1): for a day whose blotter was issued, the blotter in force decides. An
+    /// incident it did not place stays out of the area table though the rules would place it now, and a correction that
+    /// leaves an incident out takes it out of the table too.
+    /// </summary>
+    [Fact]
+    public async Task An_incident_the_blotter_in_force_did_not_place_is_not_in_the_area_table()
+    {
+        var (start, occurred) = LastMonth();
+        var main = await LocationAsync("1234", "Main", "78701");
+        var dropped = await IncidentAsync("26-917001", main, occurred, ("220", Plain()));
+        await OpenAsync(dropped);
+        var corrected = await IncidentAsync("26-917002", main, occurred, ("220", Plain()));
+        await OpenAsync(corrected);
+        await TodaysApprovalsClosedAsync();
+        // Restricted after the day is closed: that save stamps the record's restrictions again.
+        await RestrictAsync(dropped, RestrictableRecordTypes.Incident, RecordRestrictions.Internal);
+        var date = await ApprovedDateAsync(corrected);
+
+        // The blotter drops the Internal one and prints the other in full with a place; issued.
+        var first = await PrepareBlotterAsync(date);
+        Assert.DoesNotContain(first.Rows, r => r.RecordId == dropped);
+        Assert.Equal(BlotterTreatment.Full, Row(first, corrected).Treatment);
+        await IssueBlotterAsync(first);
+        // The other is then restricted Sensitive, and a correction that leaves it out is issued.
+        await RestrictAsync(corrected, RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive);
+        var correction = await PrepareBlotterAsync(date);
+        Assert.DoesNotContain(correction.Rows, r => r.RecordId == corrected);
+        await IssueBlotterAsync(correction);
+        // And the Internal restriction is lifted, so today's blotter would place the first.
+        await using (var db = CreateDb())
+            await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => r.RecordId == dropped).ExecuteDeleteAsync();
+
+        var table = (await PrepareStatisticsAsync(PublicTables.OffensesByArea, PublicOutputs.Month, start, closeTodaysBlotter: false)).Table;
+
+        Assert.Equal(0, table.Total!.Cells.Single(c => c.Column == "total").Value);
+        Assert.DoesNotContain(table.Columns, c => c.Key == "78701");
+    }
+
+    /// <summary>Issues a prepared blotter as another Command user (the agency's separation).</summary>
+    private async Task IssueBlotterAsync(PreparedBlotterDto blotter)
+    {
+        ActAs(UserB, AgencyA);
+        ActInRole(RoleNames.Command);
+        try
+        {
+            await Send(new IssuePublicOutputCommand(blotter.Id, Guid.Parse(blotter.Version)));
+        }
+        finally
+        {
+            ActAs(UserA, AgencyA);
+            ActWith(null);
+        }
+    }
+
+    /// <summary>
     /// The owner's ruling of 6 December (ruling 5): of a record the preparer cannot open, the refusal says only that a record of
     /// the period is not finished yet: not what kind, and not that it left Draft today.
     /// </summary>

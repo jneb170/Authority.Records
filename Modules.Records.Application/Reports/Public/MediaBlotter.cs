@@ -471,8 +471,9 @@ internal static class MediaBlotter
     /// The incidents of <paramref name="incidentIds"/> the media blotter places (the owner's ruling of 6 December, ruling 1),
     /// so the area table of public statistics counts no incident the blotters leave out, drop, reduce or print without a place:
     /// <list type="bullet">
-    /// <item>where a blotter was issued for the day the incident first left Draft, as the issued blotters printed it: placed
-    /// when one of them printed its row in full with a place, and not otherwise, whatever the rules say of it today. So a
+    /// <item>where a blotter was issued for the day the incident first left Draft, as the blotter in force for that day (the
+    /// last issued, a correction included) printed it: placed when it printed its row in full with a place, and not
+    /// otherwise, whatever the rules say of it today. So a
     /// protection the incident gains later (a sealing, a linked juvenile arrest) never moves it out of a later table, which
     /// would tie the issued row to that protection; nor does one it loses move it in;</item>
     /// <item>for a day no blotter was issued for, as <see cref="BuildAsync"/> would print the row today. A row held for a person
@@ -518,23 +519,29 @@ internal static class MediaBlotter
     }
 
     /// <summary>
-    /// The days among <paramref name="approvedDays"/> a blotter was issued for, and the incidents an issued blotter of those
-    /// days printed in full with a place (its stored content, which the issue checked against what it printed, D40).
+    /// The days among <paramref name="approvedDays"/> a blotter was issued for, and the incidents the blotter in force for each
+    /// of those days printed in full with a place: the last one issued, which a correction replaces (D40), by its stored
+    /// content, which the issue checked against what it printed. So a correction that leaves an incident out takes it out of
+    /// the area table too. Only this agency's, whatever the context's agency filter.
     /// </summary>
     private static async Task<(IReadOnlySet<int> Days, IReadOnlySet<Guid> Placed)> IssuedPlacementsAsync(
         IApplicationDbContext db, IReadOnlyList<int> approvedDays, CancellationToken cancellationToken)
     {
+        var agencyId = db.Access.AgencyId;
         var dates = approvedDays.Select(DateOnly.FromDayNumber).ToList();
         var issued = dates.Count == 0
             ? []
             : await db.IssuedPublicOutputs.AsNoTracking()
-                .Where(o => o.Kind == PublicOutputs.MediaBlotter && o.BlotterDate != null && dates.Contains(o.BlotterDate.Value))
-                .Select(o => new { Date = o.BlotterDate!.Value, o.PreparedOutputId })
+                .Where(o => o.AgencyId == agencyId && o.Kind == PublicOutputs.MediaBlotter && o.BlotterDate != null && dates.Contains(o.BlotterDate.Value))
+                .Select(o => new { Date = o.BlotterDate!.Value, o.PreparedOutputId, o.IssuedAtUtc })
                 .ToListAsync(cancellationToken);
-        var preparedIds = issued.Select(o => o.PreparedOutputId).Distinct().ToList();
-        var contents = preparedIds.Count == 0
+        var inForce = issued.GroupBy(o => o.Date)
+            .Select(g => g.OrderByDescending(o => o.IssuedAtUtc).ThenByDescending(o => o.PreparedOutputId).First().PreparedOutputId)
+            .ToList();
+        var contents = inForce.Count == 0
             ? []
-            : await db.PreparedPublicOutputs.AsNoTracking().Where(p => preparedIds.Contains(p.Id)).Select(p => p.ContentJson).ToListAsync(cancellationToken);
+            : await db.PreparedPublicOutputs.AsNoTracking().Where(p => p.AgencyId == agencyId && inForce.Contains(p.Id))
+                .Select(p => p.ContentJson).ToListAsync(cancellationToken);
         var placed = contents.Select(PublicOutputContent.Deserialize<BlotterContent>)
             .SelectMany(c => c.Rows)
             .Where(r => r.RecordType == IncidentType && r.Treatment == BlotterTreatment.Full && r.Printed.Where is not null)
