@@ -17,6 +17,7 @@ session old.
 - [Warrants and capiases](#warrants-and-capiases)
 - [Mental health screening](#mental-health-screening)
 - [Filing, discovery and readiness](#filing-discovery-and-readiness)
+- [Seized property and evidence](#seized-property-and-evidence)
 - [Other arrest-linked duties](#other-arrest-linked-duties)
 - [What the RMS should record](#what-the-rms-should-record)
 
@@ -222,6 +223,22 @@ is triggered, without recording a diagnosis.
 Design consequences are in the `investigations-case-management` skill
 (`references/case-filing.md`): track what was disclosed, generate the statement, and
 surface in-custody cases not yet filed.
+
+## Seized property and evidence
+
+Read on 2026-12-06 for roadmap 1.11 (`Documents/specs/1.11-evidence-custody.md`, which shows how each rule is applied).
+
+| Rule | Source | Tag |
+|---|---|---|
+| Biological evidence (a sexual assault kit's contents, or an item with identifiable biological material collected in a felony investigation that might identify or exclude the actor) is retained by every entity that collects or stores it, a law enforcement agency included: not less than 40 years, or until the limitation period runs, if an actor is unapprehended; after conviction, deferred adjudication or adjudication with no other unapprehended actor, until the conditions in (c)(2)(A) to (E) (execution or death, sentence completed, parole or mandatory supervision, community supervision or juvenile probation completed) | CCP art. 38.43(a) to (c) | V 2026-12-06 |
+| A sexual assault examination kit's contents are retained not less than 40 years or until the limitation period runs, whichever is longer, whether or not anyone was apprehended or charged | CCP art. 38.43(c-1) | V 2026-12-06 |
+| The attorney for the state, clerk or other officer in possession may destroy biological evidence only after mailing notice to the defendant, the defendant's last attorney of record and the convicting court, and receiving no written objection before the 91st day after the later of proof of the defendant's notice and the mailing to the attorney | CCP art. 38.43(d) | V 2026-12-06 |
+| Unclaimed or abandoned personal property seized by a peace officer, not held as evidence in a pending case and not ordered destroyed or returned, unclaimed for 30 days, goes to the municipality's designee or the county purchasing agent (or the sheriff); the owner is notified by certified mail or a one-time notice on the agency's website and social media, and property unclaimed 90 days after the notice is disposed of; a sale of property worth $500 or more follows a notice published at least 14 days before; for a Class C arrestee the notice may be given at release, and property not claimed before the 31st day after release is delivered for disposition without further notice | CCP art. 18.17(a) to (d-2) | V 2026-12-06 |
+| Weapons seized in connection with an offense involving a weapon or under Penal Code ch. 46 are held by the seizing agency (prohibited weapons: art. 18.18; stolen: ch. 47). With no prosecution or conviction the magistrate notifies the possessor, returns the weapon on request, or orders it destroyed, sold at public sale or forfeited; after a conviction or deferred adjudication the court orders the same if the weapon is not requested within 60 days. Only a federally licensed firearms dealer may buy at that sale | CCP art. 18.19(a), (c), (d) | V 2026-12-06 |
+| With no criminal action pending, a magistrate may hold a hearing on the right to possess allegedly stolen property and order it delivered outright, delivered on condition that it be available to the prosecution (on the state's motion), or kept by the officer pending the investigation | CCP art. 47.01a(a) | V 2026-12-06 |
+| An officer who seizes property alleged to be stolen files a schedule of it, with its value and the known claimants, with the court having jurisdiction | CCP art. 47.03 | V 2026-12-06 |
+| Forfeited controlled substance property is retained, delivered or destroyed as the district court orders | Health and Safety Code 481.159(a) | V 2026-12-06 |
+| Forfeited controlled substance property may be destroyed without a court order before the case ends if at least five random samples are taken and enough kept for discovery, photographs depict the whole amount, and the gross weight or measure is recorded | Health and Safety Code 481.160(a) | V 2026-12-06 |
 
 ## Other arrest-linked duties
 
