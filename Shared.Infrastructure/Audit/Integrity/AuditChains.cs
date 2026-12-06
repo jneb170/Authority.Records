@@ -58,6 +58,18 @@ internal static class AuditIntegrityReads
         return false;
     }
 
+    /// <summary>Whether a save failed on a unique index (PostgreSQL or SQLite), and on nothing else.</summary>
+    public static bool IsUniqueViolation(Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation }
+                || e is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 2067 or 1555 })
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// The rows with these ids. A row with a value the application cannot read fails the whole read, so the rows are then
     /// read one at a time and the unreadable ones named.
@@ -144,13 +156,17 @@ public sealed class AuditBreakReporter(
 {
     public const string Writer = "AuditIntegrity";
 
-    /// <summary>Returns true when the break is new.</summary>
+    /// <summary>
+    /// Returns true when the break is new. A break that cannot be recorded in the accounts database (it is down) is still
+    /// logged and written to the audit trail, and counts as new: losing it would be worse than reporting it twice.
+    /// </summary>
     public async Task<bool> ReportAsync(
         string chainId, int epoch, long sequence, string kind, string detail, CancellationToken cancellationToken)
     {
         var key = await keys.CurrentAsync(cancellationToken);
-        await using (var scope = scopes.CreateAsyncScope())
+        try
         {
+            await using var scope = scopes.CreateAsyncScope();
             var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
             // A deleted chain that grows again is missing rows from its first entry: the same break, at the same place.
             var sameKinds = kind is AuditBreakKinds.MissingRows or AuditBreakKinds.DeletedTail or AuditBreakKinds.DeletedChain
@@ -180,15 +196,18 @@ public sealed class AuditBreakReporter(
 
             auth.AuditChainBreaks.Add(AuditChainBreak.Detected(
                 chainId, epoch, sequence, kind, detail, time.GetUtcNow().UtcDateTime, key));
-            try
-            {
-                await auth.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateException)
-            {
-                // Another run recorded it at the same moment.
-                return false;
-            }
+            await auth.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (AuditIntegrityReads.IsUniqueViolation(exception))
+        {
+            // Another run recorded it at the same moment.
+            return false;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception,
+                "The audit break in chain {ChainId} at entry {Sequence} ({Kind}) could not be recorded in the accounts database; it is logged and written to the audit trail all the same.",
+                chainId, sequence, kind);
         }
 
         logger.LogCritical(

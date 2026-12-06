@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.ReadModels;
 using Shared.Infrastructure.Audit.Integrity;
@@ -936,6 +938,65 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
         Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA) && b.Kind == AuditBreakKinds.AlteredHead);
         await using (var auth = _h.RawAccounts())
             Assert.Equal(2, (await auth.AuditChainHeads.SingleAsync(h => h.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA))).Sequence);
+    }
+
+    [Fact]
+    public async Task A_break_the_accounts_database_cannot_record_is_still_written_to_the_trail()
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        var target = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        // The break records cannot be written (the accounts database fails on them), and a row is altered (round 3 review).
+        await using (var auth = _h.RawAccounts())
+            await auth.Database.ExecuteSqlRawAsync("DROP TABLE \"AuditChainBreaks\"");
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == target).ExecuteUpdateAsync(s => s.SetProperty(r => r.Message, "Viewed nothing."));
+
+        var result = await _h.VerifyAsync(full: true);
+
+        Assert.True(result.NewBreaks > 0);
+        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.BreakDetected), r => r.Payload.Contains(AuditBreakKinds.AlteredContent));
+    }
+
+    [Fact]
+    public async Task The_sealer_service_catches_up_the_heads_then_seals_each_row_as_it_is_saved()
+    {
+        var first = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        await PutHeadBackAsync(AgencyChain(AuditIntegrityHarness.AgencyA), first);
+
+        var service = new AuditChainSealerService(
+            _h.Sealer, _h.Services.GetRequiredService<AuditSealSignal>(), NullLogger<AuditChainSealerService>.Instance);
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            Assert.Equal(2, await EventuallyAsync(async () =>
+            {
+                await using var auth = _h.RawAccounts();
+                return (long?)(await auth.AuditChainHeads.AsNoTracking().SingleAsync(h => h.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA))).Sequence;
+            }, 2));
+
+            var saved = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+            Assert.Equal(3, await EventuallyAsync(async () => (await _h.RowAsync(saved)).ChainSequence, 3));
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>Reads a value until it is the one expected, for up to 30 seconds; returns the last read.</summary>
+    private static async Task<long?> EventuallyAsync(Func<Task<long?>> read, long expected)
+    {
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            var value = await read();
+            if (value == expected || DateTime.UtcNow > until)
+                return value;
+            await Task.Delay(100);
+        }
     }
 
     [Fact]

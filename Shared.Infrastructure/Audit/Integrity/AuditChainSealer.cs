@@ -412,23 +412,12 @@ public sealed class AuditChainSealer(
             await transaction.CommitAsync(cancellationToken);
             return true;
         }
-        catch (Exception exception) when (IsUniqueViolation(exception))
+        catch (Exception exception) when (AuditIntegrityReads.IsUniqueViolation(exception))
         {
             // A sequence another sealer took for another row at the same moment (the unique index).
             logger.LogInformation("Another sealer extended a chain at the same moment; this batch starts again.");
             return false;
         }
-    }
-
-    private static bool IsUniqueViolation(Exception exception)
-    {
-        for (var e = exception; e is not null; e = e.InnerException)
-        {
-            if (e is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation }
-                || e is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 })
-                return true;
-        }
-        return false;
     }
 
     /// <summary>
