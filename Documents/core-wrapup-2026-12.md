@@ -1,11 +1,12 @@
-# Finishing the core (tier 1) features: plan and queue (4 December 2026, brought up to date 5 December)
+# Finishing the core (tier 1) features: plan and queue (4 December 2026, brought up to date 6 December)
 
 The owner set the demo date aside on 4 December. The aim now is to finish the tier 1 features in
 `Documents/rms-feature-roadmap.md`. The conductor (`session_01NCKqUhRkRHSNfCwNso6U4M`) runs it.
 
 **How it runs**
-- **Sessions:** at most two Opus sessions at once. Sonnet sessions run as many as are needed. No
-  Fable sessions: Fable items are queued here for later.
+- **Sessions:** at most three Opus sessions at once, on the owner's word of 6 December (it was two
+  until then; `Documents/conductor-runs.md` still says two). Sonnet sessions run as many as are needed.
+  No Fable sessions: Fable items are queued here for later.
 - **One PR per session.** The brief is the next unticked line of the item's spec Progress list, and
   its model and effort follow `.claude/skills/next-steps/SKILL.md`.
 - **The rules for every brief** in `Documents/demo-prep-2026-12.md` still apply:
@@ -17,6 +18,27 @@ The owner set the demo date aside on 4 December. The aim now is to finish the ti
   new work for X hours, nothing past Y hours. `Documents/conductor-runs.md` has the rules and the modifiers.
 - **Deploys:** the Nightly run stays off. The conductor deploys and resets the demo only when the
   owner asks.
+
+## Where it stands (6 December)
+
+From the merge log (#512 to #518, merged 5 and 6 December) and the Progress lists of the specs on `master`.
+Open on GitHub: #519 (draft, 1.3 PR 5 second part) and #411 (draft, legacy import slice 1). Whether other
+sessions are running without a PR yet is unclear from GitHub; the brief names 1.4 PR 5b and web-citations
+PR 4 as in work.
+
+| Item | Done | PRs |
+|---|---|---|
+| 1.3 PR 4c, in four parts | first part (restrictions applied by a person, access lists, audit-viewer redaction); second part (lock release, grants audited, protection-order mask, the remaining surfaces); third part (a unit's default restriction, the record stamped on each audit row); fourth part (juvenile-only names hidden from the name index, D15) | #509, #512, #513, #516 |
+| 1.3 PR 5, first part | role grants carry a scope; reads narrowed by it. PR 5 is now three parts; the second is in draft | #518 (draft #519) |
+| 1.4 PR 5a | row MACs, hash chains with heads in the accounts database, epochs and the verifier. PR 5 is now split into 5a to 5e | #517 |
+| 1.9 PR 5 | the vehicle index over HTTP (`/api/v1/vehicles`, `/api/v1/incidents/{id}/vehicles`) | #515 |
+| 3.3 PR 3 | court order candidates, set-asides, and the register over HTTP. PR 3b (the person's other records that cannot be scope lines) is a new unticked line | #514 |
+
+**Also merged:** #511, the 5 December update of this plan. Nothing else was merged after #518 as of this
+review.
+
+**Unchanged:** the Nightly run is off. Whether `master` has been deployed since 4 December is unclear
+from the merge log.
 
 ## Where it stands (5 December)
 
@@ -63,7 +85,7 @@ of 4 December is unclear from the merge log.
 
 **Queued (below):** the public-output fixes, the officer and investigator filter endpoint (#488), and the vehicle-role data step (#490).
 
-## Owner decisions waiting (from the PR notes of #495 to #509)
+## Owner decisions waiting (from the PR notes of #495 to #509, and of #512 to #518 below)
 
 **Policy, from the notes of the PRs that built it:**
 - **#508 (1.19 PR 6): 1.27 is not closed.** Its "Done when" also needs the internal screens, the name
@@ -123,35 +145,84 @@ of 4 December is unclear from the merge log.
   3.3's "file no longer held" state for `Sent` stores will make it an application state; decide then, for
   both downloads. A successful issue's row names the prepared output but does not count it.
 
+### Added 6 December (from the PR notes of #512 to #518)
+
+- **Stray contributor grants (#512, #513).** Opening a narrative for editing used to grant contributor
+  access to the record (fixed in #512). The grants already written stay: a grant does not record which
+  save wrote it. #513's description holds a read-only PostgreSQL query that lists the candidates (a
+  superset of the bad ones; it returned no rows on a freshly migrated database). Should a data step clear
+  the grants it finds?
+- **Who sets or clears a unit's Internal default (#513).** It needs `record.restrict` and
+  `restricted.internal`, and no default role holds both: the same question as "who lifts Internal"
+  (#509, above). A supervisor can set or clear Sensitive defaults.
+- **Changing `OrganizationScope` back to `AgencyWide` (#518).** An `admin.config` setting; it widens every
+  unit and division grant to agency at once (D8), and D37's check does not cover it. Should it also need
+  `admin.roles`, or be refused while a role holds a unit or division grant?
+- **3.3 PR 3 open questions 9 to 11 (#514; the spec's open questions).**
+  - 9: the candidates are a search whose trail never names what it found. Should the trail count what a
+    candidates read returned, or should the notice stage not search?
+  - 10: a clerk or confirmer who may not see a type's deleted records can put one on an order, set it
+    aside or confirm it by its number. Default as built; the alternative counts it as one they cannot open.
+  - 11: no default role can finish an order that reaches a stranger's sensitive or internal record, and a
+    confirm-only role cannot read the candidates. Should 1.3R's records supervisor role take these, or the
+    candidates' read move to `court-order.read`?
+- **1.9 PR 5 (#515): another agency's removed plates.** Behaviours of PR 2b and PR 4 that the new routes
+  now expose; changing them is a permission or contract decision:
+  1. a reason field (`notDuplicateReason`, `vinOverrideReason`, a status removal's reason) is refused when
+     it repeats another agency's removed plate, which confirms the plate;
+  2. `driverNameId` and `ownerNameId` on an incident's vehicle are accepted, checked for existence and
+     returned without `name.read` (as property's `ownerNameId`; the spec says linking a record needs that
+     record's read permission);
+  3. another agency's removed plate id gets a different 422 message from an unknown id;
+  4. `GET /vehicles/{id}/reports` answers `involvements: []`, not null, to a caller who cannot read a
+     report type.
+- **1.3 PR 4c fourth part (#516): decisions.**
+  - Orders and warrants show their people alike to every reader, a hidden juvenile's name, record number
+    and date of birth included (under the order's own juvenile mask), so they do not mark whose record is
+    hidden (Family Code 86.001).
+  - Opening a hidden name tells: a reader who holds its id from an order, a warrant or an audit row is told
+    "not found", which for that id means hidden. Closing it would mean withholding ids the editors need.
+  - A duplicate misses the checks on the original: an officer who cannot find a hidden juvenile creates a
+    new name (the harm D15 accepts), and warrant and order checks find nothing on it until someone who may
+    see both merges them. The owner may want those checks to look past D15.
+  - Also: only a reviewer from whom no name is hidden gets the duplicate scan's counts; and the round-3
+    fix (`3310c97`) had no further independent round.
+- **1.4 PR 5a (#517): declined findings, and the first start.**
+  - Declined: a whole records database replaced (the spec accepts it as an epoch); an attacker with both
+    databases (the spec's accepted limit); the first start's per-row legacy step on a very large database;
+    batches sized by rows, not by subjects.
+  - The first start MACs every existing audit row before the app serves, about 1 ms a row (23 s against
+    15 s for the demo's 6.8k rows). A production database with millions of rows would want this timed
+    first; it is noted in the runbook.
+
 **Note:** #495 changes blotter fingerprints, so a blotter prepared before that deploy and not yet
 issued is refused at issue and must be prepared again.
 
-## The Opus queue, in order (5 December)
+## The Opus queue, in order (6 December)
 
-Started as an Opus slot frees (at most two at once). Each brief is "the next unticked line of the spec's
+Started as an Opus slot frees (at most three at once, from 6 December). Each brief is "the next unticked line of the spec's
 Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
 
-1. **1.3 PR 4c second part, then 5, 6 and 7** (`Documents/specs/1.3-permissions-remaining.md`). `xhigh`.
-   - 4c second part: the unit's default restriction, juvenile-only names (D15), the protection-order mask,
-     grants audited, releasing a lock its holder no longer qualifies for, the surfaces still untested, and
-     the audit viewer stamping the record on each row (#509's known limits).
-   - PR 5: scopes. PR 6: default roles (decide "who lifts Internal" first). PR 7: separation of duties
-     and user roles, then the final report.
-2. **1.4 PR 5** (integrity, retention and alerting), **then PR 6** (audit search, `/api/v1/audit`, the
-   Blazor viewer). `xhigh`. 3.3 PR 9 waits for PR 5.
-3. **3.3 (1.20):** PR 3 (candidates, and the register over HTTP) is the next line; PR 3 to PR 12 follow.
-   `xhigh`. PR 6 needs 1.3 PR 4b, which is on `master`; PR 9 waits for 1.4 PR 5.
+1. **1.3: PR 5 second part (draft #519), PR 5 third part, PR 6, PR 7**
+   (`Documents/specs/1.3-permissions-remaining.md`). `xhigh`.
+   - PR 5 second part: scopes on restricted access. Third part: scopes on commands.
+   - PR 6: default roles (decide "who lifts Internal" first). PR 7: separation of duties and user roles,
+     then the final report.
+2. **1.4: PR 5b (in work), 5c, 5d, 5e, then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
+   `xhigh`. 3.3 PR 9 waits for 1.4 PR 5; whether 5a (#517), which builds the content digests, is enough
+   for it is unclear.
+3. **3.3 (1.20): PR 3b, then PR 4 onward.** PR 4 to PR 12 follow. `xhigh`. PR 9 waits for 1.4 PR 5.
 4. **1.25:** the next unticked lines are PR 8 (the deleted-arrests list, which has no route yet), PR 13
    (the relationship graph and the home page's counts and map; 13a is done) and PR 14 (administration no
    other track owns), then deleting `UpdateArrestDetailsCommand` and making record versions required.
    `xhigh`. Ask the conductor first about overlap with 1.26 (PR 14's own note says so).
-5. **1.9 PR 5** (the HTTP API), **PR 6** (the React screens), both `high`; **PR 7** (the citation's
-   vehicle, with a backfill), `xhigh`. Model and effort as the spec gives them.
+5. **1.9: PR 6, then PR 7.** PR 6 (the React screens) `high`; PR 7 (the citation's vehicle, with a
+   backfill) `xhigh`. Model and effort as the spec gives them.
 6. **1.6D PR 8** (close out: remove the account import and the SQLite handling in `deploy.sh`, finish the
    documents, mark 1.6D done). `xhigh`. After the same gate as PR 7.
-7. **web-citations PR 4, then PR 5** (`high`, one after another in the same folder); **then PR 7**
-   (issue and delete) and **PR 8** (narratives, print, export), `xhigh` because a citation is a legal
-   document.
+7. **web-citations: PR 4 (in work), 5, 7, 8.** PR 4 and PR 5 are `high`, one after another in the same
+   folder; PR 7 (issue and delete) and PR 8 (narratives, print, export) are `xhigh` because a citation
+   is a legal document.
 8. **Reports PR 10:** React screens for the blotter and public statistics, and the documents. It builds on
    PR 9, Q1 and Q2, which are all merged. The spec line names no model and effort: unclear; the
    `next-steps` skill decides (PR 9 and Q1 were `xhigh`, a public release).
