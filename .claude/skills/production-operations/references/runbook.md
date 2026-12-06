@@ -284,6 +284,12 @@ Rules for writing a migration that is safe to deploy and to roll back:
 5. **Read models can be rebuilt; aggregates cannot.** A destructive change to a read-model table is recoverable
    through the rebuild. A destructive change to an aggregate table or the audit trail is not.
 6. **Never edit a migration that has shipped.** Add another.
+7. **No audit rows from a migration's SQL** (roadmap 1.4 PR 5a). Every audit row needs a MAC made with the installation's
+   integrity key, which a migration cannot reach: a row a migration inserts with SQL is sealed as an unauthenticated insert
+   and reported as a break on the next start. A data step that records its change does so as a start-up step through the
+   application's context (`CompletedDataStep`, as the juvenile-only names backfill does), which MACs the row. The five
+   earlier steps that did (`EditedRoleGrant`, `PrintSectionsAsExclusionsStep`, `RestrictedJuvenileGrant`,
+   `RetiredVehicleRolesOff`, `ArrestReviewData`) ran before integrity began, and their rows were MAC'd as legacy entries.
 
 Before deploying a migration to real data: take the backup below, restore it locally, start the new image against the
 copy, and time the startup.
@@ -396,6 +402,34 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | Repeated outbox failures or dead-letter writes | A projection handler is throwing; read models will be stale |
 | Caddy certificate errors | DNS not pointing at the instance, or ports 80 and 443 blocked |
 | Circuit disconnects for one user | Their network; for everyone at once, an app restart or memory pressure |
+| `Audit integrity break in chain …` (critical) | The verifier or the sealer found an audit row altered, inserted outside the app, or missing, a deleted chain, or an altered head. Treat as a suspected security incident (below) until explained; each break is also an `Integrity` row. Roadmap 1.4, `Documents/specs/1.4-complete-audit.md`, "Integrity" |
+| `The audit integrity key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced: a new audit key and epoch began, and rows sealed with the old key can no longer be verified (`KeyUnavailable`). Restore the keys volume if it can be found |
+
+**Audit integrity (roadmap 1.4 PR 5a).** Every audit row is MAC'd with the installation's integrity key, generated on
+first start and stored in the accounts database (`auth.AuditKeys`) protected by the Data Protection keys; chain heads
+are in the accounts database too. The first start of the version that brings it MACs every audit row already there, as a
+legacy entry, before the app serves anything: about 1 ms a row (6,800 rows added 8 s on a local copy of the demo), so
+time it on a copy of realistic size before deploying to a large database; the deploy's health wait is about three
+minutes (some 150,000 rows at that rate). A first start that stops partway (the container restarted, the database went
+away) leaves its epoch's window open, and the next start finishes it and says so in its `EpochStarted` row. So the Data Protection keys volume (`app-keys`) is now also what makes the audit trail
+verifiable: back it up with the databases, and never restore one database without the other and the keys unless you
+expect the verifier to report it. `Audit__IntegrityKey` in `app.env` (base64, at least 32 bytes) overrides the
+generated key; it is never stored, and changing it keeps the earlier rows verifiable only while the earlier key is
+readable (a generated one, or the same configured one). A rollback to an image from before 1.4 PR 5a writes audit rows
+with no MAC; once the new image returns, the sealer seals them as unauthenticated inserts and reports each, which is
+expected after such a rollback. The nightly reset sets the records database aside and the app creates a new one, which
+holds nothing once migrated and so starts a new epoch (an `EpochStarted` row): a reset reports nothing, even when its
+first start stops before the app is up. Changing `Audit__IntegrityKey` to another key starts a new epoch too, and the
+rows the earlier key sealed are then reported once per run as `KeyUnavailable`. `deploy.sh undo-reset` puts the set-aside
+records database back while the accounts database keeps the reset's epoch: the verifier then reports the put-back
+chains against the reset's heads (altered rows, deleted tails). That is what a records database restored on its own
+looks like, so it is expected after an undo; acknowledging breaks arrives with 1.4 PR 5e. Until then a break, once
+found, counts on every daily run: the run logs it as critical again, writes no `VerificationPassed` row for any chain, and
+checks a chain with a gap in full each day. The demo's nightly reset starts a new epoch, which clears it there. Known limits: both databases sit in one PostgreSQL cluster under one role, so the heads
+protect against a copy or restore of one database, not against someone holding the role (1.6 and 1.6I); a row deleted in
+the seconds before the sealer reaches it leaves no trace. Someone holding the role still cannot MAC a row without the
+Data Protection keys: deleting the epochs is reported (`EpochsMissing`) and opens no legacy window, unless every other
+trace of integrity is wiped too, which the next start's "Audit integrity began" row then records.
 
 ## Background processing
 

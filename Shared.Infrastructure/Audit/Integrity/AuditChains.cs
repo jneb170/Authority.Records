@@ -1,0 +1,247 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions.Audit;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Audit.Integrity;
+
+/// <summary>
+/// Which hash chain a row belongs to (D8). Change, account and integrity rows are never purged and go in their
+/// jurisdiction's <c>records:</c> chain. Every other row (access, sign-in, a refused command) goes in its agency's
+/// <c>access:</c> chain, which that agency's retention will shorten from its start, so purging one agency never leaves a
+/// hole in another's. Rows with no agency (Super, unknown users, background work) go in <c>access:system</c>.
+/// </summary>
+public static class AuditChains
+{
+    public const string RecordsSystem = "records:system";
+    public const string AccessSystem = "access:system";
+
+    public static string For(string category, Guid? jurisdictionId, Guid? agencyId)
+    {
+        if (category is AuditCategories.Change or AuditCategories.Account or AuditCategories.Integrity)
+            return jurisdictionId is { } j ? $"records:{j:D}" : RecordsSystem;
+        return jurisdictionId is { } jurisdiction && agencyId is { } agency ? $"access:{jurisdiction:D}:{agency:D}" : AccessSystem;
+    }
+
+    /// <summary>
+    /// The jurisdiction and agency a chain belongs to, for the Integrity row that reports on it. Only a <c>records:</c> or
+    /// <c>access:</c> chain has one; any other name a break is filed under (the epochs, an unreadable row) is the system's.
+    /// </summary>
+    public static (Guid? JurisdictionId, Guid? AgencyId) Owner(string chainId)
+    {
+        var parts = chainId.Split(':');
+        if (parts[0] is not ("records" or "access"))
+            return (null, null);
+        Guid? jurisdiction = parts.Length > 1 && Guid.TryParse(parts[1], out var j) ? j : null;
+        Guid? agency = parts.Length > 2 && Guid.TryParse(parts[2], out var a) ? a : null;
+        return (jurisdiction, jurisdiction is null ? null : agency);
+    }
+}
+
+/// <summary>Reads shared by the sealer and the verifier.</summary>
+internal static class AuditIntegrityReads
+{
+    /// <summary>
+    /// Whether reading a row failed on one of its values rather than on the database: a time outside .NET's range (which
+    /// PostgreSQL holds), text where a time or a number belongs (which SQLite holds). Anything else, a lost connection
+    /// above all, is not this, so an outage is never reported as rows altered.
+    /// </summary>
+    public static bool IsUnreadableValue(Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is InvalidCastException or FormatException or OverflowException or ArgumentOutOfRangeException)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether a save failed on a unique index (PostgreSQL or SQLite), and on nothing else.</summary>
+    public static bool IsUniqueViolation(Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation }
+                || e is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 2067 or 1555 })
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The rows with these ids. A row with a value the application cannot read fails the whole read, so the rows are then
+    /// read one at a time and the unreadable ones named.
+    /// </summary>
+    public static async Task<(List<Modules.Records.Application.ReadModels.AuditLogReadModel> Rows, List<Guid> Unreadable)> ReadRowsAsync(
+        AppDbContext db, List<Guid> ids, CancellationToken cancellationToken)
+    {
+        var rows = db.Set<Modules.Records.Application.ReadModels.AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking();
+        try
+        {
+            return (await rows.Where(r => ids.Contains(r.Id)).ToListAsync(cancellationToken), []);
+        }
+        catch (Exception exception) when (IsUnreadableValue(exception))
+        {
+            var read = new List<Modules.Records.Application.ReadModels.AuditLogReadModel>();
+            var unreadable = new List<Guid>();
+            foreach (var id in ids)
+            {
+                try
+                {
+                    if (await rows.FirstOrDefaultAsync(r => r.Id == id, cancellationToken) is { } row)
+                        read.Add(row);
+                }
+                catch (Exception inner) when (IsUnreadableValue(inner))
+                {
+                    unreadable.Add(id);
+                }
+            }
+            return (read, unreadable);
+        }
+    }
+
+    /// <summary>The listed subjects of each row, in order: what its content digest covers.</summary>
+    public static async Task<Dictionary<Guid, IReadOnlyList<Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel>>> SubjectsAsync(
+        AppDbContext db, List<Guid> ids, CancellationToken cancellationToken) =>
+        (await db.Set<Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel>().AsNoTracking()
+            .Where(s => ids.Contains(s.AuditEntryId))
+            .ToListAsync(cancellationToken))
+        .GroupBy(s => s.AuditEntryId)
+        .ToDictionary(g => g.Key, g => (IReadOnlyList<Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel>)g.OrderBy(s => s.Ordinal).ToList());
+}
+
+/// <summary>Writes the Integrity rows (roadmap 1.4 PR 5): in the records database, MAC'd and sealed like any other row.</summary>
+internal static class AuditIntegrityRows
+{
+    public static async Task WriteAsync(
+        IServiceScopeFactory scopes, ILogger logger, string action, string writer, string severity,
+        Guid? jurisdictionId, Guid? agencyId, string message, object payload, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<IAuditWriter>().WriteAsync(new AuditAccessEntry
+            {
+                Category = AuditCategories.Integrity,
+                ActionType = action,
+                EventType = writer,
+                Outcome = AuditOutcomes.Succeeded,
+                Severity = severity,
+                OccurredOnUtc = DateTime.UtcNow,
+                JurisdictionId = jurisdictionId,
+                AgencyId = jurisdictionId is null ? null : agencyId,
+                Source = AuditSources.System,
+                Message = message,
+                Payload = JsonSerializer.Serialize(payload),
+            }, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // What it would have said is already in the log line its caller wrote.
+            logger.LogError(exception, "The audit integrity row {Action} could not be written.", action);
+        }
+    }
+}
+
+/// <summary>
+/// Records a break once (roadmap 1.4 PR 5, "Breaks"): in <c>AuditChainBreaks</c> in the accounts database, as a
+/// critical log entry, and as a <see cref="IntegrityActions.BreakDetected"/> row in the records database. A break found
+/// again by a later run is known and reported no more; one row deleted at a chain's end is first a deleted tail and, once
+/// the chain grows past it, missing rows at the same place, which is the same break (as is a deleted chain that grows again).
+/// </summary>
+public sealed class AuditBreakReporter(
+    IServiceScopeFactory scopes, AuditKeyRing keys, TimeProvider time, ILogger<AuditBreakReporter> logger)
+{
+    public const string Writer = "AuditIntegrity";
+
+    /// <summary>
+    /// Returns true when the break is new. A break that cannot be recorded in the accounts database (it is down) is still
+    /// logged and written to the audit trail, and counts as new: losing it would be worse than reporting it twice.
+    /// </summary>
+    public async Task<bool> ReportAsync(
+        string chainId, int epoch, long sequence, string kind, string detail, CancellationToken cancellationToken)
+    {
+        var key = await keys.CurrentAsync(cancellationToken);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            // A deleted chain that grows again is missing rows from its first entry: the same break, at the same place.
+            var sameKinds = kind is AuditBreakKinds.MissingRows or AuditBreakKinds.DeletedTail or AuditBreakKinds.DeletedChain
+                ? new[] { AuditBreakKinds.MissingRows, AuditBreakKinds.DeletedTail, AuditBreakKinds.DeletedChain }
+                : [kind];
+            // Known only when the record of it is genuine: one planted to stand in for this break, with no valid MAC, is
+            // replaced by a true one, and the break is reported.
+            var existing = await auth.AuditChainBreaks
+                .Where(b => b.ChainId == chainId && b.Epoch == epoch && b.Sequence == sequence && sameKinds.Contains(b.Kind))
+                .ToListAsync(cancellationToken);
+            var genuine = false;
+            foreach (var record in existing)
+            {
+                var (state, recordKey) = await keys.FindAsync(record.KeyId, cancellationToken);
+                genuine |= state == AuditKeyState.Available && recordKey!.Verifies(record.Canonical(record.KeyId), record.Mac);
+            }
+            if (genuine)
+                return false;
+            if (existing.Count > 0)
+            {
+                logger.LogCritical(
+                    "A record of the audit break in chain {ChainId} at entry {Sequence} ({Kind}) does not match its MAC: it was planted. It is replaced.",
+                    chainId, sequence, kind);
+                auth.AuditChainBreaks.RemoveRange(existing.Where(b => b.Kind == kind));
+                detail = "(Its earlier record did not match its MAC.) " + detail;
+            }
+
+            auth.AuditChainBreaks.Add(AuditChainBreak.Detected(
+                chainId, epoch, sequence, kind, detail, time.GetUtcNow().UtcDateTime, key));
+            await auth.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (AuditIntegrityReads.IsUniqueViolation(exception))
+        {
+            // Another run recorded it at the same moment.
+            return false;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception,
+                "The audit break in chain {ChainId} at entry {Sequence} ({Kind}) could not be recorded in the accounts database; it is logged and written to the audit trail all the same.",
+                chainId, sequence, kind);
+        }
+
+        logger.LogCritical(
+            "Audit integrity break in chain {ChainId} (epoch {Epoch}) at entry {Sequence}: {Kind}. {Detail}",
+            chainId, epoch, sequence, kind, detail);
+
+        var (jurisdictionId, agencyId) = AuditChains.Owner(chainId);
+        await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.BreakDetected, Writer, "Critical",
+            jurisdictionId, agencyId,
+            $"Audit integrity break ({Describe(kind)}) at entry {sequence} of {Name(chainId)}.",
+            new { chainId, epoch, sequence, kind, detail },
+            cancellationToken);
+        return true;
+    }
+
+    private static string Describe(string kind) => kind switch
+    {
+        AuditBreakKinds.AlteredContent => "altered content",
+        AuditBreakKinds.AlteredRow => "altered row",
+        AuditBreakKinds.UnauthenticatedInsert => "unauthenticated insert",
+        AuditBreakKinds.MissingRows => "missing rows",
+        AuditBreakKinds.DeletedTail => "deleted tail",
+        AuditBreakKinds.DeletedChain => "deleted chain",
+        AuditBreakKinds.AlteredHead => "altered head",
+        AuditBreakKinds.KeyUnavailable => "key unavailable",
+        _ => kind,
+    };
+
+    internal static string Name(string chainId) => chainId switch
+    {
+        AuditChains.RecordsSystem => "the system's change log",
+        AuditChains.AccessSystem => "the system's access log",
+        _ when chainId.StartsWith("records:", StringComparison.Ordinal) => "the jurisdiction's change log",
+        _ when chainId.StartsWith("access:", StringComparison.Ordinal) => "the agency's access log",
+        _ => "the integrity records",
+    };
+}

@@ -89,6 +89,73 @@ public sealed class AuditLogReadModel
             RestrictedRecordId = recordId;
     }
 
+    // Roadmap 1.4 PR 5 (Documents/specs/1.4-complete-audit.md, "Integrity"): tamper evidence. Every column below is
+    // written by the persistence layer only: the row MAC when the row is saved, the chain when the sealer reaches it.
+
+    /// <summary>
+    /// SHA-256, as lower-case hex, over the row's content (its record, message, payload and listed subjects) in the
+    /// canonical form, so the content can later be replaced by a tombstone (1.20) while the chain stays valid.
+    /// </summary>
+    public string? ContentDigest { get; private set; }
+
+    /// <summary>
+    /// HMAC-SHA256 with the installation's integrity key, as lower-case hex, over every other column and
+    /// <see cref="ContentDigest"/>: computed when the row is saved, so a row changed before it is sealed is found.
+    /// Null on a row written before integrity began, and on one written by anything but this application.
+    /// </summary>
+    public string? RowMac { get; private set; }
+
+    /// <summary>The integrity key that computed <see cref="RowMac"/>, so a rotated key's rows still verify.</summary>
+    public Guid? RowMacKeyId { get; private set; }
+
+    /// <summary>
+    /// The hash chain the sealer put the row in (D8): <c>records:{jurisdiction}</c> for change, account and integrity
+    /// rows, <c>access:{jurisdiction}:{agency}</c> for an agency's access and sign-in rows, <c>access:system</c> otherwise.
+    /// </summary>
+    public string? ChainId { get; private set; }
+
+    /// <summary>The row's place in its chain, from 1, contiguous. Null until the row is sealed.</summary>
+    public long? ChainSequence { get; private set; }
+
+    /// <summary>The <see cref="Hash"/> of the row before it in the chain; null for the first.</summary>
+    public string? PreviousHash { get; private set; }
+
+    /// <summary>
+    /// HMAC over the chain, the sequence, <see cref="PreviousHash"/>, <see cref="RowMac"/>, <see cref="RowMacKeyId"/>,
+    /// <see cref="SealFlag"/> and <see cref="HashKeyId"/>.
+    /// </summary>
+    public string? Hash { get; private set; }
+
+    /// <summary>The integrity key that computed <see cref="Hash"/>.</summary>
+    public Guid? HashKeyId { get; private set; }
+
+    /// <summary>
+    /// Null for a row whose MAC checked out when it was sealed. Otherwise why not (<c>AuditSealFlags</c>): written before
+    /// integrity began, found without a valid MAC (an unauthenticated insert), or MAC'd with a key that cannot be read.
+    /// </summary>
+    public string? SealFlag { get; private set; }
+
+    private IReadOnlyList<AuditEntrySubjectReadModel> _insertedSeparately = [];
+
+    /// <summary>
+    /// The listed subjects in order, whether they are saved with the row (<see cref="Subjects"/>) or inserted by the
+    /// writer itself: what the content digest covers. Not mapped.
+    /// </summary>
+    public IReadOnlyList<AuditEntrySubjectReadModel> ListedSubjects =>
+        _subjects.Count > 0 ? _subjects.OrderBy(s => s.Ordinal).ToList() : _insertedSeparately;
+
+    /// <summary>
+    /// The write-time MAC (roadmap 1.4 PR 5), set once, by the persistence layer, when the row is first saved. The time is
+    /// cut to the millisecond first (AU-8), so every provider stores exactly what the MAC covers.
+    /// </summary>
+    public void Protect(Func<AuditLogReadModel, (string ContentDigest, string RowMac, Guid KeyId)> mac)
+    {
+        if (RowMac is not null)
+            return;
+        OccurredOnUtc = new DateTime(OccurredOnUtc.Ticks - OccurredOnUtc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+        (ContentDigest, RowMac, RowMacKeyId) = mac(this);
+    }
+
     /// <summary>An access row's first subject when it is an incident, arrest or citation named by id; null otherwise.</summary>
     private static Guid? RestrictableSubject(string recordType, Guid aggregateId) =>
         aggregateId != Guid.Empty && RestrictableRecordTypes.All.Contains(recordType) ? aggregateId : null;
@@ -147,10 +214,13 @@ public sealed class AuditLogReadModel
         row.RestrictedRecordId = RestrictableSubject(row.RecordType, row.AggregateId);
 
         // One subject lives on the row; several are listed in full.
-        if (includeSubjects && entry.Subjects.Count > 1)
+        if (entry.Subjects.Count > 1)
         {
-            for (var i = 0; i < entry.Subjects.Count; i++)
-                row._subjects.Add(AuditEntrySubjectReadModel.Create(row.Id, i, entry.Subjects[i]));
+            var listed = entry.Subjects.Select((subject, i) => AuditEntrySubjectReadModel.Create(row.Id, i, subject)).ToList();
+            if (includeSubjects)
+                row._subjects.AddRange(listed);
+            else
+                row._insertedSeparately = listed;
         }
 
         return row;

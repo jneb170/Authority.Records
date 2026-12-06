@@ -225,13 +225,15 @@ app.MapRazorComponents<Modules.Records.UI.App>()
 
 var dbProvider = DatabaseProviderResolver.Resolve(app.Configuration);
 
+bool recordsDatabaseEmpty;
 if (dbProvider == DatabaseProvider.Sqlite)
 {
     // For the tests only, since the 1.6D cutover (Documents/specs/1.6D-postgresql.md, section 6): the demo and every
     // deployment run PostgreSQL, and SQLite has no migration set, so its schema comes from the model, as the
     // integration tests build theirs.
     using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+    // A test database is created here or not at all, so "created now" is "empty".
+    recordsDatabaseEmpty = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
     await scope.ServiceProvider.GetRequiredService<AuthDbContext>().Database.EnsureCreatedAsync();
 }
 else
@@ -239,11 +241,15 @@ else
     // PostgreSQL, the only other provider (roadmap 1.6D, Documents/specs/1.6D-postgresql.md). Waits for the server (on
     // the demo host the app does not depend on the database container), then creates the databases if they are
     // missing and migrates both.
-    await PostgresDatabaseStartup.PrepareAsync(
+    recordsDatabaseEmpty = await PostgresDatabaseStartup.PrepareAsync(
         app.Services,
         app.Configuration,
         app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(PostgresDatabaseStartup)));
 }
+
+// Roadmap 1.4 PR 5: the audit key ring, and the epoch of the audit chain heads (a new one when the records database holds
+// nothing, as after the demo's reset), before anything below writes an audit row.
+await Shared.Infrastructure.Audit.Integrity.AuditIntegrityStartup.RunAsync(app.Services, recordsDatabaseEmpty);
 
 // One-time, idempotent: point mugshots uploaded while images were public static files
 // (/uploads/mugshots/...) at the authorized /mugshots/{id} endpoint. No-op once clean.

@@ -134,6 +134,10 @@ public sealed class PostgresBehaviorTests : IDisposable
         // Each user and each unit is on a record's access list once; a row names one or the other (roadmap 1.3 PR 4c).
         Assert.Equal("(\"UserId\" IS NOT NULL)", predicates["IX_RecordAccessListEntries_RecordId_UserId"]);
         Assert.Equal("(\"UnitId\" IS NOT NULL)", predicates["IX_RecordAccessListEntries_RecordId_UnitId"]);
+        // A sequence is used once per audit chain, among sealed rows; the sealer reads the unsealed ones oldest first
+        // (roadmap 1.4 PR 5a).
+        Assert.Equal("(\"ChainSequence\" IS NOT NULL)", predicates["IX_AuditTrailEntries_ChainId_ChainSequence"]);
+        Assert.Equal("(\"ChainSequence\" IS NULL)", predicates["IX_AuditTrailEntries_Unsealed"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -149,6 +153,8 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"LiftedAtUtc\" IS NULL)",
             "(\"UserId\" IS NOT NULL)",
             "(\"UnitId\" IS NOT NULL)",
+            "(\"ChainSequence\" IS NOT NULL)",
+            "(\"ChainSequence\" IS NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(

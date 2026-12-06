@@ -105,6 +105,9 @@ internal sealed class AccountChangeReader(
         context.ChangeTracker.DetectChanges();
         var entries = WithoutReplacedRows(context.ChangeTracker.Entries()
             .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            // The audit trail's own keys and chain heads (roadmap 1.4 PR 5) are not accounts: the integrity services
+            // record what they do as Integrity rows, and a row for each head they move would never stop.
+            .Where(e => e.Entity is not Audit.Integrity.IAuditIntegrityRecord)
             .ToList());
         if (entries.Count == 0)
             return [];
