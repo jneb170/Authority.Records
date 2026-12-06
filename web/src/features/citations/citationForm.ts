@@ -40,6 +40,128 @@ export const correctionReasonMaxLength = 500;
 /** CitationCorrectionReasonRule.RequiredMessage. */
 export const correctionReasonRequiredMessage = 'Say why you are correcting this issued citation.';
 
+/**
+ * The widths of the parts a save sends beside the citation (CitationOfficerProfileInputValidator,
+ * CitationVehicleInputValidator, CitationOffenseDetailsInputValidator, CitationTexasDetailsInputValidator; the
+ * Citation*Configuration columns).
+ */
+export const partWidths = {
+  oName: 250,
+  oTitle: 100,
+  oBadge: 50,
+  oUnit: 50,
+  vPlateNumber: 20,
+  vMake: 50,
+  vStyle: 50,
+  vColor: 50,
+  fSection: 50,
+  fPrimary: 250,
+  fOther: 1000,
+  fOccurredAt: 250,
+  fComplainantSig: 150,
+  fDefendantSig: 150,
+  fBondNotes: 500,
+  fReceipt: 50,
+  tDocket: 50,
+  tPage: 25,
+} as const;
+
+/** The officer or complainant (CitationOfficerProfileInput), prefixed `o`. */
+export const officerFields = [
+  'oName',
+  'oTitle',
+  'oBadge',
+  'oUnit',
+  'oSourceNameId',
+  'oSourceNameRecordNumber',
+] as const;
+/** The vehicle (CitationVehicleInput), prefixed `v`. */
+export const vehicleFields = [
+  'vPlateNumber',
+  'vPlateStateId',
+  'vPlateYear',
+  'vModelYear',
+  'vMake',
+  'vStyle',
+  'vColor',
+  'vCommercial',
+  'vHazmat',
+] as const;
+/** The offense, the court appearance and the acknowledgement (CitationOffenseDetailsInput, one part), prefixed `f`. */
+export const offenseFields = [
+  'fSourceTypeId',
+  'fSection',
+  'fGroupId',
+  'fPrimary',
+  'fSpeed',
+  'fZone',
+  'fSpeedBandId',
+  'fOther',
+  'fOccurredAt',
+  'fAppearance',
+  'fAppearanceLocationId',
+  'fEarlierHearing',
+  'fAffidavitDate',
+  'fComplainantSig',
+  'fDefendantSig',
+  'fReceipt',
+  'fBondNotes',
+] as const;
+/** The state's own form fields (CitationTexasDetailsInput), prefixed `t`. */
+export const stateFormFields = ['tDocket', 'tPage'] as const;
+
+/** The officer, vehicle, offense and the state's form fields, as the form holds them (partValues). */
+export const partShape = {
+  // The officer or complainant; the name record they were taken from, if any (its id and record number, as strings).
+  oName: z.string(),
+  oTitle: z.string(),
+  oBadge: z.string(),
+  oUnit: z.string(),
+  oSourceNameId: z.string(),
+  oSourceNameRecordNumber: z.string(),
+  // The vehicle: picklist id '' is none; the years as typed.
+  vPlateNumber: z.string(),
+  vPlateStateId: z.string(),
+  vPlateYear: z.string(),
+  vModelYear: z.string(),
+  vMake: z.string(),
+  vStyle: z.string(),
+  vColor: z.string(),
+  vCommercial: z.boolean(),
+  vHazmat: z.boolean(),
+  // The violation, the court appearance and the acknowledgement: one part on the server (CitationOffenseDetails).
+  fSourceTypeId: z.string(),
+  fSection: z.string(),
+  fGroupId: z.string(),
+  fPrimary: z.string(),
+  fSpeed: z.string(),
+  fZone: z.string(),
+  fSpeedBandId: z.string(),
+  fOther: z.string(),
+  fOccurredAt: z.string(),
+  // A time on the clock (datetime-local), never resolved to an instant: the server stores it as typed with a zone.
+  fAppearance: z.string(),
+  fAppearanceLocationId: z.string(),
+  fEarlierHearing: z.boolean(),
+  // A date (yyyy-mm-dd).
+  fAffidavitDate: z.string(),
+  fComplainantSig: z.string(),
+  fDefendantSig: z.string(),
+  fReceipt: z.string(),
+  fBondNotes: z.string(),
+  // The state's own form fields.
+  tDocket: z.string(),
+  tPage: z.string(),
+  // The violation flags ticked by hand (Source Manual), as keys sorted and joined with commas, so a box ticked and
+  // unticked again leaves the form clean. Those a charge brought are the server's and never in it.
+  violationFlags: z.string(),
+};
+
+export type PartValues = z.infer<z.ZodObject<typeof partShape>>;
+
+/** The officer's name: CitationOfficerProfileInputValidator's NotEmpty, once any officer field is filled. */
+export const officerNameRequiredMessage = 'Enter the officer’s name: it is required once any officer field is filled.';
+
 const max = (n: number, what: string) => z.string().max(n, `${what} must not exceed ${n} characters.`);
 
 /** "Issue time cannot be in the future." (the create's and the save's validators), on the agency's clock. */
@@ -133,6 +255,7 @@ export const citationFormSchema = (ctx: EditContext) =>
       correctionReason: z.string(),
       // The defendant as recorded on the citation (the snapshot, prefixed `s`, as the arrest's): never the name record.
       ...snapshotShape,
+      ...partShape,
     })
     .superRefine((v, issues) => {
       const add = (
@@ -147,6 +270,7 @@ export const citationFormSchema = (ctx: EditContext) =>
           add('correctionReason', `The reason can't be longer than ${correctionReasonMaxLength} characters.`);
       }
       if (ctx.courtRequired && !v.courtId) add('courtId', 'Court is required.');
+      partRules(v, (path, message) => issues.addIssue({ code: 'custom', path: [path], message }));
       // The snapshot's rules, when it is going to be sent (an edited field): the save's NameSnapshotInputValidator.
       // The date of death is not on this screen (DefendantSection.tsx), so a date of birth typed after the stored one
       // is refused on the date of birth, the field the user can change here.
@@ -182,6 +306,41 @@ export const citationLabels: Record<keyof CitationFormValues, string> = {
   locationId: 'Location',
   correctionReason: 'Reason for the correction',
   ...snapshotLabels,
+  oName: 'Officer name',
+  oTitle: 'Title',
+  oBadge: 'Badge or ID',
+  oUnit: 'Unit',
+  oSourceNameId: 'Officer’s name record',
+  oSourceNameRecordNumber: 'Officer’s name record',
+  vPlateNumber: 'Plate number',
+  vPlateStateId: 'Plate state',
+  vPlateYear: 'Plate year',
+  vModelYear: 'Model year',
+  vMake: 'Make',
+  vStyle: 'Style',
+  vColor: 'Colour',
+  vCommercial: 'Commercial vehicle',
+  vHazmat: 'Hazardous material',
+  fSourceTypeId: 'Violation source',
+  fSection: 'Section',
+  fGroupId: 'Violation group',
+  fPrimary: 'Primary violation',
+  fSpeed: 'Speed (mph)',
+  fZone: 'Zone (mph)',
+  fSpeedBandId: 'Speed band',
+  fOther: 'Other violations',
+  fOccurredAt: 'Occurred at',
+  fAppearance: 'Court appearance date and time',
+  fAppearanceLocationId: 'Appearance location',
+  fEarlierHearing: 'Defendant demanded an earlier hearing',
+  fAffidavitDate: 'Affidavit signed',
+  fComplainantSig: 'Complainant signature',
+  fDefendantSig: 'Defendant signature',
+  fReceipt: 'Receipt number',
+  fBondNotes: 'Accepted bond notes',
+  tDocket: 'Docket number',
+  tPage: 'Page number',
+  violationFlags: 'Violation flags',
 };
 
 /** The validators' property names, lower-cased last segment → the form's fields. */
@@ -198,6 +357,45 @@ export const citationServerFields: Record<string, keyof CitationFormValues> = {
   ...snapshotServerFields,
   // The date of death is not on this screen: its rule (after the date of birth) is shown on the date of birth.
   deceaseddate: 'sDateOfBirth',
+  // OfficerProfile.*
+  officername: 'oName',
+  title: 'oTitle',
+  badgeoridentifier: 'oBadge',
+  unitnumber: 'oUnit',
+  sourcenameid: 'oSourceNameId',
+  sourcenamerecordnumber: 'oSourceNameId',
+  // Vehicle.*
+  platenumber: 'vPlateNumber',
+  platestateid: 'vPlateStateId',
+  plateyear: 'vPlateYear',
+  modelyear: 'vModelYear',
+  make: 'vMake',
+  style: 'vStyle',
+  color: 'vColor',
+  iscommercial: 'vCommercial',
+  carrieshazardousmaterial: 'vHazmat',
+  // OffenseDetails.*
+  violationsourcetypeid: 'fSourceTypeId',
+  violationsection: 'fSection',
+  violationgroupid: 'fGroupId',
+  primaryviolationdescription: 'fPrimary',
+  speedmph: 'fSpeed',
+  zonemph: 'fZone',
+  speedbandid: 'fSpeedBandId',
+  narrativeotherviolations: 'fOther',
+  occurredattext: 'fOccurredAt',
+  courtappearancedatetime: 'fAppearance',
+  courtappearancelocationid: 'fAppearanceLocationId',
+  defendantdemandedearlierhearing: 'fEarlierHearing',
+  affidavitsigneddate: 'fAffidavitDate',
+  complainantsignaturetext: 'fComplainantSig',
+  defendantsignaturetext: 'fDefendantSig',
+  receiptnumber: 'fReceipt',
+  acceptedbondnotes: 'fBondNotes',
+  // TexasDetails.*
+  docketnumber: 'tDocket',
+  pagenumber: 'tPage',
+  violationflags: 'violationFlags',
 };
 
 /** The form's values for a stored citation. */
@@ -214,7 +412,88 @@ export function citationValues(c: Citation, zone: string): CitationFormValues {
     correctionReason: '',
     // The SSN is only ever the mask the API returned.
     ...snapshotValues(c.atTimeOfName),
+    ...partValues(c),
   };
+}
+
+const str = (v: string | number | null | undefined) => (v === null || v === undefined ? '' : String(v));
+
+/** The officer, vehicle, offense, the state's form fields and the hand-ticked flags as the form holds them. */
+function partValues(c: Citation): PartValues {
+  const o = c.officerProfile;
+  const v = c.vehicle;
+  const f = c.offenseDetails;
+  const t = c.texasDetails;
+  return {
+    oName: o?.officerName ?? '',
+    oTitle: o?.title ?? '',
+    oBadge: o?.badgeOrIdentifier ?? '',
+    oUnit: o?.unitNumber ?? '',
+    oSourceNameId: o?.sourceNameId ?? '',
+    oSourceNameRecordNumber: str(o?.sourceNameRecordNumber),
+    vPlateNumber: v?.plateNumber ?? '',
+    vPlateStateId: v?.plateStateId ?? '',
+    vPlateYear: str(v?.plateYear),
+    vModelYear: str(v?.modelYear),
+    vMake: v?.make ?? '',
+    vStyle: v?.style ?? '',
+    vColor: v?.color ?? '',
+    vCommercial: v?.isCommercial ?? false,
+    vHazmat: v?.carriesHazardousMaterial ?? false,
+    fSourceTypeId: f?.violationSourceTypeId ?? '',
+    fSection: f?.violationSection ?? '',
+    fGroupId: f?.violationGroupId ?? '',
+    fPrimary: f?.primaryViolationDescription ?? '',
+    fSpeed: str(f?.speedMph),
+    fZone: str(f?.zoneMph),
+    fSpeedBandId: f?.speedBandId ?? '',
+    fOther: f?.narrativeOtherViolations ?? '',
+    fOccurredAt: f?.occurredAtText ?? '',
+    fAppearance: toWallInput(f?.courtAppearanceDateTime),
+    fAppearanceLocationId: f?.courtAppearanceLocationId ?? '',
+    fEarlierHearing: f?.defendantDemandedEarlierHearing ?? false,
+    fAffidavitDate: wallClockParts(f?.affidavitSignedDate)?.date ?? '',
+    fComplainantSig: f?.complainantSignatureText ?? '',
+    fDefendantSig: f?.defendantSignatureText ?? '',
+    fReceipt: f?.receiptNumber ?? '',
+    fBondNotes: f?.acceptedBondNotes ?? '',
+    tDocket: t?.docketNumber ?? '',
+    tPage: t?.pageNumber ?? '',
+    violationFlags: manualFlags(c).join(','),
+  };
+}
+
+/** The flags ticked by hand, sorted: the form's value (a charge's flags are the server's, never edited here). */
+export const manualFlags = (c: Pick<Citation, 'violationFlags'>) =>
+  (c.violationFlags ?? [])
+    .filter((f) => f.source !== 'Charge')
+    .map((f) => f.key)
+    .sort();
+
+/** A whole number of at most `digits` digits, or blank. */
+const whole = (value: string, digits: number) =>
+  value.trim() === '' || new RegExp(`^\\d{1,${digits}}$`).test(value.trim());
+
+/**
+ * The parts' rules a typed value can be checked against: the widths of their columns, the officer's name once any of
+ * the officer's fields is filled, speeds of 0 or more (whole numbers: the columns are integers), and the formats of the
+ * years, dates and the appearance time. Every part is sent with every save, so these hold for its stored values too, as
+ * the server's do.
+ */
+function partRules(v: PartValues, add: (path: keyof PartValues, message: string) => void) {
+  for (const [field, width] of Object.entries(partWidths) as [keyof typeof partWidths, number][])
+    if (v[field].length > width) add(field, `Must be ${width} characters or fewer.`);
+  // The name record alone is not an officer (toPartRequests drops it with the rest), and it is hidden without name.read.
+  const officerFilled = (['oTitle', 'oBadge', 'oUnit'] as const).some((f) => v[f].trim() !== '');
+  if (officerFilled && !v.oName.trim()) add('oName', officerNameRequiredMessage);
+  // GreaterThanOrEqualTo(0) on SpeedMph and ZoneMph; nine digits keep within the int column.
+  if (!whole(v.fSpeed, 9)) add('fSpeed', 'Enter the speed as a whole number, 0 or more.');
+  if (!whole(v.fZone, 9)) add('fZone', 'Enter the zone’s limit as a whole number, 0 or more.');
+  // The years are integer columns with no rule on the server: whole numbers that fit the column, as the speeds.
+  if (!whole(v.vPlateYear, 9)) add('vPlateYear', 'Enter the year as a number, such as 2026.');
+  if (!whole(v.vModelYear, 9)) add('vModelYear', 'Enter the year as a number, such as 2019.');
+  if (v.fAffidavitDate && !/^\d{4}-\d{2}-\d{2}$/.test(v.fAffidavitDate)) add('fAffidavitDate', 'Enter a date.');
+  if (v.fAppearance && !wallClockParts(v.fAppearance)?.time) add('fAppearance', 'Enter a date and time.');
 }
 
 /** The snapshot's values as loaded, which decide whether it is sent (EditContext.loadedSnapshot). */
@@ -281,7 +560,11 @@ const calendar = (value: string | null | undefined) => wallClockParts(value)?.da
  *   no snapshot. Otherwise the snapshot is sent only when one of its fields is edited, every field then, the untouched
  *   ones as `latest` has them and the SSN as the read's mask (kept: the API turns it back into the stored number for
  *   the same defendant) or as typed; left out (null), the server keeps it (SaveCitationPageHandler).
- * - The violation flags as null, which keeps them: not edited on this screen yet (spec, PR 4).
+ * - The officer, vehicle, offense (with the court appearance and acknowledgement) and the state's form fields: each
+ *   part untouched goes back exactly as read; a part with a changed field goes back with that field as typed and every
+ *   other as the newest read has it, and as null (deleted) only when every field of it is blank (toPartRequests).
+ * - The violation flags ticked by hand, when changed; otherwise null, which keeps them. A charge's flags are the
+ *   server's: it neither adds nor removes them for this list (CitationSupplementalDataWriter.ApplyViolationFlagsAsync).
  * - The time: untouched, exactly as read, with no choice and the time-unknown flag left as it is, so the citation keeps
  *   its time and zone. Changed, the wall time in the agency's zone with `entryTimeZoneId` and, in a repeated hour, the
  *   choice, and the time known.
@@ -293,7 +576,7 @@ export function toUpdateCitationRequest(
   values: CitationFormValues,
   latest: Citation,
   changed: (field: keyof CitationFormValues) => boolean,
-  ctx: Pick<EditContext, 'zone' | 'modes'>,
+  ctx: Pick<EditContext, 'zone' | 'modes'> & { earlierHearingWaives?: boolean | undefined },
   /** The version the edit began from (useEditBaseVersion): the server refuses a save over a newer one. */
   expectedVersion: string | null,
   /** The defendant's staged change; left out, the defendant goes back as read. */
@@ -323,10 +606,7 @@ export function toUpdateCitationRequest(
   const id = (key: 'courtId' | 'locationId', stored: string | null | undefined) =>
     changed(key) ? values[key] || null : (stored ?? null);
 
-  const offense = latest.offenseDetails;
-  const vehicle = latest.vehicle;
-  const officer = latest.officerProfile;
-  const state = latest.texasDetails;
+  const parts = toPartRequests(values, latest, changed, ctx.earlierHearingWaives ?? true);
   return {
     issueDate,
     issueDateChoice,
@@ -340,65 +620,202 @@ export function toUpdateCitationRequest(
     defendantNameId,
     atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,
     refreshAtTimeOfName: refresh,
-    violationFlags: null,
-    officerProfile: officer
-      ? ({
-          sourceNameId: officer.sourceNameId ?? null,
-          sourceNameRecordNumber: officer.sourceNameRecordNumber ?? null,
-          officerName: officer.officerName,
-          title: officer.title ?? null,
-          badgeOrIdentifier: officer.badgeOrIdentifier ?? null,
-          unitNumber: officer.unitNumber ?? null,
-        } satisfies Required<NonNullable<UpdateCitationRequest['officerProfile']>>)
-      : null,
-    vehicle: vehicle
-      ? ({
-          plateNumber: vehicle.plateNumber ?? null,
-          plateStateId: vehicle.plateStateId ?? null,
-          plateYear: vehicle.plateYear ?? null,
-          modelYear: vehicle.modelYear ?? null,
-          make: vehicle.make ?? null,
-          style: vehicle.style ?? null,
-          color: vehicle.color ?? null,
-          isCommercial: vehicle.isCommercial ?? false,
-          carriesHazardousMaterial: vehicle.carriesHazardousMaterial ?? false,
-        } satisfies Required<NonNullable<UpdateCitationRequest['vehicle']>>)
-      : null,
-    offenseDetails: offense
-      ? ({
-          violationSourceTypeId: offense.violationSourceTypeId ?? null,
-          violationSection: offense.violationSection ?? null,
-          violationGroupId: offense.violationGroupId ?? null,
-          primaryViolationDescription: offense.primaryViolationDescription ?? null,
-          speedMph: offense.speedMph ?? null,
-          zoneMph: offense.zoneMph ?? null,
-          speedBandId: offense.speedBandId ?? null,
-          narrativeOtherViolations: offense.narrativeOtherViolations ?? null,
-          occurredAtText: offense.occurredAtText ?? null,
-          // Exactly as read: an unchanged appearance is not "entered", so it keeps its own zone (SaveCitationPageHandler).
-          courtAppearanceDateTime: offense.courtAppearanceDateTime ?? null,
-          courtAppearanceLocationId: offense.courtAppearanceLocationId ?? null,
-          defendantDemandedEarlierHearing: offense.defendantDemandedEarlierHearing ?? false,
-          // The read gives a date-time; the save takes a date.
-          affidavitSignedDate: calendar(offense.affidavitSignedDate),
-          complainantSignatureText: offense.complainantSignatureText ?? null,
-          defendantSignatureText: offense.defendantSignatureText ?? null,
-          receiptNumber: offense.receiptNumber ?? null,
-          acceptedBondNotes: offense.acceptedBondNotes ?? null,
-        } satisfies Required<NonNullable<UpdateCitationRequest['offenseDetails']>>)
-      : null,
-    texasDetails: state
-      ? ({
-          docketNumber: state.docketNumber ?? null,
-          pageNumber: state.pageNumber ?? null,
-        } satisfies Required<NonNullable<UpdateCitationRequest['texasDetails']>>)
-      : null,
+    ...parts,
     incidentIdsToAdd: [],
     incidentIdsToRemove: [],
     chargeIdsToAdd: [],
     chargeIdsToRemove: [],
     correctionReason: latest.isIssued && values.correctionReason.trim() ? values.correctionReason.trim() : null,
   } satisfies Required<UpdateCitationRequest>;
+}
+
+type Changed = (field: keyof CitationFormValues) => boolean;
+type PartRequests = Pick<
+  Required<UpdateCitationRequest>,
+  'officerProfile' | 'vehicle' | 'offenseDetails' | 'texasDetails' | 'violationFlags'
+>;
+
+/**
+ * A typed text, trimmed, and null when blank, as the classic page sends it (NullIfWhiteSpace): the server stores what
+ * it is sent, so a stray space would stay on the printed citation and spoil a later search for the plate or badge.
+ */
+const textOrNull = (value: string) => value.trim() || null;
+const numberOrNull = (value: string) => (value.trim() ? Number(value.trim()) : null);
+
+/**
+ * The parts a save sends beside the citation. The server replaces each part it is sent and deletes one sent as null
+ * (CitationSupplementalDataWriter), so:
+ * - a part none of whose fields changed goes back exactly as the newest read has it, a date-time to the second (an
+ *   unchanged court appearance is not "entered", so it keeps its own zone: SaveCitationPageHandler);
+ * - a part with a changed field is built from the newest read with each changed field as typed, so another user's
+ *   change to a field this user did not touch is kept;
+ * - such a part is null only when every one of its fields is then blank (as the classic page: HasVehicleData and the
+ *   others), so clearing one field never deletes the rest.
+ */
+export function toPartRequests(
+  values: CitationFormValues,
+  latest: Citation,
+  changed: Changed,
+  /**
+   * The state's law lets a demand for an earlier hearing lift the minimum days
+   * (`citationMinimumWaivedOnEarlierHearingDemand`). Elsewhere the server keeps none, so a changed offense part sends
+   * none, and a stored one (from before the agency's state changed) does not keep an otherwise blank part alive.
+   */
+  earlierHearingWaives = true,
+): PartRequests {
+  const any = (fields: readonly (keyof CitationFormValues)[]) => fields.some(changed);
+  const o = latest.officerProfile;
+  const v = latest.vehicle;
+  const f = latest.offenseDetails;
+  const t = latest.texasDetails;
+  const text = (field: keyof PartValues & keyof CitationFormValues, stored: string | null | undefined) =>
+    changed(field) ? textOrNull(values[field] as string) : (stored ?? null);
+  const id = (field: keyof PartValues & keyof CitationFormValues, stored: string | null | undefined) =>
+    changed(field) ? (values[field] as string) || null : (stored ?? null);
+  const num = (field: keyof PartValues & keyof CitationFormValues, stored: number | null | undefined) =>
+    changed(field) ? numberOrNull(values[field] as string) : (stored ?? null);
+  const flag = (field: 'vCommercial' | 'vHazmat' | 'fEarlierHearing', stored: boolean | null | undefined) =>
+    changed(field) ? values[field] : (stored ?? false);
+  const blank = (part: Record<string, unknown>) =>
+    Object.values(part).every((x) => x === null || x === false || x === '');
+
+  let officerProfile: PartRequests['officerProfile'] = o
+    ? {
+        sourceNameId: o.sourceNameId ?? null,
+        sourceNameRecordNumber: o.sourceNameRecordNumber ?? null,
+        officerName: o.officerName,
+        title: o.title ?? null,
+        badgeOrIdentifier: o.badgeOrIdentifier ?? null,
+        unitNumber: o.unitNumber ?? null,
+      }
+    : null;
+  if (any(officerFields)) {
+    // The name record and its number go together: both as chosen, or both as read.
+    const source = changed('oSourceNameId') || changed('oSourceNameRecordNumber');
+    const part = {
+      sourceNameId: source ? values.oSourceNameId || null : (o?.sourceNameId ?? null),
+      sourceNameRecordNumber: source
+        ? numberOrNull(values.oSourceNameRecordNumber)
+        : (o?.sourceNameRecordNumber ?? null),
+      officerName: changed('oName') ? values.oName.trim() : (o?.officerName ?? ''),
+      title: text('oTitle', o?.title),
+      badgeOrIdentifier: text('oBadge', o?.badgeOrIdentifier),
+      unitNumber: text('oUnit', o?.unitNumber),
+    } satisfies Required<NonNullable<UpdateCitationRequest['officerProfile']>>;
+    // No officer is left when every text is blank: a name record alone is not one (the server needs the name), and a
+    // role without name.read, which cannot see it, could not otherwise remove the officer.
+    officerProfile = blank({
+      officerName: part.officerName,
+      title: part.title,
+      badgeOrIdentifier: part.badgeOrIdentifier,
+      unitNumber: part.unitNumber,
+    })
+      ? null
+      : part;
+  }
+
+  let vehicle: PartRequests['vehicle'] = v
+    ? {
+        plateNumber: v.plateNumber ?? null,
+        plateStateId: v.plateStateId ?? null,
+        plateYear: v.plateYear ?? null,
+        modelYear: v.modelYear ?? null,
+        make: v.make ?? null,
+        style: v.style ?? null,
+        color: v.color ?? null,
+        isCommercial: v.isCommercial ?? false,
+        carriesHazardousMaterial: v.carriesHazardousMaterial ?? false,
+      }
+    : null;
+  if (any(vehicleFields)) {
+    const part = {
+      plateNumber: text('vPlateNumber', v?.plateNumber),
+      plateStateId: id('vPlateStateId', v?.plateStateId),
+      plateYear: num('vPlateYear', v?.plateYear),
+      modelYear: num('vModelYear', v?.modelYear),
+      make: text('vMake', v?.make),
+      style: text('vStyle', v?.style),
+      color: text('vColor', v?.color),
+      isCommercial: flag('vCommercial', v?.isCommercial),
+      carriesHazardousMaterial: flag('vHazmat', v?.carriesHazardousMaterial),
+    } satisfies Required<NonNullable<UpdateCitationRequest['vehicle']>>;
+    vehicle = blank(part) ? null : part;
+  }
+
+  let offenseDetails: PartRequests['offenseDetails'] = f
+    ? {
+        violationSourceTypeId: f.violationSourceTypeId ?? null,
+        violationSection: f.violationSection ?? null,
+        violationGroupId: f.violationGroupId ?? null,
+        primaryViolationDescription: f.primaryViolationDescription ?? null,
+        speedMph: f.speedMph ?? null,
+        zoneMph: f.zoneMph ?? null,
+        speedBandId: f.speedBandId ?? null,
+        narrativeOtherViolations: f.narrativeOtherViolations ?? null,
+        occurredAtText: f.occurredAtText ?? null,
+        // Exactly as read: an unchanged appearance is not "entered", so it keeps its own zone (SaveCitationPageHandler).
+        courtAppearanceDateTime: f.courtAppearanceDateTime ?? null,
+        courtAppearanceLocationId: f.courtAppearanceLocationId ?? null,
+        defendantDemandedEarlierHearing: f.defendantDemandedEarlierHearing ?? false,
+        // The read gives a date-time; the save takes a date.
+        affidavitSignedDate: calendar(f.affidavitSignedDate),
+        complainantSignatureText: f.complainantSignatureText ?? null,
+        defendantSignatureText: f.defendantSignatureText ?? null,
+        receiptNumber: f.receiptNumber ?? null,
+        acceptedBondNotes: f.acceptedBondNotes ?? null,
+      }
+    : null;
+  if (any(offenseFields)) {
+    const part = {
+      violationSourceTypeId: id('fSourceTypeId', f?.violationSourceTypeId),
+      violationSection: text('fSection', f?.violationSection),
+      violationGroupId: id('fGroupId', f?.violationGroupId),
+      primaryViolationDescription: text('fPrimary', f?.primaryViolationDescription),
+      speedMph: num('fSpeed', f?.speedMph),
+      zoneMph: num('fZone', f?.zoneMph),
+      speedBandId: id('fSpeedBandId', f?.speedBandId),
+      narrativeOtherViolations: text('fOther', f?.narrativeOtherViolations),
+      occurredAtText: text('fOccurredAt', f?.occurredAtText),
+      // A changed appearance is the time on the clock as typed, entered in the save's zone (the agency's); an
+      // unchanged one exactly as read, so it keeps the zone it was entered in.
+      courtAppearanceDateTime: changed('fAppearance')
+        ? values.fAppearance
+          ? `${values.fAppearance}:00`
+          : null
+        : (f?.courtAppearanceDateTime ?? null),
+      courtAppearanceLocationId: id('fAppearanceLocationId', f?.courtAppearanceLocationId),
+      defendantDemandedEarlierHearing:
+        earlierHearingWaives && flag('fEarlierHearing', f?.defendantDemandedEarlierHearing),
+      affidavitSignedDate: changed('fAffidavitDate') ? values.fAffidavitDate || null : calendar(f?.affidavitSignedDate),
+      complainantSignatureText: text('fComplainantSig', f?.complainantSignatureText),
+      defendantSignatureText: text('fDefendantSig', f?.defendantSignatureText),
+      receiptNumber: text('fReceipt', f?.receiptNumber),
+      acceptedBondNotes: text('fBondNotes', f?.acceptedBondNotes),
+    } satisfies Required<NonNullable<UpdateCitationRequest['offenseDetails']>>;
+    offenseDetails = blank(part) ? null : part;
+  }
+
+  let texasDetails: PartRequests['texasDetails'] = t
+    ? { docketNumber: t.docketNumber ?? null, pageNumber: t.pageNumber ?? null }
+    : null;
+  if (any(stateFormFields)) {
+    const part = {
+      docketNumber: text('tDocket', t?.docketNumber),
+      pageNumber: text('tPage', t?.pageNumber),
+    } satisfies Required<NonNullable<UpdateCitationRequest['texasDetails']>>;
+    texasDetails = blank(part) ? null : part;
+  }
+
+  return {
+    officerProfile,
+    vehicle,
+    offenseDetails,
+    texasDetails,
+    // The whole list ticked by hand, once changed; null keeps the flags as they are.
+    violationFlags: changed('violationFlags')
+      ? (values.violationFlags.split(',').filter(Boolean) as NonNullable<UpdateCitationRequest['violationFlags']>)
+      : null,
+  };
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- */

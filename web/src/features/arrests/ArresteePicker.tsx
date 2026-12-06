@@ -103,7 +103,8 @@ export function NameSearch({
   fieldError,
   onTyped,
 }: {
-  onChoose: (name: { id: string; label: string }) => void;
+  /** The name chosen, with its record number (a citation's officer keeps it with the name record). */
+  onChoose: (name: { id: string; label: string; recordNumber: number }) => void;
   onActivity?: (() => void) | undefined;
   label?: string;
   id?: string;
@@ -145,7 +146,7 @@ export function NameSearch({
           </span>
         )}
         onChoose={(n) => {
-          onChoose({ id: n.id, label: nameLabel(n) });
+          onChoose({ id: n.id, label: nameLabel(n), recordNumber: n.recordNumber });
           setText('');
         }}
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
