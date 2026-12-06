@@ -175,10 +175,18 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
                 .UseSqlite(connection).Options,
             new FixedTenant(JurisdictionId, agencyId),
             new NoDispatch());
-        var agencyRole = Modules.Records.Domain.Entities.AgencyRole.Create(JurisdictionId, agencyId, role);
+        var agencyRole = await db.AgencyRoles.IgnoreQueryFilters().SingleOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == role);
+        if (agencyRole is null)
+        {
+            agencyRole = Modules.Records.Domain.Entities.AgencyRole.Create(JurisdictionId, agencyId, role);
+            db.AgencyRoles.Add(agencyRole);
+        }
         agencyRole.SetPermissions(permissions, RolePermissions.For(role));
-        db.AgencyRoles.Add(agencyRole);
         await db.SaveChangesAsync();
+
+        // Written around the roles command, so drop the agency's cached roles as it does.
+        using var scope = Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
     }
 
     /// <summary>Test check only: the audit rows written for a user (roadmap 1.4), oldest first.</summary>

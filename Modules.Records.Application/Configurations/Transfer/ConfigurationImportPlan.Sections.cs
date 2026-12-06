@@ -47,13 +47,27 @@ internal static partial class ConfigurationImportPlan
             }
             named.Add(name);
 
-            var chosen = (role.Permissions ?? []).Select(p => p.Trim()).ToHashSet(StringComparer.Ordinal);
-            var unknown = chosen.Where(p => !Permissions.Agency.Contains(p)).Order(StringComparer.Ordinal).ToList();
+            // Each entry is a grant: a permission alone (agency scope), or permission@scope (roadmap 1.3, PR 5, D24).
+            var entries = (role.Permissions ?? []).Select(p => p.Trim()).ToList();
+            var unknown = entries.Where(p => !Permissions.Agency.Contains(PermissionScopes.PermissionOf(p))).Order(StringComparer.Ordinal).ToList();
             if (unknown.Count > 0)
             {
                 rows.Add(Row(ImportRowKind.Refused, null, $"{string.Join(", ", unknown)} {(unknown.Count == 1 ? "is not a permission" : "are not permissions")} of an agency role."));
                 continue;
             }
+            var badScope = entries
+                .Select(p => PermissionScopes.TryReadGrant(p, out var permission, out var scope)
+                    ? PermissionScopes.Refusal(permission, scope)
+                    : $"\"{p}\" names no scope: use own, assigned, unit, division or agency.")
+                .OfType<string>()
+                .FirstOrDefault();
+            var twice = entries.GroupBy(PermissionScopes.PermissionOf, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+            if (badScope is not null || twice is not null)
+            {
+                rows.Add(Row(ImportRowKind.Refused, null, badScope ?? $"{twice!.Key} is granted twice: a role holds a permission at one scope."));
+                continue;
+            }
+            var chosen = Roles.RoleGrants.Stored(PermissionScopes.Read(entries));
             var locked = RolePermissions.LockedFor(name).Where(p => !chosen.Contains(p)).Order(StringComparer.Ordinal).ToList();
             if (locked.Count > 0)
             {
@@ -85,7 +99,14 @@ internal static partial class ConfigurationImportPlan
         if (added.Count == 0 && removed.Count == 0)
             return row(ImportRowKind.Unchanged, null, null, now);
 
-        var notHeld = added.Where(p => currentUser?.HasPermission(p) != true).ToList();
+        // Nobody grants what they do not hold, nor wider than they hold it (D37, PR 5); narrowing a scope gives nothing.
+        var heldByImporter = currentUser is null
+            ? new Dictionary<string, PermissionScope>()
+            : Permissions.Agency.Where(currentUser.HasPermission)
+                // A permission whose scope cannot be told (the roles changed between the two answers) grants only at own.
+                .ToDictionary(p => p, p => currentUser.ScopeOf(p) ?? PermissionScope.Own, StringComparer.Ordinal);
+        var notHeld = Roles.RoleGrants.NotHeldBy(
+            Roles.RoleGrants.Widened(PermissionScopes.Read(current), PermissionScopes.Read(chosen)), heldByImporter);
         var change = Describe(added, removed);
         if (notHeld.Count > 0)
             return row(ImportRowKind.Refused, change,

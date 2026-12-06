@@ -43,13 +43,15 @@ internal sealed record ConfigurationTarget(
                 .OrderBy(i => i.Type, StringComparer.Ordinal).ThenBy(i => i.SortOrder).ThenBy(i => i.Value, StringComparer.Ordinal)
                 .ToList(),
             required.GroupBy(s => s.PicklistType, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().IsRequired, StringComparer.Ordinal),
-            // As the role cache reads them: agency permissions only, and the ones the role can never lose.
-            roles.ToDictionary(r => r.RoleName, r => (IReadOnlySet<string>)r.EffectivePermissions(RolePermissions.For(r.RoleName))
-                    .Where(p => Permissions.Agency.Contains(p)).Concat(RolePermissions.LockedFor(r.RoleName)).ToHashSet(StringComparer.Ordinal),
-                StringComparer.Ordinal));
+            // As the role cache reads them (RoleGrants.Held): agency permissions only, and the ones the role can never lose, each
+            // as stored with its scope (roadmap 1.3, PR 5: a permission alone at agency scope, permission@scope otherwise).
+            roles.ToDictionary(r => r.RoleName, r => Roles.RoleGrants.Stored(Roles.RoleGrants.Held(r)), StringComparer.Ordinal));
     }
 
-    /// <summary>The role's permissions now: the agency's own list, or the default.</summary>
+    /// <summary>
+    /// The role's grants now, as stored (a permission alone at agency scope, <c>permission@scope</c> otherwise): the agency's
+    /// own list, or the default.
+    /// </summary>
     public IReadOnlySet<string> PermissionsOf(string role) =>
         CustomizedRoles.TryGetValue(role, out var permissions) ? permissions : RolePermissions.For(role);
 

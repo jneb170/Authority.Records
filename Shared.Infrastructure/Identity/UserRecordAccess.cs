@@ -45,6 +45,10 @@ public sealed class UserRecordAccess(
             agencyId,
             userId,
             permission => agencyRoles.IsGrantedToUser(agencyId, user.AgencyId, userId, permission, roles.Contains),
-            () => organization.For(agencyId, userId).UnitsAndAncestors);
+            () => organization.For(agencyId, userId).UnitsAndAncestors,
+            permission => agencyRoles.ScopeOfForUser(agencyId, user.AgencyId, userId, permission, roles.Contains),
+            () => organization.ScopesByUnit(agencyId)
+                ? new ScopeUnits(true, [.. organization.For(agencyId, userId).UnitSubtree], [.. organization.For(agencyId, userId).DivisionSubtree])
+                : new ScopeUnits(false, [], []));
     }
 }

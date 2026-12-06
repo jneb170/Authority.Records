@@ -18,14 +18,16 @@ public sealed class ReportTooLargeException(string message) : InvalidOperationEx
 /// A report, or a part of one the reader asked for (an area breakdown, officer rows, the juvenile split), that needs a
 /// permission the reader does not hold (D11, D16, D17): answered as <c>report-needs-permission</c> (403), naming it.
 /// </summary>
-public sealed class ReportNeedsPermissionException(string permission)
-    : UnauthorizedAccessException($"This report needs {permission}.")
+public sealed class ReportNeedsPermissionException(string permission, bool agencyWide = false)
+    : UnauthorizedAccessException(agencyWide
+        ? $"This report needs {permission} for the whole agency; you hold it for some records only."
+        : $"This report needs {permission}.")
 {
     public const string ErrorCode = "report-needs-permission";
 
     public string Code => ErrorCode;
 
-    /// <summary>The permission the reader lacks.</summary>
+    /// <summary>The permission the reader lacks, or holds narrower than the agency-wide scope the output needs (roadmap 1.3, PR 5).</summary>
     public string Permission { get; } = permission;
 }
 

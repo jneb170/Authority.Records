@@ -33,24 +33,31 @@ internal static class AgencyScopeExtensions
         query = access.CanSeeDeletedIncidents
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
-        return query.WhereRestrictionsAllow(access, x => x.Id);
+        return query.WhereRestrictionsAllow(access, x => x.Id)
+            .WhereInReadScope(access, RestrictableRecordTypes.Incident, x => x.Id, x => x.OwningUnitId);
     }
 
     public static IQueryable<ArrestReadModel> WhereVisibleTo(this IQueryable<ArrestReadModel> query, RecordAccess access)
         => !access.CanReadArrests || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id);
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id)
+                .WhereInReadScope(access, RestrictableRecordTypes.Arrest, x => x.Id, x => x.OwningUnitId);
 
     public static IQueryable<CitationReadModel> WhereVisibleTo(this IQueryable<CitationReadModel> query, RecordAccess access)
         => !access.CanReadCitations || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id);
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id)
+                .WhereInReadScope(access, RestrictableRecordTypes.Citation, x => x.Id, x => x.OwningUnitId);
 
-    /// <summary>The agency's cases the user can read; a case follows its incident's restrictions and grants.</summary>
+    /// <summary>
+    /// The agency's cases the user can read; a case follows its incident's restrictions and grants, and the user's scopes for
+    /// cases and for incidents (roadmap 1.3, PR 5).
+    /// </summary>
     public static IQueryable<CaseReadModel> WhereVisibleTo(this IQueryable<CaseReadModel> query, RecordAccess access)
         => !access.CanReadCases || access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
-            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.IncidentId);
+            : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.IncidentId)
+                .WhereCaseInReadScope(access, x => x.IncidentId, x => x.AssignedUnitId);
 
     /// <summary>
     /// Involvements of the agency's reports, only on report types the user can read, and only of names, locations,
@@ -92,8 +99,8 @@ internal static class AgencyScopeExtensions
             query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Arrest || db.ArrestReadModels.Any(a => a.Id == x.OwnerId));
         if (!access.CanSeeDeletedCitations)
             query = query.Where(x => x.OwnerType != InvolvementOwnerTypes.Citation || db.CitationReadModels.Any(c => c.Id == x.OwnerId));
-        // A person on a restricted report goes with the report.
-        return query.WhereRestrictionsAllow(access, x => x.OwnerId);
+        // A person on a restricted report, or on one outside the user's read scope for its type, goes with the report.
+        return query.WhereRestrictionsAllow(access, x => x.OwnerId).WhereInReadScope(access, x => x.OwnerType, x => x.OwnerId);
     }
 
     /// <summary>
@@ -143,7 +150,8 @@ internal static class AgencyScopeExtensions
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
         // The Visibility filter applies this already; repeated for a query that switches every filter off.
-        return query.WhereRestrictionsAllow(access, x => x.Id);
+        return query.WhereRestrictionsAllow(access, x => x.Id)
+            .WhereInReadScope(access, RestrictableRecordTypes.Incident, x => x.Id, x => x.OwningUnitId);
     }
 
     public static IQueryable<Arrest> WhereVisibleTo(this IQueryable<Arrest> query, RecordAccess access)
@@ -155,7 +163,8 @@ internal static class AgencyScopeExtensions
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
         // The Visibility filter applies this already; repeated for a query that switches every filter off.
-        return query.WhereRestrictionsAllow(access, x => x.Id);
+        return query.WhereRestrictionsAllow(access, x => x.Id)
+            .WhereInReadScope(access, RestrictableRecordTypes.Arrest, x => x.Id, x => x.OwningUnitId);
     }
 
     public static IQueryable<Citation> WhereVisibleTo(this IQueryable<Citation> query, RecordAccess access)
@@ -167,7 +176,8 @@ internal static class AgencyScopeExtensions
             ? query.Where(x => x.AgencyId == agencyId)
             : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
         // The Visibility filter applies this already; repeated for a query that switches every filter off.
-        return query.WhereRestrictionsAllow(access, x => x.Id);
+        return query.WhereRestrictionsAllow(access, x => x.Id)
+            .WhereInReadScope(access, RestrictableRecordTypes.Citation, x => x.Id, x => x.OwningUnitId);
     }
 
     /// <summary>
@@ -222,7 +232,14 @@ internal static class AgencyScopeExtensions
                                 && ((incidents && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Incident)
                                     || (arrests && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Arrest)
                                     || (citations && x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Citation)))
-            .WhereRestrictionsAllow(access, x => x.SourceId);
+            .WhereRestrictionsAllow(access, x => x.SourceId)
+            // A report goes with its source for the read scope too (roadmap 1.3, PR 5).
+            .WhereInReadScope(access, RestrictableRecordTypes.Incident,
+                x => x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Incident, x => x.SourceId)
+            .WhereInReadScope(access, RestrictableRecordTypes.Arrest,
+                x => x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Arrest, x => x.SourceId)
+            .WhereInReadScope(access, RestrictableRecordTypes.Citation,
+                x => x.SourceKind == Domain.Common.Nibrs.NibrsReportSourceKind.Citation, x => x.SourceId);
     }
 
     // ---- A duty that outlives the record's deletion ----
@@ -372,24 +389,46 @@ internal static class AgencyScopeExtensions
                               && j.AgencyId == agencyId
                               && types.Contains(j.RecordType)
                               && (!j.RecordDeleted || deleted.Contains(j.RecordType))
-                              && RecordSeen(j.RecordId));
-        return (Expression<Func<Guid, bool>>)new InlineRecordSeen(RecordAllows(access)).Visit(template);
+                              && RecordSeen(j.RecordId)
+                              && RecordInScope(j.RecordType, j.RecordId));
+        return (Expression<Func<Guid, bool>>)new InlineRecordSeen(RecordAllows(access), ReadScopeExtensions.ByTypeTest(access)).Visit(template);
     }
 
     /// <summary>A marker in <see cref="NameAllows"/>'s template, replaced by the records' test before EF Core sees it.</summary>
     private static bool RecordSeen(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
 
-    /// <summary>Replaces <see cref="RecordSeen"/> with the records' test on its argument (true when it lets every record through).</summary>
-    private sealed class InlineRecordSeen(Expression<Func<Guid, bool>>? allows) : ExpressionVisitor
+    /// <summary>
+    /// A marker in <see cref="NameAllows"/>'s template, replaced by the read scope's test on a record's type and id (roadmap
+    /// 1.3, PR 5) before EF Core sees it: a juvenile-only name's record outside the user's read scope does not show it.
+    /// </summary>
+    private static bool RecordInScope(string recordType, Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
+
+    /// <summary>
+    /// Replaces <see cref="RecordSeen"/> with the records' test on its argument, and <see cref="RecordInScope"/> with the read
+    /// scope's (each true when it lets every record through).
+    /// </summary>
+    private sealed class InlineRecordSeen(Expression<Func<Guid, bool>>? allows, Expression<Func<string, Guid, bool>>? inScope) : ExpressionVisitor
     {
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
-            if (node.Method.Name != nameof(RecordSeen) || node.Method.DeclaringType != typeof(AgencyScopeExtensions))
+            if (node.Method.DeclaringType != typeof(AgencyScopeExtensions))
                 return base.VisitMethodCall(node);
-            var argument = Visit(node.Arguments[0]);
-            return allows is null
-                ? Expression.Constant(true)
-                : new ReplaceParameter(allows.Parameters[0], argument).Visit(allows.Body);
+            if (node.Method.Name == nameof(RecordSeen))
+            {
+                var argument = Visit(node.Arguments[0]);
+                return allows is null
+                    ? Expression.Constant(true)
+                    : new ReplaceParameter(allows.Parameters[0], argument).Visit(allows.Body);
+            }
+            if (node.Method.Name == nameof(RecordInScope))
+            {
+                var type = Visit(node.Arguments[0]);
+                var id = Visit(node.Arguments[1]);
+                return inScope is null
+                    ? Expression.Constant(true)
+                    : new ReplaceParameter(inScope.Parameters[1], id).Visit(new ReplaceParameter(inScope.Parameters[0], type).Visit(inScope.Body));
+            }
+            return base.VisitMethodCall(node);
         }
     }
 

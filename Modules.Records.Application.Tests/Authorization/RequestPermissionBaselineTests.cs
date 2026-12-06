@@ -9,7 +9,9 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// to the same roles. Changing who may send a request is then a visible edit to this file, not a side effect.
 /// The third column is the module the request's permission belongs to (<see cref="ModuleCatalog"/>, roadmap 1.3):
 /// switching that module off refuses the request for everyone in the agency, so moving a request to another module
-/// is a visible edit too. <c>-</c> marks a jurisdiction-level request outside every module.
+/// is a visible edit too. <c>-</c> marks a jurisdiction-level request outside every module. From 1.3 PR 5 a role that
+/// holds the permission by default at a scope narrower than agency is named with it (<c>Officer@own</c>); every default grant is
+/// agency-wide until the default roles change (PR 6), so no line names one yet.
 /// </summary>
 public sealed class RequestPermissionBaselineTests
 {
@@ -45,7 +47,11 @@ public sealed class RequestPermissionBaselineTests
 
         var permission = CommandAuthorizationCoverageTests.PermissionOf(request!);
         Assert.NotNull(permission);
-        var roles = string.Join(",", RolePermissions.RolesWith(permission!).Order(StringComparer.Ordinal));
+        // A role that holds the permission at a narrower scope than agency by default is named with it: Officer@own (PR 5).
+        var roles = string.Join(",", RolePermissions.RolesWith(permission!).Order(StringComparer.Ordinal)
+            .Select(role => RolePermissions.ScopeFor(role, permission!) is var scope && scope != PermissionScope.Agency
+                ? $"{role}@{PermissionScopes.NameOf(scope)}"
+                : role));
         Assert.Equal(Baseline[requestName], roles);
     }
 

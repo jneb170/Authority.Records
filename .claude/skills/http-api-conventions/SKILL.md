@@ -37,6 +37,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
 - the agency's modules
+- the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`)
 - the record prints and list exports
 - NIBRS
 - the signed-in user's own work (`/me/recent-work`, the React home page)

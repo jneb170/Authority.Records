@@ -32,10 +32,11 @@ public sealed class GetDashboardCountsHandler : IRequestHandler<GetDashboardCoun
             .WhereVisibleTo(access)
             .Where(r => r.JurisdictionId == jurisdictionId && !r.IsDeleted);
 
-        // The tile reads "5 new, past 7 days, 42 open in total": "open" is every incident in the agency whose
-        // status is Open now, whenever it was created. Drafts, closed, archived and voided incidents are left
-        // out (issue #135; the owner chose the agency-wide count in #196). Status comes from the read model,
-        // which the rebuild repopulates from the aggregate.
+        // The tile reads "5 new, past 7 days, 42 open in total": "open" is every incident the reader may open
+        // whose status is Open now, whenever it was created (the owner chose the agency-wide count in #196; the
+        // restrictions and, since 1.3 PR 5, the read's scope narrow it as they narrow the list). Drafts, closed,
+        // archived and voided incidents are left out (issue #135). Status comes from the read model, which the
+        // rebuild repopulates from the aggregate.
         var newIncidentCount = await incidents.CountAsync(r => r.CreatedAtUtc >= since, cancellationToken);
         var openIncidents = await incidents.CountAsync(r => r.Status == OpenStatus, cancellationToken);
 

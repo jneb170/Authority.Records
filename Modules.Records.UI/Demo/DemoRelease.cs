@@ -147,7 +147,8 @@ internal static class DemoRelease
             row = AgencyRole.Create(jurisdictionId, agencyId, RoleNames.Supervisor);
             db.AgencyRoles.Add(row);
         }
-        row.SetPermissions([.. current, .. SupervisorGains], defaults);
+        // The grants as stored, so a scope narrower than agency (roadmap 1.3, PR 5) is kept, not widened back.
+        row.SetPermissions([.. row.EffectiveGrants(defaults), .. SupervisorGains.Where(p => !current.Contains(p))], defaults);
         await db.SaveChangesAsync();
         sp.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
     }

@@ -133,6 +133,32 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task A_filing_naming_an_arrest_outside_the_readers_arrest_scope_is_withheld_and_refused_as_an_unreadable_one()
+    {
+        // Roadmap 1.3, PR 5: another sergeant reads arrests at own scope, and did not make this arrest. The packet the
+        // prosecutor is given is never built without the arrest it names, whoever builds it.
+        var s = await FilingSetupAsync();
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var filingId = await StartFilingAsync(s);
+
+        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Supervisor);
+        _actor.Scopes[Permissions.ArrestRead] = PermissionScope.Own;
+        var hidden = Assert.Single((await FilingsAsync(s.CaseId)).Filings);
+        Assert.Equal(((Guid?)null, true), (hidden.ArrestId, hidden.NamesHiddenArrest));
+        Assert.Equal(CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new ExportFilingPacketCommand(filingId, null)))).Message);
+        Assert.Equal(CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0414")))).Message);
+        Assert.Equal(CaseFilingSupport.HiddenArrest, (await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Send(new DiscardCaseFilingCommand(filingId)))).Message);
+
+        // Reading arrests agency-wide again, the sergeant is given the packet with the arrest in it.
+        _actor.Scopes.Clear();
+        Assert.Equal((Guid?)s.ArrestId, Assert.Single((await FilingsAsync(s.CaseId)).Filings).ArrestId);
+        await Send(new ExportFilingPacketCommand(filingId, null));
+    }
+
+    [Fact]
     public async Task A_reader_who_cannot_read_names_gets_the_case_report_with_the_defendant_Not_shown()
     {
         var s = await FilingSetupAsync();

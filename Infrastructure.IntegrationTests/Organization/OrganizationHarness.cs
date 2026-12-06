@@ -63,7 +63,11 @@ public abstract class OrganizationHarness : IDisposable
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddScoped<IncidentFactory>();
         services.AddScoped<ArrestFactory>();
-        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection), ServiceLifetime.Transient);
+        // With the audit interceptor, as AddInfrastructure registers it, so a record's CreatedBy is stamped and its author
+        // gets the author grant that own scope reads (roadmap 1.3, PR 5).
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>((sp, o) => o
+            .UseSqlite(_connection)
+            .AddInterceptors(new Shared.Infrastructure.Audit.AuditInterceptor(sp.GetRequiredService<IModificationContext>())), ServiceLifetime.Transient);
         services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         ConfigureServices(services);
         services.AddApplication();
@@ -114,6 +118,13 @@ public abstract class OrganizationHarness : IDisposable
     {
         using var scope = _provider.CreateScope();
         return scope.ServiceProvider.GetRequiredService<ICurrentUserContext>().HasPermission(permission);
+    }
+
+    /// <summary>The scope at which the current actor holds <paramref name="permission"/>, as the request pipeline asks it.</summary>
+    protected PermissionScope? CurrentUserScopeOf(string permission)
+    {
+        using var scope = _provider.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<ICurrentUserContext>().ScopeOf(permission);
     }
 
     /// <summary>Runs <paramref name="use"/> with the structure service of a fresh request scope.</summary>
@@ -187,9 +198,13 @@ public abstract class OrganizationHarness : IDisposable
     protected async Task SetRolePermissionsAsync(Guid agencyId, string role, IReadOnlyCollection<string> permissions)
     {
         await using var db = CreateDb();
-        var row = AgencyRole.Create(JurisdictionId, agencyId, role);
+        var row = await db.AgencyRoles.IgnoreQueryFilters().SingleOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == role);
+        if (row is null)
+        {
+            row = AgencyRole.Create(JurisdictionId, agencyId, role);
+            db.AgencyRoles.Add(row);
+        }
         row.SetPermissions(permissions, RolePermissions.For(role));
-        db.AgencyRoles.Add(row);
         await db.SaveChangesAsync();
 
         // The roles command drops the agency's cached roles; this arrangement goes around it, so it does the same.
@@ -233,6 +248,7 @@ public abstract class OrganizationHarness : IDisposable
     {
         public bool IsInRole(string roleName) => actor.Roles.Contains(roleName);
         public bool HasPermission(string permission) => roles.IsGranted(actor.AgencyId, actor.UserId, permission, IsInRole);
+        public PermissionScope? ScopeOf(string permission) => roles.ScopeOf(actor.AgencyId, actor.UserId, permission, IsInRole);
         public bool IsDemoUser => false;
     }
 

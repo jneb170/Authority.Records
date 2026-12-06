@@ -41,15 +41,18 @@ public sealed class GetLockTakeoverNoticeHandler(
                         && (l.OwnerType == RestrictableRecordTypes.Incident
                             || l.OwnerType == RestrictableRecordTypes.Arrest
                             || l.OwnerType == RestrictableRecordTypes.Citation))
-            .Select(l => l.OwnerId);
+            .Select(l => new { l.OwnerType, l.OwnerId });
         if (await restrictableOwners.AnyAsync(cancellationToken)
-            && !await restrictableOwners.WhereRestrictionsAllow(access, id => id).AnyAsync(cancellationToken))
+            && !await restrictableOwners.WhereRestrictionsAllow(access, l => l.OwnerId)
+                .WhereInReadScope(access, l => l.OwnerType, l => l.OwnerId).AnyAsync(cancellationToken))
             return null;
 
         var takeovers = await db.AuditLogReadModels
             .AsNoTracking()
             .Where(a => a.AggregateId == request.RecordId && a.ActionType == LockOverridden && a.UserId != null)
             .WhereRestrictionsAllow(access, a => a.AggregateId)
+            // Nor one outside the user's read scope for its type (roadmap 1.3, PR 5); other lockable records pass.
+            .WhereInReadScope(access, a => a.RecordType, a => a.AggregateId)
             .OrderByDescending(a => a.OccurredOnUtc)
             .Select(a => new { a.UserId, a.UserDisplayName, a.OccurredOnUtc, a.Payload })
             .ToListAsync(cancellationToken);

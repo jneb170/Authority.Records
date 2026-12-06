@@ -35,6 +35,15 @@ public sealed class HttpCurrentUserContext : ICurrentUserContext
             && _rolePermissions.IsGrantedToUser(AgencyOf(user), AgencyOf(user), UserIdOf(user), permission, user.IsInRole);
     }
 
+    /// <summary>The widest scope among the user's roles in their agency (roadmap 1.3, PR 5), as <see cref="HasPermission"/> decides.</summary>
+    public PermissionScope? ScopeOf(string permission)
+    {
+        var user = _httpContextAccessor.HttpContext?.User;
+        return user?.Identity?.IsAuthenticated == true
+            ? _rolePermissions.ScopeOfForUser(AgencyOf(user), AgencyOf(user), UserIdOf(user), permission, user.IsInRole)
+            : null;
+    }
+
     // The agency claim, not HttpTenantProvider, which throws for a user without one (Super).
     private static Guid AgencyOf(System.Security.Claims.ClaimsPrincipal user)
         => Guid.TryParse(user.FindFirst("agency")?.Value, out var agencyId) ? agencyId : Guid.Empty;

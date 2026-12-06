@@ -28,7 +28,7 @@ using System.Text.Json;
 
 namespace Shared.Infrastructure.Persistence;
 
-public class AppDbContext : DbContext, IApplicationDbContext
+public partial class AppDbContext : DbContext, IApplicationDbContext
 {
     protected readonly ITenantProvider _tenantProvider;
     protected readonly IDomainEventDispatcher _domainEventDispatcher;
@@ -318,7 +318,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// hand-built test contexts) sees every record type of the tenant's agency; the request guard still applies.
     /// </summary>
     public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
-        .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>(), Set<RecordAccessListEntry>(), Set<JuvenileOnlyNameRecord>());
+        .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>(), Set<RecordAccessListEntry>(), Set<JuvenileOnlyNameRecord>(),
+            new RecordUnitSources(Set<IncidentReadModel>(), Set<ArrestReadModel>(), Set<CitationReadModel>()));
 
     // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
     //
@@ -326,8 +327,43 @@ public class AppDbContext : DbContext, IApplicationDbContext
     // may ask for the user in system mode: the outbox processor, a hosted service, has no signed-in user to ask for, and
     // the Blazor user context throws there, which failed every delivery it made of an incident's events.
 
-    /// <summary>True in system mode, or for a user who qualifies for every restriction: the filter then lets every row through.</summary>
-    public bool VisibilityOff => SystemAccess.IsActive || _recordAccess is null || VisibilityAccess().QualifiesForEveryRestriction;
+    /// <summary>
+    /// True in system mode, or for a user who qualifies for every restriction and reads every type agency-wide: the filter
+    /// then lets every row through.
+    /// </summary>
+    public bool VisibilityOff => SystemAccess.IsActive || _recordAccess is null
+        || VisibilityAccess() is { QualifiesForEveryRestriction: true, ReadsAgencyWide: true };
+
+    /// <summary>True in system mode, or for a user who qualifies for every restriction: the restriction test lets every row through.</summary>
+    public bool VisibilityRestrictionsOff => SystemAccess.IsActive || _recordAccess is null || VisibilityAccess().QualifiesForEveryRestriction;
+
+    // ---- Scopes (roadmap 1.3, PR 5): the scope at which the user reads each type, as a PermissionScope number ----
+    //
+    // Agency (5) lets every record of the type through. It is what every user whose roles were stored before scopes holds,
+    // and what a type the user does not read at all is given (its read permission keeps them out, as before).
+
+    /// <summary>The scope at which the user reads incidents (<see cref="PermissionScope"/> as a number).</summary>
+    public int VisibilityIncidentScope => ReadScope(RestrictableRecordTypes.Incident);
+
+    /// <summary>The scope at which the user reads arrests.</summary>
+    public int VisibilityArrestScope => ReadScope(RestrictableRecordTypes.Arrest);
+
+    /// <summary>The scope at which the user reads citations.</summary>
+    public int VisibilityCitationScope => ReadScope(RestrictableRecordTypes.Citation);
+
+    /// <summary>The scope at which the user reads cases.</summary>
+    public int VisibilityCaseScope => ReadScope(RecordAccess.CaseRecordType);
+
+    /// <summary>What unit scope covers for the user: their units and those beneath. Read only when a scope can use it.</summary>
+    public List<Guid> VisibilityUnitSubtree =>
+        SystemAccess.IsActive || _recordAccess is null || VisibilityAccess() is not { ReadsAgencyWide: false } access ? NoUnits : [.. access.UnitSubtree];
+
+    /// <summary>What division scope covers for the user: their divisions and everything beneath.</summary>
+    public List<Guid> VisibilityDivisionSubtree =>
+        SystemAccess.IsActive || _recordAccess is null || VisibilityAccess() is not { ReadsAgencyWide: false } access ? NoUnits : [.. access.DivisionSubtree];
+
+    private int ReadScope(string recordType) =>
+        SystemAccess.IsActive || _recordAccess is null ? (int)PermissionScope.Agency : (int)VisibilityAccess().ReadScopeOf(recordType);
 
     /// <summary>The restriction bits the current user does not qualify for.</summary>
     public int VisibilityUnqualified => SystemAccess.IsActive || _recordAccess is null ? 0 : VisibilityAccess().UnqualifiedRestrictions;
@@ -1192,65 +1228,6 @@ public class AppDbContext : DbContext, IApplicationDbContext
                     Expression.Lambda(Expression.OrElse(unscoped, agencyMatch), e));
             }
         }
-    }
-
-    /// <summary>
-    /// The Visibility filter (roadmap 1.3, D18): an incident, arrest or citation carrying a restriction the user does not
-    /// qualify for, and that they took no part in, is not found; a case follows its incident. The same test as
-    /// <c>WhereVisibleTo</c> applies on the read models. Off only in system mode (D19).
-    /// </summary>
-    private void ApplyVisibilityFilters(ModelBuilder modelBuilder)
-    {
-        // A unit on the record's access list covers the user when it is one of their units or above one (PR 4c); an entry a
-        // unit's default wrote lets them past its own category only (LimitedTo), never past another the record carries.
-        modelBuilder.Entity<Incident>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
-            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
-            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
-                && (l.LimitedTo == null
-                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
-        modelBuilder.Entity<Arrest>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
-            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
-            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
-                && (l.LimitedTo == null
-                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
-        modelBuilder.Entity<Citation>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
-            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
-            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
-                && (l.LimitedTo == null
-                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
-        modelBuilder.Entity<Case>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
-            || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified) != 0)
-            || Set<RecordAccessGrant>().Any(g => g.RecordId == e.IncidentId && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.IncidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
-                && (l.LimitedTo == null
-                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
-    }
-
-    /// <summary>
-    /// The Visibility filter on the name index (roadmap 1.3, D15): a name that is only a juvenile subject
-    /// (<see cref="JuvenileOnlyNameRecord"/>) is not found by a user who does not qualify for Juvenile, unless one of the
-    /// records it is on is one they can see: of their agency, of a type they read, not deleted unless they may see deleted
-    /// ones of its type, and passing the records' own Visibility test (a grant, or a unit on its access list). The same
-    /// test as <c>WhereVisibleTo</c> on the name read model. Off only in system mode (D19).
-    /// </summary>
-    private void ApplyNameVisibilityFilter(ModelBuilder modelBuilder)
-    {
-        modelBuilder.Entity<Name>().HasQueryFilter(QueryFilterNames.Visibility, n => NameVisibilityOff
-            || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id)
-            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
-                && j.AgencyId == NameVisibilityAgencyId
-                && NameVisibilityTypes.Contains(j.RecordType)
-                && (!j.RecordDeleted || NameVisibilityDeletedTypes.Contains(j.RecordType))
-                && (!Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & VisibilityUnqualified) != 0)
-                    || Set<RecordAccessGrant>().Any(g => g.RecordId == j.RecordId && g.UserId == VisibilityUserId)
-                    || Set<RecordAccessListEntry>().Any(l => l.RecordId == j.RecordId && l.UnitId != null
-                        && NameVisibilityUnitIds.Contains(l.UnitId.Value)
-                        && (l.LimitedTo == null
-                            || !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
-                                && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))))));
     }
 
     private void ApplyReportFactFilters<TFact>(ModelBuilder modelBuilder)
