@@ -1,3 +1,4 @@
+using Modules.Records.Application.Admin;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -1391,6 +1392,65 @@ public static class SettingsCatalog
                 : "MapStartCoordinates must be latitude,longitude in decimal degrees, latitude -90 to 90 and longitude -180 to 180, for example 30.2672,-97.7431.",
             // The map pages use any two numbers that parse.
             ResolveWith = (stored, _state) => MapCoordinates.TryParse(stored, out _, out _) ? MapCoordinates.Canonical(stored!) : ConfigurationKeys.DefaultMapStartCoordinates,
+        },
+
+        // ---- Audit: the audit log's own settings (roadmap 1.4, D6 and D20), changed only through SetAuditSettingsCommand ----
+        new()
+        {
+            Key = ConfigurationKeys.AuditAccessRetentionDays,
+            Area = SettingAreas.Audit,
+            Title = "How long access entries are kept",
+            Description = "How many days the agency's access entries in the audit log are kept: views, searches, prints, exports, " +
+                          $"sign-ins and refusals. From {ConfigurationKeys.MinAuditAccessRetentionDays} (one year, the CJIS minimum) to " +
+                          $"{ConfigurationKeys.MaxAuditAccessRetentionDays}; three years by default, a whole triennial audit by the " +
+                          "state's CJIS Systems Agency. Change, account and integrity entries are never removed. A shorter period " +
+                          "takes effect 30 days after it is saved, so nobody can shorten it and remove their own entries the same day.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinAuditAccessRetentionDays,
+            Maximum = ConfigurationKeys.MaxAuditAccessRetentionDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultAuditAccessRetentionDays.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinAuditAccessRetentionDays, ConfigurationKeys.MaxAuditAccessRetentionDays,
+                $"AuditAccessRetentionDays must be a whole number of days from {ConfigurationKeys.MinAuditAccessRetentionDays} " +
+                $"to {ConfigurationKeys.MaxAuditAccessRetentionDays}."),
+            LegalBasisFor = _ => "CJIS Security Policy AU-11: audit records are kept for at least one year.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AuditManage,
+            Scope = SettingScope.Audit,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AuditPurgeSuspended,
+            Area = SettingAreas.Audit,
+            Title = "Keep every access entry",
+            Description = "While yes, none of the agency's access entries is removed, however old: for litigation or an internal " +
+                          "investigation. Once it is no again, entries older than the retention period are removed as before.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AuditSettingValues.False, "No: remove access entries older than the retention period"),
+                                    (AuditSettingValues.True, "Yes: remove none")),
+            DefaultFor = _ => AuditSettingValues.False,
+            ToCanonical = AuditSettingValues.Canonical,
+            Check = ChoiceCheck(ConfigurationKeys.AuditPurgeSuspended, AuditSettingValues.TrueOrFalse),
+            Permission = Modules.Records.Application.Abstractions.Permissions.AuditManage,
+            Scope = SettingScope.Audit,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AuditRecordReferenceReads,
+            Area = SettingAreas.Audit,
+            Title = "Record every reference read",
+            Description = "Whether the audit log also records successful reference reads: picklists, the charge catalog, settings " +
+                          "reads, lock state and dashboard counts. They hold no criminal justice information or person data, so by " +
+                          "default they are recorded only when refused or failed. Some CSAs ask for every read to be recorded. It " +
+                          "only adds entries: no kind of record access can be left out of the audit log.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AuditSettingValues.False, "No: only refused and failed reference reads"),
+                                    (AuditSettingValues.True, "Yes: every reference read")),
+            DefaultFor = _ => AuditSettingValues.False,
+            ToCanonical = AuditSettingValues.Canonical,
+            Check = ChoiceCheck(ConfigurationKeys.AuditRecordReferenceReads, AuditSettingValues.TrueOrFalse),
+            LegalBasisFor = _ => "CJIS Security Policy AU-12 b: designated staff select which events are logged.",
+            Permission = Modules.Records.Application.Abstractions.Permissions.AuditManage,
+            Scope = SettingScope.Audit,
         },
 
         // ---- System: written by the application, never by an administrator ----

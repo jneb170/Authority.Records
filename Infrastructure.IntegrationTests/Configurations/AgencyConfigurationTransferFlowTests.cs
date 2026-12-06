@@ -270,6 +270,37 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task The_audit_settings_are_neither_exported_nor_imported_nor_reset_by_an_import()
+    {
+        // Roadmap 1.4 PR 5c (D20): an audit manager changes them with the audit settings command only.
+        _tenant.AgencyId = AgencyA;
+        await StoreAsync(AgencyA, ConfigurationKeys.AuditAccessRetentionDays, "3650");
+        var document = await ExportAsync();
+        Assert.DoesNotContain(document.Settings!, s => SettingsCatalog.Find(s.Key)?.Scope == SettingScope.Audit);
+
+        _tenant.AgencyId = AgencyB;
+        await StoreAsync(AgencyB, ConfigurationKeys.AuditPurgeSuspended, "true");
+        var edited = document with { Settings = [.. document.Settings!, new ExportedSetting(ConfigurationKeys.AuditAccessRetentionDays, "365")] };
+        var preview = await PreviewAsync(edited, false);
+        Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == ConfigurationKeys.AuditAccessRetentionDays).Kind);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.AuditPurgeSuspended);
+        await ImportAsync(edited, preview.BaseFingerprint, false);
+
+        var settings = await ReadAsync(AgencyB);
+        Assert.Null(settings.StoredValue(ConfigurationKeys.AuditAccessRetentionDays));
+        Assert.Equal("true", settings.StoredValue(ConfigurationKeys.AuditPurgeSuspended));
+        // And the agency settings command refuses them, whoever asks.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SetAsync(ConfigurationKeys.AuditPurgeSuspended, "false"));
+    }
+
+    private async Task StoreAsync(Guid agencyId, string key, string value)
+    {
+        await using var db = CreateContext();
+        db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, agencyId, key, value));
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
     public async Task Picklists_and_roles_travel_and_absent_items_are_switched_off_not_deleted()
     {
         _tenant.AgencyId = AgencyA;

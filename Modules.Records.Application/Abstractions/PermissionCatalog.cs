@@ -105,6 +105,7 @@ public static class PermissionCatalog
         new(Permissions.AdminRoles, "Administration", "Change which permissions each role holds, and which modules the agency uses"),
         new(Permissions.AdminOrg, "Administration", "Manage units, shifts and who is assigned where"),
         new(Permissions.AuditRead, "Administration", "Read the audit log"),
+        new(Permissions.AuditManage, "Administration", "Manage the audit log: its retention and settings, and see who read the log and what its integrity checks found"),
         new(Permissions.DemoTestData, "Administration", "Generate test records (demo only)"),
     ];
 

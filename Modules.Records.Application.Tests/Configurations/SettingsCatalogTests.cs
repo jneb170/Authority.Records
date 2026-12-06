@@ -293,6 +293,11 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.PublicOutputPreparerRoles, "none" }, { ConfigurationKeys.PublicOutputPreparerRoles, "Command,Janitor" },
         { ConfigurationKeys.PublicStatisticsRestrictedRecords, null }, { ConfigurationKeys.PublicStatisticsRestrictedRecords, " LeaveOut " },
         { ConfigurationKeys.PublicStatisticsRestrictedRecords, "Hide" },
+        // The audit log's own settings (roadmap 1.4 PR 5c): never a retention under the CJIS year.
+        { ConfigurationKeys.AuditAccessRetentionDays, null }, { ConfigurationKeys.AuditAccessRetentionDays, " 0730 " },
+        { ConfigurationKeys.AuditAccessRetentionDays, "364" }, { ConfigurationKeys.AuditAccessRetentionDays, "36501" }, { ConfigurationKeys.AuditAccessRetentionDays, "x" },
+        { ConfigurationKeys.AuditPurgeSuspended, null }, { ConfigurationKeys.AuditPurgeSuspended, " True " }, { ConfigurationKeys.AuditPurgeSuspended, "yes" },
+        { ConfigurationKeys.AuditRecordReferenceReads, null }, { ConfigurationKeys.AuditRecordReferenceReads, "TRUE" }, { ConfigurationKeys.AuditRecordReferenceReads, "1" },
     };
 
     /// <summary>What the print reader falls back to for the heading when the agency has none and its name is unknown.</summary>
@@ -321,7 +326,7 @@ public sealed class SettingsCatalogTests
             .Concat(SharedParseValues().Select(row => (string)row[0]))
             .Concat(FormatKeys)
             .ToHashSet(StringComparer.Ordinal);
-        var missing = SettingsCatalog.All.Where(d => d.Scope == SettingScope.Agency && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
+        var missing = SettingsCatalog.All.Where(d => d.Scope != SettingScope.System && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
         Assert.True(missing.Count == 0,
             "Add a reader test for these settings (StoredValues, SharedParseValues or RecordNumberFormatReaderTests): " + string.Join(", ", missing));
     }
@@ -476,6 +481,12 @@ public sealed class SettingsCatalogTests
                 return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicStatisticsCountRestricted
                     ? ReportSettingValues.CountRestricted
                     : ReportSettingValues.LeaveRestrictedOut;
+            case ConfigurationKeys.AuditAccessRetentionDays:
+                return (await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).AccessRetentionDays.ToString();
+            case ConfigurationKeys.AuditPurgeSuspended:
+                return Modules.Records.Application.Admin.AuditSettingValues.Of((await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).PurgeSuspended);
+            case ConfigurationKeys.AuditRecordReferenceReads:
+                return Modules.Records.Application.Admin.AuditSettingValues.Of((await Modules.Records.Application.Admin.AuditSettings.ReadAsync(db, agencyId, ct)).RecordReferenceReads);
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }
     }
@@ -580,6 +591,25 @@ public sealed class SettingsCatalogTests
     {
         Assert.False(Accepts("FavouriteColour", "Blue"));
         Assert.False(Accepts(ConfigurationKeys.ReadModelRebuildLastRunUtc, "2026-11-26T00:00:00Z"));
+    }
+
+    [Fact]
+    public void The_audit_settings_are_refused_by_every_agency_settings_command()
+    {
+        // Roadmap 1.4 PR 5c (D20): only SetAuditSettingsCommand, under audit.manage, writes them.
+        var audit = SettingsCatalog.All.Where(d => d.Scope == SettingScope.Audit).Select(d => d.Key).ToList();
+        Assert.Equal(Modules.Records.Application.Admin.AuditSettings.Keys, audit);
+        Assert.All(audit, key =>
+        {
+            Assert.False(Accepts(key, SettingsCatalog.Get(key).Default(StateProfile.Texas)!));
+            Assert.False(new ResetAgencySettingCommandValidator().Validate(new ResetAgencySettingCommand(key)).IsValid);
+            Assert.False(new DeleteAgencyConfigurationCommandValidator()
+                .Validate(new Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand(key)).IsValid);
+            Assert.Equal(Modules.Records.Application.Abstractions.Permissions.AuditManage, SettingsCatalog.Get(key).Permission);
+        });
+        // The CJIS floor (AU-11) and the default of three years.
+        var retention = SettingsCatalog.Get(ConfigurationKeys.AuditAccessRetentionDays);
+        Assert.Equal((365, 36500, "1095"), (retention.MinimumFor(StateProfile.Texas), retention.Maximum, retention.Default(StateProfile.Texas)));
     }
 
     [Theory]

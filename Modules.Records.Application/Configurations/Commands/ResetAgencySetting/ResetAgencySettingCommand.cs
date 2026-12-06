@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Configurations.Validators;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
@@ -29,6 +30,10 @@ public sealed class ResetAgencySettingCommandValidator : AbstractValidator<Reset
         RuleFor(x => x.Key)
             .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.System)
             .WithMessage(x => $"{x.Key} is kept by the application and can't be reset by hand.");
+
+        RuleFor(x => x.Key)
+            .Must(key => SettingsCatalog.Find(key)?.Scope != SettingScope.Audit)
+            .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
 
         RuleFor(x => x.Key)
             .Must(key => !SettingsCatalog.RequiredKeys.Contains(key))
