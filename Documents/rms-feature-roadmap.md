@@ -212,7 +212,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history, vehicles on reports and the HTTP API built (`Documents/specs/1.9-vehicle-index.md`) |
 | 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) next (`Documents/specs/1.10-property-index.md`) |
-| 1.11 | Property and evidence custody | 1 | L | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
+| 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
 | 1.14 | Search across all indices | 1 | M | 4 | Planned, master indices phase 7 |
@@ -691,7 +691,7 @@ Done when a Group A incident with property passes every NIBRS rule.
 
 ### 1.11 Property and evidence custody
 
-Effort L · Value 5 · Status: specified, not yet built (`Documents/specs/1.11-evidence-custody.md`: storage locations, intake with tag numbers and labels, an append-only chain of custody, holds, retention with the state's legal floors, disposition approved by a second person, audits and inventories, the chain printed for court, and digital evidence as references, in thirteen build PRs; the spec reads the size as XL) · Depends on: builds on 1.10; before go-live, 1.3
+Effort XL · Value 5 · Status: specified, not yet built (`Documents/specs/1.11-evidence-custody.md`: storage locations, intake with tag numbers and labels, an append-only chain of custody, holds, retention with the state's legal floors, disposition approved by a second person, audits and inventories, the chain printed for court, and digital evidence as references, in thirteen build PRs; the owner re-sized it from L to XL on 6 December 2026) · Depends on: builds on 1.10; before go-live, 1.3
 
 **Why.** Every RFP lists evidence with chain of custody and barcode tracking, and a broken
 chain of custody can lose a prosecution.
