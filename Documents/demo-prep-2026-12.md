@@ -33,7 +33,9 @@ These are as in `Documents/ui-demo-plan-2026-11.md`:
    review rounds the `ship` skill sets for your diff, and the full suite once.
 4. **Finish.** Take current `master`, mark the PR ready, and wait for the `ready_for_review` runs.
    Then send the conductor one line with `send_message`: the PR number, the full head SHA, and
-   anything the owner must decide. **The conductor merges.** Start nothing else.
+   anything the owner must decide. **The conductor merges.** Start nothing else. Under `lean`
+   (`Documents/conductor-runs.md`), send that line as soon as the PR is ready and end your turn; the
+   conductor watches CI and messages you only if it fails.
 5. **Never lose work.** If you stop for any reason, push first.
 
 ## Brief U: "My recent work" on the React home page (Opus 5.5, `xhigh`)
