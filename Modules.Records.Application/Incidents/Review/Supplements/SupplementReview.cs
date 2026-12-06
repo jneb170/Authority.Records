@@ -332,6 +332,8 @@ public sealed class GetSupplementReviewHandler(
         var live = incidentLive && !narrativeDeleted;
         var pending = link.PendingSupplementReview;
 
+        // As the submit and withdraw commands check it: records.write at a scope covering the report (roadmap 1.3, PR 5).
+        var writes = await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.RecordsWrite, RecordTarget.Incident(incident.Id), cancellationToken);
         // As the submit command checks it: case.supervise at a scope covering the report (roadmap 1.3, PR 5).
         var supervises = !writers.Contains(me)
                          && await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseSupervise, RecordTarget.Incident(incident.Id), cancellationToken);
@@ -339,7 +341,7 @@ public sealed class GetSupplementReviewHandler(
             narrativeDeleted ? "This supplement has been deleted."
             : !incidentLive ? "Supplements on this report aren't reviewed."
             : link.ReviewStatus is not (ReviewStatuses.NotSubmitted or ReviewStatuses.Returned) ? ReviewStatuses.Label(link.ReviewStatus)
-            : !currentUser.HasPermission(Permissions.RecordsWrite) ? "You can't write supplements."
+            : !writes ? "You can't write supplements."
             : !writers.Contains(me) && !supervises
                 ? "Only the supplement's author, someone who changed it, or a supervisor can submit it."
             : null;
@@ -363,7 +365,7 @@ public sealed class GetSupplementReviewHandler(
 
         var actions = new SupplementReviewActionsDto(
             CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
-            CanWithdraw: pending is not null && live && currentUser.HasPermission(Permissions.RecordsWrite) &&
+            CanWithdraw: pending is not null && live && writes &&
                          (me == link.LinkedByUserId || me == pending.SubmittedByUserId),
             CanApprove: cannotApprove is null, CannotApproveReason: cannotApprove,
             CanReturn: cannotReturn is null, CannotReturnReason: cannotReturn,

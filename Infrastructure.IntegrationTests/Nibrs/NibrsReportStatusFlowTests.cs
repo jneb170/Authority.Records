@@ -711,6 +711,33 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_deleted_records_report_is_listed_and_its_deletion_recorded_by_whoever_nibrs_report_reaches()
+    {
+        // Roadmap 1.3, PR 5: nibrs.report at own scope reaches the arrest its holder wrote, deleted or not (D42: the records
+        // unit records the state's deletion without the arrest's delete permission), and no other.
+        var arrestId = await DisorderlyConductArrestAsync();
+        await AcceptArrestAsync(arrestId);
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == arrestId).ExecuteUpdateAsync(u => u.SetProperty(a => a.IsDeleted, true));
+        await Publish(new ArrestSoftDeletedDomainEvent(arrestId, UserA));
+        var ownScope = new Dictionary<string, PermissionScope> { [Permissions.NibrsReport] = PermissionScope.Own };
+        var reader = Holding(Permissions.NibrsReport, Permissions.ArrestRead);
+
+        ActAs(UserB, AgencyA);
+        ActWith(reader, ownScope);
+        Assert.DoesNotContain(arrestId, (await Send(new GetNibrsWorkQueueQuery())).Items.Select(i => i.SourceId));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Arrest, arrestId, AcceptedOn.AddDays(1))));
+
+        ActAs(UserA, AgencyA);
+        ActWith(reader, ownScope);
+        Assert.Contains(arrestId, (await Send(new GetNibrsWorkQueueQuery())).Items.Select(i => i.SourceId));
+        var deleted = await Send(new RecordNibrsDeletionCommand(NibrsReportSourceKind.Arrest, arrestId, AcceptedOn.AddDays(1)));
+        ActWith(null);
+        Assert.Equal(NibrsReportStatus.Deleted, deleted.Status);
+    }
+
+    [Fact]
     public async Task A_juvenile_arrests_report_is_listed_and_deleted_only_by_a_reader_who_may_see_the_arrest()
     {
         // The ruling lifts only the deleted-record rule for the state's deletion: a restriction on the source still

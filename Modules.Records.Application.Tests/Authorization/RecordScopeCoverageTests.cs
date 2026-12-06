@@ -70,6 +70,24 @@ public sealed class RecordScopeCoverageTests
         "OwnerId", "RecordId", "SourceId", "UnitId", "PrimaryIncidentId",
     };
 
+    /// <summary>The kinds of target an id property may be named as.</summary>
+    private static RecordTargetKind[] KindsFor(string property) => property switch
+    {
+        "IncidentId" or "PrimaryIncidentId" => [RecordTargetKind.Incident],
+        "ArrestId" => [RecordTargetKind.Arrest],
+        "CitationId" => [RecordTargetKind.Citation],
+        "CaseId" => [RecordTargetKind.Case],
+        "NarrativeId" => [RecordTargetKind.Narrative],
+        "InvolvementId" => [RecordTargetKind.Involvement],
+        "TaskId" => [RecordTargetKind.CaseTask],
+        "FilingId" => [RecordTargetKind.CaseFiling],
+        "ActivityId" => [RecordTargetKind.CaseActivity],
+        "UnitId" => [RecordTargetKind.Unit],
+        "OwnerId" or "RecordId" => [RecordTargetKind.Owner],
+        "SourceId" => [RecordTargetKind.Incident, RecordTargetKind.Arrest, RecordTargetKind.Citation],
+        _ => [],
+    };
+
     /// <summary>Id properties a request carries but does not name as a target, each with why that is safe.</summary>
     private static readonly Dictionary<(string Request, string Property), string> NotTargets = new()
     {
@@ -100,13 +118,16 @@ public sealed class RecordScopeCoverageTests
             property.SetValue(instance, value);
             ids[property.Name] = value;
         }
-        var named = ((ITargetsRecords)instance).Targets.Select(t => t.Id).ToHashSet();
+        var named = ((ITargetsRecords)instance).Targets.ToList();
 
         foreach (var (property, value) in ids)
         {
             if (NotTargets.ContainsKey((request.Name, property)))
                 continue;
-            Assert.True(named.Contains(value), $"{request.FullName}.{property} is not among its Targets. Name it, or list it in NotTargets with why.");
+            var target = named.Where(t => t.Id == value).Select(t => (RecordTarget?)t).FirstOrDefault();
+            Assert.True(target is not null, $"{request.FullName}.{property} is not among its Targets. Name it, or list it in NotTargets with why.");
+            // And as the kind of record the property names.
+            Assert.Contains(target!.Value.Kind, KindsFor(property));
         }
     }
 

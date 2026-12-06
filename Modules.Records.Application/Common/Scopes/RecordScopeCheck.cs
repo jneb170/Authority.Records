@@ -89,11 +89,12 @@ internal static class RecordScopeCheck
     {
         var id = target.Id;
         // A deleted incident, arrest or citation is found for a user who sees deleted ones of its type (D30), as its
-        // restore finds it past the soft-delete filter; for anyone else it is "not found", as before.
+        // restore finds it past the soft-delete filter, or where the target says its handler reads it deleted or not (a NIBRS
+        // report's source, D42); for anyone else it is "not found", as before.
         var access = db.Access;
-        var deletedIncidents = access.CanSeeDeletedIncidents;
-        var deletedArrests = access.CanSeeDeletedArrests;
-        var deletedCitations = access.CanSeeDeletedCitations;
+        var deletedIncidents = access.CanSeeDeletedIncidents || target.DeletedOrNot;
+        var deletedArrests = access.CanSeeDeletedArrests || target.DeletedOrNot;
+        var deletedCitations = access.CanSeeDeletedCitations || target.DeletedOrNot;
         switch (target.Kind)
         {
             case RecordTargetKind.Incident:
@@ -178,11 +179,19 @@ internal static class RecordScopeCheck
         // A name by its number: the shared index, which no unit owns (D25). Its handler finds it.
         if (type is not (InvolvementOwnerTypes.Incident or InvolvementOwnerTypes.Arrest or InvolvementOwnerTypes.Citation or RecordAccess.CaseRecordType))
             return new ScopedRecord(ScopedKind.Index, Guid.Empty);
+        // As by id: a deleted record for a user who sees deleted ones of its type (D30).
+        var access = db.Access;
+        var deletedIncidents = access.CanSeeDeletedIncidents;
+        var deletedArrests = access.CanSeeDeletedArrests;
+        var deletedCitations = access.CanSeeDeletedCitations;
         Guid? id = type switch
         {
-            InvolvementOwnerTypes.Incident => await db.Incidents.Where(r => r.RecordNumber == number).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
-            InvolvementOwnerTypes.Arrest => await db.Arrests.Where(r => r.RecordNumber == number).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
-            InvolvementOwnerTypes.Citation => await db.Citations.Where(r => r.RecordNumber == number).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
+            InvolvementOwnerTypes.Incident => await db.Incidents.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedIncidents)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
+            InvolvementOwnerTypes.Arrest => await db.Arrests.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedArrests)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
+            InvolvementOwnerTypes.Citation => await db.Citations.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(r => r.RecordNumber == number && (!r.IsDeleted || deletedCitations)).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(cancellationToken),
             // A case is found by its incident's number, as its print and its page find it.
             RecordAccess.CaseRecordType => await db.Cases.Where(c => db.Incidents.Any(i => i.Id == c.IncidentId && i.RecordNumber == number))
                 .Select(c => (Guid?)c.Id).FirstOrDefaultAsync(cancellationToken),

@@ -369,7 +369,8 @@ public sealed class GetArrestReviewHandler(
         var me = modificationContext.UserId;
         var isWriter = arrest.WritersOf(contributors).Contains(me);
         var isAuthor = authors.Contains(me);
-        var canWrite = currentUser.HasPermission(Permissions.ArrestWrite);
+        // arrest.write at a scope that covers the arrest (roadmap 1.3, PR 5), as submit and withdraw check it.
+        var canWrite = await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.ArrestWrite, RecordTarget.Arrest(arrest.Id), cancellationToken);
         var canApprove = currentUser.HasPermission(Permissions.ArrestApprove);
         // Comments are for the people who must act on them: the authors, anyone who submitted one of its rounds, reviewers.
         var mayReadComments = isAuthor || canApprove || arrest.Reviews.Any(r => r.SubmittedByUserId == me);

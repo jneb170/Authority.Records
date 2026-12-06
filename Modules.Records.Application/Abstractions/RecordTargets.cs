@@ -67,7 +67,12 @@ public enum RecordTargetKind
 /// <param name="Id">The record's or part's id; <see cref="Guid.Empty"/> for one named by number.</param>
 /// <param name="Type">The owner type for <see cref="RecordTargetKind.Owner"/> and <see cref="RecordTargetKind.RecordNumber"/>.</param>
 /// <param name="Number">The record number for <see cref="RecordTargetKind.RecordNumber"/>.</param>
-public readonly record struct RecordTarget(RecordTargetKind Kind, Guid Id, string? Type = null, long? Number = null)
+/// <param name="DeletedOrNot">
+/// Found whether deleted or not, for whoever may read its type (a NIBRS report's source: recording the state's deletion of a
+/// deleted record's report is the records unit's, which holds no delete permission, D42); otherwise a deleted record is
+/// found only for a user who sees deleted records of its type (D30).
+/// </param>
+public readonly record struct RecordTarget(RecordTargetKind Kind, Guid Id, string? Type = null, long? Number = null, bool DeletedOrNot = false)
 {
     public static RecordTarget Incident(Guid id) => new(RecordTargetKind.Incident, id);
     public static RecordTarget Arrest(Guid id) => new(RecordTargetKind.Arrest, id);
@@ -90,9 +95,9 @@ public readonly record struct RecordTarget(RecordTargetKind Kind, Guid Id, strin
     /// <summary>The record a NIBRS report is built from.</summary>
     public static RecordTarget NibrsSource(NibrsReportSourceKind kind, Guid id) => kind switch
     {
-        NibrsReportSourceKind.Arrest => Arrest(id),
-        NibrsReportSourceKind.Citation => Citation(id),
-        _ => Incident(id),
+        NibrsReportSourceKind.Arrest => Arrest(id) with { DeletedOrNot = true },
+        NibrsReportSourceKind.Citation => Citation(id) with { DeletedOrNot = true },
+        _ => Incident(id) with { DeletedOrNot = true },
     };
 
     /// <summary>Each of <paramref name="ids"/> as an incident, none for a null list.</summary>

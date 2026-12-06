@@ -273,6 +273,22 @@ public sealed class CommandScopeTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task A_report_narrative_needs_incident_write_covering_the_report_as_well_as_records_write()
+    {
+        // records.write agency-wide, incident.write at own scope: the narrative guard asks the incident's write permission
+        // record by record, as the incident page's own lock does.
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        await RoleHoldsAtAsync(RoleNames.Officer, PermissionScope.Own, Permissions.IncidentWrite);
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+
+        await Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, layout.ByA, "Mine", "Text."));
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new CreateNarrativeCommand(InvolvementOwnerTypes.Incident, layout.ByA2, "Theirs", "Text.")));
+        Assert.Contains("permission to edit incidents", refused.Message);
+    }
+
+    [Fact]
     public async Task Moving_a_record_needs_records_route_covering_the_record_and_the_new_unit()
     {
         var layout = await LayoutAsync();

@@ -151,7 +151,9 @@ public sealed class GetIncidentReviewHandler(
         var isWriter = incident.WritersOf(contributors).Contains(modificationContext.UserId);
         var me = modificationContext.UserId;
         var isAuthor = authors.Contains(me);
-        var canWrite = currentUser.HasPermission(Permissions.IncidentWrite);
+        // incident.write at a scope that covers the report (roadmap 1.3, PR 5), as submit, withdraw, amend and the reopen
+        // request check it.
+        var canWrite = await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.IncidentWrite, RecordTarget.Incident(incident.Id), cancellationToken);
         var canApprove = currentUser.HasPermission(Permissions.IncidentApprove);
         // Comments are for the people who must act on them: the report's authors, anyone who submitted one of its
         // rounds (as "Returned to me" lists them) and reviewers.
