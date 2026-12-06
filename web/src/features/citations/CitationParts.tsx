@@ -65,9 +65,8 @@ function FormCheckbox({
         onChange={field.onChange}
         onBlur={field.onBlur}
         isReadOnly={isReadOnly}
-        isInvalid={Boolean(fieldState.error)}
+        error={fieldState.error?.message}
       />
-      {fieldState.error && <p className={styles.fieldError}>{fieldState.error.message}</p>}
     </div>
   );
 }
