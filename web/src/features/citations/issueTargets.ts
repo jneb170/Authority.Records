@@ -16,7 +16,7 @@ const targets: Record<string, string[]> = {
   ViolationStatute: [field('fSection'), 'citation-violation-title'],
   // The offense's date and time is the citation's issue date.
   OffenseDateTime: [field('issueDate'), 'citation-details-title'],
-  OffenseLocation: [field('locationId'), field('fOccurredAt'), 'citation-place-title'],
+  OffenseLocation: [field('locationId'), field('fOccurredAt'), 'citation-place-title', 'citation-details-title'],
   Officer: [field('oName'), 'citation-officer-title'],
   OfficerIdentifier: [field('oBadge'), 'citation-officer-title'],
   OfficerUnit: [field('oUnit'), 'citation-officer-title'],

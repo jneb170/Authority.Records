@@ -66,7 +66,7 @@ describe('the arrest completeness checklist', () => {
   it('says the arrest is complete when nothing is missing', async () => {
     answer = { missing: [], missingText: '', isComplete: true };
     mount();
-    expect(await screen.findByRole('status')).toHaveTextContent('Complete: everything the arrest needs');
+    expect(await screen.findByRole('status')).toHaveTextContent('Nothing is missing from the record');
   });
 
   it('shows nothing when the server cannot answer', async () => {

@@ -28,7 +28,7 @@ export const ReadinessChecklist = forwardRef<
 >(function ReadinessChecklist({ id, heading, ready, items }, ref) {
   if (items.length === 0)
     return ready ? (
-      <div ref={ref} tabIndex={-1} className={styles.readiness} role="status">
+      <div ref={ref} tabIndex={-1} id={id} className={styles.readiness} role="status">
         <CheckCircle2 aria-hidden="true" />
         <p>{ready}</p>
       </div>

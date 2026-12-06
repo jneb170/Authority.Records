@@ -801,7 +801,8 @@ function ArrestEditor({
             Arrestee: [arresteeSearchId, 'arrest-sec-details'],
             ArrestDate: [fieldId(formId, 'arrestedAt'), 'arrest-sec-details'],
             ArrestType: [fieldId(formId, 'arrestTypeId'), 'arrest-sec-details'],
-            Finalized: ['arrest-sec-actions'],
+            // The actions card is absent while editing, under review, or for a role with no action: the details card always is.
+            Finalized: ['arrest-sec-actions', 'arrest-sec-details'],
           }}
         />
       )}
