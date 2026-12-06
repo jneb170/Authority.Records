@@ -1,9 +1,11 @@
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.ReadModels;
@@ -157,12 +159,16 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_name_read_from_the_order_finds_its_person_whichever_way_it_is_written_and_through_a_merge()
+    public async Task A_name_read_from_the_order_finds_its_person_whichever_way_it_is_written()
     {
         var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
         var arrest = await ArrestOfAsync(person, DaysAgo(30));
 
-        foreach (var written in new[] { "QUILLFEATHER, MARLOWE J.", "Marlowe J. Quillfeather Jr.", "marlowe quillfeather" })
+        foreach (var written in new[]
+                 {
+                     "QUILLFEATHER, MARLOWE J.", "Marlowe J. Quillfeather Jr.", "marlowe quillfeather", "Marlowe Quillfeather, Jr.",
+                     "Marlowe Q. Quillfeather, III", "QUILLFEATHER, MARLOWE, JR.",
+                 })
         {
             var logged = await LogAsync(subject: written);
             var found = await CandidatesAsync(logged.Id);
@@ -171,6 +177,9 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
 
         Assert.Equal([("Quillfeather", "Marlowe")], CourtOrderCandidateSearch.Readings("Quillfeather, Marlowe J."));
         Assert.Equal([("Quillfeather", "Marlowe")], CourtOrderCandidateSearch.Readings("Marlowe Quillfeather III"));
+        // A suffix after a comma is not a given name: the name before it is read as written.
+        Assert.Equal(("Quillfeather", "Marlowe"), CourtOrderCandidateSearch.Readings("Marlowe Quillfeather, Jr.")[0]);
+        Assert.Equal(("Quillfeather", "Marlowe"), CourtOrderCandidateSearch.Readings("Quillfeather, Marlowe, Jr.")[0]);
         Assert.Equal([("Cruz", "Juan"), ("La Cruz", "Juan"), ("De La Cruz", "Juan")], CourtOrderCandidateSearch.Readings("Juan De La Cruz"));
     }
 
@@ -256,6 +265,9 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         deleted = Assert.Single((await CandidatesAsync(logged.Id)).Candidates);
         Assert.NotNull(deleted.RecordNumber);
         Assert.Null(deleted.On);
+        // Nor the reasons that would give its date or its person's date of birth back.
+        Assert.Contains(CourtOrders.MatchedName, deleted.Reasons);
+        Assert.DoesNotContain(CourtOrders.MatchedDateOfBirth, deleted.Reasons);
         ActWith(Clerk);
     }
 
@@ -551,13 +563,160 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incident, CourtOrders.Obliterate,
             person, "A co-defendant's report."));
 
-        // The order page hides that line from a caller without name.read; the candidates do not say which record it is on.
+        // The candidates are a search of the name index: a caller without name.read is told how many there are, and nothing
+        // of them, so neither what the index holds about the person nor which record the hidden line is on.
         ActWith(new HashSet<string>(Clerk.Except([Permissions.NameRead])));
         var found = await CandidatesAsync(logged.Id);
-        Assert.DoesNotContain(found.Candidates, c => c.RecordId == incident);
-        Assert.Equal(1, found.HiddenCount);
-        Assert.Equal(0, found.HiddenUndecidedCount);
+        Assert.Empty(found.Candidates);
+        Assert.Equal(2, found.HiddenCount); // the arrest and its incident
+        Assert.Equal(1, found.HiddenUndecidedCount);
         Assert.Null(found.Persons);
+
+        // Naming the record of the hidden line answers as any record they cannot open, not "already on this order".
+        foreach (var attempt in new Func<Task>[]
+                 {
+                     () => Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incident, CourtOrders.Seal)),
+                     () => Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.IncidentRecord, incident)], CourtOrders.DifferentPerson)),
+                 })
+            Assert.Equal("Record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(attempt)).Message);
         ActWith(Clerk);
+    }
+
+    private async Task OccurredAsync(Guid incidentId, DateTime occurredUtc)
+    {
+        await using var db = CreateDb();
+        var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+        db.Entry(incident).Property(nameof(Incident.OccurredOn)).CurrentValue = occurredUtc;
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_name_merged_into_the_persons_brings_its_records_with_it()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        // A name entered under another spelling, later merged into the person's: the index no longer matches it by itself.
+        var retired = await CreateNameAsync("Brackenridge", "Ottoline", new DateTime(1971, 1, 1));
+        var arrest = await ArrestOfAsync(retired, DaysAgo(30));
+        await using (var db = CreateDb())
+        {
+            var name = await db.Names.SingleAsync(n => n.Id == retired);
+            db.Entry(name).Property(nameof(Name.MergedIntoNameId)).CurrentValue = person;
+            await db.SaveChangesAsync();
+        }
+
+        // The merged name's own name and date of birth match nothing on the order: only the merge brings its arrest in.
+        var logged = await LogAsync();
+        var candidate = Assert.Single((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == arrest);
+        Assert.Contains(CourtOrders.MatchedName, candidate.Reasons);
+        Assert.Equal([person], candidate.PersonNameIds); // shown as the survivor it was matched through
+        Assert.False(candidate.ConcernsOthers);
+    }
+
+    [Fact]
+    public async Task A_citation_is_proposed_by_its_defendant_its_day_and_its_incident_as_an_arrest_is()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var incident = await CreateIncidentAsync();
+        long incidentNumber;
+        await using (var db = CreateDb())
+            incidentNumber = await db.Incidents.Where(i => i.Id == incident).Select(i => i.RecordNumber).SingleAsync();
+        var issued = TestAgencyTime.Now.Date.AddDays(-20).AddHours(9);
+        var ownNumber = await Send(new CreateCitationCommand("Speeding", issued, [incidentNumber], DefendantNameId: person));
+        var otherDay = TestAgencyTime.Now.Date.AddDays(-25).AddHours(9);
+        var strangerNumber = await Send(new CreateCitationCommand("Speeding", otherDay, [],
+            DefendantNameId: await CreateNameAsync("Pemberton", "Vale", new DateTime(1985, 6, 6))));
+        Guid own, stranger;
+        await using (var db = CreateDb())
+        {
+            own = await db.Citations.Where(c => c.RecordNumber == ownNumber).Select(c => c.Id).SingleAsync();
+            stranger = await db.Citations.Where(c => c.RecordNumber == strangerNumber).Select(c => c.Id).SingleAsync();
+        }
+
+        var logged = await LogAsync(matterDay: DateOnly.FromDateTime(otherDay));
+        var found = await CandidatesAsync(logged.Id);
+        CourtOrderCandidateDto At(Guid id) => Assert.Single(found.Candidates, c => c.RecordId == id);
+        Assert.Contains(CourtOrders.MatchedName, At(own).Reasons);
+        Assert.Contains(CourtOrders.MatchedRecordedName, At(own).Reasons);
+        Assert.Contains(CourtOrders.MatchedLinked, At(incident).Reasons);
+        Assert.Equal([CourtOrders.MatchedMatterDate], At(stranger).Reasons);
+        Assert.False(At(own).ConcernsOthers);
+        Assert.Equal(CourtOrders.Remove, At(own).SuggestedDisposition);
+        Assert.True(At(stranger).ConcernsOthers);
+        Assert.Null(At(stranger).SuggestedDisposition);
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.CitationRecord, stranger, CourtOrders.Remove)));
+        Assert.Equal(CourtOrders.OtherPersonsRecordNote, refused.Message);
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.CitationRecord, own, CourtOrders.Remove));
+    }
+
+    [Fact]
+    public async Task A_report_on_which_the_person_was_a_juvenile_needs_the_advisers_instruction()
+    {
+        var birth = DateTime.UtcNow.Date.AddYears(-15);
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", birth);
+        var incident = await CreateIncidentAsync();
+        await OccurredAsync(incident, DateTime.UtcNow.AddDays(-40));
+        await InvolveAsync(incident, person, "Suspect");
+        var caseId = await Send(new Modules.Records.Application.Cases.Commands.OpenCase.OpenCaseCommand(incident));
+
+        var logged = await LogAsync(birth: DateOnly.FromDateTime(birth));
+        var found = await CandidatesAsync(logged.Id);
+        Assert.True(Assert.Single(found.Candidates, c => c.RecordId == incident).Juvenile);
+        Assert.True(Assert.Single(found.Candidates, c => c.RecordId == caseId).Juvenile);
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incident, CourtOrders.Remove)));
+        Assert.Equal(CourtOrderKinds.TexasExpunctionJuvenileNote, refused.Message);
+    }
+
+    [Fact]
+    public async Task A_sealed_arrest_does_not_bring_its_incident_and_a_hidden_set_aside_says_nothing_of_its_batch()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var incident = await CreateIncidentAsync();
+        var sealedArrest = await ArrestOfAsync(person, DaysAgo(30), incident);
+        await RestrictAsync(sealedArrest, RestrictableRecordTypes.Arrest, RecordRestrictions.Sealed);
+        var logged = await LogAsync();
+        var found = await CandidatesAsync(logged.Id);
+        // The incident is on the list only through the sealed arrest, so it is not on it, and nothing is counted.
+        Assert.DoesNotContain(found.Candidates, c => c.RecordId == incident || c.RecordId == sealedArrest);
+        Assert.Equal(0, found.HiddenCount);
+
+        // Three strangers' arrests on the matter's day, set aside together; one is sensitive.
+        var day = DaysAgo(50);
+        var arrests = new List<Guid>();
+        foreach (var last in new[] { "Abernathy", "Brackenridge", "Carrow" })
+            arrests.Add(await ArrestOfAsync(await CreateNameAsync(last, "Ottoline", new DateTime(1971, 1, 1)), day.AddMinutes(arrests.Count)));
+        await RestrictAsync(arrests[1], RestrictableRecordTypes.Arrest, RecordRestrictions.Sensitive);
+        var dayOrder = await LogAsync(matterDay: DateOnly.FromDateTime(day));
+        await Send(new SetAsideCourtOrderCandidatesCommand(dayOrder.Id, null,
+            arrests.Select(a => new CourtOrderCandidateRef(CourtOrders.ArrestRecord, a)).ToList(), CourtOrders.OtherSetAside, "Batch note"));
+
+        ActAs(Supervisor, AgencyA);
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.RestrictedSensitive])));
+        var order = (await Send(new GetCourtOrderQuery(dayOrder.Id)))!;
+        Assert.Equal([true, true, false], order.SetAsides.Select(a => a.Readable));
+        var hidden = order.SetAsides[^1];
+        Assert.Null(hidden.SetAsideAtUtc);
+        Assert.Null(hidden.SetAsideByName);
+        ActWith(Clerk);
+        ActAs(UserA, AgencyA);
+    }
+
+    [Fact]
+    public async Task The_order_says_how_many_candidates_hold_its_confirmation()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var arrest = await ArrestOfAsync(person, DaysAgo(30));
+        var logged = await LogAsync();
+        Assert.Null((await Send(new GetCourtOrderQuery(logged.Id)))!.UndecidedCandidates);
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+
+        await ArrestOfAsync(person, DaysAgo(2));
+        ActAs(Supervisor, AgencyA);
+        var order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        Assert.Equal(1, order.UndecidedCandidates);
+        Assert.False(order.CanBeConfirmedByCaller);
+        ActAs(UserA, AgencyA);
     }
 }

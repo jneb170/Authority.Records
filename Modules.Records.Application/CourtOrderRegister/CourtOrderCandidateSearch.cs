@@ -142,7 +142,8 @@ internal static class CourtOrderCandidateSearch
         }
 
         // ---- Arrests and citations by the person as recorded at the time ----
-        var words = readings.SelectMany(r => MatchWords(r.Last)).Distinct().ToList();
+        // The surname's words and the first name's: a name recorded with first and last swapped reaches the matcher too.
+        var words = readings.SelectMany(r => MatchWords(r.Last).Concat(MatchWords(r.First))).Distinct().ToList();
         var nicknames = await NicknameLookup.LoadForAsync(db, jurisdictionId, readings.Select(r => r.First), cancellationToken);
         foreach (var s in await SnapshotsAsync(db, access, words, dob, cancellationToken))
             AddRecorded(At, s, probes, dob, nicknames);
@@ -176,6 +177,10 @@ internal static class CourtOrderCandidateSearch
             }
         }
 
+        // ---- A sealed record is dropped before its links are followed, or a report found only through it would tell the
+        // reader that it exists (D25) ----
+        await DropSealedAsync(db, access, candidates, cancellationToken);
+
         // ---- The incidents linked to a proposed arrest or citation, and the cases on every proposed incident ----
         var arrestIds = Ids(candidates, CourtOrders.ArrestRecord);
         var citationIds = Ids(candidates, CourtOrders.CitationRecord);
@@ -190,6 +195,7 @@ internal static class CourtOrderCandidateSearch
             linked.UnionWith(await db.IncidentCitationLinks.AsNoTracking().Where(l => citationIds.Contains(l.CitationId)).Select(l => l.IncidentId).ToListAsync(cancellationToken));
         foreach (var id in linked)
             At(CourtOrders.IncidentRecord, id).Reasons.Add(CourtOrders.MatchedLinked);
+        await DropSealedAsync(db, access, candidates, cancellationToken);
         var incidentIds = Ids(candidates, CourtOrders.IncidentRecord);
         if (incidentIds.Count > 0)
             foreach (var x in await db.Cases.AsNoTracking().ReadToDecide(access)
@@ -244,36 +250,39 @@ internal static class CourtOrderCandidateSearch
     /// <summary>
     /// The readings of a full name as an order states it, each a surname and a first name: "DOE, JOHN Q." is read one way;
     /// "JOHN QUINCY DOE" as "DOE" and as "QUINCY DOE" (a compound surname), each with "JOHN", and so on to three readings.
-    /// A suffix (JR, III) is dropped.
+    /// A suffix (JR, III) is dropped, after a comma too ("JOHN DOE, JR." is "JOHN DOE").
     /// The name index's matcher tries each with first and last swapped as well.
     /// </summary>
     internal static IReadOnlyList<(string Last, string? First)> Readings(string fullName)
     {
         var readings = new List<(string Last, string? First)>();
-        var comma = fullName.IndexOf(',');
-        if (comma > 0)
+        // A part after a comma that is only a suffix is not a given name: drop it before deciding how the name is written.
+        var parts = fullName.Split(',', StringSplitOptions.TrimEntries).ToList();
+        while (parts.Count > 1 && Words(parts[^1]) is var tail && (tail.Count == 0 || tail.All(IsSuffix)))
+            parts.RemoveAt(parts.Count - 1);
+        if (parts.Count > 1 && MatchNormalizer.Name(parts[0]).Length > 0)
         {
-            var last = fullName[..comma].Trim();
-            var given = Words(fullName[(comma + 1)..]);
-            if (MatchNormalizer.Name(last).Length > 0)
-                readings.Add((last, given.FirstOrDefault()));
+            var given = Words(string.Join(' ', parts.Skip(1)));
+            readings.Add((parts[0], given.FirstOrDefault()));
         }
 
         // A comma says which part is the surname, so the name is read that way only.
         if (readings.Count > 0)
             return readings;
-        var words = Words(fullName);
+        var words = Words(string.Join(' ', parts));
         if (words.Count == 1)
             readings.Add((words[0], null));
         for (var k = words.Count - 1; k >= 1 && readings.Count < MaxReadings; k--)
             readings.Add((string.Join(' ', words.Skip(k)), words[0]));
         return readings.DistinctBy(r => (MatchNormalizer.Name(r.Last), MatchNormalizer.Name(r.First))).Take(MaxReadings).ToList();
 
+        static bool IsSuffix(string word) => Suffixes.Contains(MatchNormalizer.Identifier(word));
+
         static List<string> Words(string value)
         {
             var parts = value.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(w => MatchNormalizer.Name(w).Length > 0).ToList();
-            while (parts.Count > 1 && Suffixes.Contains(MatchNormalizer.Identifier(parts[^1])))
+            while (parts.Count > 1 && IsSuffix(parts[^1]))
                 parts.RemoveAt(parts.Count - 1);
             return parts;
         }
@@ -281,9 +290,9 @@ internal static class CourtOrderCandidateSearch
 
     private static readonly HashSet<string> Suffixes = new(StringComparer.Ordinal) { "JR", "SR", "II", "III", "IV", "V", "VI", "2ND", "3RD", "4TH" };
 
-    /// <summary>The letters-only words of a surname two letters long or more, lower case, for narrowing recorded names in SQL.</summary>
-    private static IEnumerable<string> MatchWords(string last) =>
-        MatchNormalizer.NameForms(last).Skip(MatchNormalizer.NameForms(last).Count > 1 ? 1 : 0)
+    /// <summary>The letters-only words of a name two letters long or more, lower case, for narrowing recorded names in SQL.</summary>
+    private static IEnumerable<string> MatchWords(string? name) =>
+        MatchNormalizer.NameForms(name).Skip(MatchNormalizer.NameForms(name).Count > 1 ? 1 : 0)
             .Where(w => w.Length >= 2).Select(w => w.ToLowerInvariant());
 
     /// <summary>A surname word this long or longer is looked for anywhere in a recorded surname; a shorter one only whole.</summary>
@@ -399,6 +408,16 @@ internal static class CourtOrderCandidateSearch
     /// <summary>The incident's occurred time on the clock where it happened, or the agency's when it was not recorded.</summary>
     internal static DateTime OccurredLocal(DateTime occurredOnUtc, short? offsetMinutes, string? timeZoneId, TimeZoneInfo zone) =>
         RecordTimes.Incident(DateTime.SpecifyKind(occurredOnUtc, DateTimeKind.Utc), offsetMinutes, timeZoneId, zone).Local;
+
+    /// <summary>Takes the candidates under a seal out of <paramref name="candidates"/>.</summary>
+    private static async Task DropSealedAsync(
+        IApplicationDbContext db, RecordAccess access, Dictionary<(string, Guid), CourtOrderCandidate> candidates,
+        CancellationToken cancellationToken)
+    {
+        var sealedIds = await SealedAsync(db, access, candidates.Values.ToList(), cancellationToken);
+        foreach (var key in candidates.Keys.Where(k => sealedIds.Contains(k.Item2)).ToList())
+            candidates.Remove(key);
+    }
 
     /// <summary>The candidates under a seal: an arrest, citation or incident carrying the flag, and a case whose incident does.</summary>
     private static async Task<HashSet<Guid>> SealedAsync(

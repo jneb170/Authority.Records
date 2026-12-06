@@ -5525,6 +5525,13 @@
           "subjectName": {
             "type": "string"
           },
+          "undecidedCandidates": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "version": {
             "type": "string"
           }
@@ -5572,6 +5579,7 @@
           "matters",
           "scopeLines",
           "setAsides",
+          "undecidedCandidates",
           "scopeVersion",
           "canBeConfirmedByCaller",
           "version"
@@ -5944,7 +5952,10 @@
           },
           "setAsideAtUtc": {
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "setAsideByName": {
             "type": [
@@ -33675,7 +33686,7 @@
     },
     "/api/v1/court-orders": {
       "get": {
-        "description": "Needs court-order.read. status may be given more than once (Noticed, Received, Scoped, Confirmed, CarriedOut, Verified, NoRecords, CannotIdentify, Withdrawn); left out, every order with work still to do (Noticed, Received, Scoped, Confirmed, CarriedOut). kind is one of the codes GET /court-orders/kinds lists. Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. pageSize defaults to 50; over 200 is a 400. Audited as a List naming the orders; the kind filter is left out of the row.",
+        "description": "Needs court-order.read. status may be given more than once (Noticed, Received, Scoped, Confirmed, CarriedOut, Verified, NoRecords, CannotIdentify, Withdrawn); left out, every order with work still to do (Noticed, Received, Scoped, Confirmed, CarriedOut). There is no kind filter: the trail names every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. pageSize defaults to 50; over 200 is a 400. Audited as a List naming the orders.",
         "parameters": [
           {
             "in": "query",
@@ -33685,13 +33696,6 @@
                 "type": "string"
               },
               "type": "array"
-            }
-          },
-          {
-            "in": "query",
-            "name": "Kind",
-            "schema": {
-              "type": "string"
             }
           },
           {
@@ -33847,6 +33851,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Correct an order's details as received; 200 with the order",
@@ -33921,6 +33928,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Propose closing the order without an effect; a second person confirms it; 200 with the order",
@@ -33968,6 +33978,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Take back a proposed close; 200 with the order",
@@ -34010,6 +34023,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Confirm the proposed close as read: the second person; 200 with the order",
@@ -34052,6 +34068,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Confirm the scope as read: the second person; 200 with the order",
@@ -34094,6 +34113,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Set the date the order is worked to by hand; 200 with the order",
@@ -34136,6 +34158,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Put the order on hold: it cannot be confirmed or carried out, and its date keeps counting; 200 with the order",
@@ -34227,6 +34252,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Take a matter off the order; 200 with the order",
@@ -34269,6 +34297,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Record when and how the order arrived, or correct it; 200 with the order",
@@ -34316,6 +34347,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Release the order's hold; 200 with the order",
@@ -34406,6 +34440,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Declare the scope complete; 200 with the order",
@@ -34453,6 +34490,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Open a scope that was declared complete or confirmed; 200 with the order",
@@ -34502,6 +34542,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Take a record out of the scope; 200 with the order",
@@ -34551,6 +34594,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Change what is to happen to a record in the scope; 200 with the order",
@@ -34593,6 +34639,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Record that the order does not cover these candidates, with one reason; 200 with the order",
@@ -34642,6 +34691,9 @@
               }
             },
             "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
           }
         },
         "summary": "Take a set-aside back, so its record is undecided again; 200 with the order",

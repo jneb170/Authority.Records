@@ -490,6 +490,18 @@ internal static class CourtOrderRules
         return reasons.Count == 0 ? null : string.Join(" ", reasons);
     }
 
+    /// <summary>
+    /// A record already on a line the caller cannot read (one that names a person, for a caller who cannot read name
+    /// records) is answered as not found, as the line is on the order page: otherwise "already on this order" or "in this
+    /// order's scope" would tell them which record the hidden line is on.
+    /// </summary>
+    public static void RequireNoHiddenLineOn(RecordAccess access, CourtOrder order, string recordType, Guid recordId)
+    {
+        if (!access.CanReadNames
+            && order.ScopeLines.Any(l => l.RecordType == recordType && l.RecordId == recordId && l.PersonNameId is not null))
+            throw new InvalidOperationException("Record not found.");
+    }
+
     /// <summary>The person a scope line names must be a name record the caller can read; otherwise not found.</summary>
     public static async Task RequirePersonAsync(
         IApplicationDbContext db, RecordAccess access, Guid? personNameId, CancellationToken cancellationToken)
@@ -867,6 +879,7 @@ public sealed class AddCourtOrderScopeLineHandler(IApplicationDbContext db, ITen
         var order = await CourtOrderRules.FindAsync(db, request.Id, cancellationToken);
         order.EnsureVersion(request.ExpectedVersion);
         var number = await CourtOrderRules.RecordNumberAsync(db, access, request.RecordType, request.RecordId, cancellationToken);
+        CourtOrderRules.RequireNoHiddenLineOn(access, order, request.RecordType, request.RecordId);
         await CourtOrderRules.RequirePersonAsync(db, access, request.PersonNameId, cancellationToken);
         var noteNeeded = await CourtOrderRules.NoteNeededBecauseAsync(
             db, access, tenant, zones, agencyId, order, request.RecordType, request.RecordId, request.Disposition, cancellationToken);
@@ -928,9 +941,12 @@ public sealed class SetAsideCourtOrderCandidatesHandler(IApplicationDbContext db
         {
             var numbers = await CourtOrderRules.RecordNumbersAsync(db, access, group.Key, group.Select(r => r.RecordId).ToList(), cancellationToken);
             foreach (var r in group)
+            {
                 records.Add(numbers.TryGetValue(r.RecordId, out var number)
                     ? new CourtOrderRecordRef(r.RecordType, r.RecordId, number)
                     : throw new InvalidOperationException("Record not found."));
+                CourtOrderRules.RequireNoHiddenLineOn(access, order, r.RecordType, r.RecordId);
+            }
         }
         var found = await CourtOrderCandidateSearch.RunAsync(
             db, access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken);

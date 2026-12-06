@@ -85,7 +85,8 @@ public sealed record CourtOrderScopeLineDto(
 
 /// <summary>A candidate set aside: the record is not covered by the order (D8).</summary>
 /// <param name="Readable">
-/// False when the caller cannot open the record: counted, and nothing of it shown, as for a scope line.
+/// False when the caller cannot open the record: counted, and nothing of it shown but its id, not even when or by whom,
+/// since set-asides made together share both and would give its reason and note away. Listed after the readable ones.
 /// </param>
 /// <param name="Reason">One of DifferentPerson, NotCoveredByOrder, Other.</param>
 public sealed record CourtOrderSetAsideDto(
@@ -96,7 +97,7 @@ public sealed record CourtOrderSetAsideDto(
     long? RecordNumber,
     string? Reason,
     string? Note,
-    DateTime SetAsideAtUtc,
+    DateTime? SetAsideAtUtc,
     string? SetAsideByName);
 
 /// <summary>A step someone took on the order, for the page's hand-off line.</summary>
@@ -105,10 +106,14 @@ public sealed record CourtOrderStepDto(DateTime AtUtc, Guid ByUserId, string? By
 /// <param name="Authority">The law the order rests on: the kind's, or the one the clerk typed for a generic kind.</param>
 /// <param name="ScopeVersion">Sent back when confirming, so the confirmation names the scope that was read (D32).</param>
 /// <param name="SetAsides">The candidates set aside (D8); one the caller cannot open is counted, nothing of it shown.</param>
+/// <param name="UndecidedCandidates">
+/// While the scope waits for confirmation, or a close as no records or cannot identify waits for it: how many records
+/// the candidate search finds now that are neither in the scope nor set aside, those the caller cannot open included
+/// (D8). A confirmation is refused while it is above nought. Null in every other state.
+/// </param>
 /// <param name="CanBeConfirmedByCaller">
-/// False when the agency requires another user and the caller declared the scope complete, or when the scope holds a
-/// record the caller cannot open, in it or set aside; the server refuses either way, and also while a record the search
-/// finds is undecided (<c>court-order.candidates-undecided</c>), which this does not ask. It does not say whether the caller holds
+/// False when the agency requires another user and the caller declared the scope complete, when the scope holds a
+/// record the caller cannot open, in it or set aside, or while a candidate is undecided; the server refuses each. It does not say whether the caller holds
 /// <c>court-order.confirm</c>: a screen reads that from the session, as for every other action.
 /// </param>
 /// <param name="ProposedOutcome">A close without an effect that waits for a second person's confirmation (D6).</param>
@@ -155,6 +160,7 @@ public sealed record CourtOrderDto(
     IReadOnlyList<CourtOrderMatterDto> Matters,
     IReadOnlyList<CourtOrderScopeLineDto> ScopeLines,
     IReadOnlyList<CourtOrderSetAsideDto> SetAsides,
+    int? UndecidedCandidates,
     string ScopeVersion,
     bool CanBeConfirmedByCaller,
     string Version);
@@ -354,6 +360,11 @@ public sealed class GetCourtOrderHandler(
         var readable = await CourtOrderRules.ReadableLinesAsync(db, access, order, cancellationToken);
         var readableSetAsides = await CourtOrderRules.ReadableSetAsidesAsync(db, access, order, cancellationToken);
         var allReadable = readable.Count == order.ScopeLines.Count && readableSetAsides.Count == order.SetAsides.Count;
+        // Counted only where it decides a confirmation: the scope's, or a close that rests on the candidates.
+        int? undecided = order.Status == CourtOrders.Scoped
+                         || (order.Status == CourtOrders.Received && order.ProposedOutcome is CourtOrders.NoRecords or CourtOrders.CannotIdentify)
+            ? await CourtOrderCandidateSearch.UndecidedAsync(db, access, tenant.GetJurisdictionId(), order, zones.GetTimeZone(agencyId), cancellationToken)
+            : null;
         return new CourtOrderDto(
             order.Id, order.DisplayNumber, order.KindCode, kind?.Label ?? order.KindCode, order.Effect,
             kind?.Authority ?? order.Authority, order.Court, order.CauseNumber, order.County, order.SignedOn, order.FinalOn,
@@ -366,7 +377,7 @@ public sealed class GetCourtOrderHandler(
             Step(order.ClosedAtUtc, order.ClosedByUserId), order.ClosedNote,
             order.ProposedOutcome, order.ProposedNote, Step(order.ProposedAtUtc, order.ProposedByUserId),
             order.ProposedOutcome is not null && !(settings.RequiresAnotherUser && order.ProposedByUserId == callerId)
-                && allReadable,
+                && allReadable && undecided is null or 0,
             order.Matters.OrderBy(m => m.ArrestOrConductOn).ThenBy(m => m.Description).Select(m => new CourtOrderMatterDto(
                 m.Id, m.Description, m.ArrestOrConductOn, m.OffenseOn, m.CaseNumber, m.ArrestingAgency, m.StateTrackingNumber)).ToList(),
             order.ScopeLines.OrderBy(l => l.AddedAtUtc).Select(l => readable.Contains(l.Id)
@@ -377,14 +388,16 @@ public sealed class GetCourtOrderHandler(
                 : new CourtOrderScopeLineDto(
                     l.Id, false, null, null, null, null, null, null, null, [], l.AddedAtUtc,
                     names.GetValueOrDefault(l.AddedByUserId))).ToList(),
-            order.SetAsides.OrderBy(a => a.SetAsideAtUtc).ThenBy(a => a.RecordNumber).Select(a => readableSetAsides.Contains(a.Id)
-                ? new CourtOrderSetAsideDto(a.Id, true, a.RecordType, a.RecordId, a.RecordNumber, a.Reason, a.Note, a.SetAsideAtUtc,
-                    names.GetValueOrDefault(a.SetAsideByUserId))
-                : new CourtOrderSetAsideDto(a.Id, false, null, null, null, null, null, a.SetAsideAtUtc,
-                    names.GetValueOrDefault(a.SetAsideByUserId))).ToList(),
+            order.SetAsides.Where(a => readableSetAsides.Contains(a.Id)).OrderBy(a => a.SetAsideAtUtc).ThenBy(a => a.RecordNumber)
+                .Select(a => new CourtOrderSetAsideDto(a.Id, true, a.RecordType, a.RecordId, a.RecordNumber, a.Reason, a.Note, a.SetAsideAtUtc,
+                    names.GetValueOrDefault(a.SetAsideByUserId)))
+                .Concat(order.SetAsides.Where(a => !readableSetAsides.Contains(a.Id)).OrderBy(a => a.Id)
+                    .Select(a => new CourtOrderSetAsideDto(a.Id, false, null, null, null, null, null, null, null)))
+                .ToList(),
+            undecided,
             order.ScopeVersion.ToString(),
             order.Status == CourtOrders.Scoped && !order.IsOnHold && !(settings.RequiresAnotherUser && order.ScopedByUserId == callerId)
-                && allReadable,
+                && allReadable && undecided is null or 0,
             order.ContentVersion.ToString());
     }
 }
@@ -424,13 +437,12 @@ public sealed class GetCourtOrderCandidatesHandler(
         var zone = zones.GetTimeZone(agencyId);
         var found = await CourtOrderCandidateSearch.RunAsync(db, access, tenant.GetJurisdictionId(), order, zone, cancellationToken);
         var readable = await CourtOrderCandidateSearch.ReadableAsync(db, access, found.Candidates, cancellationToken);
-        // A candidate is shown to a caller who can open its record and, where it is in the scope, its line: the order page
-        // hides a line that names a person from a caller who cannot read name records, so the list does not say which
-        // record that line is on (D8: counted, never shown).
-        bool Shown(CourtOrderCandidate c) =>
-            readable.Contains((c.RecordType, c.RecordId))
-            && (access.CanReadNames
-                || !order.ScopeLines.Any(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId && l.PersonNameId is not null));
+        // A candidate is shown to a caller who can open its record and read name records: the list is a search of the name
+        // index for the order's subject, and its reasons say what the index holds about the person on each record
+        // (their name, their date of birth, the reports they are on), which a reader without name.read is never shown.
+        // Without it every candidate is counted (D8), and so, too, the record of a line that names a person, which the
+        // order page hides from such a reader.
+        bool Shown(CourtOrderCandidate c) => access.CanReadNames && readable.Contains((c.RecordType, c.RecordId));
         var shown = found.Candidates.Where(Shown).ToList();
         var hidden = found.Candidates.Where(c => !Shown(c)).ToList();
 
@@ -467,13 +479,16 @@ public sealed class GetCourtOrderCandidatesHandler(
 
         var items = shown.Select(c =>
         {
+            // A deleted record the caller may not see in the ordinary way is shown by its number (D8); its date is withheld
+            // (D30), and so are the reasons that would give it or its person's date of birth back.
+            var withheld = deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType);
             var line = order.ScopeLines.FirstOrDefault(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId);
             var setAside = line is null ? order.SetAsides.FirstOrDefault(a => a.RecordType == c.RecordType && a.RecordId == c.RecordId) : null;
             bool? others = removing ? concernsOthers.Contains(c.RecordId) : null;
             return new CourtOrderCandidateDto(
                 c.RecordType, c.RecordId, c.RecordNumber,
-                deleted.Contains(c.RecordId) && !MaySeeDeleted(c.RecordType) ? null : c.On,
-                c.Reasons.ToList(),
+                withheld ? null : c.On,
+                withheld ? c.Reasons.Where(r => r is not (CourtOrders.MatchedMatterDate or CourtOrders.MatchedDateOfBirth)).ToList() : c.Reasons.ToList(),
                 shownPersons is null ? null : c.PersonNameIds.Where(shownPersons.Contains).ToList(),
                 Suggested(order, c.RecordType, others == true),
                 CourtOrders.AllowedDispositions(order.Effect, c.RecordType, order.ReturnOnly),

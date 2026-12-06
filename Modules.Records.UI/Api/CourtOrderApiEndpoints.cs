@@ -22,7 +22,8 @@ namespace Modules.Records.UI.Api;
 /// from it, or shown among its candidates needs its type's read and the record in the caller's reach (1.3's restrictions);
 /// the register's read does not open the records an order names: a line or a set-aside the caller cannot open is counted,
 /// nothing of it shown. The module is core and cannot be switched off.</para>
-/// <para><b>Errors.</b> An order the caller cannot see, in another agency or without the register's read, is a 404. A record
+/// <para><b>Errors.</b> A caller without the permission a route needs is a 403 before anything is read. An order the
+/// caller cannot see, in another agency, or a change sent without the register's read, is a 404. A record
 /// the body names that the caller cannot open, or that is not there, is a 422 that does not tell the two apart. A change sent
 /// with an older <c>expectedVersion</c> is a 409 <c>concurrency</c>. A refusal is a 422 with the domain's code:
 /// <c>court-order.kind</c>, <c>court-order.date</c>, <c>court-order.status</c>, <c>court-order.hold</c>,
@@ -47,11 +48,12 @@ public static class CourtOrderApiEndpoints
         orders.MapGet("/", ListAsync).Produces<PagedResult<CourtOrderListItemDto>>()
             .WithSummary("The court order queue: one page of the agency's orders, the soonest date first")
             .WithDescription($"Needs court-order.read. status may be given more than once ({List(CourtOrders.Statuses)}); left out, "
-                + $"every order with work still to do ({List(CourtOrders.OpenStatuses)}). kind is one of the codes GET /court-orders/kinds "
-                + "lists. Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the "
+                + $"every order with work still to do ({List(CourtOrders.OpenStatuses)}). There is no kind filter: the trail names "
+                + "every order a page listed, so a filtered page would tell it which orders share a kind (each item carries its "
+                + "kindCode). Orders with a date come first, soonest first (dueIsStatutory says whether the law sets it or it is the "
                 + "agency's target); a petition notice has none yet and follows, oldest first. The subject is not in the list. "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Audited as a List naming "
-                + "the orders; the kind filter is left out of the row.");
+                + "the orders.");
 
         orders.MapGet("/kinds", KindsAsync).Produces<IReadOnlyList<CourtOrderKindDto>>()
             .WithSummary("The kinds of court order the agency's state offers, with the law each rests on and how its date is counted")
@@ -78,20 +80,20 @@ public static class CourtOrderApiEndpoints
                 + "closeCanBeConfirmedByCaller say whether the second-person rule and what you can open let you confirm; they do "
                 + "not say whether you hold court-order.confirm. Audited as a view of the order.");
 
-        orders.MapPut("/{id:guid}", UpdateAsync).Produces<CourtOrderDto>()
+        orders.MapPut("/{id:guid}", UpdateAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Correct an order's details as received; 200 with the order")
             .WithDescription("Needs court-order.write. Replaces every field it carries: a field left out is cleared. The kind never "
                 + "changes. A correction to what the order says (the person, the court and cause, the county, the day signed, "
                 + "the law cited, return-only) takes a declared or confirmed scope back to Received; the day it became final and "
                 + "a hearing date do not. expectedVersion is the version you read.");
 
-        orders.MapPost("/{id:guid}/receipt", ReceiptAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/receipt", ReceiptAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record when and how the order arrived, or correct it; 200 with the order")
             .WithDescription("Needs court-order.write. After a petition notice, or after the court was told the order could not be "
                 + "matched (CannotIdentify), this records the order's arrival and the order is Received; otherwise it corrects the "
                 + "receipt. The dates are worked out again from it; a date set by hand is kept only while it still fits.");
 
-        orders.MapPost("/{id:guid}/due-date", DueDateAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/due-date", DueDateAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Set the date the order is worked to by hand; 200 with the order")
             .WithDescription("Needs court-order.write. An agency target moves to any date from the day of receipt, with a note "
                 + "saying why; a date the law sets can only be brought forward (422 court-order.date).");
@@ -102,7 +104,7 @@ public static class CourtOrderApiEndpoints
                 + "date, the case or cause number, the arresting agency as written and the state tracking number. It opens a "
                 + "declared or confirmed scope again. Read the order for its new version.");
 
-        orders.MapDelete("/{id:guid}/matters/{matterId:guid}", RemoveMatterAsync).Produces<CourtOrderDto>()
+        orders.MapDelete("/{id:guid}/matters/{matterId:guid}", RemoveMatterAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a matter off the order; 200 with the order")
             .WithDescription("Needs court-order.write. expectedVersion (query) is the version you read. A matter that is not on the "
                 + "order is a 422 court-order.matter.");
@@ -133,17 +135,17 @@ public static class CourtOrderApiEndpoints
                 + "report that concerns someone else): 422 court-order.note says which. retainClosed says whether a retained "
                 + "record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.");
 
-        orders.MapPut("/{id:guid}/scope/{lineId:guid}", ChangeScopeLineAsync).Produces<CourtOrderDto>()
+        orders.MapPut("/{id:guid}/scope/{lineId:guid}", ChangeScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Change what is to happen to a record in the scope; 200 with the order")
             .WithDescription("Needs court-order.write and the line's record readable by you, as when adding it (otherwise a 422). "
                 + "Replaces the line's disposition, person, note and retainClosed.");
 
-        orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>()
+        orders.MapDelete("/{id:guid}/scope/{lineId:guid}", RemoveScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a record out of the scope; 200 with the order")
             .WithDescription("Needs court-order.write and the line's record readable by you, unless the record no longer exists at "
                 + "all. expectedVersion (query) is the version you read.");
 
-        orders.MapPost("/{id:guid}/set-aside", SetAsideAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/set-aside", SetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record that the order does not cover these candidates, with one reason; 200 with the order")
             .WithDescription($"Needs court-order.write. records are up to {CourtOrders.MaxSetAsidesPerRequest} candidates (recordType "
                 + "Arrest, Citation, Incident or Case, and recordId), each one the search proposes for the order now (otherwise a "
@@ -151,20 +153,20 @@ public static class CourtOrderApiEndpoints
                 + "Other, the last two with a note. A record in the scope is refused until it is taken out. It opens a declared "
                 + "or confirmed scope again, as a change to the scope does.");
 
-        orders.MapDelete("/{id:guid}/set-aside/{setAsideId:guid}", RemoveSetAsideAsync).Produces<CourtOrderDto>()
+        orders.MapDelete("/{id:guid}/set-aside/{setAsideId:guid}", RemoveSetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take a set-aside back, so its record is undecided again; 200 with the order")
             .WithDescription("Needs court-order.write and the record readable by you, unless it no longer exists. expectedVersion "
                 + "(query) is the version you read.");
 
-        orders.MapPost("/{id:guid}/scope/complete", DeclareScopeCompleteAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/scope/complete", DeclareScopeCompleteAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Declare the scope complete; 200 with the order")
             .WithDescription("Needs court-order.write. The order is Received, has at least one line and one matter, and every "
                 + "candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided).");
 
-        orders.MapPost("/{id:guid}/scope/reopen", ReopenScopeAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/scope/reopen", ReopenScopeAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a scope that was declared complete or confirmed; 200 with the order");
 
-        orders.MapPost("/{id:guid}/confirm", ConfirmScopeAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/confirm", ConfirmScopeAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Confirm the scope as read: the second person; 200 with the order")
             .WithDescription("Needs court-order.confirm and court-order.read. scopeVersion (required) is the order's scopeVersion "
                 + "as you read it; a scope changed since is a 422 court-order.scope.stale. Refused while the order is on hold, "
@@ -172,28 +174,28 @@ public static class CourtOrderApiEndpoints
                 + "(court-order.second-person), when the scope holds a record you cannot open, in it or set aside "
                 + "(court-order.scope.unreadable), and while a candidate entered since is undecided.");
 
-        orders.MapPost("/{id:guid}/hold", HoldAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/hold", HoldAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Put the order on hold: it cannot be confirmed or carried out, and its date keeps counting; 200 with the order")
             .WithDescription($"Needs court-order.write. reason is one of {List(CourtOrders.HoldReasons)}; Other needs a note.");
 
-        orders.MapPost("/{id:guid}/release-hold", ReleaseHoldAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/release-hold", ReleaseHoldAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Release the order's hold; 200 with the order");
 
-        orders.MapPost("/{id:guid}/close", ProposeCloseAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/close", ProposeCloseAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Propose closing the order without an effect; a second person confirms it; 200 with the order")
             .WithDescription($"Needs court-order.write. outcome is one of {List(CourtOrders.ClosingOutcomes)}. NoRecords and "
                 + "CannotIdentify need a received order with no line in its scope and every candidate set aside "
                 + "(court-order.candidates-undecided); Withdrawn needs a note and nothing carried out, and a petition notice that "
                 + "never became an order is withdrawn at once.");
 
-        orders.MapPost("/{id:guid}/close/confirm", ConfirmCloseAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/close/confirm", ConfirmCloseAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Confirm the proposed close as read: the second person; 200 with the order")
             .WithDescription("Needs court-order.confirm and court-order.read. outcome is the proposed outcome as you read it and "
                 + "version the order's version (both required): a proposal made again since is refused. Refused for the "
                 + "proposer unless the agency allows it, when the order holds a record you cannot open, and while a candidate "
                 + "entered since the proposal is undecided.");
 
-        orders.MapPost("/{id:guid}/close/cancel", CancelCloseAsync).Produces<CourtOrderDto>()
+        orders.MapPost("/{id:guid}/close/cancel", CancelCloseAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take back a proposed close; 200 with the order");
 
         return orders;
@@ -205,7 +207,7 @@ public static class CourtOrderApiEndpoints
         [AsParameters] CourtOrderListParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetCourtOrdersQuery(
             parameters.Status is { Length: > 0 } statuses ? statuses : null,
-            string.IsNullOrWhiteSpace(parameters.Kind) ? null : parameters.Kind,
+            null,
             parameters.Page ?? 1,
             parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
 
@@ -355,10 +357,9 @@ public static class CourtOrderApiEndpoints
 
 /// <summary>The queue's filters and page as query string values. Every one is optional; none carries typed text.</summary>
 /// <param name="Status">Any of the statuses; repeat the parameter for more than one. Left out: every open status.</param>
-/// <param name="Kind">One kind's code.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
-public sealed record CourtOrderListParameters(string[]? Status = null, string? Kind = null, int? Page = null, int? PageSize = null);
+public sealed record CourtOrderListParameters(string[]? Status = null, int? Page = null, int? PageSize = null);
 
 /// <summary>A matter as the order lists it, in a body.</summary>
 public sealed record CourtOrderMatterBody(
