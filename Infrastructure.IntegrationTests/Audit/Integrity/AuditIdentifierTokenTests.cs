@@ -369,7 +369,7 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         var row = Modules.Records.Application.ReadModels.AuditLogReadModel.Create(
             Guid.NewGuid(), Guid.NewGuid(), "NameDuplicateOverride", "Information", DateTime.UtcNow, AuditIntegrityHarness.Jurisdiction,
             Guid.NewGuid(), 1, "Name", "DuplicateOverridden", AuditIntegrityHarness.User, "Saved a name past possible duplicates.",
-            System.Text.Json.JsonSerializer.Serialize(new { Overridden = 2, Reason = $"Shares SSN {Ssn} with his father", Code = "212551234" }));
+            System.Text.Json.JsonSerializer.Serialize(new { Overridden = 2, Reason = $"Shares SSN {Ssn} with his father", Code = "212551234", note = $"call {Ssn}" }));
         await using (var scope = _h.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<Shared.Infrastructure.Persistence.AppDbContext>();
@@ -380,12 +380,47 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         var saved = await _h.RowAsync(row.Id);
         var token = _h.Tokenizer.Tokenize(AuditIdentifier.SocialSecurityNumber, Ssn);
         Assert.Equal($"Shares SSN [SSN:{token}] with his father", Field(saved, "Reason"));
-        // Only typed text is scrubbed: a property not named as such keeps its value.
+        // Only typed text is scrubbed, whatever its casing: a property not named as such keeps its value.
+        Assert.Equal($"call [SSN:{token}]", Field(saved, "note"));
         Assert.Equal("212551234", Field(saved, "Code"));
 
         await _h.SealAllAsync();
         Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
     }
+
+    /// <summary>
+    /// The tokens of a fixed key, pinned: the label, the field names, each kind's code, the normalizing and the letters
+    /// are all part of a token, and changing any of them would leave every token already in the trail unmatched. The
+    /// expected values were computed outside .NET, from the construction the spec gives (HMAC-SHA256 over the labelled,
+    /// length-prefixed fields; the first twelve bytes in the sixteen consonants).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(KnownAnswers))]
+    public void A_fixed_key_makes_the_same_token_it_always_has(AuditIdentifier identifier, string value, string expected)
+    {
+        var purpose = identifier == AuditIdentifier.UserName ? AuditKeyPurposes.UserName : AuditKeyPurposes.Identifier;
+        var key = new AuditIntegrityKey(
+            Guid.Parse("5d1f3c2a-8b47-4e6a-9c10-2f3e4d5a6b7c"), Enumerable.Range(0, 32).Select(i => (byte)i).ToArray(), purpose);
+
+        Assert.Equal(expected, AuditTokens.Make(key, identifier, value));
+    }
+
+    public static TheoryData<AuditIdentifier, string, string> KnownAnswers() => new()
+    {
+        { AuditIdentifier.None, "value", "idt-hrctfqdn-csfsfbhscgksqgjlgqgmkjln" },
+        { AuditIdentifier.SocialSecurityNumber, "212-55-1234", "idt-hrctfqdn-nrplkfgrhrrsnhjptbcjdglh" },
+        { AuditIdentifier.DriversLicenseNumber, "TX 1234 5678", "idt-hrctfqdn-kphjcpngbgmplmprtcbgllmt" },
+        { AuditIdentifier.FbiNumber, "123456AB7", "idt-hrctfqdn-tjnrdtqgkdhfphrbgcqbsfbh" },
+        { AuditIdentifier.StateIdNumber, "TX01234567", "idt-hrctfqdn-dlnkjmjttbdbqhppnjjskjbt" },
+        { AuditIdentifier.PlateNumber, "abc-123", "idt-hrctfqdn-qtpggjdcdqclghlfphnnjhbs" },
+        { AuditIdentifier.SerialNumber, "1HGCM82633A004352", "idt-hrctfqdn-ppnrkqsjlhjnqncggchjqrcf" },
+        { AuditIdentifier.Phone, "(512) 555-0147", "idt-hrctfqdn-fctqddprqjdpfhmkqqmqndjh" },
+        { AuditIdentifier.Email, "Jane.Doe@Example.com", "idt-hrctfqdn-mqgpdkhnclmqnshbcgqjjpqm" },
+        { AuditIdentifier.DateOfBirth, "1985-03-07", "idt-hrctfqdn-mjjjdqkjlrkpppbqnfhslqgg" },
+        { AuditIdentifier.MiscellaneousNumber, "MNU-998877", "idt-hrctfqdn-pltpcfcgdblqjcpsqthslflg" },
+        { AuditIdentifier.UserName, "officer@example.com", "idt-hrctfqdn-sbksrqfhdmqfpgjqrffjhkbg" },
+        { AuditIdentifier.CourtDocumentNumber, "2026-CR-0001", "idt-hrctfqdn-ssldcqrmkdgrlsdpkrpdjhmd" },
+    };
 
     private static string? Purpose(Modules.Records.Application.ReadModels.AuditLogReadModel row) => Field(row, "purpose");
     private static string? Previous(Modules.Records.Application.ReadModels.AuditLogReadModel row) => Field(row, "previous");

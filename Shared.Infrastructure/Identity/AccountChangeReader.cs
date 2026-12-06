@@ -41,8 +41,9 @@ public static class AccountActions
 /// </para>
 /// <para>
 /// <b>What is written.</b> Column names always; values only when they are not secret. The password hash, the security
-/// stamp and every token's value are named and never written. A user name, e-mail address or phone number is written
-/// as its token ("provided" until the identifier key exists), and other text is scrubbed as typed text.
+/// stamp and every token's value are named and never written. An e-mail address or phone number is written as its token
+/// under the identifier key, a user name as its token under the user-name key (1.4 PR 5b), and other text is scrubbed as
+/// typed text.
 /// </para>
 /// <para>
 /// <b>Sign-in.</b> While <see cref="AuditingSignInManager.IsSigningIn"/>, what a sign-in writes to the account itself is

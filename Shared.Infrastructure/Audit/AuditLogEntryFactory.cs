@@ -175,7 +175,9 @@ internal static partial class AuditLogEntryFactory
         var changed = false;
         foreach (var (name, value) in properties.ToList())
         {
-            if (TypedTextName().IsMatch(name) && value is System.Text.Json.Nodes.JsonValue text && text.TryGetValue<string>(out var typed))
+            // By the events' rule, whatever the payload's casing: a camelCase "reason" is typed text as "Reason" is.
+            if (name.Length > 0 && TypedTextName().IsMatch(char.ToUpperInvariant(name[0]) + name[1..])
+                && value is System.Text.Json.Nodes.JsonValue text && text.TryGetValue<string>(out var typed))
             {
                 var scrubbed = AuditCriteria.ScrubFreeText(typed, tokenizer);
                 if (scrubbed != typed)
