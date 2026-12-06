@@ -23,8 +23,8 @@ The owner set the demo date aside on 4 December. The aim now is to finish the ti
 
 From the merge log (#512 to #518, merged 5 and 6 December) and the Progress lists of the specs on `master`.
 Open on GitHub: #519 (draft, 1.3 PR 5 second part) and #411 (draft, legacy import slice 1). Whether other
-sessions are running without a PR yet is unclear from GitHub; the brief names 1.4 PR 5b and web-citations
-PR 4 as in work.
+sessions are running without a PR yet is unclear from GitHub; the conductor's brief of 6 December says
+1.4 PR 5b and web-citations PR 4 are in work.
 
 | Item | Done | PRs |
 |---|---|---|
@@ -34,8 +34,8 @@ PR 4 as in work.
 | 1.9 PR 5 | the vehicle index over HTTP (`/api/v1/vehicles`, `/api/v1/incidents/{id}/vehicles`) | #515 |
 | 3.3 PR 3 | court order candidates, set-asides, and the register over HTTP. PR 3b (the person's other records that cannot be scope lines) is a new unticked line | #514 |
 
-**Also merged:** #511, the 5 December update of this plan. Nothing else was merged after #518 as of this
-review.
+**Also merged:** #511, the 5 December update of this plan. Nothing beyond #511 and #512 to #518 had merged as of
+this review.
 
 **Unchanged:** the Nightly run is off. Whether `master` has been deployed since 4 December is unclear
 from the merge log.
@@ -85,7 +85,7 @@ of 4 December is unclear from the merge log.
 
 **Queued (below):** the public-output fixes, the officer and investigator filter endpoint (#488), and the vehicle-role data step (#490).
 
-## Owner decisions waiting (from the PR notes of #495 to #509, and of #512 to #518 below)
+## Owner decisions waiting (from the PR notes of #495 to #509; #512 to #518 are in the subsection after it)
 
 **Policy, from the notes of the PRs that built it:**
 - **#508 (1.19 PR 6): 1.27 is not closed.** Its "Done when" also needs the internal screens, the name
@@ -145,6 +145,9 @@ of 4 December is unclear from the merge log.
   3.3's "file no longer held" state for `Sent` stores will make it an application state; decide then, for
   both downloads. A successful issue's row names the prepared output but does not count it.
 
+**Note:** #495 changes blotter fingerprints, so a blotter prepared before that deploy and not yet
+issued is refused at issue and must be prepared again.
+
 ### Added 6 December (from the PR notes of #512 to #518)
 
 - **Stray contributor grants (#512, #513).** Opening a narrative for editing used to grant contributor
@@ -195,8 +198,6 @@ of 4 December is unclear from the merge log.
     15 s for the demo's 6.8k rows). A production database with millions of rows would want this timed
     first; it is noted in the runbook.
 
-**Note:** #495 changes blotter fingerprints, so a blotter prepared before that deploy and not yet
-issued is refused at issue and must be prepared again.
 
 ## The Opus queue, in order (6 December)
 
@@ -208,7 +209,7 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
    - PR 5 second part: scopes on restricted access. Third part: scopes on commands.
    - PR 6: default roles (decide "who lifts Internal" first). PR 7: separation of duties and user roles,
      then the final report.
-2. **1.4: PR 5b (in work), 5c, 5d, 5e, then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
+2. **1.4: PR 5b (in work, per the conductor), 5c, 5d, 5e, then PR 6** (audit search, `/api/v1/audit`, the Blazor viewer).
    `xhigh`. 3.3 PR 9 waits for 1.4 PR 5; whether 5a (#517), which builds the content digests, is enough
    for it is unclear.
 3. **3.3 (1.20): PR 3b, then PR 4 onward.** PR 4 to PR 12 follow. `xhigh`. PR 9 waits for 1.4 PR 5.
@@ -220,7 +221,7 @@ Progress list"; model and effort follow `.claude/skills/next-steps/SKILL.md`.
    backfill) `xhigh`. Model and effort as the spec gives them.
 6. **1.6D PR 8** (close out: remove the account import and the SQLite handling in `deploy.sh`, finish the
    documents, mark 1.6D done). `xhigh`. After the same gate as PR 7.
-7. **web-citations: PR 4 (in work), 5, 7, 8.** PR 4 and PR 5 are `high`, one after another in the same
+7. **web-citations: PR 4 (in work, per the conductor), 5, 7, 8.** PR 4 and PR 5 are `high`, one after another in the same
    folder; PR 7 (issue and delete) and PR 8 (narratives, print, export) are `xhigh` because a citation
    is a legal document.
 8. **Reports PR 10:** React screens for the blotter and public statistics, and the documents. It builds on
