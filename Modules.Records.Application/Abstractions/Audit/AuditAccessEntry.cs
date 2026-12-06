@@ -83,15 +83,21 @@ public static class AuditWriteLimits
 }
 
 /// <summary>
-/// Turns an identifier a request carried into a keyed token, so the audit trail can be searched for it without holding
-/// it (D11). Returns null when the host has no identifier key; the value is then recorded only as "provided".
+/// Turns an identifier a request carried into a keyed token (<see cref="AuditIdentifierTokens"/>), so the audit trail can
+/// be searched for it without holding it (D11). The host's tokenizer (<c>Shared.Infrastructure</c>) uses the installation's
+/// identifier key, and a key of its own for <see cref="AuditIdentifier.UserName"/>; it never returns the value, nor any
+/// part of it, and throws when it has no key rather than writing one. Only a host with no key ring at all
+/// (<see cref="NoAuditIdentifierTokenizer"/>) returns null, and the value is then recorded only as "provided".
 /// </summary>
 public interface IAuditIdentifierTokenizer
 {
     string? Tokenize(AuditIdentifier identifier, string value);
 }
 
-/// <summary>The tokenizer with no key: identifiers are only recorded as given.</summary>
+/// <summary>
+/// The tokenizer of a host with no audit key ring (the Application layer's own tests, a host without
+/// <c>Shared.Infrastructure</c>): identifiers are only recorded as given.
+/// </summary>
 public sealed class NoAuditIdentifierTokenizer : IAuditIdentifierTokenizer
 {
     public string? Tokenize(AuditIdentifier identifier, string value) => null;

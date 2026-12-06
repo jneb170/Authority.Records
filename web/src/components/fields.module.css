@@ -172,3 +172,16 @@
   width: 0.9rem;
   height: 0.9rem;
 }
+
+.checkboxField {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+/* Lined up with the label text, past the box (its width and the gap in .checkbox). */
+.checkboxNote {
+  margin: 0;
+  padding-inline-start: calc(1.25rem + var(--space-2));
+}

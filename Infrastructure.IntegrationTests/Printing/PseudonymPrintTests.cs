@@ -16,8 +16,10 @@ using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Outputs;
 using Modules.Records.Application.Reports.Queries;
+using Modules.Records.Application.Reports.Standard;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
@@ -331,6 +333,94 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         Assert.Equal("A.B. (pseudonym)", Assert.Single(given.Arrests!).Arrestee);
         Assert.Equal(["Harassment of [A.B.]", "Alma Pseudovictim, parking"], given.Citations!.Select(c => c.Description));
 
+    }
+
+    private async Task<List<Guid>> ArrestIdsAsync(Guid nameId)
+    {
+        await using var db = CreateDb();
+        return await db.Arrests.Where(a => a.NameId == nameId).Select(a => a.Id).ToListAsync();
+    }
+
+    [Fact]
+    public async Task The_daily_activity_file_exported_through_the_report_output_command_replaces_the_victims_name()
+    {
+        var report = await ReportAsync();
+        await PseudonymAsync(report);
+        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(-1));
+        var citation = new Citation(JurisdictionId, AgencyA, "Harassment of Alma Pseudovictim",
+            yesterday.ToDateTime(new TimeOnly(14, 5)), "CT-PSD7");
+        await using (var db = CreateDb())
+        {
+            db.Citations.Add(citation);
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, report.IncidentId, citation.Id, UserA));
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateArrestCommand(report.VictimNameId, yesterday.ToDateTime(new TimeOnly(9, 0)), [report.RecordNumber], "AR-26-PSD7"));
+
+        // Past Draft and issued, as a record the reports count is.
+        await using (var db = CreateDb())
+        {
+            foreach (var arrest in await db.Arrests.Where(a => a.NameId == report.VictimNameId).ToListAsync())
+                db.Entry(arrest).Property(a => a.Status).CurrentValue = RecordStatus.Open;
+            db.Entry(await db.Citations.SingleAsync(c => c.Id == citation.Id)).Property(nameof(Citation.IsIssued)).CurrentValue = true;
+            await db.SaveChangesAsync();
+        }
+        foreach (var arrestId in await ArrestIdsAsync(report.VictimNameId))
+        {
+            await using var db = CreateDb();
+            await ReportFactBuilder.BuildArrestAsync(db, arrestId, default);
+        }
+        await using (var db = CreateDb())
+            await ReportFactBuilder.BuildCitationAsync(db, citation.Id, default);
+        // One pass of the facts worker, as the host runs it (as the system), then the facts marked ready.
+        var (user, agency, permissions) = Acting;
+        ActAs(Guid.Empty, Guid.Empty);
+        try
+        {
+            await using var db = CreateDb();
+            await ReportFactsWork.RunAsync(db, JurisdictionId, DateTime.UtcNow, false, default);
+        }
+        finally
+        {
+            ActAs(user, agency);
+            ActWith(permissions);
+        }
+
+        await using (var db = CreateDb())
+        {
+            // Every record's facts are built and nothing is queued: what a report needs.
+            await db.ReportFactsQueue.IgnoreQueryFilters().ExecuteDeleteAsync();
+            await db.ReportFactsStates.IgnoreQueryFilters().ExecuteDeleteAsync();
+            var state = new ReportFactsState(JurisdictionId, AgencyA, DateTime.UtcNow, ReportFactBuilder.Version);
+            state.CompleteFirstFill(DateTime.UtcNow);
+            db.ReportFactsStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+        var export = await Send(new ExportReportResultCommand(
+            new ReportReference(StandardKey: StandardReports.DailyActivity), ReportFileFormat.Csv, Window: new DailyActivityWindow(Date: yesterday)));
+        var csv = Encoding.UTF8.GetString(export.Content!);
+
+        Assert.Contains("AR-26-PSD7", csv);
+        Assert.Contains("A.B. (pseudonym)", csv);
+        Assert.Contains("Harassment of [A.B.]", csv);
+        Assert.DoesNotContain("Pseudovictim", csv);
+    }
+
+    [Fact]
+    public async Task A_case_print_replaces_the_victims_name_in_the_incident_summary_and_prints_the_note()
+    {
+        var report = await ReportAsync("Alma Pseudovictim was followed home.");
+        await PseudonymAsync(report);
+        await Send(new OpenCaseCommand(report.IncidentId));
+        Guid caseId;
+        await using (var db = CreateDb())
+            caseId = await db.Cases.Where(c => c.IncidentId == report.IncidentId).Select(c => c.Id).SingleAsync();
+
+        var printed = Printed(await Send(new PrintCaseReportCommand(CaseId: caseId)));
+
+        Assert.Contains("[A.B.] was followed home.", printed);
+        Assert.DoesNotContain("Pseudovictim", printed);
+        Assert.Contains(ConfigurationKeys.PseudonymPrintLine, printed);
     }
 
     [Fact]

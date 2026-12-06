@@ -7,11 +7,15 @@ namespace Shared.Infrastructure.Audit.Integrity;
 /// </summary>
 public interface IAuditIntegrityRecord;
 
-/// <summary>Why an integrity key exists: the row MACs and chain hashes, or the identifier tokens (D11).</summary>
+/// <summary>
+/// Why an audit key exists: the row MACs and chain hashes, the identifier tokens (D11), or the tokens of user names typed
+/// at sign-in, which have a key of their own that no lookup holds (PR 5b).
+/// </summary>
 public static class AuditKeyPurposes
 {
     public const string Integrity = "integrity";
     public const string Identifier = "identifier";
+    public const string UserName = "username";
 }
 
 /// <summary>Where a key's secret is: generated and stored protected here, or in the host's configuration only.</summary>
@@ -22,9 +26,12 @@ public static class AuditKeySources
 }
 
 /// <summary>
-/// One key of the installation's audit key ring (table <c>AuditKeys</c>). A generated key is stored protected by ASP.NET
-/// Data Protection, so a copy of this database alone cannot read it; a configured one (<c>Audit:IntegrityKey</c>) is never
-/// stored, only a check value that tells it apart. A retired key is kept, so the rows it MAC'd still verify.
+/// One key of the installation's audit key ring (table <c>AuditKeys</c>), of one purpose (<see cref="AuditKeyPurposes"/>):
+/// the integrity key, the identifier key or the user-name key. A generated key is stored protected by ASP.NET Data
+/// Protection (purpose <c>Authority.Records.Audit.Keys</c>, and for the identifier and user-name keys that purpose's own
+/// beneath it), so a copy of this database alone cannot read it; a configured one (<c>Audit:IntegrityKey</c> or
+/// <c>Audit:IdentifierKey</c>) is never stored, only a check value that tells it apart. A retired key is kept, so what it
+/// made (a row's MAC, a token) still checks out or matches while it can be read.
 /// </summary>
 public sealed class AuditKey : IAuditIntegrityRecord
 {
@@ -32,10 +39,13 @@ public sealed class AuditKey : IAuditIntegrityRecord
     public string Purpose { get; private set; } = string.Empty;
     public string Source { get; private set; } = string.Empty;
 
-    /// <summary>The key, protected by Data Protection (purpose <c>Authority.Records.Audit.Keys</c>). Null for a configured key.</summary>
+    /// <summary>The key, protected by Data Protection (see the class). Null for a configured key.</summary>
     public string? ProtectedKey { get; private set; }
 
-    /// <summary>A configured key's check value (an HMAC of a fixed label under the key): which configured key this is.</summary>
+    /// <summary>
+    /// A configured key's check value (an HMAC of a fixed label under the key): which configured key this is, and how a key
+    /// of one purpose is refused for the other.
+    /// </summary>
     public string? KeyCheck { get; private set; }
 
     public DateTime CreatedUtc { get; private set; }

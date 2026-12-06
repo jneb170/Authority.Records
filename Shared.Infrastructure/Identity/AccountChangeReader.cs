@@ -41,8 +41,9 @@ public static class AccountActions
 /// </para>
 /// <para>
 /// <b>What is written.</b> Column names always; values only when they are not secret. The password hash, the security
-/// stamp and every token's value are named and never written. A user name, e-mail address or phone number is written
-/// as its token ("provided" until the identifier key exists), and other text is scrubbed as typed text.
+/// stamp and every token's value are named and never written. An e-mail address or phone number is written as its token
+/// under the identifier key, a user name as its token under the user-name key (1.4 PR 5b), and other text is scrubbed as
+/// typed text.
 /// </para>
 /// <para>
 /// <b>Sign-in.</b> While <see cref="AuditingSignInManager.IsSigningIn"/>, what a sign-in writes to the account itself is
@@ -435,8 +436,10 @@ internal sealed class AccountChangeReader(
     }
 
     /// <summary>
-    /// A user name is often an e-mail address, so it is tokenized like one. The criteria serializer already masks an
-    /// e-mail address and a phone number by their names, and scrubs other text.
+    /// A user name is its token, made with the user-name key (PR 5b) as a name typed at sign-in is, never the identifier
+    /// key: the row names the account by its id already, and a user name tokenized with the shared key would let the
+    /// investigator's lookup test names, and so the passwords sometimes typed in their place, against the trail. The
+    /// criteria serializer already masks an e-mail address and a phone number by their names, and scrubs other text.
     /// </summary>
     private object? Mask(string name, object? value) =>
         name == nameof(ApplicationUser.UserName) && value is string userName

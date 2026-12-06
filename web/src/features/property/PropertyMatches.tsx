@@ -245,7 +245,7 @@ export function DuplicateReviewPanel({
               label="I have checked these items and this is a different item"
               isSelected={checked}
               onChange={setChecked}
-              isInvalid={error === 'box' && !checked}
+              error={error === 'box' && !checked ? 'Tick the box to confirm you have checked these items.' : undefined}
             />
             <TextField
               label={problem.reasonRequired ? 'Why it is a different item' : 'Why it is a different item (optional)'}
@@ -261,9 +261,6 @@ export function DuplicateReviewPanel({
                   : undefined
               }
             />
-            <p role="alert" className={styles.reviewError}>
-              {error === 'box' && !checked ? 'Tick the box to confirm you have checked these items.' : ''}
-            </p>
             <div>
               <Button variant="primary" isDisabled={isSending} onPress={confirm}>
                 Add as a new item anyway

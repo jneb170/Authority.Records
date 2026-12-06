@@ -51,6 +51,10 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     public AuditChainSealer Sealer => Services.GetRequiredService<AuditChainSealer>();
     public AuditChainVerifier Verifier => Services.GetRequiredService<AuditChainVerifier>();
     public AuditKeyRing Keys => Services.GetRequiredService<AuditKeyRing>();
+    public AuditIdentifierKeyRing IdentifierKeys => Services.GetRequiredService<AuditIdentifierKeyRing>();
+    public AuditUserNameKeyRing UserNameKeys => Services.GetRequiredService<AuditUserNameKeyRing>();
+    public AuditIdentifierTokenizer Tokenizer => Services.GetRequiredService<AuditIdentifierTokenizer>();
+    public IAuditIdentifierTokenLookup Lookup => Services.GetRequiredService<IAuditIdentifierTokenLookup>();
 
     /// <summary>Both databases as SQLite files in a directory of their own.</summary>
     public static async Task<AuditIntegrityHarness> SqliteAsync()
@@ -125,6 +129,10 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         services.AddSingleton<AuditBreakReporter>();
         services.AddSingleton<AuditChainSealer>();
         services.AddSingleton<AuditChainVerifier>();
+        services.AddSingleton<AuditIdentifierKeyRing>();
+        services.AddSingleton<AuditUserNameKeyRing>();
+        services.AddSingleton<AuditIdentifierTokenizer>();
+        services.AddSingleton<IAuditIdentifierTokenLookup, AuditIdentifierTokenLookup>();
 
         services.AddDbContext<AppDbContext>((sp, o) =>
         {
@@ -144,6 +152,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
         services.AddApplication();
         services.AddScoped<IApplicationDbContextFactory, OwnedAppDbContextFactory>();
         services.Replace(ServiceDescriptor.Scoped<IAuditWriter, AppDbContextAuditWriter>());
+        services.Replace(ServiceDescriptor.Singleton<IAuditIdentifierTokenizer>(sp => sp.GetRequiredService<AuditIdentifierTokenizer>()));
         return services.BuildServiceProvider();
     }
 
@@ -167,6 +176,10 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     public Task<AuditEpoch?> StartAsync(bool recordsDatabaseEmpty = false) =>
         Services.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseEmpty, CancellationToken.None);
 
+    /// <summary>Startup's whole step, as <c>Program</c> runs it: the epoch, then the identifier and user-name keys.</summary>
+    public Task StartAllAsync(bool recordsDatabaseEmpty = false) =>
+        AuditIntegrityStartup.RunAsync(Services, recordsDatabaseEmpty);
+
     /// <summary>Seals until nothing is left.</summary>
     public async Task SealAllAsync()
     {
@@ -178,7 +191,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
     public Task<AuditVerificationResult> VerifyAsync(bool full = false) => Verifier.VerifyAsync(full, CancellationToken.None);
 
     /// <summary>An access row through the application's writer, in an agency's chain (or the system's with no agency).</summary>
-    public async Task<Guid> WriteAccessAsync(Guid? agency, int subjects = 0, string message = "Viewed a thing.")
+    public async Task<Guid> WriteAccessAsync(Guid? agency, int subjects = 0, string message = "Viewed a thing.", string payload = "{\"Term\":\"Smith\"}")
     {
         var entry = new AuditAccessEntry
         {
@@ -198,7 +211,7 @@ internal sealed class AuditIntegrityHarness : IAsyncDisposable
             RequestName = "ViewThingQuery",
             DurationMs = 12,
             Message = message,
-            Payload = "{\"Term\":\"Smith\"}",
+            Payload = payload,
             Subjects = Enumerable.Range(1, subjects).Select(n => new AuditSubject(AuditSubjects.Name, Guid.NewGuid(), n)).ToList(),
             ResultCount = subjects == 0 ? null : subjects,
         };

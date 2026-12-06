@@ -1,3 +1,6 @@
+using Shared.Infrastructure.Audit.Integrity;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.DataProtection;
 using System.Security.Claims;
 using System.Text.Json;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -47,6 +50,10 @@ public sealed class AccountAuditTests : IDisposable
         services.AddScoped<AccountAuditInterceptor>();
         services.AddDbContext<AuthDbContext>((sp, o) => o.UseSqlite(_connection).AddInterceptors(sp.GetRequiredService<AccountAuditInterceptor>()));
         services.AddRecordsIdentity();
+        // The keyed tokenizer, as AddInfrastructure registers it (roadmap 1.4 PR 5b).
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        services.AddAuditIdentifierTokens();
         services.AddSingleton<IAuditWriter>(_audit);
         services.AddScoped<ITenantProvider>(_ => new FixedTenant(_adminId));
         services.Replace(ServiceDescriptor.Singleton<IAuthenticationService>(new NoAuthentication()));
@@ -84,8 +91,14 @@ public sealed class AccountAuditTests : IDisposable
         var payload = JsonDocument.Parse(row.Payload).RootElement;
         Assert.True(payload.GetProperty("PasswordSet").GetBoolean());
         Assert.Equal("Test", payload.GetProperty("FirstName").GetString());
-        Assert.Equal(AuditCriteria.Provided, payload.GetProperty("Email").GetString());
-        Assert.Equal(AuditCriteria.Provided, payload.GetProperty("UserName").GetString());
+        // An e-mail address is its token under the identifier key; a user name under the user-name key (PR 5b).
+        var email = payload.GetProperty("Email").GetString();
+        var userName = payload.GetProperty("UserName").GetString();
+        Assert.Equal(_provider.GetRequiredService<IAuditIdentifierTokenizer>().Tokenize(AuditIdentifier.Email, "officer@example.com"), email);
+        Assert.True(AuditIdentifierTokens.IsToken(userName));
+        Assert.Equal(AuditIdentifierTokens.KeyTag(_provider.GetRequiredService<AuditUserNameKeyRing>().Current().Id),
+            AuditIdentifierTokens.KeyTagOf(userName));
+        Assert.NotEqual(AuditIdentifierTokens.KeyTagOf(email), AuditIdentifierTokens.KeyTagOf(userName));
         Assert.DoesNotContain("officer", row.Payload);
         Assert.DoesNotContain(user.PasswordHash!, row.Payload);
         Assert.DoesNotContain(user.SecurityStamp!, row.Payload);

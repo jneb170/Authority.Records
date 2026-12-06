@@ -192,11 +192,8 @@ export function LicenceScanPanel({
                 isSelected={addAddress}
                 onChange={onAddAddress}
                 label="Add it to the name’s addresses when the name is created"
+                description="The address on the card as of its issue date, which may not be where the person lives now. A scan fills the form; it does not prove the card is genuine."
               />
-              <p className={styles.muted}>
-                The address on the card as of its issue date, which may not be where the person lives now. A scan fills
-                the form; it does not prove the card is genuine.
-              </p>
             </div>
           )}
         </div>
