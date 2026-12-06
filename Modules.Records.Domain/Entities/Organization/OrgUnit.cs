@@ -1,4 +1,5 @@
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
@@ -42,6 +43,23 @@ public sealed class OrgUnit : AggregateRoot, IMultiTenant, IAgencyOwned
     public string? TypeLabel { get; private set; }
     public bool IsActive { get; private set; } = true;
     public string Path { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// The restriction every record created with this unit as its owning unit carries from its creation (roadmap 1.3, PR 4c):
+    /// <see cref="RecordRestrictions.Sensitive"/>, <see cref="RecordRestrictions.Internal"/>, or
+    /// <see cref="RecordRestrictions.None"/> for none. The persistence layer applies it through the ledger, with this unit on
+    /// the record's access list, in the transaction that creates the record. A change applies to records created after it.
+    /// </summary>
+    public RecordRestrictions DefaultRestriction { get; private set; }
+
+    /// <summary>Why the unit's records are restricted from their creation; each record's ledger entry carries it. Null with no default.</summary>
+    public string? DefaultRestrictionReason { get; private set; }
+
+    /// <summary>The longest reason for a default restriction: the ledger's, less room for the unit's name.</summary>
+    public const int DefaultRestrictionReasonMaxLength = 300;
+
+    public const string DefaultRestrictionCategoryCode = "unit.default-restriction.category";
+    public const string DefaultRestrictionReasonCode = "unit.default-restriction.reason";
 
     private OrgUnit() { } // EF
 
@@ -165,6 +183,42 @@ public sealed class OrgUnit : AggregateRoot, IMultiTenant, IAgencyOwned
 
         IsActive = true;
         AddDomainEvent(new OrgUnitChangedDomainEvent(Id, JurisdictionId, AgencyId, OrgUnitChanges.Reactivated, Name));
+    }
+
+    /// <summary>
+    /// Sets the restriction records created with this unit as their owning unit carry from their creation (roadmap 1.3,
+    /// PR 4c), with the reason, or clears it (<see cref="RecordRestrictions.None"/>, no reason). Only Sensitive and Internal:
+    /// Juvenile is worked out from each record, and Sealed follows a court order. Records already created keep what they
+    /// carry. A change that changes nothing records nothing.
+    /// </summary>
+    public void SetDefaultRestriction(RecordRestrictions category, string? reason)
+    {
+        if (category is not (RecordRestrictions.None or RecordRestrictions.Sensitive or RecordRestrictions.Internal))
+            throw new DomainException(DefaultRestrictionCategoryCode,
+                "A unit's records can be Sensitive or Internal from their creation. Juvenile is worked out from each record, and Sealed follows a court order.");
+
+        string? trimmed = null;
+        if (category != RecordRestrictions.None)
+        {
+            trimmed = reason?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+                throw new DomainException(DefaultRestrictionReasonCode, "Give the reason.");
+            if (trimmed.Length > DefaultRestrictionReasonMaxLength)
+                throw new DomainException(DefaultRestrictionReasonCode, $"Keep the reason to {DefaultRestrictionReasonMaxLength} characters.");
+        }
+
+        if (category == DefaultRestriction && trimmed == DefaultRestrictionReason)
+            return;
+
+        var previous = DefaultRestriction;
+        DefaultRestriction = category;
+        DefaultRestrictionReason = trimmed;
+        var description = category == RecordRestrictions.None
+            ? $"{Name}'s records are no longer {previous} from their creation"
+            : previous == RecordRestrictions.None || previous == category
+                ? $"{Name}'s records are {category} from their creation"
+                : $"{Name}'s records are {category} from their creation, no longer {previous}";
+        AddDomainEvent(new OrgUnitChangedDomainEvent(Id, JurisdictionId, AgencyId, OrgUnitChanges.DefaultRestriction, description, trimmed));
     }
 
     /// <summary>True when <paramref name="other"/> is this unit or beneath it.</summary>

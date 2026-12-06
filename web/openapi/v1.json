@@ -14274,6 +14274,12 @@
               "string"
             ]
           },
+          "defaultRestriction": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "depth": {
             "format": "int32",
             "type": "integer"
@@ -14318,7 +14324,8 @@
           "typeLabel",
           "isActive",
           "depth",
-          "version"
+          "version",
+          "defaultRestriction"
         ],
         "type": "object"
       },
@@ -22852,6 +22859,27 @@
         },
         "required": [
           "override"
+        ],
+        "type": "object"
+      },
+      "SetUnitDefaultRestrictionRequest": {
+        "properties": {
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "reason"
         ],
         "type": "object"
       },
@@ -43063,6 +43091,41 @@
         ]
       }
     },
+    "/api/v1/units/{unitId}/default-restriction": {
+      "put": {
+        "description": "category Sensitive or Internal, with the reason, restricts every incident, arrest and citation created afterwards with the unit as its owning unit, with the unit on its access list; a null or empty category clears it. Records already created keep what they carry. Needs record.restrict and, by role, the permission of the category set and of the one it replaces or clears (403 otherwise).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUnitDefaultRestrictionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Set or clear the restriction a unit's records carry from their creation",
+        "tags": [
+          "Restrictions"
+        ]
+      }
+    },
     "/api/v1/users/display-names": {
       "get": {
         "description": "Repeat ids for each user (?ids=...&ids=...), at most 100. Only users in your jurisdiction are named, by name only; anyone else, or a user with no name set, is left out.",
@@ -44451,6 +44514,9 @@
       "name": "Organization"
     },
     {
+      "name": "Restrictions"
+    },
+    {
       "name": "Prints and exports"
     },
     {
@@ -44479,9 +44545,6 @@
     },
     {
       "name": "Users"
-    },
-    {
-      "name": "Restrictions"
     },
     {
       "name": "Agency"

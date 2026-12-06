@@ -436,6 +436,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
+        // Roadmap 1.3, PR 4c: a record created with a unit whose records are Sensitive or Internal from their creation
+        // carries it from this save, through the ledger, with the unit on its access list (stamped below with the rest).
+        await UnitDefaultRestrictions.ApplyAsync(this, TryGetCurrentUserId(), cancellationToken);
         // Roadmap 2.2: note the records this save changes as the saving user's, for their "My recent work"; a new row is
         // written in this save, and the rest once it has succeeded (below).
         var notedChanges = await UserRecordChangeRecorder.NoteAsync(this, TryGetCurrentUserId(), TryGetActorAgencyId(), cancellationToken);
@@ -506,6 +509,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
             OutboxMessages.Add(outboxMessage);
             outboxMessages.Add(outboxMessage);
         }
+
+        // Roadmap 1.3, PR 4c: every audit row added in this save names the restrictable record it is about, read while the
+        // parts that lead to it are as the row describes them, so the audit viewers can withhold it for good.
+        await Audit.AuditRecordStamp.ApplyAsync(this, cancellationToken);
 
         // Roadmap 1.4: every change row added in this save, whether built above or added by a handler itself, carries
         // the request it was written in, so its access row and its change rows can be read together.

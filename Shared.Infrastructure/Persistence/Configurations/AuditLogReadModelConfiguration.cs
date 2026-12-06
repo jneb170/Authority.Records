@@ -45,6 +45,9 @@ public sealed class AuditLogReadModelConfiguration : IEntityTypeConfiguration<Au
         // Everything one session did, and everything one request wrote (its change rows with its access row).
         builder.HasIndex(x => x.SessionId);
         builder.HasIndex(x => x.CorrelationId);
+        // The restrictable record the row is about (roadmap 1.3, PR 4c), read with the row and never searched by yet: no
+        // index, so adding the column to a large trail is instant; "rows about record X" (2.3) adds one when it needs it.
+        builder.Property(x => x.RestrictedRecordId);
 
         builder.HasMany(x => x.Subjects)
             .WithOne()

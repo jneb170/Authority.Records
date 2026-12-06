@@ -64,4 +64,49 @@ public sealed class RecordRestrictionApiTests(ApiTestHost host) : IClassFixture<
         await Problem.ReadAsync(await stranger.GetAsync(restrictions), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await stranger.PostAsync(restrictions, new { category = "Internal", reason = "Not ours." }), HttpStatusCode.NotFound);
     }
+
+    [Fact]
+    public async Task A_supervisor_makes_a_units_records_Sensitive_from_their_creation()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var detectiveAccount = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var detective = await host.SignedInAsync(detectiveAccount);
+        using var patrol = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+
+        var unitId = (await JsonAsync(await admin.PostAsync("/api/v1/units", new { name = "Vice " + Guid.NewGuid().ToString("N")[..6], kind = 0 }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        // The server's "today" for an agency with no zone set (America/Chicago), as the organization tests compute it.
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("America/Chicago")));
+        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsync($"/api/v1/personnel/{detectiveAccount.UserId}/assignments",
+            new { unitId, position = 0, kind = 0, startsOn = today.ToString("yyyy-MM-dd") })).StatusCode);
+        var route = $"/api/v1/units/{unitId}/default-restriction";
+
+        // The administrator manages units but decides nobody's sight of records (D27); a supervisor lacks restricted.internal.
+        await Problem.ReadAsync(await admin.PutAsync(route, new { category = "Sensitive", reason = "Informants." }), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await supervisor.PutAsync(route, new { category = "Internal", reason = "Complaints." }), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await supervisor.PutAsync(route, new { category = "Sensitive" }), HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await supervisor.PutAsync(route, new { category = "Sensitive", reason = "Informants are named in these reports." })).StatusCode);
+
+        var units = await JsonAsync(await supervisor.GetAsync("/api/v1/units"));
+        Assert.Equal("Sensitive", units.EnumerateArray().Single(u => u.GetProperty("id").GetGuid() == unitId)
+            .GetProperty("defaultRestriction").GetString());
+
+        // A report the unit's member writes is Sensitive from its creation, with the unit on its list.
+        var incidentId = await CreateIncidentAsync(detective);
+        Assert.Equal(HttpStatusCode.OK, (await detective.GetAsync($"/api/v1/incidents/{incidentId}")).StatusCode);
+        await Problem.ReadAsync(await patrol.GetAsync($"/api/v1/incidents/{incidentId}"), HttpStatusCode.NotFound);
+        var view = await JsonAsync(await supervisor.GetAsync($"/api/v1/records/incidents/{incidentId}/restrictions"));
+        Assert.Equal("Sensitive", view.GetProperty("categories")[0].GetString());
+        Assert.Equal(unitId, view.GetProperty("units")[0].GetProperty("unitId").GetGuid());
+
+        // Cleared, the next report is open to all; another agency's supervisor is told the unit does not exist.
+        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync(route, new { category = (string?)null })).StatusCode);
+        var later = await CreateIncidentAsync(detective);
+        Assert.Equal(HttpStatusCode.OK, (await patrol.GetAsync($"/api/v1/incidents/{later}")).StatusCode);
+        using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
+        await Problem.ReadAsync(await stranger.PutAsync(route, new { category = "Sensitive", reason = "Not ours." }), HttpStatusCode.NotFound);
+    }
 }

@@ -1,0 +1,269 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Organization.Commands;
+using Modules.Records.Application.Organization.Queries;
+using Modules.Records.Application.Restrictions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Organization;
+
+namespace Infrastructure.IntegrationTests.Restrictions;
+
+/// <summary>
+/// Roadmap 1.3, PR 4c: a unit's default restriction. A unit whose records are Sensitive or Internal from their creation
+/// restricts each incident, arrest and citation created with it as the owning unit, through the ledger, in the creating
+/// save, with the unit on the record's access list, so the unit's members keep sight of it and everyone else who does not
+/// qualify is told it does not exist. Setting or clearing a default is the decision of a holder of the category (D37).
+/// </summary>
+public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
+{
+    private static readonly Guid Detective = Guid.NewGuid();
+    private static readonly Guid Partner = Guid.NewGuid();
+    private static readonly Guid Patrol = Guid.NewGuid();
+    private static readonly Guid Supervisor = Guid.NewGuid();
+    private static readonly Guid Commander = Guid.NewGuid();
+
+    private readonly Organizations _organization = new();
+
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AddSingleton<IUserOrganization>(_organization);
+
+    private void As(Guid user, string role)
+    {
+        ActAs(user, AgencyA);
+        ActWith(RolePermissions.For(role));
+    }
+
+    /// <summary>A unit of agency A ("Vice"), with the detective and their partner assigned to it, and patrol to another.</summary>
+    private async Task<(Guid Vice, Guid Elsewhere)> UnitsAsync()
+    {
+        Guid vice, elsewhere;
+        await using (var db = CreateDb())
+        {
+            var unit = OrgUnit.Create(JurisdictionId, AgencyA, "Vice", "VICE", OrgUnitKind.Unit, null, null);
+            var other = OrgUnit.Create(JurisdictionId, AgencyA, "Patrol", "PAT", OrgUnitKind.Division, null, null);
+            db.OrgUnits.AddRange(unit, other);
+            await db.SaveChangesAsync();
+            (vice, elsewhere) = (unit.Id, other.Id);
+        }
+        _organization.Assign(Detective, vice);
+        _organization.Assign(Partner, vice);
+        _organization.Assign(Patrol, elsewhere);
+        return (vice, elsewhere);
+    }
+
+    private async Task<Guid> IncidentByAsync(Guid user)
+    {
+        As(user, RoleNames.Officer);
+        return await CreateIncidentAsync();
+    }
+
+    private async Task<bool> SeesAsync(Guid incidentId, Guid user, string role)
+    {
+        As(user, role);
+        var byId = await Send(new GetIncidentByIdQuery(incidentId)) is not null;
+        var listed = (await Send(new GetIncidentsPageQuery())).Page.Items.Any(i => i.Id == incidentId);
+        Assert.Equal(byId, listed);
+        return byId;
+    }
+
+    private async Task SetDefaultAsync(Guid unitId, string? category, string? reason, Guid by, IReadOnlySet<string> permissions)
+    {
+        ActAs(by, AgencyA);
+        ActWith(permissions);
+        await Send(new SetUnitDefaultRestrictionCommand(unitId, category, reason));
+    }
+
+    /// <summary>The Supervisor role, which holds record.restrict and restricted.sensitive, with restricted.internal added.</summary>
+    private static IReadOnlySet<string> InternalAffairs =>
+        RolePermissions.For(RoleNames.Supervisor).Append(Permissions.RestrictedInternal).ToHashSet(StringComparer.Ordinal);
+
+    [Fact]
+    public async Task A_record_created_by_a_member_of_a_unit_whose_records_are_Sensitive_carries_it_with_the_unit_on_its_list()
+    {
+        var (vice, _) = await UnitsAsync();
+        await SetDefaultAsync(vice, RestrictionCategories.Sensitive, "Informants are named in these reports.", Supervisor,
+            RolePermissions.For(RoleNames.Supervisor));
+
+        var incidentId = await IncidentByAsync(Detective);
+
+        // The unit's members see it through the unit on its list, and holders of restricted.sensitive by role; patrol does not.
+        Assert.True(await SeesAsync(incidentId, Detective, RoleNames.Officer));
+        Assert.True(await SeesAsync(incidentId, Partner, RoleNames.Officer));
+        Assert.True(await SeesAsync(incidentId, Commander, RoleNames.Command));
+        Assert.False(await SeesAsync(incidentId, Patrol, RoleNames.Officer));
+        Assert.False(await SeesAsync(incidentId, Guid.NewGuid(), RoleNames.Records)); // restricted.juvenile only
+
+        await using var db = CreateDb();
+        Assert.Equal(RecordRestrictions.Sensitive, (await db.RestrictedRecords.SingleAsync(r => r.RecordId == incidentId)).Flags);
+        var entry = await db.RecordRestrictionLedger.SingleAsync(r => r.RecordId == incidentId);
+        Assert.Equal((RecordRestrictions.Sensitive, Detective, "Default of unit Vice: Informants are named in these reports."),
+            (entry.Flag, entry.AppliedBy, entry.Reason));
+        var listed = await db.RecordAccessListEntries.SingleAsync(e => e.RecordId == incidentId);
+        Assert.Equal((vice, (Guid?)null), (listed.UnitId!.Value, listed.UserId));
+
+        // Each change has its row in the creating save, naming the category and the unit, and not the reason.
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .Where(a => a.AggregateId == incidentId && (a.EventType == "RecordRestrictionApplied" || a.EventType == "RecordAccessListChanged"))
+            .ToListAsync();
+        var applied = Assert.Single(rows, r => r.EventType == "RecordRestrictionApplied");
+        Assert.Contains("\"unitDefault\":true", applied.Payload);
+        Assert.Contains(vice.ToString(), applied.Payload);
+        Assert.Equal(Detective, applied.UserId);
+        Assert.Contains(vice.ToString(), Assert.Single(rows, r => r.EventType == "RecordAccessListChanged").Payload);
+        Assert.DoesNotContain("Informants", string.Concat(rows.Select(r => r.Message + r.Payload)));
+
+        // The unit's own change is a Warning row naming the category, by the supervisor.
+        var unitRow = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .SingleAsync(a => a.AggregateId == vice && a.ActionType == "DefaultRestriction");
+        Assert.Equal(("Warning", Supervisor), (unitRow.Severity, unitRow.UserId));
+        Assert.Contains("Vice's records are Sensitive from their creation", unitRow.Message);
+    }
+
+    [Fact]
+    public async Task A_record_created_by_someone_outside_the_unit_or_with_no_unit_is_not_restricted()
+    {
+        var (vice, _) = await UnitsAsync();
+        await SetDefaultAsync(vice, RestrictionCategories.Internal, "Complaints against officers.", Supervisor, InternalAffairs);
+
+        var byPatrol = await IncidentByAsync(Patrol);
+        var byUnassigned = await IncidentByAsync(UserA);
+
+        Assert.True(await SeesAsync(byPatrol, Guid.NewGuid(), RoleNames.Officer));
+        Assert.True(await SeesAsync(byUnassigned, Guid.NewGuid(), RoleNames.Officer));
+        await using var db = CreateDb();
+        Assert.False(await db.RestrictedRecords.AnyAsync(r => r.RecordId == byPatrol || r.RecordId == byUnassigned));
+        Assert.False(await db.RecordRestrictionLedger.AnyAsync(r => r.RecordId == byPatrol || r.RecordId == byUnassigned));
+    }
+
+    [Fact]
+    public async Task Internal_from_creation_reaches_citations_too_and_is_seen_only_by_the_unit_and_restricted_internal()
+    {
+        var (vice, _) = await UnitsAsync();
+        await SetDefaultAsync(vice, RestrictionCategories.Internal, "Complaints against officers.", Supervisor, InternalAffairs);
+
+        As(Detective, RoleNames.Officer);
+        var number = await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), []));
+
+        await using var db = CreateDb();
+        var citationId = await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == number).Select(c => c.Id).SingleAsync();
+        Assert.Equal(RecordRestrictions.Internal, (await db.RestrictedRecords.SingleAsync(r => r.RecordId == citationId)).Flags);
+        Assert.Equal(vice, (await db.RecordAccessListEntries.SingleAsync(e => e.RecordId == citationId)).UnitId);
+
+        // A supervisor holds restricted.sensitive, not restricted.internal: the citation does not exist for them.
+        As(Supervisor, RoleNames.Supervisor);
+        Assert.Null(await Send(new Modules.Records.Application.Citations.Queries.GetCitationById.GetCitationByIdQuery(citationId)));
+        As(Partner, RoleNames.Officer);
+        Assert.NotNull(await Send(new Modules.Records.Application.Citations.Queries.GetCitationById.GetCitationByIdQuery(citationId)));
+        As(Commander, RoleNames.Command);
+        Assert.NotNull(await Send(new Modules.Records.Application.Citations.Queries.GetCitationById.GetCitationByIdQuery(citationId)));
+    }
+
+    [Fact]
+    public async Task Clearing_the_default_stops_it_for_new_records_and_leaves_those_created_before_restricted()
+    {
+        var (vice, _) = await UnitsAsync();
+        await SetDefaultAsync(vice, RestrictionCategories.Sensitive, "Informants.", Supervisor, RolePermissions.For(RoleNames.Supervisor));
+        var before = await IncidentByAsync(Detective);
+
+        await SetDefaultAsync(vice, null, null, Supervisor, RolePermissions.For(RoleNames.Supervisor));
+        var after = await IncidentByAsync(Detective);
+
+        Assert.False(await SeesAsync(before, Patrol, RoleNames.Officer));
+        Assert.True(await SeesAsync(after, Patrol, RoleNames.Officer));
+
+        As(Supervisor, RoleNames.Supervisor);
+        var unit = Assert.Single(await Send(new GetOrgUnitsQuery()), u => u.Id == vice);
+        Assert.Null(unit.DefaultRestriction);
+        await using var db = CreateDb();
+        var stored = await db.OrgUnits.SingleAsync(u => u.Id == vice);
+        Assert.Equal((RecordRestrictions.None, (string?)null), (stored.DefaultRestriction, stored.DefaultRestrictionReason));
+    }
+
+    [Fact]
+    public async Task Nobody_sets_or_clears_a_default_of_a_category_they_do_not_hold_by_role()
+    {
+        var (vice, _) = await UnitsAsync();
+
+        // A supervisor holds record.restrict and restricted.sensitive, not restricted.internal.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetDefaultAsync(
+            vice, RestrictionCategories.Internal, "Complaints.", Supervisor, RolePermissions.For(RoleNames.Supervisor)));
+        // Command holds every restricted.* but not record.restrict; the administrator holds neither (D27).
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetDefaultAsync(
+            vice, RestrictionCategories.Sensitive, "Informants.", Commander, RolePermissions.For(RoleNames.Command)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetDefaultAsync(
+            vice, RestrictionCategories.Sensitive, "Informants.", Guid.NewGuid(), RolePermissions.For(RoleNames.Admin)));
+
+        // Once Internal is set by someone who holds it, a supervisor may neither clear it nor replace it with Sensitive,
+        // since either lets new records reach those Internal keeps out.
+        await SetDefaultAsync(vice, RestrictionCategories.Internal, "Complaints.", Guid.NewGuid(), InternalAffairs);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetDefaultAsync(
+            vice, null, null, Supervisor, RolePermissions.For(RoleNames.Supervisor)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetDefaultAsync(
+            vice, RestrictionCategories.Sensitive, "Informants.", Supervisor, RolePermissions.For(RoleNames.Supervisor)));
+
+        await using var db = CreateDb();
+        Assert.Equal(RecordRestrictions.Internal, (await db.OrgUnits.SingleAsync(u => u.Id == vice)).DefaultRestriction);
+    }
+
+    [Fact]
+    public async Task A_default_needs_a_reason_and_another_agencys_unit_is_not_found()
+    {
+        var (vice, _) = await UnitsAsync();
+
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SetDefaultAsync(
+            vice, RestrictionCategories.Sensitive, " ", Supervisor, RolePermissions.For(RoleNames.Supervisor)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SetDefaultAsync(
+            vice, "Juvenile", "Because.", Supervisor, RolePermissions.For(RoleNames.Supervisor)));
+
+        ActAs(Supervisor, AgencyB);
+        ActWith(RolePermissions.For(RoleNames.Supervisor));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new SetUnitDefaultRestrictionCommand(vice, RestrictionCategories.Sensitive, "Not ours.")));
+        Assert.Equal("Unit record not found.", refused.Message);
+    }
+
+    [Fact]
+    public async Task Lifting_the_default_from_one_record_ends_its_list_as_for_any_restriction_a_person_applied()
+    {
+        var (vice, _) = await UnitsAsync();
+        await SetDefaultAsync(vice, RestrictionCategories.Sensitive, "Informants.", Supervisor, RolePermissions.For(RoleNames.Supervisor));
+        var incidentId = await IncidentByAsync(Detective);
+
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new LiftRecordRestrictionCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "No informant named."));
+
+        Assert.True(await SeesAsync(incidentId, Patrol, RoleNames.Officer));
+        await using var db = CreateDb();
+        Assert.False(await db.RecordAccessListEntries.AnyAsync(e => e.RecordId == incidentId));
+        Assert.False(await db.RestrictedRecords.AnyAsync(r => r.RecordId == incidentId));
+    }
+
+    /// <summary>Who is assigned where today: a primary unit, which new records are stamped with, and the units it covers.</summary>
+    private sealed class Organizations : IUserOrganization
+    {
+        private readonly Dictionary<Guid, Guid> _primary = [];
+
+        public void Assign(Guid userId, Guid unitId) => _primary[userId] = unitId;
+
+        public UserOrganization For(Guid agencyId, Guid userId) => For(agencyId, userId, TodayIn(agencyId));
+
+        public UserOrganization For(Guid agencyId, Guid userId, DateOnly on)
+        {
+            if (!_primary.TryGetValue(userId, out var unit))
+                return UserOrganization.Unassigned(agencyId, userId, on);
+            var set = new HashSet<Guid> { unit };
+            return new UserOrganization(agencyId, userId, on, unit, set, new HashSet<Guid>(), set, new HashSet<Guid>(), set, set);
+        }
+
+        public DateOnly TodayIn(Guid agencyId) => DateOnly.FromDateTime(DateTime.UtcNow);
+
+        public void Invalidate(Guid agencyId) { }
+    }
+}

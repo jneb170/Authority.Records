@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities.Organization;
@@ -331,5 +332,81 @@ public sealed class OrgUnitTests
         // Reactivating an active unit changes nothing.
         child.Reactivate(parent);
         Assert.Single(child.DomainEvents);
+    }
+
+    // ---- The unit's default restriction (roadmap 1.3, PR 4c) ----
+
+    [Fact]
+    public void A_default_restriction_is_set_with_its_reason_and_recorded_as_a_change_naming_it()
+    {
+        var unit = Unit("Internal Affairs");
+
+        unit.SetDefaultRestriction(RecordRestrictions.Internal, "  Complaints against officers  ");
+
+        Assert.Equal((RecordRestrictions.Internal, "Complaints against officers"), (unit.DefaultRestriction, unit.DefaultRestrictionReason));
+        var changed = Assert.IsType<OrgUnitChangedDomainEvent>(Assert.Single(unit.DomainEvents));
+        Assert.Equal((OrgUnitChanges.DefaultRestriction, "Complaints against officers"), (changed.Change, changed.Reason));
+        Assert.Equal("Internal Affairs's records are Internal from their creation", changed.Description);
+    }
+
+    [Fact]
+    public void Replacing_and_clearing_a_default_name_what_it_was_and_clearing_forgets_the_reason()
+    {
+        var unit = Unit("Vice");
+        unit.SetDefaultRestriction(RecordRestrictions.Sensitive, "Informants");
+        unit.ClearDomainEvents();
+
+        unit.SetDefaultRestriction(RecordRestrictions.Internal, "Informants");
+        Assert.Equal("Vice's records are Internal from their creation, no longer Sensitive",
+            Assert.IsType<OrgUnitChangedDomainEvent>(Assert.Single(unit.DomainEvents)).Description);
+        unit.ClearDomainEvents();
+
+        unit.SetDefaultRestriction(RecordRestrictions.None, "ignored");
+        Assert.Equal((RecordRestrictions.None, (string?)null), (unit.DefaultRestriction, unit.DefaultRestrictionReason));
+        Assert.Equal("Vice's records are no longer Internal from their creation",
+            Assert.IsType<OrgUnitChangedDomainEvent>(Assert.Single(unit.DomainEvents)).Description);
+    }
+
+    [Fact]
+    public void Setting_the_same_default_again_records_nothing()
+    {
+        var unit = Unit("Vice");
+        unit.SetDefaultRestriction(RecordRestrictions.Sensitive, "Informants");
+        unit.ClearDomainEvents();
+
+        unit.SetDefaultRestriction(RecordRestrictions.Sensitive, "Informants ");
+        unit.SetDefaultRestriction(RecordRestrictions.None, null);
+        unit.ClearDomainEvents();
+        unit.SetDefaultRestriction(RecordRestrictions.None, null);
+
+        Assert.Empty(unit.DomainEvents);
+    }
+
+    [Theory]
+    [InlineData(RecordRestrictions.Juvenile)]
+    [InlineData(RecordRestrictions.Sealed)]
+    [InlineData(RecordRestrictions.Sensitive | RecordRestrictions.Internal)]
+    public void Only_Sensitive_or_Internal_can_be_a_units_default(RecordRestrictions category)
+    {
+        var unit = Unit("Juvenile");
+
+        var refused = Assert.Throws<DomainException>(() => unit.SetDefaultRestriction(category, "Because"));
+
+        Assert.Equal(OrgUnit.DefaultRestrictionCategoryCode, refused.Code);
+        Assert.Equal(RecordRestrictions.None, unit.DefaultRestriction);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public void A_default_restriction_needs_a_reason(string? reason)
+    {
+        var unit = Unit("Vice");
+
+        Assert.Equal(OrgUnit.DefaultRestrictionReasonCode,
+            Assert.Throws<DomainException>(() => unit.SetDefaultRestriction(RecordRestrictions.Sensitive, reason)).Code);
+        Assert.Equal(OrgUnit.DefaultRestrictionReasonCode,
+            Assert.Throws<DomainException>(() => unit.SetDefaultRestriction(
+                RecordRestrictions.Sensitive, new string('x', OrgUnit.DefaultRestrictionReasonMaxLength + 1))).Code);
     }
 }

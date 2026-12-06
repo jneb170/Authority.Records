@@ -56,6 +56,20 @@ public static class RestrictionApiEndpoints
             .WithDescription("Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those "
                 + "assigned to it or to a unit beneath it, on the day they look.");
 
+        // A unit's default restriction (PR 4c): the records it owns carry it from their creation.
+        api.MapPut("/units/{unitId:guid}/default-restriction", async (Guid unitId, SetUnitDefaultRestrictionRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new SetUnitDefaultRestrictionCommand(unitId, body.Category, body.Reason), ct);
+                return TypedResults.NoContent();
+            })
+            .WithTags("Restrictions")
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Set or clear the restriction a unit's records carry from their creation")
+            .WithDescription("category Sensitive or Internal, with the reason, restricts every incident, arrest and citation created "
+                + "afterwards with the unit as its owning unit, with the unit on its access list; a null or empty category clears it. "
+                + "Records already created keep what they carry. Needs record.restrict and, by role, the permission of the category set "
+                + "and of the one it replaces or clears (403 otherwise).");
+
         return records;
     }
 
