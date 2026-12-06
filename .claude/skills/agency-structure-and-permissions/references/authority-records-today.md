@@ -235,7 +235,14 @@ restricted in the creating save, through the ledger, with the unit on its access
 (`RecordAccessListEntry.LimitedTo`: a juvenile's record in the unit stays hidden from members without `restricted.juvenile`;
 an entry a person set still covers every category). Each audit row names, when written,
 the restrictable record it is about (`AuditLogReadModel.RestrictedRecordId`), and the audit viewers withhold the row by it
-too. Not built yet: juvenile-only names (D15, the fourth part) and scopes. When a new feature reads a record another record points at only to decide
+too. Since 4c's fourth part a name of the shared index that is only a juvenile subject (D15: on records only as the
+person who made them Juvenile) is hidden in every read of the index from a user who does not qualify for Juvenile and can
+see none of its records: the Visibility filter on `Name`, and `WhereVisibleTo` on the name read model (`WhereNameAllows`
+for a read that keeps its own permission check), both reading `JuvenileOnlyNameRecords`, which the stamper keeps in the
+save. A new read of the name read model or the duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
+a duty that must reach every name (a business merge's employer rows) lifts the filter by name, and the duplicate scan runs
+in system mode. A protection order still names its parties to every reader of orders, without their record number. Not
+built yet: scopes. When a new feature reads a record another record points at only to decide
 something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not
 say a hidden record exists, as the incident close check does.
 
