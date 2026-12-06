@@ -79,11 +79,29 @@ public sealed partial class SignInAuditRecorder(
             var name = Truncate(attemptedName.Trim(), MaxAttemptedNameLength);
             payload = JsonSerializer.Serialize(new
             {
-                attemptedUserName = tokenizer.Tokenize(AuditIdentifier.UserName, name.ToLowerInvariant()) ?? AuditCriteria.Provided,
+                attemptedUserName = AttemptedNameToken(name),
                 attemptedDomain = await KnownDomainAsync(name),
             });
         }
         await WriteAsync(Entry(action, step, message, userId: null, attribution: null, sessionId: null) with { Payload = payload }, issuesSession: false);
+    }
+
+    /// <summary>
+    /// The typed name's token under the user-name key. A key that cannot be had throws (never the name); the row is then
+    /// written with the name only as "provided", so a refused sign-in is still recorded and still answered as refused.
+    /// </summary>
+    private string AttemptedNameToken(string name)
+    {
+        try
+        {
+            return tokenizer.Tokenize(AuditIdentifier.UserName, name.ToLowerInvariant()) ?? AuditCriteria.Provided;
+        }
+        catch (Exception exception)
+        {
+            // Not the exception itself: its message could quote what it failed on. Its type is enough to find the cause.
+            logger.LogError("Could not tokenize a sign-in attempt's user name ({Error}); it is recorded as provided.", exception.GetType().Name);
+            return AuditCriteria.Provided;
+        }
     }
 
     /// <summary>

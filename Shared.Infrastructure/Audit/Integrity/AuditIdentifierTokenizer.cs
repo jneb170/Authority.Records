@@ -34,8 +34,8 @@ public sealed class AuditIdentifierKeyRing(
     /// </summary>
     protected override byte[]? ConfiguredKey()
     {
-        var key = ReadConfiguredKey(configuration, IdentifierKeySetting);
-        if (key is not null && ReadConfiguredKey(configuration, AuditKeyRing.IntegrityKeySetting) is { } integrity
+        var key = ReadConfiguredKey(Configuration, IdentifierKeySetting);
+        if (key is not null && ReadConfiguredKey(Configuration, AuditKeyRing.IntegrityKeySetting) is { } integrity
             && CryptographicOperations.FixedTimeEquals(key, integrity))
             throw new InvalidOperationException($"{IdentifierKeySetting} must differ from {AuditKeyRing.IntegrityKeySetting}.");
         return key;

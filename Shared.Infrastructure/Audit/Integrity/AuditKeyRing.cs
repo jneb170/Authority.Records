@@ -97,6 +97,9 @@ public abstract class AuditKeyRingBase(
     /// </summary>
     protected virtual IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector(ProtectorPurpose, Purpose);
 
+    /// <summary>The host's configuration, for a ring whose configured key needs another setting checked against it.</summary>
+    protected IConfiguration Configuration => configuration;
+
     /// <summary>The configured key, checked; null when none is configured. Its value is never quoted.</summary>
     protected virtual byte[]? ConfiguredKey() => ReadConfiguredKey(configuration, ConfiguredSetting);
 

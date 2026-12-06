@@ -305,11 +305,6 @@ public static class DependencyInjection
     }
 
     /// <summary>
-    /// Registers ASP.NET Core Identity (users, roles, sign-in) and the application cookie.
-    /// Requires <see cref="AuthDbContext"/> to be registered. Called by
-    /// <see cref="AddInfrastructure"/>; public so integration tests can wire the same stack.
-    /// </summary>
-    /// <summary>
     /// Roadmap 1.4 PR 5b: the identifier key, the user-name key that no lookup holds, the tokenizer that uses them in place
     /// of the keyless one, and the investigator's lookup. Needs Data Protection, configuration and the accounts database.
     /// </summary>
@@ -326,6 +321,11 @@ public static class DependencyInjection
         return services;
     }
 
+    /// <summary>
+    /// Registers ASP.NET Core Identity (users, roles, sign-in) and the application cookie.
+    /// Requires <see cref="AuthDbContext"/> to be registered. Called by
+    /// <see cref="AddInfrastructure"/>; public so integration tests can wire the same stack.
+    /// </summary>
     public static IServiceCollection AddRecordsIdentity(this IServiceCollection services)
     {
         services.AddIdentityCore<ApplicationUser>(options =>
