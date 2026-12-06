@@ -81,6 +81,12 @@ public sealed class VehicleInvolvement : InvolvementLink
     /// <summary>The report types a vehicle involvement may be on.</summary>
     public static readonly IReadOnlyList<string> OwnerTypes = [InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest];
 
+    /// <summary>
+    /// The one refusal of a plate seen that is not the vehicle's or was removed as entered in error: a removed plate is its
+    /// recording agency's only (roadmap 1.9, D20), so the refusal never tells which (#515).
+    /// </summary>
+    public const string PlateRefusal = "That plate is not one of this vehicle's plates, or was removed as entered in error.";
+
     public Guid VehicleId { get; private set; }
 
     /// <summary>
@@ -170,9 +176,9 @@ public sealed class VehicleInvolvement : InvolvementLink
         if (plate?.Id != facts.PlateId)
             throw new DomainException("report.vehicle.plate", "The plate given is not the plate seen.");
         if (plate is not null && plate.VehicleId != VehicleId)
-            throw new DomainException("report.vehicle.plate", "The plate seen must be one of this vehicle's plates.");
+            throw new DomainException("report.vehicle.plate", PlateRefusal);
         if (plate is { IsRemoved: true } && plate.Id != PlateId)
-            throw new DomainException("report.vehicle.plate", "That plate was removed from the vehicle as entered in error.");
+            throw new DomainException("report.vehicle.plate", PlateRefusal);
 
         var damage = Clean(facts.Damage);
         var remarks = Clean(facts.Remarks);
@@ -302,9 +308,9 @@ public sealed class VehicleInvolvement : InvolvementLink
         if (plate is null)
             return;
         if (plate.VehicleId != vehicle.Id)
-            throw new DomainException("report.vehicle.plate", "The plate seen must be one of this vehicle's plates.");
+            throw new DomainException("report.vehicle.plate", PlateRefusal);
         if (plate.IsRemoved && plate.Id != keptPlateId)
-            throw new DomainException("report.vehicle.plate", "That plate was removed from the vehicle as entered in error.");
+            throw new DomainException("report.vehicle.plate", PlateRefusal);
     }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

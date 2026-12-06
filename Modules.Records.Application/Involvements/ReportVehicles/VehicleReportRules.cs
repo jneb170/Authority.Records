@@ -97,8 +97,11 @@ internal static class VehicleReportRules
             ?? throw new InvalidOperationException("Vehicle not found.");
     }
 
-    /// <summary>The refusal of a plate seen that is not one of the vehicle's plates in use, whatever the reason.</summary>
-    public const string PlateRefusal = "That plate is not one of this vehicle's plates, or was removed as entered in error.";
+    /// <summary>
+    /// The one refusal of a plate seen that is unknown, another vehicle's, or removed as entered in error (an ended plate is
+    /// taken), so it never tells which. The domain's own checks in <see cref="VehicleInvolvement"/> say the same.
+    /// </summary>
+    public const string PlateRefusal = VehicleInvolvement.PlateRefusal;
 
     /// <summary>
     /// Checks what a report says about a vehicle and returns it with the plate seen. The plate must be one of the

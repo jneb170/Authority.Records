@@ -35,7 +35,8 @@ public sealed record GetVehicleReportsQuery(Guid VehicleId) : IRequest<VehicleRe
 /// </param>
 /// <param name="WithheldReportTypes">
 /// The report types whose entries the lists leave out because the caller cannot read them (<c>Incident</c>, <c>Arrest</c>,
-/// and <c>Citation</c> while property entries are listed), in that order; empty when nothing is withheld.
+/// and <c>Citation</c> with the property read, since only a property entry can be on a citation), in that order; empty when
+/// nothing is withheld.
 /// </param>
 public sealed record VehicleReportsDto(
     IReadOnlyList<InvolvementDto>? Involvements,
@@ -82,7 +83,8 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
                 .WhereVisibleTo(access, _db), cancellationToken);
         }
 
-        // The report types the lists could hold, less those the caller reads: a property entry may be on a citation too.
+        // The report types the lists could hold, less those the caller reads: with the property read, a citation too, as a
+        // property entry may be on one.
         var listed = canReadProperty ? ReportTypes : vehicleReports;
         var withheld = ReportTypes.Where(t => listed.Contains(t) && !readable.Contains(t)).ToList();
         return new VehicleReportsDto(involvements, property, withheld);
