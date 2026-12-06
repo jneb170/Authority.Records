@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
 
@@ -24,6 +25,7 @@ public sealed class GetNamesByJurisdictionHandler
     {
         var results = await _dbContext.NameReadModels
             .AsNoTracking()
+            .WhereVisibleTo(_dbContext.Access)
             .Where(n => n.JurisdictionId == _tenantProvider.GetJurisdictionId() && n.MergedIntoNameId == null)
             .OrderBy(n => n.LastOrBusinessName)
             .ThenBy(n => n.FirstName)

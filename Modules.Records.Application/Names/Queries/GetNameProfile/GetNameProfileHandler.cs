@@ -30,6 +30,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
     public async Task<NameProfileDto?> Handle(GetNameProfileQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        // The Visibility filter leaves out a name that is only a juvenile subject the reader may not see (roadmap 1.3, D15).
         var nameQuery = _dbContext.Names.AsNoTracking()
             .Where(n => n.Id == request.NameId && n.JurisdictionId == jurisdictionId);
 
@@ -71,6 +72,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
 
         var employerIds = employersList.Where(e => e.EmployerNameId.HasValue).Select(e => e.EmployerNameId!.Value).Distinct().ToList();
         var employers = await _dbContext.NameReadModels.AsNoTracking()
+            .WhereVisibleTo(_dbContext.Access)
             .Where(n => employerIds.Contains(n.Id))
             .Select(n => new { n.Id, n.RecordNumber })
             .ToDictionaryAsync(n => n.Id, n => n.RecordNumber, cancellationToken);

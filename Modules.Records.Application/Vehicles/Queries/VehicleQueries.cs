@@ -9,6 +9,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Vehicles.Queries;
 
@@ -152,8 +153,10 @@ public sealed class GetVehiclesPageHandler : IRequestHandler<GetVehiclesPageQuer
         {
             // Who owns or uses a vehicle is the name index's: asking by person needs name.read.
             VehicleRules.EnsureCanReadNames(_currentUser);
+            // A person who is only a juvenile subject, hidden from this reader, has no vehicles for them (roadmap 1.3, D15).
             var linked = _db.VehiclePersonLinks
                 .Where(l => l.JurisdictionId == jurisdictionId && l.NameId == nameId && l.RemovedAtUtc == null)
+                .WhereNameAllows(_db.Access, l => l.NameId)
                 .Select(l => l.VehicleId);
             query = query.Where(v => linked.Contains(v.Id));
         }
@@ -267,9 +270,18 @@ internal static class VehicleDtoMapper
         if (links.Count == 0)
             return [];
 
+        // A person who is only a juvenile subject, hidden from this reader, is left off the vehicle with their links (roadmap
+        // 1.3, D15): a row with no name would still say someone of that role is on file.
+        var hidden = await AgencyScopeExtensions.HiddenNamesAsync(
+            db.JuvenileOnlyNameRecords, db.Access, links.Select(l => l.NameId).ToList(), cancellationToken);
+        links = links.Where(l => !hidden.Contains(l.NameId)).ToList();
+        if (links.Count == 0)
+            return [];
+
         var nameIds = links.Select(l => l.NameId).Distinct().ToList();
         var jurisdictionId = vehicle.JurisdictionId;
         var names = (await db.NameReadModels.AsNoTracking()
+                .WhereNameAllows(db.Access, n => n.Id)
                 .Where(n => n.JurisdictionId == jurisdictionId && nameIds.Contains(n.Id))
                 .Select(n => new { n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.MergedIntoNameId })
                 .ToListAsync(cancellationToken))
@@ -279,6 +291,7 @@ internal static class VehicleDtoMapper
         var survivors = survivorIds.Count == 0
             ? new Dictionary<Guid, long>()
             : await db.NameReadModels.AsNoTracking()
+                .WhereNameAllows(db.Access, n => n.Id)
                 .Where(n => n.JurisdictionId == jurisdictionId && survivorIds.Contains(n.Id))
                 .ToDictionaryAsync(n => n.Id, n => n.RecordNumber, cancellationToken);
 

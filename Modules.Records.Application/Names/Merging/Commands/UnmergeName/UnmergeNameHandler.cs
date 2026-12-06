@@ -281,8 +281,10 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             .Where(id => id != Guid.Empty)
             .Distinct()
             .ToList();
+        // The names the merge moved, those hidden from the reviewer included (roadmap 1.3, D15): undoing it must put every
+        // row back. Nothing of those names is shown.
         var owners = await _db.Names
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
             .Where(n => n.JurisdictionId == jurisdictionId && ownerIds.Contains(n.Id))
             .Include(n => n.Employers)
             .ToListAsync(cancellationToken);

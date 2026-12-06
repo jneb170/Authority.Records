@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Names.Commands.ResolveNameProposedUpdate;
 
@@ -21,7 +22,9 @@ public sealed class ResolveNameProposedUpdateHandler : IRequestHandler<ResolveNa
 
     public async Task Handle(ResolveNameProposedUpdateCommand request, CancellationToken cancellationToken)
     {
+        // A proposal for a name hidden from the caller (only a juvenile subject, roadmap 1.3 D15) is not found.
         var proposal = await _dbContext.NameProposedUpdates
+            .WhereNameAllows(_dbContext.Access, p => p.NameId)
             .FirstOrDefaultAsync(p => p.Id == request.ProposalId, cancellationToken)
             ?? throw new InvalidOperationException(NotFoundMessage);
         var userId = _tenantProvider.GetUserId();

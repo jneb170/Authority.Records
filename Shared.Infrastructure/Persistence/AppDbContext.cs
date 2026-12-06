@@ -180,6 +180,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <inheritdoc />
     public DbSet<RecordAccessListEntry> RecordAccessListEntries => Set<RecordAccessListEntry>();
 
+    /// <inheritdoc />
+    public IQueryable<JuvenileOnlyNameRecord> JuvenileOnlyNameRecords => Set<JuvenileOnlyNameRecord>();
+
     public DbSet<PicklistItem> PicklistItems => Set<PicklistItem>();
     public DbSet<PicklistSetting> PicklistSettings => Set<PicklistSetting>();
 
@@ -315,7 +318,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// hand-built test contexts) sees every record type of the tenant's agency; the request guard still applies.
     /// </summary>
     public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
-        .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>(), Set<RecordAccessListEntry>());
+        .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>(), Set<RecordAccessListEntry>(), Set<JuvenileOnlyNameRecord>());
 
     // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
     //
@@ -342,6 +345,28 @@ public class AppDbContext : DbContext, IApplicationDbContext
             : [.. access.CoveringUnitIds];
 
     private static readonly List<Guid> NoUnits = [];
+
+    // ---- The Visibility filter on names (roadmap 1.3, D15), read by EF Core on each query of the name index ----
+    //
+    // A name that is only a juvenile subject is hidden from a user who does not qualify for Juvenile, unless they can see
+    // one of its records. As above, none of these asks for the user in system mode.
+
+    /// <summary>True in system mode, or for a user who qualifies for Juvenile: the name filter then lets every row through.</summary>
+    public bool NameVisibilityOff => SystemAccess.IsActive || _recordAccess is null || VisibilityAccess().QualifiesForJuvenile;
+
+    /// <summary>The active agency: only its records can show a juvenile-only name to the user.</summary>
+    public Guid NameVisibilityAgencyId => NameVisibilityOff ? Guid.Empty : VisibilityAccess().AgencyId;
+
+    /// <summary>The record types the user can read, of which a juvenile-only name's record must be one.</summary>
+    public List<string> NameVisibilityTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().ReadableReportTypes];
+
+    /// <summary>The record types whose deleted records the user may see (D30).</summary>
+    public List<string> NameVisibilityDeletedTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().DeletedReportTypesSeen];
+
+    /// <summary>The units whose place on a record's access list covers the user, read only when the name filter can use them.</summary>
+    public List<Guid> NameVisibilityUnitIds => NameVisibilityOff ? NoUnits : [.. VisibilityAccess().CoveringUnitIds];
+
+    private static readonly List<string> NoTypes = [];
 
     /// <summary>
     /// The current user's access, or, when it cannot be read (no user in scope, outside system mode), one that qualifies
@@ -1046,6 +1071,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
         ApplyJurisdictionConfiguration(modelBuilder);
 
         ApplyVisibilityFilters(modelBuilder);
+        ApplyNameVisibilityFilter(modelBuilder);
 
         // Automatically apply all IEntityTypeConfiguration
         // These should be defined in the same assembly as AppDbContext and
@@ -1201,6 +1227,30 @@ public class AppDbContext : DbContext, IApplicationDbContext
             || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.IncidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
                 && (l.LimitedTo == null
                     || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
+    }
+
+    /// <summary>
+    /// The Visibility filter on the name index (roadmap 1.3, D15): a name that is only a juvenile subject
+    /// (<see cref="JuvenileOnlyNameRecord"/>) is not found by a user who does not qualify for Juvenile, unless one of the
+    /// records it is on is one they can see: of their agency, of a type they read, not deleted unless they may see deleted
+    /// ones of its type, and passing the records' own Visibility test (a grant, or a unit on its access list). The same
+    /// test as <c>WhereVisibleTo</c> on the name read model. Off only in system mode (D19).
+    /// </summary>
+    private void ApplyNameVisibilityFilter(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Name>().HasQueryFilter(QueryFilterNames.Visibility, n => NameVisibilityOff
+            || !Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id)
+            || Set<JuvenileOnlyNameRecord>().Any(j => j.NameId == n.Id
+                && j.AgencyId == NameVisibilityAgencyId
+                && NameVisibilityTypes.Contains(j.RecordType)
+                && (!j.RecordDeleted || NameVisibilityDeletedTypes.Contains(j.RecordType))
+                && (!Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId && (r.Restrictions & VisibilityUnqualified) != 0)
+                    || Set<RecordAccessGrant>().Any(g => g.RecordId == j.RecordId && g.UserId == VisibilityUserId)
+                    || Set<RecordAccessListEntry>().Any(l => l.RecordId == j.RecordId && l.UnitId != null
+                        && NameVisibilityUnitIds.Contains(l.UnitId.Value)
+                        && (l.LimitedTo == null
+                            || !Set<RestrictedRecord>().Any(r => r.RecordId == j.RecordId
+                                && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))))));
     }
 
     private void ApplyReportFactFilters<TFact>(ModelBuilder modelBuilder)

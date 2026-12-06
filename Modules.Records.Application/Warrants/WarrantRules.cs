@@ -125,7 +125,10 @@ internal static class WarrantRules
         if (existing is not null && !existing.IsActive() && details.SubjectNameId == existing.SubjectNameId)
             return details;
 
-        var name = await ActiveNames.FindAsync(db, details.SubjectNameId, tenant.GetJurisdictionId(), cancellationToken)
+        // The warrant's own subject, kept unchanged, is found even when its name record is hidden from the writer (roadmap
+        // 1.3, D15); a subject being chosen is found only as the writer can find it.
+        var keptSubject = existing is not null && details.SubjectNameId == existing.SubjectNameId;
+        var name = await ActiveNames.FindAsync(db, details.SubjectNameId, tenant.GetJurisdictionId(), cancellationToken, keptOnRecord: keptSubject)
             ?? throw new InvalidOperationException("Name record not found.");
         if (name.NameType == NameTypes.Business)
             throw Warrant.Invalid("The wanted person must be a person, not a business.");

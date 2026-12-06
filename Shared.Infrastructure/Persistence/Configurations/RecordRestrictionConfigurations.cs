@@ -77,3 +77,18 @@ public sealed class RecordAccessListEntryConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.LimitedTo);
     }
 }
+
+/// <summary>Names that are only a juvenile subject (roadmap 1.3, D15): a row per such name and record it is on.</summary>
+public sealed class JuvenileOnlyNameRecordConfiguration : IEntityTypeConfiguration<JuvenileOnlyNameRecord>
+{
+    public void Configure(EntityTypeBuilder<JuvenileOnlyNameRecord> builder)
+    {
+        builder.ToTable("JuvenileOnlyNameRecords");
+        // The visibility rule's EXISTS looks a name up by its id, then the user's grants by the row's record.
+        builder.HasKey(x => new { x.NameId, x.RecordId });
+        builder.Property(x => x.RecordType).HasMaxLength(20).IsRequired();
+        // The stamper finds the names a record's change may concern by the record.
+        builder.HasIndex(x => x.RecordId);
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}

@@ -6,6 +6,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Names.Queries.GetNamesPage;
 
@@ -25,6 +26,7 @@ public sealed class GetNamesPageHandler : IRequestHandler<GetNamesPageQuery, Pag
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var query = _dbContext.NameReadModels
             .AsNoTracking()
+            .WhereVisibleTo(_dbContext.Access)
             .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null)
             .ApplySearch(request.Criteria);
 

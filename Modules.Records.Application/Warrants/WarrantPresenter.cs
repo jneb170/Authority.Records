@@ -77,10 +77,13 @@ internal sealed class WarrantPresenter
                 .ToDictionary(c => c.Id, c => new ChargeSummary(c.OffenseName, c.StatuteCitation, c.OffenseLevel?.ToString()));
 
         var nameIds = warrants.Select(w => w.SubjectNameId).Distinct().ToList();
+        // The warrant names its subject to every reader of warrants who reads names, a subject whose name record is hidden
+        // from the reader (only a juvenile subject, roadmap 1.3 D15) as any other, so the warrant does not tell whose record
+        // is hidden; the name record itself stays not found.
         var names = nameIds.Count == 0
             ? new Dictionary<Guid, NameSummary>()
             : await db.NameReadModels.AsNoTracking()
-                .WhereVisibleTo(db.Access)
+                .ReadAsNamedOnOrder(db.Access)
                 .Where(n => nameIds.Contains(n.Id))
                 .Select(n => new NameSummary(n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth))
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
