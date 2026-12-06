@@ -165,6 +165,7 @@ Entity
 
 #### `Name`, `Location` and `Narrative`
 - Master-index aggregates shared across an agency's reports. Each inherits `LockableAggregateRoot<T>`, so each is edited under the same pessimistic lock as an incident. `Narrative` is attached to a record through `NarrativeLink`.
+- `NarrativeTemplate` (roadmap 2.4) is not one of them: it is agency-owned (`IAgencyOwned`, so the agency query filter applies), with a name, an optional list of NIBRS offense codes and plain text, switched off rather than deleted. Requests are in `Narratives/Templates/NarrativeTemplateRequests.cs` (managed with `admin.picklists`; the writer's `for-report` read needs `picklist.read`), the routes under `/api/v1/narrative-templates`. Its text never reaches an audit row (`AuditMask.Omit`; the event carries the name only, scrubbed as typed text). The React picker (`NarrativeTemplatePicker`) inserts a template into a new narrative at the cursor and never replaces text; the incident passes its NIBRS offense codes.
 
 #### `PropertyItem` (Master Property Index, roadmap 1.10)
 - One row per identifiable item of property, shared by the agencies of a jurisdiction like `Name` and `Location` (`IMultiTenant`, not agency-owned); `AgencyId` is the entering agency. Specification: `Documents/specs/1.10-property-index.md`.
@@ -695,6 +696,7 @@ A versioned route group, `/api/v1`, in this host rather than the `Api` project: 
 - **Thin endpoints over MediatR.** The endpoint classes (one per line, so two PRs adding different areas merge cleanly):
   - `IncidentApiEndpoints`
   - `NarrativeApiEndpoints`
+  - `NarrativeTemplateApiEndpoints`
   - `ArrestApiEndpoints`
   - `CitationApiEndpoints`
   - `CaseApiEndpoints`

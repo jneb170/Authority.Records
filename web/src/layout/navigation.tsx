@@ -116,6 +116,13 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.adminPicklists],
         href: '/admin/picklists',
       },
+      // A new module: React screens only (roadmap 2.4). Managed with admin.picklists, as the agency's picklists are.
+      {
+        label: 'Narrative templates',
+        icon: icon(FileText),
+        anyOf: [Permissions.adminPicklists],
+        to: '/narrative-templates',
+      },
       {
         label: 'Charges',
         icon: icon(BookOpen),

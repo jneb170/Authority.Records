@@ -71,3 +71,12 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+
+/* "Start from a template" (NarrativeTemplatePicker.tsx): the choice and its button on one row, wrapping on a phone. */
+.templatePicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}

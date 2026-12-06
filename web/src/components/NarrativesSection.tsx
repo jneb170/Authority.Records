@@ -9,7 +9,7 @@
 // leaves edit mode, a newer version saved meanwhile is pointed out before a save would replace it, and leaving with
 // unsaved text asks first. Nothing goes to browser storage. The record's hotkeys do not reach through a narrative: Save
 // there saves the narrative, and Release (Escape by default) does nothing.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import {
   useQuery,
   useQueryClient,
@@ -29,6 +29,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { ProblemMessage } from './ProblemMessage';
 import { StatusMessage } from './StatusMessage';
 import { TextField, type TextFieldProps } from './fields';
+import { NarrativeTemplatePicker } from './NarrativeTemplatePicker';
 import { serverFieldKey } from './form';
 import { matchesBinding } from '../layout/shortcuts';
 import { NewestReadNotSeen, TakeOverDialog } from '../locks/TakeOverDialog';
@@ -141,6 +142,11 @@ export interface NarrativeOwner {
    * says another narrative's editor is open, so a step that freezes text (Submit) can wait for it. Left out, nothing.
    */
   renderReview?: (narrative: Narrative, editing: boolean) => ReactNode;
+  /**
+   * The offense codes of the report (NIBRS codes), which offers the agency's narrative templates for them on a new
+   * narrative (roadmap 2.4). Left out, no templates are offered; an empty list offers those for every report.
+   */
+  offenseCodes?: readonly string[];
 }
 
 export interface NarrativesSectionProps {
@@ -255,6 +261,7 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
           isEditing={isEditing}
           onHasText={setAddHasText}
           hotkeys={settings.hotkeys}
+          user={user}
         />
       )}
     </>
@@ -374,7 +381,9 @@ function AddNarrative({
   isEditing,
   onHasText,
   hotkeys,
+  user,
 }: {
+  user: CurrentUser;
   owner: NarrativeOwner;
   titleId: string;
   onActivity: () => void;
@@ -392,6 +401,7 @@ function AddNarrative({
   const [added, setAdded] = useState<string>();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const contentRef = useRef<HTMLTextAreaElement>(null);
   // The default title alone is nothing typed.
   const dirty = Boolean(values.content || (values.title && values.title !== defaultTitle));
   useEffect(() => onHasText(dirty), [dirty, onHasText]);
@@ -448,8 +458,23 @@ function AddNarrative({
           The {owner.noun} left edit mode; your narrative is still here. Add it, or discard it.
         </StatusMessage>
       )}
+      <NarrativeTemplatePicker
+        user={user}
+        offenseCodes={owner.offenseCodes}
+        contentRef={contentRef}
+        content={values.content}
+        onInsert={(content, caret) => {
+          set('content')(content);
+          // After React has put the text in the box, the cursor goes to the end of what was inserted.
+          requestAnimationFrame(() => {
+            contentRef.current?.focus();
+            contentRef.current?.setSelectionRange(caret, caret);
+          });
+        }}
+      />
       <NarrativeFields
         idPrefix="new-narrative"
+        contentRef={contentRef}
         titleId={titleId}
         values={values}
         errors={errors}
@@ -917,8 +942,11 @@ function NarrativeFields({
   set,
   isReadOnly,
   onKey,
+  contentRef,
 }: {
   onKey: NonNullable<TextFieldProps['onKeyDown']>;
+  /** The narrative box, for a template's insertion at its cursor. */
+  contentRef?: Ref<HTMLTextAreaElement>;
   idPrefix: string;
   titleId?: string;
   values: NarrativeValues;
@@ -942,6 +970,7 @@ function NarrativeFields({
       <TextField
         id={`${idPrefix}-content`}
         label="Narrative"
+        inputRef={contentRef as TextFieldProps['inputRef']}
         multiline
         rows={12}
         value={values.content}

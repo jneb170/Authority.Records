@@ -301,6 +301,8 @@ public static class CourtOrderStoreCatalog
         // catalog keys, codes and unit ids. The name and description are typed text the screen asks to keep free of names.
         new("SavedReports", CourtOrderStoreClass.NoPersonData),
         new("ReportCodeGroups", CourtOrderStoreClass.NoPersonData),
+        // An agency's narrative templates (2.4): headings and prompts an administrator types, never facts of a record.
+        new("NarrativeTemplates", CourtOrderStoreClass.NoPersonData),
         // An issued statistics table's figures (1.21, D40, D43): row and column keys and counts, never a record.
         new("IssuedPublicOutputCells", CourtOrderStoreClass.NoPersonData),
         // The one-time data steps the application has run at start-up (1.3 PR 4c, fourth part): a key and a time.

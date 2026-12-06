@@ -20,12 +20,17 @@ export interface IncidentNarrativeState {
   enabled?: () => boolean;
   /** Modify is on offer and would open the narratives: the empty list says to press it. */
   offersModify: boolean;
+  /**
+   * The NIBRS offense codes of the report, which pick the agency's narrative templates offered on a new narrative (roadmap
+   * 2.4). Undefined while they are not known (not read yet, or a failed read): no templates are offered then.
+   */
+  offenseCodes?: readonly string[];
 }
 
 export function incidentNarrativeOwner(
   incidentId: string,
   user: CurrentUser,
-  { isEditing, onActivity, enabled, offersModify }: IncidentNarrativeState,
+  { isEditing, onActivity, enabled, offersModify, offenseCodes }: IncidentNarrativeState,
 ): NarrativeOwner {
   const writes = hasPermission(user, Permissions.incidentWrite);
   return {
@@ -39,5 +44,6 @@ export function incidentNarrativeOwner(
     noun: 'report',
     enabled,
     offersModify,
+    offenseCodes,
   };
 }
