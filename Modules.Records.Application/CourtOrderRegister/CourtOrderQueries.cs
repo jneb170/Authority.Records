@@ -424,8 +424,15 @@ public sealed class GetCourtOrderCandidatesHandler(
         var zone = zones.GetTimeZone(agencyId);
         var found = await CourtOrderCandidateSearch.RunAsync(db, access, tenant.GetJurisdictionId(), order, zone, cancellationToken);
         var readable = await CourtOrderCandidateSearch.ReadableAsync(db, access, found.Candidates, cancellationToken);
-        var shown = found.Candidates.Where(c => readable.Contains((c.RecordType, c.RecordId))).ToList();
-        var hidden = found.Candidates.Where(c => !readable.Contains((c.RecordType, c.RecordId))).ToList();
+        // A candidate is shown to a caller who can open its record and, where it is in the scope, its line: the order page
+        // hides a line that names a person from a caller who cannot read name records, so the list does not say which
+        // record that line is on (D8: counted, never shown).
+        bool Shown(CourtOrderCandidate c) =>
+            readable.Contains((c.RecordType, c.RecordId))
+            && (access.CanReadNames
+                || !order.ScopeLines.Any(l => l.RecordType == c.RecordType && l.RecordId == c.RecordId && l.PersonNameId is not null));
+        var shown = found.Candidates.Where(Shown).ToList();
+        var hidden = found.Candidates.Where(c => !Shown(c)).ToList();
 
         // What decides a line, read for the records shown only (D12, D14).
         var refs = shown.Select(c => (c.RecordType, c.RecordId)).ToList();
@@ -474,7 +481,10 @@ public sealed class GetCourtOrderCandidatesHandler(
                 others,
                 line is not null ? InScope : setAside is not null ? SetAside : Undecided,
                 line?.Id, line?.Disposition, setAside?.Id, setAside?.Reason, setAside?.Note);
-        }).ToList();
+        })
+            // Ordered by what is shown, so a date withheld from the caller cannot be read from the record's place.
+            .OrderBy(c => Array.IndexOf(TypeOrder, c.RecordType)).ThenByDescending(c => c.On).ThenByDescending(c => c.RecordNumber)
+            .ThenBy(c => c.RecordId).ToList();
 
         return new CourtOrderCandidatesDto(
             order.Id, order.ScopeVersion.ToString(), order.ContentVersion.ToString(), kind?.ReachesPersonNote, kind?.JuvenileNote,
@@ -482,6 +492,9 @@ public sealed class GetCourtOrderCandidatesHandler(
             found.Undecided(order).Count, hidden.Count,
             hidden.Count(c => !CourtOrderCandidateSearch.IsDecided(order, c.RecordType, c.RecordId)));
     }
+
+    private static readonly string[] TypeOrder =
+        [CourtOrders.ArrestRecord, CourtOrders.CitationRecord, CourtOrders.IncidentRecord, CourtOrders.CaseRecord];
 
     /// <summary>
     /// Where the order's effect starts a record (D14): the person's arrest or citation is removed, and nothing is suggested

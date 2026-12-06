@@ -540,4 +540,24 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         Assert.Empty((await Send(new GetCourtOrderQuery(logged.Id)))!.SetAsides);
         Assert.Contains((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == other && c.Decision == GetCourtOrderCandidatesHandler.Undecided);
     }
+
+    [Fact]
+    public async Task A_candidate_whose_line_names_a_person_is_counted_for_a_caller_who_cannot_read_names()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var incident = await CreateIncidentAsync();
+        await ArrestOfAsync(person, DaysAgo(30), incident);
+        var logged = await LogAsync();
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.IncidentRecord, incident, CourtOrders.Obliterate,
+            person, "A co-defendant's report."));
+
+        // The order page hides that line from a caller without name.read; the candidates do not say which record it is on.
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.NameRead])));
+        var found = await CandidatesAsync(logged.Id);
+        Assert.DoesNotContain(found.Candidates, c => c.RecordId == incident);
+        Assert.Equal(1, found.HiddenCount);
+        Assert.Equal(0, found.HiddenUndecidedCount);
+        Assert.Null(found.Persons);
+        ActWith(Clerk);
+    }
 }
