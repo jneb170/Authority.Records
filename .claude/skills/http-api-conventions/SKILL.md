@@ -82,9 +82,10 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
   **Record versions (optimistic concurrency)** (the `version` every record answer carries and what a
   stale save gets back: any read or write of a versioned record), and **Record lifecycle, deletes and
   lookups by number** (transitions, deletes and restores, and finding a record by its number).
-- `references/contracts-and-openapi.md`: **Contracts** (responses, and the request records in
-  `ApiContracts.cs`: before adding or changing one) and **OpenAPI and TypeScript types** (the generated
-  document, the committed snapshot and the TypeScript types: before changing a route's shape).
+- `references/contracts-and-openapi.md`: **Contracts** (responses, the request records in
+  `ApiContracts.cs`, and the rules every route follows: what the server checks, paging, enums, what a route
+  declares it returns, files, uploads and client settings: before adding any route or changing a contract) and **OpenAPI and TypeScript types** (the generated
+  document, the committed snapshot and the TypeScript types: before adding a route or changing its shape).
 - `references/areas.md`: notes on particular areas (see "Notes on particular areas").
 
 ## Authentication

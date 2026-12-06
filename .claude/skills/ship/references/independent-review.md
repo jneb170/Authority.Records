@@ -21,7 +21,7 @@ subagent:
 - pick the reviewer's model and effort by the rules under "Rounds and reviewers by risk"
   in `SKILL.md`.
 
-**Save the diff once, for every reviewer.** Before launching, write the diff to a file outside the
+**Save the diff once per round, for every reviewer of that round.** Before launching, write the diff to a file outside the
 repository and name it in the brief, so a reviewer reads it instead of running `git diff` itself
 (the December 2026 audit counted 217 whole-diff runs, 212 of them in reviewers, up to ten per
 reviewer):
@@ -31,7 +31,7 @@ d=${TMPDIR:-/tmp}/review-$(git rev-parse --short HEAD).diff    # or your scratch
 git diff origin/master...HEAD > "$d"; git diff --stat origin/master...HEAD | tail -n 40
 ```
 
-For a later round of ordinary work, save `git diff <previous round's head>...HEAD` the same way.
+Every round saves its own file from its own head: for three-round work (every round reads the whole diff) it is again `origin/master...HEAD`; for a later round of ordinary work, save `git diff <previous round's head>...HEAD` the same way.
 Put the path, the head SHA it was taken at and the `--stat` summary in the brief. The file holds
 nothing but the diff, so it does not tell the reviewer what the author believes. A reviewer that
 cannot open the file runs `git diff` once and saves the result itself.
@@ -40,7 +40,7 @@ cannot open the file runs `git diff` once and saves the result itself.
 
 - give the branch, the base (`origin/master`), the local head commit SHA (and PR number if
   one is already open), and the user's request as they gave it;
-- point it at `CLAUDE.md` / `AGENTS.md` (already in its context; no need to re-read), and name
+- point it at `CLAUDE.md` / `AGENTS.md` (a Claude Code subagent already has it in context, and the brief says so; in Antigravity name the file), and name
   the sections to read, not whole files: the `ARCHITECTURE.md` sections the diff touches (its
   index at the top says which), the domain skills in `.claude/skills/` that match the change
   (their headings, not their references wholesale), and `Documents/core-files-digest.md` when
@@ -48,10 +48,11 @@ cannot open the file runs `git diff` once and saves the result itself.
   `RecordRestrictionStamper`;
 - ask it to read the whole diff, once, from the saved file (a later round of ordinary work: the
   diff since the previous round's head, see "Rounds and reviewers by risk"), and then the code
-  around it **by range**: for each hunk, the file's lines from about 60 above to 60 below (Read
-  with `offset` and `limit`, or `sed -n 'A,Bp'`), `grep -n` for a member's callers or definition
-  instead of reading a file to find it, and a whole file only when the diff rewrites most of it or
-  it is under about 300 lines. A long specification is read by heading (`grep -n '^#'`, then the
+  around it, **by range first**: for each hunk, the file's lines from about 60 above to 60 below
+  (Read with `offset` and `limit`, or `sed -n 'A,Bp'`) and `grep -n` for a member's callers or
+  definition instead of reading a file to find it. Then whatever more the question needs, up to
+  a whole file when a finding depends on it (a handler or page the diff changes in several
+  places, a small file), but as a second step, not the first. A long specification is read by heading (`grep -n '^#'`, then the
   sections the diff cites), never whole. It looks for:
   - correctness bugs and missed cases;
   - broken `CLAUDE.md` rules;

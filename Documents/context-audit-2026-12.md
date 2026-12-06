@@ -152,3 +152,14 @@ Docs only; no code, workflow, test or risk rule.
 Repeat step 1's measurements on the next run and compare: `git diff` calls per reviewer (target: one or none), Bash `cat`/`sed`
 of files over 300 lines, Reads of persisted tool results, the conductor's largest context, and the conductor's share
 of the day's cost.
+
+## 7. Review of this change
+
+One fresh Opus round (effort high) compared the old and new text for a lost, weakened or unreachable rule. It found
+every old line still present, word for word, apart from the ones meant to change, and eight points, all taken: the
+fallback comment footer is now in the `ship` core; the API pointers say "before adding any route" so the rules every
+route follows (server-side checks, paging, enums, files) are not skipped; the reviewer brief reads by range first
+but still allows a whole file when a finding depends on it; the diff is saved once per round, from that round's
+head; the Deployment facts about the reset and the nightly comparison are back in `CLAUDE.md`, with a wider "read
+the runbook" pointer; and the conductor rules say how to check CI without trusting a draft's stale Skipped checks and
+to move the scheduled checks and the children's reply address on a handover.
