@@ -167,7 +167,6 @@ public sealed class RecordVisibilityCoverageTests
         // Name merges move every link on every record, as D44 requires, and count what the reviewer is shown through
         // NameMergeLinkView; a name's filings are shown only for incidents read through WhereVisibleTo.
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 1,
-        ["Names/Merging/Commands/RelinkNameRecord/RelinkNameRecordHandler.cs"] = 1,
         ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 1,
         ["Names/Merging/NameMergeLinkView.cs"] = 1,
         ["Names/Merging/Queries/GetNameLinks/GetNameLinksHandler.cs"] = 1,
