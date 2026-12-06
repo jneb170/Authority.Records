@@ -47,6 +47,64 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     [Fact]
+    public async Task Lists_the_other_lockable_record_types_and_releases_each_through_its_own_route()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var incident = await CreateIncidentAsync(clerk);
+        var narrative = (await JsonAsync(await clerk.PostAsync($"/api/v1/incidents/{incident}/narratives", new { title = "Witness account", content = "Text" }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var location = await CreateLocationAsync(clerk, "12 Elm Street");
+        var property = await CreatePropertyItemAsync(clerk);
+        var vehicle = await VehicleApiTests.CreateVehicleAsync(clerk, VehicleApiTests.NewVin());
+        var warrant = await WarrantApiTests.CreateWarrantAsync(clerk, await CreatePersonAsync(officer), "W-LOCK-1");
+        var order = await ProtectionOrderApiTests.CreateOrderAsync(clerk, await CreatePersonAsync(officer), await CreatePersonAsync(officer), "MAG-LOCK-1");
+        var held = new (string Type, Guid Id, string Route)[]
+        {
+            ("Location", location, "locations"), ("Narrative", narrative, "narratives"), ("PropertyItem", property, "property"),
+            ("Vehicle", vehicle, "vehicles"), ("Warrant", warrant, "warrants"), ("ProtectionOrder", order, "protection-orders"),
+        };
+        foreach (var h in held)
+            Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync($"/api/v1/{h.Route}/{h.Id}/lock")).StatusCode);
+        // A colleague's lock on a record of the same kinds is never listed.
+        var theirs = await CreateLocationAsync(officer);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/locations/{theirs}/lock")).StatusCode);
+
+        var locks = (await JsonAsync(await clerk.GetAsync(Route))).GetProperty("locks").EnumerateArray().ToList();
+
+        Assert.Equal(held.Select(h => h.Id).Order(), locks.Select(l => l.GetProperty("recordId").GetGuid()).Order());
+        foreach (var h in held)
+            Assert.Equal(h.Type, Assert.Single(locks, l => l.GetProperty("recordId").GetGuid() == h.Id).GetProperty("recordType").GetString());
+        Assert.Equal("12 Elm Street", locks.Single(l => l.GetProperty("recordId").GetGuid() == location).GetProperty("identifier").GetString());
+        Assert.Equal("Witness account", locks.Single(l => l.GetProperty("recordId").GetGuid() == narrative).GetProperty("identifier").GetString());
+        Assert.Equal("W-LOCK-1", locks.Single(l => l.GetProperty("recordId").GetGuid() == warrant).GetProperty("identifier").GetString());
+        Assert.Equal("MAG-LOCK-1", locks.Single(l => l.GetProperty("recordId").GetGuid() == order).GetProperty("identifier").GetString());
+
+        foreach (var h in held)
+            Assert.Equal(HttpStatusCode.NoContent, (await clerk.DeleteAsync($"/api/v1/{h.Route}/{h.Id}/lock")).StatusCode);
+        Assert.Empty((await JsonAsync(await clerk.GetAsync(Route))).GetProperty("locks").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_lock_on_a_type_the_user_may_no_longer_read_is_left_out()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        var property = await CreatePropertyItemAsync(clerk);
+        var vehicle = await VehicleApiTests.CreateVehicleAsync(clerk, VehicleApiTests.NewVin());
+        var location = await CreateLocationAsync(clerk);
+        foreach (var url in new[] { $"/api/v1/property/{property}/lock", $"/api/v1/vehicles/{vehicle}/lock", $"/api/v1/locations/{location}/lock" })
+            Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(url)).StatusCode);
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Records,
+            [.. RolePermissions.For(RoleNames.Records).Where(p => p is not (Permissions.PropertyRead or Permissions.VehicleRead))]);
+
+        var locks = (await JsonAsync(await clerk.GetAsync(Route))).GetProperty("locks").EnumerateArray().ToList();
+
+        Assert.Equal([location], locks.Select(l => l.GetProperty("recordId").GetGuid()));
+    }
+
+    [Fact]
     public async Task Releasing_through_the_records_own_route_takes_it_off_the_list_and_a_colleague_cannot_release_it()
     {
         var agency = Guid.NewGuid();

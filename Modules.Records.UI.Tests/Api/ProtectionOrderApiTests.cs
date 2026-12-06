@@ -601,7 +601,7 @@ public sealed class ProtectionOrderApiTests(ApiTestHost host) : IClassFixture<Ap
         return (await CreatePersonAsync(officer), await CreatePersonAsync(officer));
     }
 
-    private static async Task<Guid> CreateOrderAsync(ApiClient client, Guid restrained, Guid victim, string? caseNumber = null) =>
+    internal static async Task<Guid> CreateOrderAsync(ApiClient client, Guid restrained, Guid victim, string? caseNumber = null) =>
         (await JsonAsync(await client.PostAsync("/api/v1/protection-orders",
             await CreateBodyAsync(client, restrained, victim, caseNumber ?? Unique("MAG"))), HttpStatusCode.Created)).GetProperty("id").GetGuid();
 

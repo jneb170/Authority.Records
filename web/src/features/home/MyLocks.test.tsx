@@ -75,4 +75,24 @@ describe('releasing an open lock', () => {
     expect(screen.getByRole('link', { name: '26-A-5' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Release lock on Arrest 26-A-5' })).toBeEnabled();
   });
+
+  it.each([
+    ['Location', 'locations', true],
+    ['Narrative', 'narratives', false],
+    ['PropertyItem', 'property', true],
+    ['Vehicle', 'vehicles', false],
+    ['ProtectionOrder', 'protection-orders', true],
+    ['Warrant', 'warrants', true],
+  ])(
+    'releases a %s lock through its own route and links only where the record has a screen',
+    async (recordType, area, linked) => {
+      locks = [{ ...arrest, recordType, recordId: 'r1', identifier: 'ID-1' }];
+      delete_.mockResolvedValue({ data: undefined });
+      mount();
+      expect(await screen.findByText('ID-1')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'ID-1' }) !== null).toBe(linked);
+      await userEvent.click(screen.getByRole('button', { name: /^Release lock on/ }));
+      expect(delete_).toHaveBeenCalledWith(`/api/v1/${area}/{id}/lock`, { params: { path: { id: 'r1' } } });
+    },
+  );
 });
