@@ -89,7 +89,7 @@ of 4 December is unclear from the merge log.
 
 The owner accepted all the conductor's recommendations.
 
-- **Who lifts Internal, and who sets or clears a unit's Internal default (#509, #513):** whoever applied it, plus anyone holding both `record.restrict` and `restricted.internal`. Command gets both in 1.3 PR 6 (default roles).
+- **Who lifts Internal, and who sets or clears a unit's Internal default (#509, #513):** whoever applied it, plus anyone holding both `record.restrict` and `restricted.internal`. Ruled at 15:36 UTC: PR 6 adds an Internal Affairs default role holding both `record.restrict` and `restricted.internal`. This replaces "Command gets both"; Command keeps `restricted.internal` and gets no `record.restrict`.
 - **Edited roles (#509):** a data step grants the new permissions to agencies' edited Command and Supervisor roles, in 1.3 PR 6.
 - **Role defaults (#509):** `record.restrict` for Supervisor only, `restricted.internal` for Command. Kept.
 - **Stray contributor grants (#512, #513):** cleared in the next 1.3 PR, as a start-up data step through the application's context (runbook migration rule 7).
@@ -134,7 +134,7 @@ The owner accepted the conductor's recommendations on the five public-output poi
 ## Queued from the 6 December decisions
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
-- **1.3 PR 6 (default roles):** the Internal lift rule, Command holding both permissions, the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
+- **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
 - **Next 1.3 PR:** the start-up data step clearing the stray contributor grants.
 - **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514).
 - **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
