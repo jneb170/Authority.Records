@@ -157,9 +157,9 @@ internal sealed class ScreenPseudonyms
 
     /// <summary>
     /// The person a name record stands for as the name print shows them (roadmap 1.27, the owner's ruling of 6 December
-    /// 2026): null when they have no pseudonym in force on any incident; otherwise the pseudonym, and whether the print
-    /// withholds their name and identifiers from this caller (who may not see the true name on every such incident). A
-    /// caller who may see it has the view audited. The record is matched with every name merged into it.
+    /// 2026): null when they have no pseudonym in force on any incident; otherwise the pseudonym, and whether this caller
+    /// may see the true name on every such incident (<see cref="ScreenSubstitution.Shown.Hide"/> false). The print shows
+    /// no true name to anyone, so nothing is recorded. The record is matched with every name merged into it.
     /// </summary>
     public static async Task<ScreenSubstitution.Shown?> ForNameAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken)
@@ -185,7 +185,7 @@ internal sealed class ScreenPseudonyms
             .Distinct().Cast<Guid?>().ToList();
         var screens = await LoadAsync(db, user, incidents, cancellationToken);
         var protecting = screens.IncidentsProtecting(nameId);
-        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).Person(nameId);
+        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).PersonWithoutReveal(nameId);
     }
 
     /// <summary>
@@ -320,6 +320,10 @@ internal sealed class ScreenSubstitution
 
     /// <summary>The person <paramref name="nameId"/> names is a pseudonym victim here; nothing is recorded on the audit row.</summary>
     public bool Matches(Guid nameId) => _substitution.VictimOf(nameId) is not null;
+
+    /// <summary>As <see cref="Person"/>, for an output that shows no true name whoever reads it: nothing is recorded.</summary>
+    public Shown? PersonWithoutReveal(Guid? nameId) =>
+        _substitution.VictimOf(nameId) is { } victim ? new Shown(victim.Pseudonym, Hide: !SeesTrueName, victim.NameCell) : null;
 
     /// <summary>The address is a victim's here (by its street line), and the caller may not see it; recorded when they may.</summary>
     public bool HidesAddress(Guid? locationId, string? address) => Withholds(_substitution.VictimsAtAddress(locationId, address));

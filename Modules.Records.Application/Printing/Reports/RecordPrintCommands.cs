@@ -29,13 +29,13 @@ public sealed record RecordedPrint(string OutputNumber, string Marking, string P
 {
     /// <summary>
     /// The name print of a victim with a pseudonym in force (roadmap 1.27), for a printer who may see the true name: the
-    /// pseudonym, printed beside it. Null where <see cref="NameWithheld"/>.
+    /// pseudonym, printed in place of the name. Null for anyone else, and for a person with no pseudonym.
     /// </summary>
     public string? Pseudonym { get; init; }
 
     /// <summary>
-    /// The printer may not see the victim's true name: the print withholds the name, date and place of birth, identifiers,
-    /// phones and the record number, and names no pseudonym.
+    /// The person is a victim with a pseudonym in force: the print withholds the name, date and place of birth,
+    /// identifiers, phones and the record number, whoever prints it, as every other print does.
     /// </summary>
     public bool NameWithheld { get; init; }
 }
@@ -83,14 +83,15 @@ public sealed class RecordNamePrintHandler(
         await db.SaveChangesAsync(cancellationToken);
         var (_, marking) = await PrintSettings.ExportSettingsAsync(db, tenant.GetAgencyId(), cancellationToken);
         var printedBy = await users.GetDisplayNameAsync(reservation.UserId, cancellationToken) ?? "Unknown user";
-        // Victim pseudonyms (roadmap 1.27): the name print uses the pseudonym (the owner's ruling of 6 December 2026).
+        // Victim pseudonyms (roadmap 1.27, the owner's ruling of 6 December 2026): like every other print, the name print
+        // of a victim with a pseudonym in force carries no true name, for anyone. It names the pseudonym in its place for a
+        // printer who may see the true name; anyone else gets neither, since the pseudonym beside a record they opened by
+        // the true name would tie the two.
         var shown = await ScreenPseudonyms.ForNameAsync(db, currentUser, nameId, cancellationToken);
-        // One who may not see the name gets neither it nor the pseudonym: the pseudonym beside a record they opened by the
-        // true name would tie the two.
         return new RecordedPrint(reservation.DisplayNumber, marking, printedBy)
         {
             Pseudonym = shown is { Hide: false } ? shown.Pseudonym : null,
-            NameWithheld = shown?.Hide == true,
+            NameWithheld = shown is not null,
         };
     }
 }

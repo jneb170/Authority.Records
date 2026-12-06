@@ -379,7 +379,7 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task The_name_print_uses_the_pseudonym_for_a_user_without_the_permission_and_audits_a_holders_print()
+    public async Task The_name_print_withholds_the_victims_name_from_everyone_and_names_the_pseudonym_only_to_a_holder()
     {
         var report = await ReportAsync();
         long recordNumber;
@@ -387,22 +387,26 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
             recordNumber = await db.Names.Where(n => n.Id == report.VictimNameId).Select(n => n.RecordNumber).SingleAsync();
 
         ActWith(NonHolder);
-        var hidden = await Send(new RecordNamePrintCommand(recordNumber));
+        var nonHolders = await Send(new RecordNamePrintCommand(recordNumber));
         ActWith(Holder);
         _audit.Clear();
-        var shown = await Send(new RecordNamePrintCommand(recordNumber));
+        var holders = await Send(new RecordNamePrintCommand(recordNumber));
 
-        // No pseudonym for one who may not see the name: beside a record opened by the true name, it would tie the two.
-        Assert.True(hidden.NameWithheld);
-        Assert.Null(hidden.Pseudonym);
-        Assert.False(shown.NameWithheld);
-        Assert.Equal("A.B.", shown.Pseudonym);
-        Assert.Contains(Rows(nameof(RecordNamePrintCommand)), r => NamesPseudonym(r, report.PseudonymId));
-        // The suspect's own print names no pseudonym.
+        // Like every print, no true name on paper for anyone. The pseudonym only for one who may see the name: beside a
+        // record opened by the true name, it would tie the two for anyone else.
+        Assert.True(nonHolders.NameWithheld);
+        Assert.Null(nonHolders.Pseudonym);
+        Assert.True(holders.NameWithheld);
+        Assert.Equal("A.B.", holders.Pseudonym);
+        // Nothing was revealed, so the print's row names no pseudonym.
+        Assert.DoesNotContain(Rows(nameof(RecordNamePrintCommand)), r => NamesPseudonym(r, report.PseudonymId));
+        // The suspect's own print withholds nothing.
         await using (var db = CreateDb())
         {
             var suspectNumber = await db.Names.Where(n => n.Id == report.SuspectNameId).Select(n => n.RecordNumber).SingleAsync();
-            Assert.Null((await Send(new RecordNamePrintCommand(suspectNumber))).Pseudonym);
+            var suspect = await Send(new RecordNamePrintCommand(suspectNumber));
+            Assert.False(suspect.NameWithheld);
+            Assert.Null(suspect.Pseudonym);
         }
     }
 

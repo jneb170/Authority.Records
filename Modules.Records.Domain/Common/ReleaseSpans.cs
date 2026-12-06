@@ -215,7 +215,9 @@ public static class ReleaseSpanFinder
 
         // A direction the stored line does not have may be written all the same, before the street or after its type
         // ("4418 W Larkspur Ln" for a stored "4418 Larkspur Ln").
-        var anyDirection = $"(?:{Gap}(?:{string.Join('|', Directions.Keys.OrderByDescending(k => k.Length).Select(Regex.Escape))}))?";
+        // Only after a space, so a following initial or another street after a comma or full stop is not taken along
+        // ("Ln. S. Smith", "Ln, E 5th St").
+        var anyDirection = $@"(?:\s+(?:{string.Join('|', Directions.Keys.OrderByDescending(k => k.Length).Select(Regex.Escape))}))?";
         var body = new StringBuilder(Forms(words[0]));
         if (!Directions.ContainsKey(words[1].ToUpperInvariant()))
             body.Append(anyDirection);

@@ -167,6 +167,17 @@ public sealed class PseudonymTextTests
         Assert.Equal($"Went to {PseudonymText.Withheld}.", PseudonymText.Substitute("Went to 4418 W Larkspur Ln.", terms));
     }
 
+    [Theory]
+    [InlineData("lived at 4418 Larkspur Ln. S. Smith arrived", "lived at [Withheld]. S. Smith arrived")]
+    [InlineData("Call 4418 Larkspur Ln, W. Brown", "Call [Withheld], W. Brown")]
+    [InlineData("4418 Larkspur Ln, E 5th St", "[Withheld], E 5th St")]
+    public void A_direction_is_taken_with_a_street_only_after_a_space(string written, string expected)
+    {
+        var terms = new[] { new ProtectedTerm("4418 Larkspur Ln", IsPhone: false, null) };
+
+        Assert.Equal(expected, PseudonymText.Substitute(written, terms));
+    }
+
     [Fact]
     public void A_street_line_needs_its_house_number_and_its_street_name()
     {

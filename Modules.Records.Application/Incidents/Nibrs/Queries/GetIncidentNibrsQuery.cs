@@ -242,8 +242,10 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         if (survivors.Count > 0)
         {
             long? NumberOf(Guid id) => names.TryGetValue(id, out var n) ? n.RecordNumber : null;
-            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf, canReadNames));
-            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf, canReadNames));
+            // A victim with a pseudonym the reader may not see (roadmap 1.27): no record number, which would open the name.
+            bool Hidden(Guid nameId) => !screen.SeesTrueName && screen.Matches(nameId);
+            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf, canReadNames, Hidden));
+            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf, canReadNames, Hidden));
         }
 
         var administrative = new IncidentNibrsAdministrativeDto(
@@ -319,7 +321,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         IEnumerable<(Guid Id, string Label, Guid? NameId)> items,
         IReadOnlyDictionary<Guid, (Guid Id, long Number)> survivors,
         Func<Guid, long?> numberOf,
-        bool showNumbers)
+        bool showNumbers,
+        Func<Guid, bool> hidden)
     {
         var linked = items.Where(i => i.NameId is not null).ToList();
         Guid Person(Guid nameId) => survivors.TryGetValue(nameId, out var s) ? s.Id : nameId;
@@ -342,7 +345,7 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 item.Id,
                 $"{segment} {item.Label}",
                 // The name records' numbers are name index data, as NameOf decides: not for a reader without name.read.
-                (showNumbers
+                (showNumbers && !hidden(item.NameId!.Value)
                     ? $"Linked to name No. {numberOf(item.NameId!.Value)}, which was merged into No. {survivor.Number}. "
                     : "Linked to a name that was merged into another. ")
                 + $"{segment} {string.Join(", ", others)} is the same person, so this incident may report them twice. "
