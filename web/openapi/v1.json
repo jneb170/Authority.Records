@@ -48168,7 +48168,7 @@
     },
     "/api/v1/vehicles/matches": {
       "post": {
-        "description": "A POST so that a VIN, plate or owner-applied number never travels in a URL. Needs a VIN of at least 11 letters and digits, or a plate or owner-applied number of at least 4. excludeVehicleId leaves out the vehicle being edited. Nothing is created or changed.",
+        "description": "A POST so that a VIN, plate or owner-applied number never travels in a URL. Needs a VIN of at least 5 letters and digits, or a plate or owner-applied number of at least 3. excludeVehicleId leaves out the vehicle being edited. Nothing is created or changed.",
         "requestBody": {
           "content": {
             "application/json": {

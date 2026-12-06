@@ -71,7 +71,8 @@ public static class VehicleApiEndpoints
         vehicles.MapPost("/matches", FindMatchesAsync).Produces<IReadOnlyList<VehicleMatchCandidateDto>>()
             .WithSummary("Search before create: existing vehicles that may be the vehicle described, best first, with the evidence")
             .WithDescription("A POST so that a VIN, plate or owner-applied number never travels in a URL. Needs a VIN of at least "
-                + "11 letters and digits, or a plate or owner-applied number of at least 4. excludeVehicleId leaves out the vehicle "
+                + $"{VehicleNumbers.VinMinLength} letters and digits, or a plate or owner-applied number of at least "
+                + $"{VehicleNumbers.MinimumPlateMatchLength}. excludeVehicleId leaves out the vehicle "
                 + "being edited. Nothing is created or changed.");
         vehicles.MapPost("/search/plate", SearchByPlateAsync).Produces<PagedResult<VehicleListItemDto>>()
             .WithSummary("Vehicles with a current or past plate matching a pattern, newest first, paged")
