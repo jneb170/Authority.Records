@@ -247,6 +247,9 @@ public sealed class RecordVisibilityCoverageTests
         // (D15, as D44 for records), and nothing of those names is shown.
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 1,
         ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 1,
+        // A name a record already holds and keeps unchanged (a protection order's party, a warrant's subject) is found past
+        // D15 when the record is saved again, restored or reactivated: keeping it shows the caller nothing of the name.
+        ["Names/Merging/ActiveNames.cs"] = 1,
         // Closing an incident counts linked arrests and citations hidden from the closer, and names neither (WithheldLinkedRecords).
         ["Incidents/Commands/CloseIncident/CloseIncidentHandler.cs"] = 2,
         // A name merge moves the person's links on every record (D44); what the reviewer is told is counted as they see it.
@@ -297,7 +300,7 @@ public sealed class RecordVisibilityCoverageTests
 
     private static readonly Regex NameSetUse = new(@"\.(" + string.Join('|', NameIndexSets) + @")\b", RegexOptions.Compiled);
 
-    private static readonly Regex AppliesNameRule = new(@"\b(WhereVisibleTo|WhereNameAllows|ReadAsProtectionOrderParty)\s*\(", RegexOptions.Compiled);
+    private static readonly Regex AppliesNameRule = new(@"\b(WhereVisibleTo|WhereNameAllows|ReadAsNamedOnOrder)\s*\(", RegexOptions.Compiled);
 
     /// <summary>
     /// Every file that reads one of <see cref="NameIndexSets"/> in a statement that does not apply the D15 test, how many

@@ -6,6 +6,7 @@
 @inject INameIndexReviewService ReviewService
 @inject IAgencyClock Clock
 @inject IUserLookupService UserLookup
+@inject ICurrentUserContext CurrentUser
 
 @*
     The possible duplicate queue for the Master Name Index (LEITSC section 2). The background
@@ -38,9 +39,15 @@
 @if (_page is not null)
 {
     <p class="text-muted small">
-        @if (_page.LastScanCompletedAtUtc is { } scannedAt)
+        @if (_page.LastScanCompletedAtUtc is { } scannedAt
+             && (CurrentUser.HasPermission(Permissions.RestrictedJuvenile) || _page.LastNamesScanned + _page.LastPairsFound + _page.LastPairsClosed > 0))
         {
             <text>Last scan @FormatTime(scannedAt): @_page.LastNamesScanned names checked, @_page.LastPairsFound pairs added, @_page.LastPairsClosed taken off.</text>
+        }
+        else if (_page.LastScanCompletedAtUtc is { } scannedAt2)
+        {
+            @* Its counts are of the whole index: when it holds a name hidden from this reviewer (roadmap 1.3, D15), the server gives none. *@
+            <text>Last scan @FormatTime(scannedAt2).</text>
         }
         else
         {

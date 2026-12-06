@@ -140,22 +140,6 @@ describe('a juvenile restrained person', () => {
   });
 });
 
-describe('a party whose name record the reader may not open', () => {
-  it('names them as the order does, with no link to the record (roadmap 1.3, D15)', async () => {
-    permissions = ['protection-order.read', 'name.read'];
-    const base = anOrder();
-    order = {
-      ...base,
-      parties: base.parties.map((p) => (p.id === 'p1' ? { ...p, nameRecordNumber: null, displayName: 'ROE, RAY' } : p)),
-    };
-    mount(<ProtectionOrderScreen id="o1" />);
-
-    expect(await screen.findByText(sentence)).toBeInTheDocument();
-    const party = screen.getByText('ROE, RAY');
-    expect(party.closest('a')).toBeNull();
-  });
-});
-
 describe('a failed read again', () => {
   afterEach(() => {
     readFails = null;

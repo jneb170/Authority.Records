@@ -121,8 +121,11 @@ public sealed class PostgresJuvenileOnlyNameTests : IDisposable
         {
             Assert.Equal(arrestId, (await app.JuvenileOnlyNameRecords.SingleAsync(j => j.NameId == nameId)).RecordId);
             Assert.True(await app.Set<CompletedDataStep>().AnyAsync(s => s.Key == RecordRestrictionMaintenance.JuvenileOnlyNamesStep));
-            await new RecordRestrictionMaintenance(app).RecomputeAsync(Database.TenantId, CancellationToken.None);
+            // Taken away again, so the row below is the rebuild's own.
+            await app.JuvenileOnlyNameRecords.Where(j => j.NameId == nameId).ExecuteDeleteAsync();
         }
+        await using (var app = Database.CreateAppContext())
+            await new RecordRestrictionMaintenance(app).RecomputeAsync(Database.TenantId, CancellationToken.None);
         await using (var app = Database.CreateAppContext())
             Assert.Equal(arrestId, (await app.JuvenileOnlyNameRecords.SingleAsync(j => j.NameId == nameId)).RecordId);
     }

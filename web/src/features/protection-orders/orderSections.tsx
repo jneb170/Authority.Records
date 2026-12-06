@@ -130,15 +130,13 @@ export function Parties({ order }: { order: ProtectionOrder }) {
         {order.parties.map((p) => (
           <li key={p.id}>
             <strong>{roleLabel(p.role)}: </strong>
-            {/* The server withholds a name from a caller who cannot read names: then no link to a page they cannot open. A
-                party whose name record the caller may not open (only a juvenile subject, roadmap 1.3 D15) is named with no
-                record number: the order shows who it is, and there is no link to the record. */}
-            {p.nameRecordNumber ? (
+            {/* The server withholds a name from a caller who cannot read names: then no link to a page they cannot open. */}
+            {p.displayName || p.nameRecordNumber ? (
               <Link to="/names/$nameId" params={{ nameId: p.nameId }}>
                 {p.displayName ?? `Name #${p.nameRecordNumber}`}
               </Link>
             ) : (
-              (p.displayName ?? 'Name withheld')
+              'Name withheld'
             )}
             {p.nameAsOnOrder && <> (on the order: {p.nameAsOnOrder})</>}
             {p.relationshipLabel && <>, {p.relationshipLabel.toLowerCase()}</>}

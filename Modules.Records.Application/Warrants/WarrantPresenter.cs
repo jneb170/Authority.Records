@@ -77,21 +77,19 @@ internal sealed class WarrantPresenter
                 .ToDictionary(c => c.Id, c => new ChargeSummary(c.OffenseName, c.StatuteCitation, c.OffenseLevel?.ToString()));
 
         var nameIds = warrants.Select(w => w.SubjectNameId).Distinct().ToList();
+        // The warrant names its subject to every reader of warrants who reads names, a subject whose name record is hidden
+        // from the reader (only a juvenile subject, roadmap 1.3 D15) as any other, so the warrant does not tell whose record
+        // is hidden; the name record itself stays not found.
         var names = nameIds.Count == 0
             ? new Dictionary<Guid, NameSummary>()
             : await db.NameReadModels.AsNoTracking()
-                .WhereVisibleTo(db.Access)
+                .ReadAsNamedOnOrder(db.Access)
                 .Where(n => nameIds.Contains(n.Id))
                 .Select(n => new NameSummary(n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth))
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
 
         // The deceased flag decides a warning (D34), read to decide (#284) whatever the caller may read of names; the
         // descriptors for the pack check (D9) only for a caller who reads names, since the list names what is missing.
-        // A subject whose name record is hidden from the caller (only a juvenile subject, roadmap 1.3 D15) has no pack check:
-        // the list would describe the hidden record.
-        var hiddenSubjects = nameIds.Count == 0
-            ? []
-            : await AgencyScopeExtensions.HiddenNamesAsync(db.JuvenileOnlyNameRecords, db.Access, nameIds, cancellationToken);
         var facts = nameIds.Count == 0
             ? new Dictionary<Guid, NameFacts>()
             : (await db.Names.AsNoTracking()
@@ -105,7 +103,7 @@ internal sealed class WarrantPresenter
                 .ToListAsync(cancellationToken))
                 .ToDictionary(n => n.Id, n => new NameFacts(
                     n.DeceasedDate is not null,
-                    db.Access.CanReadNames && !hiddenSubjects.Contains(n.Id) ? PackCheck(n.SexId, n.RaceId, n.HeightInches, n.WeightLbs, n.HairColorId, n.EyeColorId,
+                    db.Access.CanReadNames ? PackCheck(n.SexId, n.RaceId, n.HeightInches, n.WeightLbs, n.HairColorId, n.EyeColorId,
                         n.DateOfBirth, n.FbiNumber, n.SocialSecurityNumber, n.DriversLicenseNumber) : []));
 
         var links = withLinks ? await WarrantLinks.LoadAsync(db, warrants, cancellationToken) : WarrantLinks.Empty;

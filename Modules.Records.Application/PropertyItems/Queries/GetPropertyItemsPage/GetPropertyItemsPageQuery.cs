@@ -8,6 +8,7 @@ using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
 
@@ -112,8 +113,12 @@ public sealed class GetPropertyItemsPageHandler
             // none at all for a caller who cannot read names, since the owner is a name record.
             var access = _dbContext.Access;
             var readable = access.CanReadNames ? access.ReadableReportTypes : [];
+            // Nor a report the caller may not see (roadmap 1.3: a restricted report tells them nothing), nor an owner whose
+            // name record is hidden from them (D15: only a juvenile subject).
             var owned = _dbContext.PropertyInvolvements.AsNoTracking()
                 .Where(x => x.OwnerNameId == owner && readable.Contains(x.OwnerType))
+                .WhereRestrictionsAllow(access, x => x.OwnerId)
+                .WhereNameAllows(access, x => x.OwnerNameId!.Value)
                 .Select(x => x.PropertyItemId);
             query = query.Where(r => owned.Contains(r.Id));
         }

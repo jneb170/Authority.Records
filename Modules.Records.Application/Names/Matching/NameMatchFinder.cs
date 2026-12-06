@@ -25,10 +25,17 @@ internal sealed class NameMatchFinder
     internal const int CandidateLimit = 500;
 
     private readonly IApplicationDbContext _db;
+    private readonly bool _wholeIndex;
 
-    public NameMatchFinder(IApplicationDbContext db)
+    /// <param name="db">The caller's context.</param>
+    /// <param name="wholeIndex">
+    /// Match the whole index, names hidden from the caller by D15 included: only for a search that reads to decide and
+    /// counts what the caller may not open without showing it (a court order's candidates, D8 of the 3.3 specification).
+    /// </param>
+    public NameMatchFinder(IApplicationDbContext db, bool wholeIndex = false)
     {
         _db = db;
+        _wholeIndex = wholeIndex;
     }
 
     /// <summary>Candidates with positive evidence, best first.</summary>
@@ -88,7 +95,7 @@ internal sealed class NameMatchFinder
     /// keeps the jurisdiction's queue and has no user to ask for) the whole index.
     /// </summary>
     private IQueryable<NameReadModel> Names() =>
-        SystemAccess.IsActive
+        SystemAccess.IsActive || _wholeIndex
             ? _db.NameReadModels.AsNoTracking()
             : _db.NameReadModels.AsNoTracking().WhereNameAllows(_db.Access, n => n.Id);
 

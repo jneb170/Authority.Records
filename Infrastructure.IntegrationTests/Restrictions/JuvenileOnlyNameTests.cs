@@ -6,6 +6,12 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Common.Queries.GetRecentActivity;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.ReportProperty;
+using Modules.Records.Application.PropertyItems;
+using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
+using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
@@ -291,8 +297,11 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         // The administrator holds name.merge but not restricted.juvenile: the scan still matches the whole index.
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(RolePermissions.For(RoleNames.Admin));
-        await Send(new ScanNameDuplicatesCommand(FullScan: true));
+        var scan = await Send(new ScanNameDuplicatesCommand(FullScan: true));
+        // The counts the administrator is told leave the hidden pair out, so "scan now" is no probe for a hidden name.
+        Assert.Equal(0, scan.PairsFound);
         var adminQueue = await Send(new GetNameDuplicateCandidatesQuery());
+        Assert.Equal(0, adminQueue.LastPairsFound);
         Assert.DoesNotContain(adminQueue.Items, p => p.First.NameId == people.Juvenile || p.Second.NameId == people.Juvenile);
         Assert.Equal(adminQueue.Items.Count, adminQueue.OpenCount);
 
@@ -319,6 +328,9 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
     public async Task The_rows_are_the_same_after_a_rebuild_by_an_administrator_who_does_not_qualify()
     {
         var people = await ReportAsync();
+        // Taken away first, so the rows below are the rebuild's own.
+        await using (var cleared = CreateDb())
+            await cleared.JuvenileOnlyNameRecords.ExecuteDeleteAsync();
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(new HashSet<string> { Permissions.AdminMaintenance });
         await Send(new RebuildReadModelsCommand());
@@ -410,17 +422,133 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         var order = await Send(new CreateProtectionOrderCommand(details,
             new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))));
 
-        // Family Code 86.001: the officer who may not open the juvenile's name record is still told whom the order restrains,
-        // with no record number to open; the name record itself is not found for them.
+        // Family Code 86.001: the officer who may not open the juvenile's name record is told whom the order restrains, as
+        // a holder is, so the order does not mark which of its parties' records are hidden; the name record itself is not
+        // found for them.
         ActAsReader(Reader.Outsider);
         var seen = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
         Assert.Equal("YOUNG, " + people.JuvenileFirst, seen.DisplayName);
-        Assert.Null(seen.NameRecordNumber);
+        Assert.Equal(people.JuvenileNumber, seen.NameRecordNumber);
         Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
 
         ActAsReader(Reader.Holder);
         var full = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
         Assert.Equal(people.JuvenileNumber, full.NameRecordNumber);
+
+        // An administrator, who may write orders but not see juvenile records, corrects the court: the parties kept as they
+        // are need no sight of their name records.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Admin));
+        var read = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!;
+        await Send(new UpdateProtectionOrderCommand(order.Id, details with
+        {
+            IssuingCourtName = "County Court at Law No. 2",
+            Parties = read.Parties.Select(p => new ProtectionOrderPartyInput(p.Id, p.Role, p.NameId, p.NameAsOnOrder, p.RelationshipId)).ToList(),
+        }, read.Version));
+        Assert.Equal("County Court at Law No. 2", (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.IssuingCourtName);
+    }
+
+    [Fact]
+    public async Task A_property_owner_place_on_an_unrestricted_report_keeps_the_name_visible()
+    {
+        var people = await ReportAsync();
+
+        // The author, who sees the juvenile, records them as the owner of an item on an unrestricted report.
+        ActAsReader(Reader.Author);
+        var other = await CreateIncidentAsync();
+        var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+        {
+            PropertyDescriptionCode = "07", IsIdentifiable = true, Make = "Apple",
+            SerialNumberState = PropertySerialStates.Known, SerialNumber = "C02" + Suffix(),
+        }))).Id;
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, other, item,
+            await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7"), null, new ReportPropertyFactsInput { OwnerNameId = people.Juvenile }));
+
+        ActAsReader(Reader.Outsider);
+        Assert.NotNull(await Send(new GetNameByIdQuery(people.Juvenile)));
+        Assert.Single((await Send(new GetPropertyItemsPageQuery(OwnerNameId: people.Juvenile))).Items);
+    }
+
+    [Fact]
+    public async Task A_search_of_property_by_a_hidden_owner_finds_nothing_from_their_restricted_report()
+    {
+        var people = await ReportAsync();
+        ActAsReader(Reader.Author);
+        var item = (await Send(new CreatePropertyItemCommand(new PropertyItemDetailsInput
+        {
+            PropertyDescriptionCode = "07", IsIdentifiable = true, Make = "Apple",
+            SerialNumberState = PropertySerialStates.Known, SerialNumber = "C02" + Suffix(),
+        }))).Id;
+        await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, people.IncidentId, item,
+            await RoleAsync(PicklistTypes.PropertyInvolvementRole, "7"), null, new ReportPropertyFactsInput { OwnerNameId = people.Juvenile }));
+        Assert.Single((await Send(new GetPropertyItemsPageQuery(OwnerNameId: people.Juvenile))).Items);
+
+        ActAsReader(Reader.Outsider);
+        Assert.Empty((await Send(new GetPropertyItemsPageQuery(OwnerNameId: people.Juvenile))).Items);
+    }
+
+    // ---- Court orders: a clerk who may not see the juvenile still cannot leave their records out (3.3, D8) ----
+
+    private static readonly IReadOnlySet<string> Clerk = new HashSet<string>(Permissions.Agency);
+    private static readonly IReadOnlySet<string> ClerkWithoutJuvenile =
+        new HashSet<string>(Permissions.Agency.Where(p => p != Permissions.RestrictedJuvenile));
+
+    /// <summary>A fourteen-year-old suspect on UserA's report, on no arrest: only their name leads to the report.</summary>
+    private async Task<(Guid Incident, Guid Juvenile, string Last, string First, DateTime Born)> JuvenileSuspectAsync()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        var incident = await CreateIncidentAsync();
+        var (last, first, born) = ("QUILL" + Suffix(), "MARLOWE", YearsAgo(14));
+        var juvenile = await CreateNameAsync(last, first, born);
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, juvenile,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        return (incident, juvenile, last, first, born);
+    }
+
+    private Task<LoggedCourtOrder> LogOrderAsync(string subject, DateTime born) =>
+        Send(new LogCourtOrderCommand(
+            CourtOrderKinds.TexasExpunction, "County Court at Law No. 9", "CR-2025-00417-EXP", "Example", null, null,
+            subject, DateOnly.FromDateTime(born), null,
+            ReceivedOn: DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-4)), ReceivedFrom: CourtOrders.FromCourt,
+            ReceivedBy: CourtOrders.SecureEmail,
+            Matters: [new CourtOrderMatterInput("Theft of property", new DateOnly(2025, 3, 9), null, null, null, null)]));
+
+    [Fact]
+    public async Task A_court_orders_candidates_count_a_hidden_juveniles_report_for_a_clerk_who_may_not_open_it()
+    {
+        var (incident, _, last, first, born) = await JuvenileSuspectAsync();
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(Clerk);
+        var holder = (await Send(new GetCourtOrderCandidatesQuery((await LogOrderAsync($"{first} {last}", born)).Id)))!;
+        Assert.Contains(holder.Candidates, c => c.RecordId == incident);
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(ClerkWithoutJuvenile);
+        var clerk = (await Send(new GetCourtOrderCandidatesQuery((await LogOrderAsync($"{first} {last}", born)).Id)))!;
+        Assert.DoesNotContain(clerk.Candidates, c => c.RecordId == incident);
+        Assert.True(clerk.HiddenCount >= 1, $"The juvenile's report was left out, not counted: {clerk.HiddenCount} hidden");
+    }
+
+    [Fact]
+    public async Task A_clerk_who_may_not_see_a_hidden_name_cannot_take_its_line_off_a_court_order()
+    {
+        var (_, juvenile, last, first, born) = await JuvenileSuspectAsync();
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        var order = await LogOrderAsync($"{first} {last}", born);
+        await Send(new AddCourtOrderScopeLineCommand(order.Id, null, CourtOrders.NameRecord, juvenile, CourtOrders.Remove));
+        var lineId = (await Send(new GetCourtOrderQuery(order.Id)))!.ScopeLines.Single(l => l.RecordType == CourtOrders.NameRecord).Id;
+
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(ClerkWithoutJuvenile);
+        Assert.False((await Send(new GetCourtOrderQuery(order.Id)))!.ScopeLines.Single(l => l.Id == lineId).Readable);
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new RemoveCourtOrderScopeLineCommand(order.Id, null, lineId)));
+
+        ActAs(UserA, AgencyA);
+        ActWith(Clerk);
+        Assert.Contains((await Send(new GetCourtOrderQuery(order.Id)))!.ScopeLines, l => l.Id == lineId);
     }
 
     [Fact]

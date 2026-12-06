@@ -53,6 +53,12 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             .Where(n => n.JurisdictionId == jurisdictionId && nameIds.Contains(n.Id))
             .ToDictionaryAsync(n => n.Id, cancellationToken);
 
+        // The last scan's counts are of the whole index (the background scan has no reviewer): a reviewer from whom a name is
+        // hidden (D15) is given none, since a count beside a queue that leaves a pair out would say the pair exists.
+        var countsShown = access.SeesEveryName || (await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access,
+            await _db.JuvenileOnlyNameRecords.Where(j => j.JurisdictionId == jurisdictionId).Select(j => j.NameId).Distinct()
+                .ToListAsync(cancellationToken), cancellationToken)).Count == 0;
+
         var state = await _db.NameDuplicateScanStates
             .AsNoTracking()
             .FirstOrDefaultAsync(s => s.JurisdictionId == jurisdictionId, cancellationToken);
@@ -77,9 +83,9 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             total,
             openCount,
             state?.LastScanCompletedAtUtc,
-            state?.LastNamesScanned ?? 0,
-            state?.LastPairsFound ?? 0,
-            state?.LastPairsClosed ?? 0);
+            countsShown ? state?.LastNamesScanned ?? 0 : 0,
+            countsShown ? state?.LastPairsFound ?? 0 : 0,
+            countsShown ? state?.LastPairsClosed ?? 0 : 0);
     }
 
     /// <summary>Evidence from its stored codes; a code no longer in the catalogue is left out.</summary>

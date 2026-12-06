@@ -126,7 +126,10 @@ internal static class ProtectionOrderRules
         var parties = new List<ProtectionOrderPartyInput>(details.Parties.Count);
         foreach (var party in details.Parties)
         {
-            var name = await ActiveNames.FindAsync(db, party.NameId, jurisdictionId, cancellationToken)
+            // A party the order already holds, saved again unchanged, is kept even when its name record is hidden from the
+            // writer (roadmap 1.3, D15): an administrator who may not see a juvenile's record can still correct the order.
+            var kept = party.PartyId is { } keptId && existing?.Parties.Any(p => p.Id == keptId && p.NameId == party.NameId) == true;
+            var name = await ActiveNames.FindAsync(db, party.NameId, jurisdictionId, cancellationToken, keptOnRecord: kept)
                 ?? throw new InvalidOperationException("Name record not found.");
             var nameId = name.Id;
 
@@ -135,7 +138,7 @@ internal static class ProtectionOrderRules
             if (party.PartyId is { } partyId
                 && existing?.Parties.FirstOrDefault(p => p.Id == partyId) is { } stored
                 && stored.NameId != nameId
-                && (await ActiveNames.FindAsync(db, stored.NameId, jurisdictionId, cancellationToken))?.Id == nameId)
+                && (await ActiveNames.FindAsync(db, stored.NameId, jurisdictionId, cancellationToken, keptOnRecord: true))?.Id == nameId)
                 nameId = stored.NameId;
 
             parties.Add(party with { NameId = nameId });

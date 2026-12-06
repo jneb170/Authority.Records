@@ -241,8 +241,8 @@ see none of its records: the Visibility filter on `Name`, and `WhereVisibleTo` o
 for a read that keeps its own permission check), both reading `JuvenileOnlyNameRecords`, which the stamper keeps in the
 save. A new read of the name read model or the duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
 a duty that must reach every name (a business merge's employer rows) lifts the filter by name, and the duplicate scan runs
-in system mode. A protection order still names its parties to every reader of orders, without their record number. Not
-built yet: scopes. When a new feature reads a record another record points at only to decide
+in system mode. A protection order and a warrant name their people to all their readers alike, past D15, and a court
+order's candidate search matches the whole index. Not built yet: scopes. When a new feature reads a record another record points at only to decide
 something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not
 say a hidden record exists, as the incident close check does.
 

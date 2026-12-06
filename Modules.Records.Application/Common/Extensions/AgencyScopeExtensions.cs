@@ -104,12 +104,13 @@ internal static class AgencyScopeExtensions
         => access.CanReadNames ? query.WhereNameAllows(access, x => x.Id) : query.Where(_ => false);
 
     /// <summary>
-    /// The names of a protection order's parties, for a reader who can read names, past D15 (roadmap 1.3, PR 4c fourth
-    /// part): Family Code 86.001 keeps an order and the people on it before every officer who reads orders, so a party whose
-    /// index entry is only a juvenile subject is still named on the order. Only for the parties of an order the reader may
-    /// see (<c>ProtectionOrderPresenter</c>), and never their record number: the entry itself stays hidden.
+    /// The people a protection order or a warrant names, for a reader who can read names, past D15 (roadmap 1.3, PR 4c
+    /// fourth part): Family Code 86.001 keeps an order and the people on it before every officer who reads orders, and a
+    /// warrant names its subject, so each shows the person whose name record is only a juvenile subject as it shows any
+    /// other, and does not tell the reader which records are hidden. Only for the people of an order or warrant the reader
+    /// may see (<c>ProtectionOrderPresenter</c>, <c>WarrantPresenter</c>); the name record itself stays not found.
     /// </summary>
-    public static IQueryable<NameReadModel> ReadAsProtectionOrderParty(this IQueryable<NameReadModel> query, RecordAccess access)
+    public static IQueryable<NameReadModel> ReadAsNamedOnOrder(this IQueryable<NameReadModel> query, RecordAccess access)
         => access.CanReadNames ? query : query.Where(_ => false);
 
     /// <summary>The shared location index, for users who can read locations.</summary>
