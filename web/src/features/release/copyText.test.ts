@@ -22,7 +22,13 @@ describe('mergeSpans (ReleaseSpanFinder.Merge)', () => {
   // The cases the server's own test reads too (ReleaseSpanMergeSharedCasesTests), so these are its output, not a copy.
   it.each(cases)('shared case: $name', ({ input, expected }) => {
     const withCitation = (s: Omit<TextSpan, 'citation'>): TextSpan => ({ ...s, citation: 'Cite' });
-    const merged = mergeSpans(input.map(withCitation)).map(({ citation: _citation, ...rest }) => rest);
+    const merged = mergeSpans(input.map(withCitation)).map((s) => ({
+      start: s.start,
+      length: s.length,
+      reasonCode: s.reasonCode,
+      replacement: s.replacement,
+      mandatory: s.mandatory,
+    }));
     expect(merged).toEqual(expected);
   });
 

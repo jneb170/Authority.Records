@@ -23,7 +23,12 @@ vi.mock('../../auth/session', () => ({
 }));
 vi.mock('../../api/agency', () => ({
   useAgencySettings: () => ({
-    data: { timeZoneId: 'America/Chicago', timeDisplayFormat: '24h', lockTimeoutSeconds: 600, ambiguousLocalTime: 'ask' },
+    data: {
+      timeZoneId: 'America/Chicago',
+      timeDisplayFormat: '24h',
+      lockTimeoutSeconds: 600,
+      ambiguousLocalTime: 'ask',
+    },
     error: null,
   }),
 }));
