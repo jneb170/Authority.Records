@@ -506,6 +506,7 @@ Modules.Records.Application.CourtOrderRegister.ChangeCourtOrderScopeLineCommand	
 Modules.Records.Application.CourtOrderRegister.ConfirmCourtOrderCloseCommand	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.ConfirmCourtOrderScopeCommand	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.DeclareCourtOrderScopeCompleteCommand	Records	court-orders
+Modules.Records.Application.CourtOrderRegister.GetCourtOrderCandidatesQuery	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.GetCourtOrderKindsQuery	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.GetCourtOrderQuery	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.GetCourtOrdersQuery	Records	court-orders
@@ -516,6 +517,8 @@ Modules.Records.Application.CourtOrderRegister.RecordCourtOrderReceiptCommand	Re
 Modules.Records.Application.CourtOrderRegister.ReleaseCourtOrderHoldCommand	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.RemoveCourtOrderMatterCommand	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.RemoveCourtOrderScopeLineCommand	Records	court-orders
+Modules.Records.Application.CourtOrderRegister.RemoveCourtOrderSetAsideCommand	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.ReopenCourtOrderScopeCommand	Records	court-orders
+Modules.Records.Application.CourtOrderRegister.SetAsideCourtOrderCandidatesCommand	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.SetCourtOrderDueDateCommand	Records	court-orders
 Modules.Records.Application.CourtOrderRegister.UpdateCourtOrderCommand	Records	court-orders

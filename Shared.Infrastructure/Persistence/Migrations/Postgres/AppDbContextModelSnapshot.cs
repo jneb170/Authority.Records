@@ -10387,9 +10387,56 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                                 .HasForeignKey("OrderId");
                         });
 
+                    b.OwnsMany("Modules.Records.Domain.Entities.CourtOrderSetAside", "SetAsides", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Note")
+                                .HasMaxLength(500)
+                                .HasColumnType("character varying(500)");
+
+                            b1.Property<Guid>("OrderId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Reason")
+                                .IsRequired()
+                                .HasMaxLength(30)
+                                .HasColumnType("character varying(30)");
+
+                            b1.Property<Guid>("RecordId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<long?>("RecordNumber")
+                                .HasColumnType("bigint");
+
+                            b1.Property<string>("RecordType")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<DateTime>("SetAsideAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid>("SetAsideByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("OrderId", "RecordType", "RecordId")
+                                .IsUnique();
+
+                            b1.ToTable("CourtOrderSetAsides", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderId");
+                        });
+
                     b.Navigation("Matters");
 
                     b.Navigation("ScopeLines");
+
+                    b.Navigation("SetAsides");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>

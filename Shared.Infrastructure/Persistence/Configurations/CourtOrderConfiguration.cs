@@ -71,6 +71,20 @@ public sealed class CourtOrderConfiguration : IEntityTypeConfiguration<CourtOrde
         });
         builder.Navigation(x => x.ScopeLines).UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        // The candidates a person decided the order does not cover (D8): one row per record per order.
+        builder.OwnsMany(x => x.SetAsides, a =>
+        {
+            a.ToTable("CourtOrderSetAsides");
+            a.WithOwner().HasForeignKey(x => x.OrderId);
+            a.HasKey(x => x.Id);
+            a.Property(x => x.Id).ValueGeneratedNever();
+            a.Property(x => x.RecordType).HasMaxLength(20).IsRequired();
+            a.Property(x => x.Reason).HasMaxLength(30).IsRequired();
+            a.Property(x => x.Note).HasMaxLength(CourtOrders.NoteMaxLength);
+            a.HasIndex(x => new { x.OrderId, x.RecordType, x.RecordId }).IsUnique();
+        });
+        builder.Navigation(x => x.SetAsides).UsePropertyAccessMode(PropertyAccessMode.Field);
+
         builder.Property(x => x.RowVersion)
                .IsConcurrencyToken()
                .ValueGeneratedNever();

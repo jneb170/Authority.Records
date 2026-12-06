@@ -47,6 +47,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the media blotter and public statistics, prepared and issued (1.21 PR 9: `/reports/public-outputs`, `/reports/issued`)
 - records release and victim pseudonyms (1.19 PR 4: `/release-requests`, `/release-copies`, `/release/calendar`, `/incidents/{id}/pseudonyms`, `/involvements/{involvementId}/pseudonym`, `/pseudonyms`)
 - record restrictions applied by a person and access lists (1.3 PR 4c: `/records/{type}/{id}/restrictions`, its `{category}/lift`, `/records/{type}/{id}/access-list`, and a unit's default, `/units/{unitId}/default-restriction`)
+- the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
 
 ## Adding an endpoint: the checklist
 
