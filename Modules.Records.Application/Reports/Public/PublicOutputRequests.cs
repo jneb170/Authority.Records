@@ -498,7 +498,7 @@ public sealed class GetIssuedPublicOutputFileHandler(IApplicationDbContext db, I
         // or sensitive record (D39(a)).
         var reads = issued.Kind == PublicOutputs.MediaBlotter ? MediaBlotter.Reads : PublicTables.Find(issued.Table)?.Reads ?? [];
         if (reads.FirstOrDefault(r => modules.Allows(agencyId, r) && !PublicOutputAccess.HoldsAgencyWide(currentUser, r)) is { } missing)
-            throw new ReportNeedsPermissionException(missing);
+            throw new ReportNeedsPermissionException(missing, agencyWide: currentUser.HasPermission(missing));
         var outcome = await db.RecordOutputs.AsNoTracking().Where(o => o.Id == issued.OutputId).Select(o => o.Outcome).FirstOrDefaultAsync(cancellationToken);
         if (outcome != RecordOutputs.Completed)
             throw new DomainException("public-output.unconfirmed",

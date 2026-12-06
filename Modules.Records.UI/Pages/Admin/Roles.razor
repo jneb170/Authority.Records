@@ -5,6 +5,7 @@
 @using MediatR
 @using Microsoft.AspNetCore.Authorization
 @using Modules.Records.Application.Roles.Commands.ResetAgencyRole
+@using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants
 @using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions
 @using Modules.Records.Application.Roles.Queries.GetAgencyRoles
 
@@ -191,7 +192,8 @@ else if (_roles.Count > 0 && Selected is { } role)
         return set;
     }
 
-    // Roles whose "Use the Default" was chosen while they hold the default permissions at a narrower scope: saving resets them.
+    // Roles whose "Use the Default" was chosen: saving puts every scope back to agency (a reset, or the chosen permissions
+    // agency-wide when the editor changed them after it).
     private readonly HashSet<string> _reset = new(StringComparer.Ordinal);
 
     private bool IsDirty(AgencyRoleDto role) => _pending.TryGetValue(role.Name, out var set)
@@ -249,9 +251,13 @@ else if (_roles.Count > 0 && Selected is { } role)
         try
         {
             var chosen = Permissions.Agency.Where(Pending(role).Contains).ToList();
-            // "Use the Default" puts the role back to its default, scopes included; any other save keeps each scope.
+            // "Use the Default" puts the role back to its default, scopes included; changed after it, every chosen
+            // permission is held agency-wide. Any other save keeps each scope.
             if (_reset.Contains(role.Name) && Pending(role).SetEquals(role.DefaultPermissions.Concat(role.LockedPermissions)))
                 await Mediator.Send(new ResetAgencyRoleCommand(role.Name, role.Version));
+            else if (_reset.Contains(role.Name))
+                await Mediator.Send(new SetAgencyRoleGrantsCommand(role.Name,
+                    chosen.Select(p => new RoleGrantInput(p, PermissionScopes.NameOf(PermissionScope.Agency))).ToList(), role.Version));
             else
                 await Mediator.Send(new SetAgencyRolePermissionsCommand(role.Name, chosen, role.Version));
             _pending.Remove(role.Name);

@@ -381,8 +381,9 @@ public sealed class PublicOutputTests : MasterIndexHarness
         // A read held narrower than agency (roadmap 1.3, PR 5) is refused as one not held: what leaves the agency covers all of it.
         ActInRole(RoleNames.Command, command);
         ActWith(command, new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Unit });
-        Assert.Equal(Permissions.IncidentRead,
-            (await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new PrepareMediaBlotterCommand(date)))).Permission);
+        var narrower = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new PrepareMediaBlotterCommand(date)));
+        Assert.Equal(Permissions.IncidentRead, narrower.Permission);
+        Assert.Contains("for the whole agency", narrower.Message);
 
         // Holding everything is not enough outside the agency's preparer roles (Command by default).
         ActInRole(RoleNames.Supervisor, command);

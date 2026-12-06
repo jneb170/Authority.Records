@@ -36,7 +36,7 @@ internal static class PublicOutputAccess
             if (!modules.Allows(agencyId, read))
                 continue;
             if (!HoldsAgencyWide(user, read))
-                throw new ReportNeedsPermissionException(read);
+                throw new ReportNeedsPermissionException(read, agencyWide: user.HasPermission(read));
             on.Add(read);
         }
         return on;
