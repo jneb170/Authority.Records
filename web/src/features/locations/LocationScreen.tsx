@@ -331,6 +331,7 @@ function LocationEditor({
       </nav>
       <PageHeader
         eyebrow={`Location · #${location.recordNumber}`}
+        pin={{ recordType: 'Location', recordId: location.id }}
         title={title}
         meta={
           <>

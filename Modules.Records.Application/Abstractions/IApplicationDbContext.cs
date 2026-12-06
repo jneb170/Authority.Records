@@ -131,6 +131,9 @@ public interface IApplicationDbContext
     /// </summary>
     IQueryable<UserRecordChange> UserRecordChanges { get; }
 
+    /// <summary>The records each user pinned (roadmap 5.5), one row per user, agency and record. Read only through <c>PinnableRecords</c>.</summary>
+    DbSet<PinnedRecord> PinnedRecords { get; }
+
     /// <summary>
     /// The restrictions each restricted record carries (roadmap 1.3). Written only by the persistence layer, in the
     /// transaction of the save that changes them; read through <c>WhereVisibleTo</c>, never to show.

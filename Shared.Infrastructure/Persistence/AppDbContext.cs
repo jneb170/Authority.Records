@@ -165,6 +165,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <inheritdoc />
     public IQueryable<UserRecordChange> UserRecordChanges => Set<UserRecordChange>();
 
+    public DbSet<PinnedRecord> PinnedRecords => Set<PinnedRecord>();
+
     // Never AsNoTracking here: these sets are read inside other queries' WHERE, and EF Core applies AsNoTracking found
     // anywhere in a query to the whole query, so a command's tracked record would stop being saved.
 
@@ -1292,6 +1294,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<UserRecordChange>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<UserRecordChange>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // The records each user pinned (roadmap 5.5): not an AggregateRoot either, so the same filters by hand.
+        modelBuilder.Entity<PinnedRecord>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<PinnedRecord>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // The report facts, their queue and their state (roadmap 1.21): not AggregateRoots, so the jurisdiction and agency

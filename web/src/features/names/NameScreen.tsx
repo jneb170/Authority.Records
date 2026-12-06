@@ -418,6 +418,7 @@ function NameProfile({
       </nav>
       <PageHeader
         eyebrow={`${name.nameType === 'Business' ? 'Business' : 'Person'} · Name No. ${name.recordNumber}`}
+        pin={{ recordType: 'Name', recordId: name.id }}
         title={title}
         meta={
           <span className={styles.headerMeta}>

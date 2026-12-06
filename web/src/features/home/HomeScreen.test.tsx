@@ -20,6 +20,9 @@ let recentWork: { drafts: unknown[]; draftCount: number; recent: unknown[] } = {
   recent: [],
 };
 let failRecentWork = false;
+// The pinned records (roadmap 5.5) are counted apart from the reads above, which tests list exactly.
+let pinned: unknown[] = [];
+const askedPins: string[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -88,6 +91,20 @@ vi.mock('./api', async (original) => {
       queryFn: () => {
         asked.push('recent-work');
         return failRecentWork ? Promise.reject(new Error('down')) : Promise.resolve(recentWork);
+      },
+    },
+  };
+});
+
+vi.mock('../pins/api', async (original) => {
+  const actual = await original<typeof import('../pins/api')>();
+  return {
+    ...actual,
+    myPinsQuery: {
+      ...actual.myPinsQuery,
+      queryFn: () => {
+        askedPins.push('pins');
+        return Promise.resolve({ items: pinned });
       },
     },
   };
@@ -162,9 +179,57 @@ beforeEach(() => {
   caseCounts = {};
   recentWork = { drafts: [], draftCount: 0, recent: [] };
   failRecentWork = false;
+  pinned = [];
+  askedPins.length = 0;
 });
 
 describe('the home page', () => {
+  describe('pinned records (roadmap 5.5)', () => {
+    const pin = (recordType: string, recordId: string, identifier: string, status: string | null = null) => ({
+      recordType,
+      recordId,
+      recordNumber: 7,
+      identifier,
+      status,
+      pinnedAtUtc: '2026-12-06T10:00:00Z',
+    });
+
+    it('lists the pins as links to their pages, a record with no page of its own as text, and passes axe', async () => {
+      pinned = [
+        pin('Incident', 'i1', '26-000123', 'Open'),
+        pin('Warrant', 'w1', 'CPF-1'),
+        pin('PropertyItem', 'p1', 'Computer #7'),
+        pin('Vehicle', 'v1', '2003 Accord #4'),
+      ];
+      const { container } = mount();
+      const section = (await screen.findByRole('heading', { name: 'Pinned records' })).closest(
+        'section',
+      ) as HTMLElement;
+      expect(within(section).getByRole('link', { name: '26-000123' })).toHaveAttribute('href', '/app/incidents/i1');
+      expect(within(section).getByRole('link', { name: 'CPF-1' })).toHaveAttribute('href', '/app/warrants/w1');
+      expect(within(section).getByRole('link', { name: 'Computer #7' })).toHaveAttribute('href', '/app/property/p1');
+      // Vehicles have no React page yet: named, not linked.
+      expect(within(section).getByText('2003 Accord #4')).toBeInTheDocument();
+      expect(within(section).queryByRole('link', { name: '2003 Accord #4' })).toBeNull();
+      expect(within(section).getByText('Open')).toBeInTheDocument();
+      expect((await axe(container)).violations).toEqual([]);
+    });
+
+    it('says only that nothing is pinned when the server lists nothing, whatever the reason', async () => {
+      mount();
+      expect(await screen.findByText(/Nothing pinned/)).toBeInTheDocument();
+    });
+
+    it('is neither shown nor asked for by a role without records.read', async () => {
+      permissions = ['name.read'];
+      mount();
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.queryByRole('heading', { name: 'Pinned records' })).toBeNull();
+      expect(askedPins).toEqual([]);
+    });
+  });
+
   it('welcomes the user, offers a tile for each area and the queues, reads no record list, and passes axe', async () => {
     awaiting = [report(1)];
     const { container } = mount();

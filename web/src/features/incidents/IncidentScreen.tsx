@@ -438,6 +438,7 @@ function IncidentEditor({
       </nav>
       <PageHeader
         eyebrow={`Incident · ID ${incident.recordNumber}`}
+        pin={{ recordType: 'Incident', recordId: incident.id }}
         title={<span className={styles.incidentNum}>{title}</span>}
         meta={
           <>

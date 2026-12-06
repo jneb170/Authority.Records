@@ -48,6 +48,27 @@ public sealed class CaseApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
     private static string Status(JsonElement detail) => detail.GetProperty("summary").GetProperty("status").GetString()!;
 
     [Fact]
+    public async Task ACase_CanBePinned_AndDropsOutOfThePinnedList_WhenItsIncidentIsRestrictedFromTheUser()
+    {
+        var agency = await NewAgencyAsync();
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        using var investigator = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Investigator, agency));
+        var opened = await OpenCaseAsync(supervisor);
+        var route = $"/api/v1/me/pins/Case/{opened.CaseId}";
+
+        Assert.Equal(HttpStatusCode.NoContent, (await investigator.PutAsync(route, new { })).StatusCode);
+        var pinned = Assert.Single((await JsonAsync(await investigator.GetAsync("/api/v1/me/pins"))).GetProperty("items").EnumerateArray());
+        Assert.Equal(opened.CaseId, pinned.GetProperty("recordId").GetGuid());
+        Assert.Equal("Case", pinned.GetProperty("recordType").GetString());
+
+        // A case follows its incident's restrictions: with the incident restricted from them, the pin is gone from their list.
+        await host.RestrictRecordAsync(opened.IncidentId, RestrictableRecordTypes.Incident, agency, RecordRestrictions.Sensitive, removeGrants: true);
+        Assert.Empty((await JsonAsync(await investigator.GetAsync("/api/v1/me/pins"))).GetProperty("items").EnumerateArray());
+        Assert.False((await JsonAsync(await investigator.GetAsync(route))).GetProperty("pinned").GetBoolean());
+        await Problem.ReadAsync(await investigator.PutAsync(route, new { }), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task ACase_IsOpenedAssignedAndWorked_ThroughItsOwnId()
     {
         var investigatorAccount = await host.CreateUserAsync(RoleNames.Investigator);

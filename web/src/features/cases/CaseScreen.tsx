@@ -141,6 +141,7 @@ function CaseView({
       </nav>
       <PageHeader
         eyebrow="Case file"
+        pin={{ recordType: 'Case', recordId: s.id }}
         title={`Case ${number}`}
         meta={
           <span className={styles.headerMeta}>

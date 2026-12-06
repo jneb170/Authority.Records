@@ -1,0 +1,37 @@
+/* The pin button's filled icon and its error under the header, and the pinned list on the home page. */
+.pinnedIcon {
+  fill: currentColor;
+}
+
+.problem {
+  flex-basis: 100%;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.type {
+  min-width: 7rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+}
