@@ -53,7 +53,8 @@ env:
   DOTNET_VERSION: '10.0.x'
 
 jobs:
-  # Skip the crawl + e2e job on draft PRs (it runs once the PR is marked ready_for_review) and on
+  # Skip the crawl + e2e job on draft PRs (it runs once the PR is marked ready_for_review; draft or ready
+  # is read from the PR itself, not the event payload, which can be stale) and on
   # docs/assistant-config-only PRs. Non-PR events (master pushes, workflow_dispatch) always run so
   # a docs-only push coalesced behind a queued code push on master can never skip crawling that code.
   # Uses a job-level `if:` so the required check reports Skipped rather than staying pending forever.
@@ -64,12 +65,44 @@ jobs:
     permissions:
       contents: read
       checks: read
+      pull-requests: read
     outputs:
       run: ${{ steps.diff.outputs.run }}
       server: ${{ steps.diff.outputs.server }}
     steps:
+      # Draft state comes from the PR as it is now, not from the event payload. A push followed within
+      # a second or two by "ready for review" starts a `synchronize` and a `ready_for_review` run in the
+      # same concurrency group, and the survivor can be the `synchronize` run, whose payload still says
+      # draft: going by it skipped every gated check on a ready PR, and a Skipped required check passes.
+      # If the PR cannot be read, the run goes on as ready, so the failure is a wasted build, never a skipped one.
+      - name: Is the PR a draft now?
+        id: draft
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PAYLOAD_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -uo pipefail
+          live=""
+          for attempt in 1 2 3; do
+            live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .draft)" || live=""
+            if [ "$live" = "true" ] || [ "$live" = "false" ]; then break; fi
+            live=""
+            sleep "$((attempt * ${RETRY_DELAY:-2}))"
+          done
+          if [ -z "$live" ]; then
+            echo "::warning::Could not read PR #$PR_NUMBER; treating it as ready so the full set runs."
+            live=false
+          fi
+          if [ "$live" != "$PAYLOAD_DRAFT" ]; then
+            echo "The event payload says draft=$PAYLOAD_DRAFT, but PR #$PR_NUMBER is draft=$live now: going by the PR."
+          fi
+          echo "draft=$live" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v7
-        if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.event_name == 'push'
+        if: (github.event_name == 'pull_request' && steps.draft.outputs.draft != 'true') || github.event_name == 'push'
         with:
           fetch-depth: 2
 
@@ -86,7 +119,7 @@ jobs:
         id: diff
         env:
           EVENT: ${{ github.event_name }}
-          IS_DRAFT: ${{ github.event.pull_request.draft }}
+          IS_DRAFT: ${{ steps.draft.outputs.draft }}
           MASTER_SKIP: ${{ steps.skip.outputs.skip }}
         run: |
           set -euo pipefail

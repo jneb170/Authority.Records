@@ -262,8 +262,9 @@ open** when, in addition, no thread is unresolved.
    `draft: false`, or `gh pr ready <pr>`). A draft run leaves **Skipped** results for
    every gated check (`Build & Test`, `Front end`, `Accessibility crawl`, `PostgreSQL
    smoke`) on the same head commit, and they stay there until the `ready_for_review`
-   runs register their gate jobs (about 8 minutes for `Build & Test`). Re-running the old
-   draft run skips again, because its payload says draft. Tell the runs apart by run, not
+   runs register their gate jobs (about 8 minutes for `Build & Test`). The `Changes`
+   jobs read the PR's draft state when they run, not from the event payload, so whichever run
+   survives the concurrency cancel after a push and a ready within seconds runs in full. Tell the runs apart by run, not
    by check state (a docs-only or web-only PR skips some gates legitimately): list the
    workflow runs for the head commit (`actions/runs?head_sha=<sha>`) and take, for each of
    `Build & Deploy (AWS Lightsail)` and `Accessibility`, the run with event `pull_request`
