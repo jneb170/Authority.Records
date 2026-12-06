@@ -74,7 +74,8 @@ jobs:
       # a second or two by "ready for review" starts a `synchronize` and a `ready_for_review` run in the
       # same concurrency group, and the survivor can be the `synchronize` run, whose payload still says
       # draft: going by it skipped every gated check on a ready PR, and a Skipped required check passes.
-      # If the PR cannot be read, the run goes on as ready, so the failure is a wasted build, never a skipped one.
+      # A payload that says ready is taken as it is (no read). Only a payload that says draft is checked against the
+      # PR, and if the PR cannot be read the run goes on as ready, so a failure is a wasted build, never a skipped one.
       - name: Is the PR a draft now?
         id: draft
         if: github.event_name == 'pull_request'
@@ -85,6 +86,10 @@ jobs:
           PAYLOAD_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -uo pipefail
+          if [ "$PAYLOAD_DRAFT" != "true" ]; then
+            echo "draft=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           live=""
           for attempt in 1 2 3; do
             live="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .draft)" || live=""
@@ -96,8 +101,8 @@ jobs:
             echo "::warning::Could not read PR #$PR_NUMBER; treating it as ready so the full set runs."
             live=false
           fi
-          if [ "$live" != "$PAYLOAD_DRAFT" ]; then
-            echo "The event payload says draft=$PAYLOAD_DRAFT, but PR #$PR_NUMBER is draft=$live now: going by the PR."
+          if [ "$live" != "true" ]; then
+            echo "The event payload says draft, but PR #$PR_NUMBER is ready now: going by the PR."
           fi
           echo "draft=$live" >> "$GITHUB_OUTPUT"
 

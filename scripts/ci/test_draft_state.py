@@ -53,7 +53,8 @@ def run_step(script: str, payload_draft: str, gh_body: str):
         done = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, check=False)
         assert done.returncode == 0, done.stdout + done.stderr
         values = dict(line.split("=", 1) for line in out.read_text().splitlines())
-        ARGS.append((tmp_path / "args").read_text())
+        args = tmp_path / "args"
+        ARGS.append(args.read_text()) if args.exists() else None
         return values["draft"], done.stdout + done.stderr
 
 
@@ -81,10 +82,13 @@ class DraftStateTests(unittest.TestCase):
             draft, _ = run_step(script, "true", "echo true\n")
             self.assertEqual("true", draft)
 
-    def test_ready_payload_on_a_pr_converted_back_to_draft_is_a_draft(self):
+    def test_ready_payload_is_taken_as_it_is_without_reading_the_pr(self):
+        # Even if the API lags or the PR went back to draft in the meantime: the run goes on as ready.
         for script in self.each_workflow():
+            ARGS.clear()
             draft, _ = run_step(script, "false", "echo true\n")
-            self.assertEqual("true", draft)
+            self.assertEqual("false", draft)
+            self.assertEqual([], ARGS)
 
     def test_ready_pr_with_ready_payload(self):
         for script in self.each_workflow():
@@ -106,7 +110,7 @@ class DraftStateTests(unittest.TestCase):
     def test_a_failed_read_is_retried(self):
         flaky = 'f="$(dirname "$0")/n"; n=$(cat "$f" 2>/dev/null || echo 0); echo $((n+1)) > "$f"; [ "$n" -ge 2 ] && echo true || exit 1\n'
         for script in self.each_workflow():
-            draft, _ = run_step(script, "false", flaky)
+            draft, _ = run_step(script, "true", flaky)
             self.assertEqual("true", draft)
 
 
