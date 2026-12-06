@@ -8,7 +8,7 @@ public sealed class HotkeyRulesTests
     [Theory]
     [InlineData("alt+n", "Alt+N")]
     [InlineData(" Shift + Ctrl + s ", "Ctrl+Shift+S")]
-    [InlineData("ALT+SHIFT+9", "Alt+Shift+9")]
+    [InlineData("ALT+SHIFT+Q", "Alt+Shift+Q")]
     [InlineData("f2", "F2")]
     [InlineData("F12", "F12")]
     [InlineData("esc", "Escape")]
@@ -24,6 +24,7 @@ public sealed class HotkeyRulesTests
     [InlineData("Alt+")]
     [InlineData("Alt+Alt+N")]
     [InlineData("Meta+N")]       // the pages ignore a shortcut pressed with Meta
+    [InlineData("Ctrl+Shift+1")] // the browser reports ! with Shift held: it could never match
     [InlineData("Alt+F13")]
     [InlineData("Alt+F0")]
     [InlineData("Alt+Enter")]

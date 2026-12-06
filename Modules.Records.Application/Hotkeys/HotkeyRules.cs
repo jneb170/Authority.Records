@@ -74,6 +74,9 @@ public static class HotkeyRules
         if (isTypingKey && !ctrl && !alt)
             return null; // a bare letter or Shift+letter would be typed into a field
 
+        if (shift && char.IsAsciiDigit(name[0]) && name.Length == 1)
+            return null; // with Shift held the browser reports the symbol (! for 1), so the shortcut could never match
+
         return string.Concat(ctrl ? "Ctrl+" : "", alt ? "Alt+" : "", shift ? "Shift+" : "", name);
     }
 
