@@ -7,8 +7,9 @@ namespace Modules.Records.Application.Reports.Public;
 /// Who may prepare and issue an output that leaves the agency (roadmap 1.21, D27, D37, D40, the owner's ruling on question 2).
 /// <c>reports.public</c> is on every request (its attribute); the handlers then require, here:
 /// <list type="bullet">
-/// <item><c>restricted.juvenile</c> and <c>restricted.sensitive</c>, since preparing reads juvenile and sensitive records to
-/// leave them out, and issuing builds the output again;</item>
+/// <item><c>restricted.juvenile</c> and <c>restricted.sensitive</c> at agency scope, since preparing reads juvenile and
+/// sensitive records to leave them out, and issuing builds the output again (roadmap 1.3, PR 5, second part: held for some
+/// units only, they would leave out of the reads the restricted records of the others);</item>
 /// <item>at agency scope, the read permission of each record type the particular output reads, with its module on: a
 /// switched-off module's rows are absent from the blotter, and a table that reads one is refused, as D11 says;</item>
 /// <item>to prepare, one of the agency's preparer roles (<c>PublicOutputPreparerRoles</c>, Command by default); issuing needs
@@ -25,10 +26,10 @@ internal static class PublicOutputAccess
     public static IReadOnlySet<string> RequireReads(
         ICurrentUserContext user, IAgencyModules modules, Guid agencyId, IEnumerable<string> reads)
     {
-        foreach (var restricted in new[] { Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive })
+        foreach (var restricted in Restricted)
         {
-            if (!user.HasPermission(restricted))
-                throw new ReportNeedsPermissionException(restricted);
+            if (!HoldsAgencyWide(user, restricted))
+                throw new ReportNeedsPermissionException(restricted, agencyWide: user.HasPermission(restricted));
         }
         var on = new HashSet<string>(StringComparer.Ordinal);
         foreach (var read in reads.Distinct(StringComparer.Ordinal))
@@ -41,6 +42,9 @@ internal static class PublicOutputAccess
         }
         return on;
     }
+
+    /// <summary>The restricted-access permissions preparing and issuing need, each at agency scope.</summary>
+    public static readonly IReadOnlyList<string> Restricted = [Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive];
 
     /// <summary>
     /// True when the user holds <paramref name="read"/> at agency scope (roadmap 1.3, PR 5): an output that leaves the agency is
