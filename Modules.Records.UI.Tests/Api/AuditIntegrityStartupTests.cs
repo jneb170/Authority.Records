@@ -9,7 +9,7 @@ namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
 /// Roadmap 1.4 PR 5a through the real host: <c>Program</c> loads the audit key ring and starts the first epoch after
-/// migrating and before anything else writes, and the audit rows the host writes from then on (here, the account rows of
+/// migrating and before anything else writes (and, from PR 5b, loads the identifier and user-name keys), and the audit rows the host writes from then on (here, the account rows of
 /// a new user) carry a MAC made with that key.
 /// </summary>
 public sealed class AuditIntegrityStartupTests(ApiTestHost host) : IClassFixture<ApiTestHost>
@@ -21,8 +21,11 @@ public sealed class AuditIntegrityStartupTests(ApiTestHost host) : IClassFixture
 
         using var scope = host.Services.CreateScope();
         var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        var key = Assert.Single(await auth.AuditKeys.AsNoTracking().ToListAsync());
-        Assert.Equal((AuditKeyPurposes.Integrity, AuditKeySources.Generated, (DateTime?)null), (key.Purpose, key.Source, key.RetiredUtc));
+        // The integrity key, and (1.4 PR 5b) the identifier key and the user-name key, each generated once.
+        var keys = await auth.AuditKeys.AsNoTracking().ToListAsync();
+        Assert.Equal([AuditKeyPurposes.Identifier, AuditKeyPurposes.Integrity, AuditKeyPurposes.UserName], keys.Select(k => k.Purpose).Order());
+        Assert.All(keys, k => Assert.Equal((AuditKeySources.Generated, (DateTime?)null), (k.Source, k.RetiredUtc)));
+        var key = keys.Single(k => k.Purpose == AuditKeyPurposes.Integrity);
         var epoch = Assert.Single(await auth.AuditEpochs.AsNoTracking().ToListAsync());
         // A new installation: nothing was there before integrity, so no legacy window and no EpochStarted row.
         Assert.Equal((1, AuditEpochReasons.IntegrityStarted, false), (epoch.Number, epoch.Reason, epoch.LegacyWindowOpen));
@@ -38,6 +41,12 @@ public sealed class AuditIntegrityStartupTests(ApiTestHost host) : IClassFixture
             Assert.Matches("^[0-9a-f]{64}$", r.RowMac!);
             Assert.Equal(key.Id, r.RowMacKeyId);
         });
-        Assert.DoesNotContain(rows, r => r.Category == AuditCategories.Integrity);
+        // No EpochStarted row for a new installation; only (1.4 PR 5b) the two rows naming the identifier and user-name
+        // keys its tokens are made with.
+        var integrity = rows.Where(r => r.Category == AuditCategories.Integrity).ToList();
+        Assert.Equal(2, integrity.Count);
+        Assert.All(integrity, r => Assert.Equal(IntegrityActions.KeyRecorded, r.ActionType));
+        Assert.Contains(integrity, r => r.Payload.Contains(keys.Single(k => k.Purpose == AuditKeyPurposes.Identifier).Id.ToString()));
+        Assert.Contains(integrity, r => r.Payload.Contains(keys.Single(k => k.Purpose == AuditKeyPurposes.UserName).Id.ToString()));
     }
 }

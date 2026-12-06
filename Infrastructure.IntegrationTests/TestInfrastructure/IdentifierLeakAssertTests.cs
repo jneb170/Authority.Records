@@ -40,6 +40,30 @@ public sealed class IdentifierLeakAssertTests
             "Event { Id = 00001234-0212-4000-8000-212551234000, At = 2026-11-26T21:21:12.1234567Z }", Ssn);
     }
 
+    /// <summary>
+    /// A token (roadmap 1.4 PR 5b) is left out as a whole value, by its shape, whatever field holds it. Shown here with a
+    /// fragment of its own letters, which no identifier has (a token is all consonants): only the whole value is left out,
+    /// so the same letters inside other text are found.
+    /// </summary>
+    [Fact]
+    public void AWholeIdentifierToken_IsLeftOut_ByItsShape_WhateverItsField()
+    {
+        const string token = "idt-hdmtbcqp-kfcrlgsqhnbtdmpcfrlkgsqh";
+        IdentifierLeakAssert.NotInJson($$"""{ "SocialSecurityNumber": "{{token}}", "Note": "{{token}}" }""", "kfcrlgsq");
+        Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson($$"""{ "Note": "[SSN:{{token}}]" }""", "kfcrlgsq"));
+    }
+
+    [Theory]
+    // Not a token: a digit in it, a letter outside its sixteen, a part too long or short, something added before or after.
+    [InlineData("idt-hdmtbcqp-kfcrlgsqhnbtdmpcfrl1234sqh")]
+    [InlineData("idt-hdmtbcqp-kfcrlgsqhnbtdmpcfrlkgsqh 1234")]
+    [InlineData("1234 idt-hdmtbcqp-kfcrlgsqhnbtdmpcfrlkgsqh")]
+    [InlineData("idt-hdmtbcqp1234-kfcrlgsqhnbtdmpcfrlkgsqh")]
+    [InlineData("idt-hdmtbcqp-kfcrlgsqhnbtdmpcfrlkgsqhb1234")]
+    [InlineData("tok-hdmtbcqp-kfcrlgsqhnbtdmpcfrlkgsqh1234")]
+    public void AStringShapedAlmostLikeAToken_IsChecked(string value) =>
+        Assert.ThrowsAny<XunitException>(() => IdentifierLeakAssert.NotInJson($$"""{ "Token": "{{value}}" }""", Ssn));
+
     [Theory]
     [InlineData("""{ "MiddleName": "212-55-1234" }""")] // the number as written
     [InlineData("""{ "Note": "SSN 212551234" }""")] // its digits
