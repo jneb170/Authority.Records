@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SelectField } from './fields';
+import { CheckboxField, SelectField } from './fields';
 
 // A list longer than the room beside its field. React Aria caps the popover's height at that room; the popover must
 // then scroll inside it, or the options spill over the field and the release of the click that opened the list picks
@@ -33,5 +33,34 @@ describe('SelectField with a long list', () => {
     expect(await screen.findByRole('listbox')).toBeInTheDocument();
     expect(chosen).not.toHaveBeenCalled();
     expect(trigger).toHaveTextContent('Choose a condition');
+  });
+});
+
+describe('CheckboxField descriptions', () => {
+  it('announces its error as the description of the box and marks it invalid', () => {
+    render(<CheckboxField label="Commercial vehicle" error="Tick it." />);
+    const box = screen.getByRole('checkbox', { name: 'Commercial vehicle' });
+    expect(box).toHaveAccessibleDescription('Tick it.');
+    expect(box).toBeInvalid();
+  });
+
+  it('announces a hint and an error together', () => {
+    render(<CheckboxField label="Certify" description="Read the text first." error="Required." />);
+    expect(screen.getByRole('checkbox', { name: 'Certify' })).toHaveAccessibleDescription(
+      'Read the text first. Required.',
+    );
+  });
+
+  it('drops the description once the error clears', () => {
+    const { rerender } = render(<CheckboxField label="Certify" error="Required." />);
+    rerender(<CheckboxField label="Certify" />);
+    expect(screen.getByRole('checkbox', { name: 'Certify' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('has no aria-describedby when there is nothing to describe', () => {
+    render(<CheckboxField label="Commercial vehicle" />);
+    const box = screen.getByRole('checkbox', { name: 'Commercial vehicle' });
+    expect(box).not.toHaveAttribute('aria-describedby');
+    expect(box).not.toBeInvalid();
   });
 });

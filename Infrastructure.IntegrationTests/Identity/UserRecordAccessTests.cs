@@ -20,6 +20,8 @@ public sealed class UserRecordAccessTests : IDisposable
     private static readonly Guid Agency = Guid.NewGuid();
     private static readonly Guid OtherAgency = Guid.NewGuid();
 
+    private readonly EditableRoles _roles = new();
+    private readonly UnitOrganization _organization = new();
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
 
@@ -34,8 +36,8 @@ public sealed class UserRecordAccessTests : IDisposable
         services.AddHttpContextAccessor();
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_connection));
         services.AddRecordsIdentity();
-        services.AddSingleton<IAgencyRolePermissions>(new DefaultRoles());
-        services.AddSingleton<IUserOrganization>(new NoUnits());
+        services.AddSingleton<IAgencyRolePermissions>(_roles);
+        services.AddSingleton<IUserOrganization>(_organization);
         services.AddScoped<IUserRecordAccess, UserRecordAccess>();
         _provider = services.BuildServiceProvider();
 
@@ -87,6 +89,47 @@ public sealed class UserRecordAccessTests : IDisposable
         Assert.False((await AccessAsync(inactive, Guid.Empty)).CanReadIncidents);
     }
 
+    [Fact]
+    public async Task A_role_the_agency_edited_decides_what_the_user_holds_there_and_other_agencies_keep_the_defaults()
+    {
+        var officer = await CreateUserAsync(RoleNames.Officer, Agency);
+        var elsewhere = await CreateUserAsync(RoleNames.Officer, OtherAgency);
+        // This agency's Officer role lost incident.read and gained the right to see juvenile records.
+        _roles.Edit(Agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead).Append(Permissions.RestrictedJuvenile).ToHashSet(StringComparer.Ordinal));
+
+        var edited = await AccessAsync(officer, Agency);
+        Assert.False(edited.CanReadIncidents);
+        Assert.True(edited.Qualifies.HasFlag(RecordRestrictions.Juvenile));
+        Assert.False(edited.Qualifies.HasFlag(RecordRestrictions.Sensitive));
+
+        var untouched = await AccessAsync(elsewhere, OtherAgency);
+        Assert.True(untouched.CanReadIncidents);
+        Assert.Equal(RecordRestrictions.None, untouched.Qualifies);
+    }
+
+    [Fact]
+    public async Task A_user_in_a_unit_gets_their_units_for_a_read_held_at_unit_scope_and_none_when_the_agency_does_not_scope_by_unit()
+    {
+        var officer = await CreateUserAsync(RoleNames.Officer, Agency);
+        var unit = Guid.NewGuid();
+        var below = Guid.NewGuid();
+        _organization.Place(officer, [unit], [unit, below]);
+        _roles.ScopeAt(PermissionScope.Unit);
+
+        // The agency does not scope by unit yet (D8): the units are not read, and the read stays agency-wide.
+        var unscoped = await AccessAsync(officer, Agency);
+        Assert.Empty(unscoped.UnitSubtree);
+        Assert.True(unscoped.ReadsAgencyWide);
+
+        _organization.ScopeByUnit = true;
+        var scoped = await AccessAsync(officer, Agency);
+        Assert.Equal(new[] { unit, below }.Order(), scoped.UnitSubtree.Order());
+        Assert.Equal(PermissionScope.Unit, scoped.ReadScopeOf(RestrictableRecordTypes.Incident));
+        Assert.False(scoped.ReadsAgencyWide);
+        Assert.True(scoped.UsesUnitScopes);
+    }
+
     private async Task<Guid> CreateUserAsync(string role, Guid agencyId, bool active = true, Guid? memberOf = null)
     {
         using var scope = _provider.CreateScope();
@@ -112,21 +155,45 @@ public sealed class UserRecordAccessTests : IDisposable
         return Guid.Parse(user.Id);
     }
 
-    /// <summary>Every role holds its defaults in every agency.</summary>
-    private sealed class DefaultRoles : IAgencyRolePermissions
+    /// <summary>Every role holds its defaults, except where a test edits one in an agency; a test may hold reads at a scope.</summary>
+    private sealed class EditableRoles : IAgencyRolePermissions
     {
-        public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+        private readonly Dictionary<(Guid, string), IReadOnlySet<string>> _edited = [];
+        private PermissionScope? _scope;
+
+        public void Edit(Guid agencyId, string role, IReadOnlySet<string> permissions) => _edited[(agencyId, role)] = permissions;
+
+        public void ScopeAt(PermissionScope scope) => _scope = scope;
+
+        public IReadOnlySet<string> For(Guid agencyId, string role) =>
+            _edited.TryGetValue((agencyId, role), out var edited) ? edited : RolePermissions.For(role);
 
         public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) =>
-            RoleNames.All.Where(isInRole).Any(role => RolePermissions.For(role).Contains(permission));
+            RoleNames.All.Where(isInRole).Any(role => For(agencyId, role).Contains(permission));
+
+        public PermissionScope? ScopeOf(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole) =>
+            IsGranted(agencyId, permission, isInRole) ? _scope ?? PermissionScope.Agency : null;
 
         public void Invalidate(Guid agencyId) { }
     }
 
-    private sealed class NoUnits : IUserOrganization
+    private sealed class UnitOrganization : IUserOrganization
     {
-        public UserOrganization For(Guid agencyId, Guid userId) => UserOrganization.Unassigned(agencyId, userId, DateOnly.MinValue);
-        public UserOrganization For(Guid agencyId, Guid userId, DateOnly on) => UserOrganization.Unassigned(agencyId, userId, on);
+        private readonly Dictionary<Guid, UserOrganization> _placed = [];
+
+        public bool ScopeByUnit { get; set; }
+
+        public void Place(Guid userId, Guid[] units, Guid[] subtree) =>
+            _placed[userId] = new UserOrganization(Agency, userId, DateOnly.MinValue, null,
+                new HashSet<Guid>(units), new HashSet<Guid>(), new HashSet<Guid>(subtree), new HashSet<Guid>(), new HashSet<Guid>(subtree),
+                new HashSet<Guid>(units));
+
+        public UserOrganization For(Guid agencyId, Guid userId) => For(agencyId, userId, DateOnly.MinValue);
+
+        public UserOrganization For(Guid agencyId, Guid userId, DateOnly on) =>
+            _placed.TryGetValue(userId, out var placed) ? placed : UserOrganization.Unassigned(agencyId, userId, on);
+
+        public bool ScopesByUnit(Guid agencyId) => ScopeByUnit;
         public DateOnly TodayIn(Guid agencyId) => DateOnly.MinValue;
         public void Invalidate(Guid agencyId) { }
     }
