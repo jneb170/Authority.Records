@@ -110,8 +110,8 @@ public static class ReportApiEndpoints
                 + "result then carries that caveat in howCounted). Drafts "
                 + "and voided records are never counted, and a juvenile, sensitive, internal or sealed record you cannot open never adds to a square. "
                 + "Each record is placed by its own date, over the agency's window (setting HotSpotWindowDays, ending today), in squares of the agency's size "
-                + "(HotSpotCellMeters). A square holding fewer records than HotSpotMinimumCount (never below 3) is left out and counted in "
-                + "cellsSuppressed; no total of the records read is returned. cells hold each shown square's edges and its count; no record, "
+                + "(HotSpotCellMeters). A square is left out, and counted in cellsSuppressed, unless it holds at least HotSpotMinimumCount records (never below 3) and each kind of record in it has none or at least that many, so two reads that differ in includeArrests or includeCitations cannot be taken apart to find a kind below the minimum. "
+                + "No total of the records read is returned. cells hold each shown square's edges and its count; no record, "
                 + "identifier or coordinate of a record is returned. recordsWithoutCoordinates counts records in the window with no place on "
                 + "the map. refreshing is true while the figures are being refreshed. Audited as a Report (no record is named).");
 

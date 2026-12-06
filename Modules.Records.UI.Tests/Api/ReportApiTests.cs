@@ -105,6 +105,10 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal(AuditKind.Report.ToString(), hotRow.Category);
         Assert.Equal(AuditOutcomes.Succeeded, hotRow.Outcome);
         Assert.Empty(await NamedAsync(hotRow));
+        // The row keeps the request's choices, so a read with arrests and citations is told from one without.
+        var hotRows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == "GetAnalyticsHotSpotsQuery").OrderBy(r => r.OccurredOnUtc).ToList();
+        Assert.Equal(2, hotRows.Count);
+        Assert.NotEqual(hotRows[0].Payload, hotRows[1].Payload);
 
         var daily = await JsonAsync(await supervisor.GetAsync($"/api/v1/reports/daily-activity?date={DateTime.UtcNow:yyyy-MM-dd}"));
         Assert.Equal(JsonValueKind.Array, daily.GetProperty("incidents").ValueKind);

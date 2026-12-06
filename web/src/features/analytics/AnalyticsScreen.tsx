@@ -302,6 +302,12 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
             The heat map counts incidents you may open over the agency's own window, and arrests or citations too when
             ticked, so the layers and the window above do not apply to it.
           </p>
+          {(withArrests || withCitations) && !hot.data && (
+            // The server's own text, with this caveat, comes with the squares: it is not left out while they load or fail.
+            <p className={styles.note}>
+              Arrests and citations are police-initiated: they show where police were as much as where harm occurred.
+            </p>
+          )}
         </>
       )}
       {!heat && map.error ? (
@@ -470,7 +476,7 @@ function HotSpotPanel({
         {d.recordsInCells.toLocaleString()} {d.recordsInCells === 1 ? 'record' : 'records'} in{' '}
         {cells.length.toLocaleString()} {cells.length === 1 ? 'square' : 'squares'} of at least{' '}
         {d.minimumCount.toLocaleString()} · {d.cellsSuppressed.toLocaleString()}{' '}
-        {d.cellsSuppressed === 1 ? 'square' : 'squares'} with fewer are not shown ·{' '}
+        {d.cellsSuppressed === 1 ? 'square' : 'squares'} held too few to show ·{' '}
         {d.recordsWithoutCoordinates.toLocaleString()}{' '}
         {d.recordsWithoutCoordinates === 1 ? 'record has' : 'records have'} no place on the map · as of{' '}
         {settings ? formatInstant(utcInstant(d.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat) : '…'}

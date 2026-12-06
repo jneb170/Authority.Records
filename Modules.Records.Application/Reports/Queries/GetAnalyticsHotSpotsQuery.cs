@@ -110,6 +110,9 @@ public sealed class GetAnalyticsHotSpotsHandler(
             var types = AnalyticsMapTypes.Incidents
                 | (request.IncludeArrests ? AnalyticsMapTypes.Arrests : 0)
                 | (request.IncludeCitations ? AnalyticsMapTypes.Citations : 0);
+            // What is counted: a kind asked for that the reader cannot read is named in NotIncluded and not counted.
+            var arrests = request.IncludeArrests && access.CanReadArrests;
+            var citations = request.IncludeCitations && access.CanReadCitations;
             List<AnalyticsMapPoint> points;
             List<ReportWithheld> notIncluded;
             try
@@ -133,7 +136,7 @@ public sealed class GetAnalyticsHotSpotsHandler(
                     .Select(l => new { l.Id, l.Coordinates })
                     .ToDictionaryAsync(l => l.Id, l => l.Coordinates, cancellationToken);
 
-            var placed = new List<(double Lat, double Lng)>();
+            var placed = new List<(double Lat, double Lng, int Kind)>();
             var withoutCoordinates = 0;
             foreach (var p in points)
             {
@@ -145,7 +148,7 @@ public sealed class GetAnalyticsHotSpotsHandler(
                     withoutCoordinates++;
                     continue;
                 }
-                placed.Add((lat, lng));
+                placed.Add((lat, lng, p.Type == AuditSubjects.Incident ? 0 : p.Type == AuditSubjects.Arrest ? 1 : 2));
             }
 
             // The grid's columns are as wide as a row is tall at one latitude, to the whole degree so a small move of it does
@@ -157,19 +160,26 @@ public sealed class GetAnalyticsHotSpotsHandler(
                     ? Math.Round(startLat)
                     : placed.Count > 0 ? Math.Round(placed.Average(p => p.Lat)) : 0;
 
-            var counts = new Dictionary<(long Row, long Column), int>();
-            foreach (var (lat, lng) in placed)
+            // Each square's count of each kind of record: incidents, arrests, citations.
+            var counts = new Dictionary<(long Row, long Column), int[]>();
+            foreach (var (lat, lng, kind) in placed)
             {
                 var cell = HotSpotGrid.CellOf(lat, lng, cellMeters, referenceLatitude);
-                counts[cell] = counts.GetValueOrDefault(cell) + 1;
+                if (!counts.TryGetValue(cell, out var kinds))
+                    counts[cell] = kinds = new int[3];
+                kinds[kind]++;
             }
 
+            // A square is shown when it holds the minimum, and each kind of record in it is either absent or at the minimum
+            // too. The reader may ask for incidents alone or with arrests or citations, and the squares of two such reads, taken
+            // apart, would give the count of a kind below the minimum: so no kind is shown, alone or in the total, under it.
+            static bool Shown(int[] kinds, int minimum) => kinds.Sum() >= minimum && kinds.All(k => k == 0 || k >= minimum);
             var shown = counts
-                .Where(c => c.Value >= minimum)
+                .Where(c => Shown(c.Value, minimum))
                 .Select(c =>
                 {
                     var (south, west, north, east) = HotSpotGrid.Bounds(c.Key.Row, c.Key.Column, cellMeters, referenceLatitude);
-                    return new HotSpotCell(south, west, north, east, c.Value);
+                    return new HotSpotCell(south, west, north, east, c.Value.Sum());
                 })
                 .OrderByDescending(c => c.Count).ThenBy(c => c.South).ThenBy(c => c.West)
                 .ToList();
@@ -177,8 +187,8 @@ public sealed class GetAnalyticsHotSpotsHandler(
             return new AnalyticsHotSpotsDto(
                 cellMeters, days, range.From, range.To, now, run.Readiness == ReportFactsStatus.Refreshing,
                 minimum, counts.Count - shown.Count, shown.Sum(c => c.Count), withoutCoordinates,
-                request.IncludeArrests, request.IncludeCitations,
-                UnitText, DateFieldText, HowCountedText(cellMeters, days, minimum, request.IncludeArrests, request.IncludeCitations), shown, notIncluded);
+                arrests, citations,
+                UnitText, DateFieldText, HowCountedText(cellMeters, days, minimum, arrests, citations), shown, notIncluded);
         });
     }
 
@@ -193,7 +203,7 @@ public sealed class GetAnalyticsHotSpotsHandler(
             _ => "reportable incidents",
         };
         return $"Each square is about {cellMeters:N0} metres on a side and counts the {counted} you may open, " +
-               $"by each record's own date, over the last {days:N0} days. A square with fewer than {minimum:N0} records is left out. " +
+               $"by each record's own date, over the last {days:N0} days. A square is left out unless it holds at least {minimum:N0} records and each kind of record in it has at least {minimum:N0}. " +
                (arrests || citations ? PoliceInitiatedCaveat + " " : "") +
                "A location entered as a default point, such as a station, can look like a hot spot.";
     }

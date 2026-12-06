@@ -73,7 +73,7 @@ public sealed partial class StandardReportTests
         Assert.Equal(ConfigurationKeys.DefaultHotSpotWindowDays, supervisor.WindowDays);
         Assert.Equal((today.AddDays(1 - supervisor.WindowDays), today), (supervisor.From, supervisor.To));
         Assert.Contains("over the last 28 days", supervisor.HowCounted);
-        Assert.Contains("fewer than 5", supervisor.HowCounted);
+        Assert.Contains("unless it holds at least 5 records", supervisor.HowCounted);
         Assert.Equal(GetAnalyticsHotSpotsHandler.UnitText, supervisor.Unit);
 
         // The agency's minimum can be lower, never below 3: with 3 the officer's four records show.
@@ -201,6 +201,21 @@ public sealed partial class StandardReportTests
         Assert.Equal(500, (cell.East - cell.West) * HotSpotGrid.MetersPerDegree * Math.Cos(46 * Math.PI / 180), 0);
     }
 
+    /// <summary>Three arrests (5 March, 20 March, 2 April) and three citations (3 and 4 March, 5 April) of the fixture, made at <paramref name="location"/> today.</summary>
+    private async Task MoveArrestsAndCitationsAsync(Guid location, DateOnly today, bool onlyOneArrest = false)
+    {
+        await using var db = CreateDb();
+        var march5 = new DateOnly(2026, 3, 5);
+        var arrestDays = onlyOneArrest ? [march5] : new[] { march5, new DateOnly(2026, 3, 20), new DateOnly(2026, 4, 2) };
+        await db.ArrestFacts.Where(x => arrestDays.Contains(x.ArrestDate)).ExecuteUpdateAsync(set => set
+            .SetProperty(x => x.ArrestDate, today).SetProperty(x => x.ArrestYear, today.Year).SetProperty(x => x.ArrestMonth, today.Month)
+            .SetProperty(x => x.ArrestDay, today.DayNumber).SetProperty(x => x.LocationId, (Guid?)location));
+        var citationDays = new[] { new DateOnly(2026, 3, 3), new DateOnly(2026, 3, 4), new DateOnly(2026, 4, 5) };
+        await db.CitationFacts.Where(x => citationDays.Contains(x.IssueDate)).ExecuteUpdateAsync(set => set
+            .SetProperty(x => x.IssueDate, today).SetProperty(x => x.IssueYear, today.Year).SetProperty(x => x.IssueMonth, today.Month)
+            .SetProperty(x => x.IssueDay, today.DayNumber).SetProperty(x => x.LocationId, (Guid?)location));
+    }
+
     [Fact]
     public async Task Arrests_and_citations_are_counted_only_when_asked_for_and_the_result_then_carries_the_caveat()
     {
@@ -208,17 +223,9 @@ public sealed partial class StandardReportTests
         var mapped = await MappedLocationAsync(f.Today);
         var today = AgencyToday();
         await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
-        // Three incidents at one place today, and an arrest and a citation made there today.
+        // Three incidents, three arrests and three citations at one place today.
         await MoveIncidentsAsync(mapped, today, f.I1, f.I2);
-        await using (var db = CreateDb())
-        {
-            await db.ArrestFacts.Where(x => x.ArrestId == f.A1).ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.ArrestDate, today).SetProperty(x => x.ArrestYear, today.Year).SetProperty(x => x.ArrestMonth, today.Month)
-                .SetProperty(x => x.ArrestDay, today.DayNumber).SetProperty(x => x.LocationId, (Guid?)mapped));
-            await db.CitationFacts.Where(x => x.IssueDate == new DateOnly(2026, 3, 3)).ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.IssueDate, today).SetProperty(x => x.IssueYear, today.Year).SetProperty(x => x.IssueMonth, today.Month)
-                .SetProperty(x => x.IssueDay, today.DayNumber).SetProperty(x => x.LocationId, (Guid?)mapped));
-        }
+        await MoveArrestsAndCitationsAsync(mapped, today);
 
         ActWith(Officer);
         // The default is incidents only, with no caveat about police-initiated activity.
@@ -230,25 +237,49 @@ public sealed partial class StandardReportTests
         Assert.Contains("counts the reportable incidents you may open", incidents.HowCounted);
 
         var arrests = await Send(new GetAnalyticsHotSpotsQuery(IncludeArrests: true));
-        Assert.Equal(4, Assert.Single(arrests.Cells).Count);
+        Assert.Equal(6, Assert.Single(arrests.Cells).Count);
         Assert.True(arrests.IncludesArrests);
         Assert.Contains("reportable incidents and arrests", arrests.HowCounted);
         Assert.Contains("police-initiated", arrests.HowCounted);
 
         var citations = await Send(new GetAnalyticsHotSpotsQuery(IncludeCitations: true));
-        Assert.Equal(4, Assert.Single(citations.Cells).Count);
+        Assert.Equal(6, Assert.Single(citations.Cells).Count);
         Assert.True(citations.IncludesCitations);
         Assert.Contains("police-initiated", citations.HowCounted);
 
         var both = await Send(new GetAnalyticsHotSpotsQuery(true, true));
-        Assert.Equal(5, Assert.Single(both.Cells).Count);
+        Assert.Equal(9, Assert.Single(both.Cells).Count);
         Assert.Contains("reportable incidents, arrests and citations", both.HowCounted);
 
-        // A type not asked for is not named as withheld; one asked for and not readable is.
+        // A type not asked for is not named as withheld; one asked for and not readable is named, and not counted or claimed.
         ActWith(Without(Officer, Permissions.ArrestRead));
         Assert.Empty((await Send(new GetAnalyticsHotSpotsQuery())).NotIncluded);
         var withheld = await Send(new GetAnalyticsHotSpotsQuery(IncludeArrests: true));
         Assert.Contains(withheld.NotIncluded, n => n.What == "Arrests");
+        Assert.False(withheld.IncludesArrests);
+        Assert.DoesNotContain("police-initiated", withheld.HowCounted);
         Assert.Equal(3, Assert.Single(withheld.Cells).Count);
+    }
+
+    [Fact]
+    public async Task A_square_with_a_kind_of_record_under_the_minimum_is_left_out_in_every_read_so_two_reads_cannot_be_taken_apart()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        var today = AgencyToday();
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        // Three incidents, one arrest and three citations at one place today.
+        await MoveIncidentsAsync(mapped, today, f.I1, f.I2);
+        await MoveArrestsAndCitationsAsync(mapped, today, onlyOneArrest: true);
+
+        ActWith(Officer);
+        // Incidents alone, and with citations, show the square; adding the one arrest takes it away rather than showing
+        // 4 or 7, from which a reader could subtract the incidents' 3 and the citations' 6 to find the arrest.
+        Assert.Equal(3, Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells).Count);
+        Assert.Equal(6, Assert.Single((await Send(new GetAnalyticsHotSpotsQuery(IncludeCitations: true))).Cells).Count);
+        var withArrests = await Send(new GetAnalyticsHotSpotsQuery(IncludeArrests: true));
+        Assert.Empty(withArrests.Cells);
+        Assert.Equal(1, withArrests.CellsSuppressed);
+        Assert.Empty((await Send(new GetAnalyticsHotSpotsQuery(true, true))).Cells);
     }
 }

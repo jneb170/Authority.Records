@@ -169,6 +169,7 @@ const mapsAsked: string[] = [];
 let hotAsked = 0;
 const hotFlags: boolean[][] = [];
 let mapFails = false;
+let hotHold = false;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   analyticsSummaryQuery: (period: string) => ({
@@ -180,7 +181,7 @@ vi.mock('./api', async (original) => ({
     queryFn: () => {
       hotAsked += 1;
       hotFlags.push([includeArrests, includeCitations]);
-      return Promise.resolve(hotSpots);
+      return hotHold ? new Promise<AnalyticsHotSpots>(() => {}) : Promise.resolve(hotSpots);
     },
     enabled,
   }),
@@ -212,6 +213,7 @@ beforeEach(() => {
   hotAsked = 0;
   hotFlags.length = 0;
   mapFails = false;
+  hotHold = false;
   navigate.mockClear();
 });
 
@@ -282,7 +284,7 @@ it('reads the heat map only when it is switched on, and says what it counts and 
   expect(screen.getByText(/Each square is about 250 metres/)).toBeInTheDocument();
   expect(screen.getByText(/squares of about 250 m/)).toBeInTheDocument();
   expect(screen.getByText(/17 records in 2 squares of at least 5/)).toBeInTheDocument();
-  expect(screen.getByText(/3 squares with fewer are not shown/)).toBeInTheDocument();
+  expect(screen.getByText(/3 squares held too few to show/)).toBeInTheDocument();
   expect(screen.getByText(/2 records have no place on the map/)).toBeInTheDocument();
   // The record list gives way to the squares.
   expect(screen.queryByRole('grid', { name: /Records on the activity map/ })).toBeNull();
@@ -329,13 +331,19 @@ it('counts incidents only by default, and asks for arrests or citations only whe
   expect(screen.getByRole('checkbox', { name: 'Arrests' })).not.toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Citations' })).not.toBeChecked();
 
+  expect(screen.queryByText(/police-initiated/)).toBeNull();
+  // The caveat shows at once, while the squares are still being read, and does not wait for the server's text.
+  hotHold = true;
   await user.click(screen.getByRole('checkbox', { name: 'Arrests' }));
+  expect(await screen.findByText(/Arrests and citations are police-initiated/)).toBeInTheDocument();
+  expect(screen.getByText(/Loading the heat map/)).toBeInTheDocument();
   await vi.waitFor(() =>
     expect(hotFlags).toEqual([
       [false, false],
       [true, false],
     ]),
   );
+  hotHold = false;
   await user.click(screen.getByRole('checkbox', { name: 'Citations' }));
   await vi.waitFor(() => expect(hotFlags.at(-1)).toEqual([true, true]));
 });
