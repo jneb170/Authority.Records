@@ -54,6 +54,7 @@ public sealed class ResetAgencySettingHandler : IRequestHandler<ResetAgencySetti
         SetAgencyConfigurationHandler.EnsureMayChange(SettingsCatalog.Get(request.Key), _currentUser);
 
         var agencyId = _tenantProvider.GetAgencyId();
+        await SetAgencyConfigurationHandler.EnsureMayResetAsync(_dbContext, SettingsCatalog.Get(request.Key), _currentUser, agencyId, cancellationToken);
         var config = await _dbContext.AgencyConfigurations
             .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == request.Key, cancellationToken);
 

@@ -302,7 +302,7 @@ Modules.Records.Application.Organization.Commands.EndAssignmentCommand	Admin	adm
 Modules.Records.Application.Organization.Commands.ReactivateOrgUnitCommand	Admin	administration
 Modules.Records.Application.Organization.Commands.ReactivateShiftCommand	Admin	administration
 Modules.Records.Application.Organization.Commands.SeedDefaultOrgUnitsCommand	Admin	administration
-Modules.Records.Application.Organization.Commands.SetRecordOwningUnitCommand	Admin,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Organization.Commands.SetRecordOwningUnitCommand	Admin,Records,Supervisor	records
 Modules.Records.Application.Organization.Commands.UpdateOrgUnitCommand	Admin	administration
 Modules.Records.Application.Organization.Commands.UpdateShiftCommand	Admin	administration
 Modules.Records.Application.Organization.Queries.GetOrgUnitsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference

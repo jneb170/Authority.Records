@@ -6,8 +6,9 @@ namespace Modules.Records.Application.Incidents.Review;
 /// Which reports a reviewer may decide, beyond holding <c>incident.approve</c> and not being an author (roadmap
 /// 1.1). The roadmap's default is "a supervisor of the author's unit"; units and dated assignments are roadmap
 /// 1.3's, so until they exist <see cref="AgencyWideReportReviewerScope"/> lets any holder of the permission in
-/// the report's agency decide it, the small-agency collapse of the agency-structure skill. 1.3 replaces the
-/// registration in <c>AddApplication()</c>; nothing else changes.
+/// the report's agency decide it, the small-agency collapse of the agency-structure skill. Since 1.3 PR 5 the record's own
+/// unit decides through the approve permission's scope: the queues show only what it covers and every decision is checked
+/// against it (<c>RecordScopeBehavior</c>, <c>RecordScopeCheck</c>), so this registration, about the authors, stays agency-wide.
 /// </summary>
 public interface IReportReviewerScope
 {

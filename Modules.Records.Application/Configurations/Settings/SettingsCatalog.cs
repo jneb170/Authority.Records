@@ -735,6 +735,8 @@ public static class SettingsCatalog
             DefaultFor = _ => OrganizationScopes.AgencyWide,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.OrganizationScope, OrganizationScopes.All),
+            // Back to AgencyWide widens every unit and division grant at once (D8), so it is a grant as a role editor's is.
+            AlsoNeedsToChange = (from, to) => from == OrganizationScopes.Units && to != OrganizationScopes.Units ? Abstractions.Permissions.AdminRoles : null,
         },
         new()
         {

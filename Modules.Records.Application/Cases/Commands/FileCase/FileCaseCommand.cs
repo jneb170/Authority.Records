@@ -26,7 +26,11 @@ public sealed record FileCaseCommand(
     Guid FilingId,
     string Method,
     bool Certified,
-    string? ProsecutorCaseNumber = null) : IRequest<int>, IRateLimitedCommand;
+    string? ProsecutorCaseNumber = null) : IRequest<int>, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseFiling(FilingId)];
+}
 
 public sealed class FileCaseValidator : AbstractValidator<FileCaseCommand>
 {
@@ -51,7 +55,7 @@ public sealed class FileCaseHandler(
     {
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
-        CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "file");
+        await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "file", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
         var items = await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken);

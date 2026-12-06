@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -12,15 +13,19 @@ namespace Modules.Records.Application.Organization.Commands;
 
 /// <summary>
 /// Moves an incident, arrest or citation of the active agency to another of its active units (roadmap 1.3).
-/// <paramref name="RecordType"/> is an <see cref="InvolvementOwnerTypes"/> value. The request needs
-/// <c>records.write</c>, and the handler also needs the record type's own write permission (<c>incident.write</c>,
-/// <c>arrest.write</c> or <c>citation.write</c>), as one attribute cannot name three. Refused while another user has
-/// the record open. Audited.
+/// <paramref name="RecordType"/> is an <see cref="InvolvementOwnerTypes"/> value. The request needs <c>records.route</c>
+/// (D38: a move changes who sees and supervises the record under unit and division scope), held at a scope that covers both
+/// the record and the new unit; the handler also needs the record type's own write permission (<c>incident.write</c>,
+/// <c>arrest.write</c> or <c>citation.write</c>) at a scope that covers the record, as one attribute cannot name three.
+/// Refused while another user has the record open. Audited.
 /// </summary>
-[RequiresPermission(Permissions.RecordsWrite)]
+[RequiresPermission(Permissions.RecordsRoute)]
 [Audited(AuditKind.Change)]
-public sealed record SetRecordOwningUnitCommand(string RecordType, Guid RecordId, Guid UnitId) : IRequest, IAuditSubjectSource
+public sealed record SetRecordOwningUnitCommand(string RecordType, Guid RecordId, Guid UnitId) : IRequest, IAuditSubjectSource, ITargetsRecords
 {
+    /// <summary>The record and the unit it goes to: <c>records.route</c>'s scope must cover both (D38).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Owner(RecordType, RecordId), RecordTarget.Unit(UnitId)];
+
     /// <summary>The record being moved, so a refused move names it (roadmap 1.4).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(RecordType), RecordId)];
 }
@@ -54,6 +59,8 @@ public sealed class SetRecordOwningUnitHandler(
         };
         if (!currentUser.HasPermission(write))
             throw PermissionRefusal.For(modules, agencyId, write, $"You need {write} to move this record to another unit.");
+        // The type's write reaches the record at its own scope (1.3 PR 5); records.route's is the pipeline's.
+        await RecordScopeCheck.EnsureCoversAsync(db, write, [RecordTarget.Owner(request.RecordType, request.RecordId)], cancellationToken);
 
         var unit = await OrgUnitRules.FindAsync(db, agencyId, request.UnitId, cancellationToken);
         if (!unit.IsActive)

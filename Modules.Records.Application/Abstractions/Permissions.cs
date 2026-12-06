@@ -119,6 +119,12 @@ public static class Permissions
     /// <summary>Delete and restore narratives.</summary>
     public const string RecordsDelete = "records.delete";
     /// <summary>
+    /// Move an incident, arrest or citation to another unit (roadmap 1.3, D38). Supervisory once scopes apply: a move
+    /// changes who sees and supervises the record under unit and division scope, so the mover's scope must cover both the
+    /// record's unit and the new one. The record type's own write permission is needed as well.
+    /// </summary>
+    public const string RecordsRoute = "records.route";
+    /// <summary>
     /// Print a record (incident, arrest or case report) or open the name print: a dissemination of criminal justice
     /// information, recorded in the output log (1.7). The record's own read permission is needed as well. A report's PDF
     /// (roadmap 1.21, D32) needs it too, beside <see cref="ReportsRun"/>.
@@ -264,7 +270,7 @@ public static class Permissions
         VehicleRead, VehicleWrite, VehicleDelete, VehicleSupervise,
         ProtectionOrderRead, ProtectionOrderServe, ProtectionOrderWrite, ProtectionOrderConfidential, ProtectionOrderDelete,
         WarrantRead, WarrantServe, WarrantRecall, WarrantWrite, WarrantValidate, WarrantConfidential, WarrantDelete,
-        RecordsRead, RecordsWrite, RecordsDelete, RecordsPrint, RecordsExport, RecordsPseudonym,
+        RecordsRead, RecordsWrite, RecordsDelete, RecordsRoute, RecordsPrint, RecordsExport, RecordsPseudonym,
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
         NibrsReport,

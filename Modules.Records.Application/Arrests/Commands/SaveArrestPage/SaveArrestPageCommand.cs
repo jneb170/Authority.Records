@@ -35,4 +35,8 @@ public sealed record SaveArrestPageCommand(
     bool? ArrestedAtTimeUnknown = null,
     // 1.25 PR 8: copy the arrestee snapshot afresh from the linked name ("Copy current Name"), as a change of name
     // does. Not with AtTimeOfName, which sends the snapshot itself.
-    bool RefreshAtTimeOfName = false) : IRequest;
+    bool RefreshAtTimeOfName = false) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId), RecordTarget.Incident(PrimaryIncidentId ?? Guid.Empty), .. RecordTarget.Incidents(IncidentIdsToAdd), .. RecordTarget.Incidents(IncidentIdsToRemove)];
+}

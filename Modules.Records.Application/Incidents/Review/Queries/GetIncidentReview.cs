@@ -7,6 +7,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Domain.Common;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Incidents.Review.Queries;
 
 /// <summary>
@@ -158,7 +160,9 @@ public sealed class GetIncidentReviewHandler(
         var pending = incident.PendingReview;
         var live = !incident.IsDeleted && incident.Status is RecordStatus.Draft or RecordStatus.Open;
         var inScope = pending is not null && canApprove &&
-                      await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors, incident.CreatedAt, cancellationToken);
+                      await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors, incident.CreatedAt, cancellationToken) &&
+                      // As the approve and return commands check: incident.approve at a scope covering the report (1.3 PR 5).
+                      await RecordScopeCheck.CoversAsync(db, Permissions.IncidentApprove, RecordTarget.Incident(incident.Id), cancellationToken);
 
         // Submit: a report already in the flow can always finish it; a draft that needs no approval is opened instead.
         string? cannotSubmit =
@@ -195,7 +199,8 @@ public sealed class GetIncidentReviewHandler(
         // Submit and approve: the command checks the reviewer scope against the authors the submit leaves, the
         // current ones plus this user as the submitter, so the button follows the same check.
         var canApproveNow = cannotSubmit is null && policy.AllowsSelfApproval && canApprove && isWriter &&
-                            await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors.Append(me).ToHashSet(), incident.CreatedAt, cancellationToken);
+                            await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors.Append(me).ToHashSet(), incident.CreatedAt, cancellationToken) &&
+                            await RecordScopeCheck.CoversAsync(db, Permissions.IncidentApprove, RecordTarget.Incident(incident.Id), cancellationToken);
 
         var amending = incident.OpenAmendmentOf(me) is not null;
         string? cannotAmend =

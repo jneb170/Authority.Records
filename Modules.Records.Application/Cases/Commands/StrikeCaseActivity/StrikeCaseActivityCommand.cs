@@ -14,7 +14,11 @@ namespace Modules.Records.Application.Cases.Commands.StrikeCaseActivity;
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change)]
-public sealed record StrikeCaseActivityCommand(Guid ActivityId, string Reason) : IRequest;
+public sealed record StrikeCaseActivityCommand(Guid ActivityId, string Reason) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseActivity(ActivityId)];
+}
 
 public sealed class StrikeCaseActivityValidator : AbstractValidator<StrikeCaseActivityCommand>
 {
@@ -37,10 +41,11 @@ public sealed class StrikeCaseActivityHandler(
         var entry = await db.CaseActivities.FirstOrDefaultAsync(a => a.Id == request.ActivityId, cancellationToken)
                     ?? throw new InvalidOperationException("Activity not found.");
         // Nor an entry on a case the user may not see (a restriction, D17; a deleted incident, D30): the same answer.
-        await CaseCommandSupport.LoadAsync(db, entry.CaseId, cancellationToken, "Activity not found.");
+        var caseRecord = await CaseCommandSupport.LoadAsync(db, entry.CaseId, cancellationToken, "Activity not found.");
         var userId = tenantProvider.GetUserId();
 
-        var isManager = currentUser.HasPermission(Permissions.CaseSupervise);
+        // A supervisor's override reaches only as far as their case.supervise does (roadmap 1.3, PR 5).
+        var isManager = await CaseCommandSupport.SupervisesAsync(db, currentUser, caseRecord, cancellationToken);
         if (!isManager && entry.PerformedByUserId != userId)
             throw new UnauthorizedAccessException("Only the entry's author or a supervisor can strike it.");
 

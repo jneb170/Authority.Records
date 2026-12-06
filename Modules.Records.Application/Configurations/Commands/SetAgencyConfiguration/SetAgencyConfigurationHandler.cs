@@ -36,6 +36,11 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
 
         var value = definition.Canonical(request.Value);
         var state = (await AgencyStateSettings.GetAsync(_dbContext, agencyId, cancellationToken)).State;
+        if (definition.AlsoNeedsToChange is not null)
+        {
+            var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+            EnsureMayMove(definition, _currentUser, settings.Effective(request.Key), definition.Resolve(value, settings.State));
+        }
         if ((definition.NotApplicable(state) ?? definition.CheckForAgency?.Invoke(value, new SettingContext(state, agencyId, _agencyRoles))) is { } error)
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value), error)]);
         // Saving the state the agency already has changes no floor.
@@ -98,6 +103,32 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
             return;
         if (currentUser is null || !currentUser.HasPermission(definition.Permission))
             throw new UnauthorizedAccessException($"Changing {definition.Title} needs the {definition.Permission} permission.");
+    }
+
+    /// <summary>
+    /// Refuses a change of the value the application uses from <paramref name="from"/> to <paramref name="to"/> that needs a
+    /// permission besides the setting's own (<see cref="SettingDefinition.AlsoNeedsToChange"/>) the user does not hold.
+    /// Without a user context to ask, such a change is refused.
+    /// </summary>
+    internal static void EnsureMayMove(SettingDefinition definition, ICurrentUserContext? currentUser, string? from, string? to)
+    {
+        if (definition.PermissionToMove(from, to) is not { } permission)
+            return;
+        if (currentUser is null || !currentUser.HasPermission(permission))
+            throw new UnauthorizedAccessException(
+                $"Changing {definition.Title} from {from ?? "its default"} to {to ?? "its default"} needs the {permission} permission as well.");
+    }
+
+    /// <summary>
+    /// Refuses a reset to the default (removing the stored value) that needs a permission besides the setting's own.
+    /// </summary>
+    internal static async Task EnsureMayResetAsync(
+        IApplicationDbContext db, SettingDefinition definition, ICurrentUserContext? currentUser, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (definition.AlsoNeedsToChange is null)
+            return;
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        EnsureMayMove(definition, currentUser, settings.Effective(definition.Key), definition.Resolve(null, settings.State));
     }
 
     /// <summary>

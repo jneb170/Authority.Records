@@ -10,6 +10,8 @@ using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Cases;
 
 /// <summary>
@@ -94,9 +96,11 @@ internal static class CaseClearance
     /// <see cref="Permissions.IncidentClear"/>, as setting the clearance directly does. Under
     /// self-approval an investigator without it asks for closure, and a holder approves.
     /// </summary>
-    public static void EnsureMayClear(ICurrentUserContext currentUser)
+    public static async Task EnsureMayClearAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, Guid incidentId, CancellationToken cancellationToken)
     {
-        if (!currentUser.HasPermission(Permissions.IncidentClear))
+        // At a scope that covers the incident it clears (roadmap 1.3, PR 5), as setting the clearance directly needs.
+        if (!await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.IncidentClear, RecordTarget.Incident(incidentId), cancellationToken))
             throw new UnauthorizedAccessException(
                 "Closing a case as cleared by exceptional means clears its incident, which needs the permission to set exceptional clearances. "
                 + "Ask for closure instead, or ask someone who holds it.");

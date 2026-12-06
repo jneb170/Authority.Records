@@ -22,6 +22,8 @@ namespace Modules.Records.Application
                 // work at all (issue #125). Demo abuse limits run next, so an over-limit demo
                 // request is rejected before any validation or handler work.
                 cfg.AddOpenBehavior(typeof(AuthorizationBehavior<,>));
+                // A command on existing records is refused unless its permission's scope covers each (roadmap 1.3, PR 5).
+                cfg.AddOpenBehavior(typeof(RecordScopeBehavior<,>));
                 cfg.AddOpenBehavior(typeof(DemoRateLimitBehavior<,>));
                 cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
                 // Innermost: record queries report a timed-out lock as free (issue #127).

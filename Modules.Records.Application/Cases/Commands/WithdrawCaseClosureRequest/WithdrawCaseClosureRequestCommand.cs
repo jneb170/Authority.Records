@@ -12,7 +12,11 @@ namespace Modules.Records.Application.Cases.Commands.WithdrawCaseClosureRequest;
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record WithdrawCaseClosureRequestCommand(Guid CaseId) : IRequest;
+public sealed record WithdrawCaseClosureRequestCommand(Guid CaseId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId)];
+}
 
 public sealed class WithdrawCaseClosureRequestValidator : AbstractValidator<WithdrawCaseClosureRequestCommand>
 {

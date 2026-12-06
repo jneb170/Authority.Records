@@ -27,6 +27,8 @@ public sealed class DeleteAgencyConfigurationHandler : IRequestHandler<DeleteAge
             SetAgencyConfigurationHandler.EnsureMayChange(definition, _currentUser);
 
         var agencyId = _tenantProvider.GetAgencyId();
+        if (SettingsCatalog.Find(request.Key) is { } declared)
+            await SetAgencyConfigurationHandler.EnsureMayResetAsync(_dbContext, declared, _currentUser, agencyId, cancellationToken);
         var userId = _tenantProvider.GetUserId();
 
         var config = await _dbContext.AgencyConfigurations

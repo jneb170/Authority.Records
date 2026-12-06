@@ -1,0 +1,127 @@
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+
+namespace Modules.Records.Application.Abstractions;
+
+/// <summary>
+/// A request that acts on records which exist already (roadmap 1.3, PR 5, third part): it names each one, and
+/// <c>RecordScopeBehavior</c> refuses it unless the scope at which the user holds the request's permission covers every
+/// record named. A link names both records; a narrative, a person on a report or a case's task names what it hangs off.
+/// </summary>
+/// <remarks>
+/// A target the request leaves empty (<see cref="Guid.Empty"/>, an absent optional link) is skipped: validation answers it.
+/// <c>RecordScopeCoverageTests</c> fails for a request whose permission takes a scope narrower than agency and that neither
+/// implements this, nor carries <see cref="CreatesRecordAttribute"/> or <see cref="ScopeCheckedInHandlerAttribute"/>.
+/// </remarks>
+public interface ITargetsRecords
+{
+    /// <summary>The records the request acts on.</summary>
+    IEnumerable<RecordTarget> Targets { get; }
+}
+
+/// <summary>What a <see cref="RecordTarget"/> names, and so how its record is found.</summary>
+public enum RecordTargetKind
+{
+    /// <summary>An incident, by id.</summary>
+    Incident = 1,
+
+    /// <summary>An arrest, by id.</summary>
+    Arrest,
+
+    /// <summary>A citation, by id.</summary>
+    Citation,
+
+    /// <summary>A case, by id: covered by its assigned unit, else its incident's, and its incident's grants.</summary>
+    Case,
+
+    /// <summary>A record by its owner type (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>, or an index type) and id.</summary>
+    Owner,
+
+    /// <summary>An incident, arrest or citation of the type <see cref="RecordTarget.Type"/> by its record number.</summary>
+    RecordNumber,
+
+    /// <summary>A narrative: every record it is on.</summary>
+    Narrative,
+
+    /// <summary>A person, location, item or vehicle on a report: the report.</summary>
+    Involvement,
+
+    /// <summary>A case's task: the case.</summary>
+    CaseTask,
+
+    /// <summary>A case's activity entry: the case.</summary>
+    CaseActivity,
+
+    /// <summary>A case's prosecutor filing: the case.</summary>
+    CaseFiling,
+
+    /// <summary>A victim's pseudonym: the report it is on.</summary>
+    Pseudonym,
+
+    /// <summary>A unit of the agency: covered by unit and division scope when it is in the user's subtree, and by agency scope.</summary>
+    Unit,
+}
+
+/// <summary>One record a request acts on (<see cref="ITargetsRecords"/>).</summary>
+/// <param name="Kind">What <paramref name="Id"/> (or <paramref name="Number"/>) names.</param>
+/// <param name="Id">The record's or part's id; <see cref="Guid.Empty"/> for one named by number.</param>
+/// <param name="Type">The owner type for <see cref="RecordTargetKind.Owner"/> and <see cref="RecordTargetKind.RecordNumber"/>.</param>
+/// <param name="Number">The record number for <see cref="RecordTargetKind.RecordNumber"/>.</param>
+public readonly record struct RecordTarget(RecordTargetKind Kind, Guid Id, string? Type = null, long? Number = null)
+{
+    public static RecordTarget Incident(Guid id) => new(RecordTargetKind.Incident, id);
+    public static RecordTarget Arrest(Guid id) => new(RecordTargetKind.Arrest, id);
+    public static RecordTarget Citation(Guid id) => new(RecordTargetKind.Citation, id);
+    public static RecordTarget Case(Guid id) => new(RecordTargetKind.Case, id);
+    public static RecordTarget Narrative(Guid id) => new(RecordTargetKind.Narrative, id);
+    public static RecordTarget Involvement(Guid id) => new(RecordTargetKind.Involvement, id);
+    public static RecordTarget CaseTask(Guid id) => new(RecordTargetKind.CaseTask, id);
+    public static RecordTarget CaseActivity(Guid id) => new(RecordTargetKind.CaseActivity, id);
+    public static RecordTarget CaseFiling(Guid id) => new(RecordTargetKind.CaseFiling, id);
+    public static RecordTarget Pseudonym(Guid id) => new(RecordTargetKind.Pseudonym, id);
+    public static RecordTarget Unit(Guid id) => new(RecordTargetKind.Unit, id);
+
+    /// <summary>A record by its owner type (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>, <c>Name</c>, ...) and id.</summary>
+    public static RecordTarget Owner(string? type, Guid id) => new(RecordTargetKind.Owner, id, type);
+
+    /// <summary>An incident, arrest or citation by its record number.</summary>
+    public static RecordTarget ByNumber(string type, long number) => new(RecordTargetKind.RecordNumber, Guid.Empty, type, number);
+
+    /// <summary>The record a NIBRS report is built from.</summary>
+    public static RecordTarget NibrsSource(NibrsReportSourceKind kind, Guid id) => kind switch
+    {
+        NibrsReportSourceKind.Arrest => Arrest(id),
+        NibrsReportSourceKind.Citation => Citation(id),
+        _ => Incident(id),
+    };
+
+    /// <summary>Each of <paramref name="ids"/> as an incident, none for a null list.</summary>
+    public static IEnumerable<RecordTarget> Incidents(IEnumerable<Guid>? ids) => ids?.Select(Incident) ?? [];
+
+    /// <summary>Each of <paramref name="numbers"/> as an incident by its record number, none for a null list.</summary>
+    public static IEnumerable<RecordTarget> IncidentNumbers(IEnumerable<long>? numbers)
+        => numbers?.Select(n => ByNumber(InvolvementOwnerTypes.Incident, n)) ?? [];
+
+    /// <summary>True when the request named nothing here (an empty id, an absent optional link): skipped, validation answers it.</summary>
+    public bool IsEmpty => Kind == RecordTargetKind.RecordNumber ? Number is null : Id == Guid.Empty;
+}
+
+/// <summary>
+/// The request makes a new record rather than acting on one that exists (roadmap 1.3, PR 5, third part), so there is no
+/// record to check its permission's scope against; the new record is its author's (an author grant) and owned by their
+/// unit. A request that also acts on existing records (a new arrest linked to incidents) implements
+/// <see cref="ITargetsRecords"/> for them as well.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class CreatesRecordAttribute : Attribute;
+
+/// <summary>
+/// The handler applies the scope of the request's permission itself (roadmap 1.3, PR 5, third part): a list or queue that
+/// shows only the records the user's scope covers, or a request whose records are found only as it runs.
+/// <paramref name="why"/> says how, for the reviewer and for <c>RecordScopeCoverageTests</c>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class ScopeCheckedInHandlerAttribute(string why) : Attribute
+{
+    public string Why { get; } = why;
+}

@@ -6,4 +6,8 @@ namespace Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Arrest, SubjectKey = nameof(ArrestId))]
-public sealed record AcquireArrestLockCommand(Guid ArrestId) : IRequest;
+public sealed record AcquireArrestLockCommand(Guid ArrestId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
+}

@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
@@ -19,6 +20,7 @@ namespace Modules.Records.Application.Nibrs.Reports;
 /// tracker stored; a record's own NIBRS view recomputes it.
 /// </summary>
 /// <param name="Status">One of the two queue statuses, or null for both.</param>
+[ScopeCheckedInHandler("Lists only the reports whose source record the user's nibrs.report scope covers.")]
 [RequiresPermission(Permissions.NibrsReport)]
 [Audited(AuditKind.List)]
 public sealed record GetNibrsWorkQueueQuery(NibrsReportStatus? Status = null, int PageNumber = 1, int PageSize = ListPaging.DefaultPageSize)
@@ -68,6 +70,12 @@ public sealed class GetNibrsWorkQueueHandler(IApplicationDbContext db, ITenantPr
         var query = db.NibrsReportStates.AsNoTracking()
             .WhereVisibleTo(access)
             .Where(s => s.JurisdictionId == jurisdictionId);
+        // Only the reports whose source record the user's nibrs.report reaches (roadmap 1.3, PR 5), each looked up by kind.
+        var scope = access.ScopeFor(Permissions.NibrsReport);
+        query = query
+            .WhereInScope(access, scope, RestrictableRecordTypes.Incident, s => s.SourceKind == NibrsReportSourceKind.Incident, s => s.SourceId)
+            .WhereInScope(access, scope, RestrictableRecordTypes.Arrest, s => s.SourceKind == NibrsReportSourceKind.Arrest, s => s.SourceId)
+            .WhereInScope(access, scope, RestrictableRecordTypes.Citation, s => s.SourceKind == NibrsReportSourceKind.Citation, s => s.SourceId);
 
         query = request.Status is { } status
             ? query.Where(s => s.Status == status)

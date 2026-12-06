@@ -15,7 +15,11 @@ namespace Modules.Records.Application.Cases.Commands.AssignCase;
 /// </summary>
 [RequiresPermission(Permissions.CaseSupervise)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record AssignCaseCommand(Guid CaseId, Guid InvestigatorUserId, Guid? UnitId, string? Reason) : IRequest;
+public sealed record AssignCaseCommand(Guid CaseId, Guid InvestigatorUserId, Guid? UnitId, string? Reason) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId), RecordTarget.Unit(UnitId ?? Guid.Empty)];
+}
 
 public sealed class AssignCaseValidator : AbstractValidator<AssignCaseCommand>
 {
