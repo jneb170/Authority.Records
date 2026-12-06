@@ -3329,6 +3329,12 @@ kbd.shortcut-hint {
     background-color: var(--ar-surface-alt) !important;
 }
 
+/* Bootstrap's translucent muted text drops under 4.5:1 inside list-group buttons in dark mode. */
+:root[data-theme="dark"] .text-muted,
+:root[data-theme="dark"] .text-body-secondary {
+    color: var(--ar-muted) !important;
+}
+
 /* The not-found page reuses the sign-in card, which stays light in both themes. */
 :root[data-theme="dark"] .ar-auth-card {
     color-scheme: light;
