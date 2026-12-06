@@ -164,9 +164,12 @@ public sealed class GetAuditLogsHandlerTests
 
         var withoutUser = await new GetSuperAuditLogsHandler(db, new FakeUserLookupService()).Handle(query, CancellationToken.None);
         var super = await new GetSuperAuditLogsHandler(db, new FakeUserLookupService(), new RolesUser(RoleNames.Super)).Handle(query, CancellationToken.None);
+        // An agency's audit manager holds audit.manage, not super.audit-manage.
+        var admin = await new GetSuperAuditLogsHandler(db, new FakeUserLookupService(), new RolesUser(RoleNames.Admin)).Handle(query, CancellationToken.None);
 
         Assert.Equal("Incident", Assert.Single(withoutUser.Items).RecordType);
         Assert.Equal(3, super.Items.Count);
+        Assert.Equal("Incident", Assert.Single(admin.Items).RecordType);
     }
 
     private static AuditLogReadModel CreateAccessLog(string category) =>

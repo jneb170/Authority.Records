@@ -14,6 +14,8 @@ using Modules.Records.Application.Admin.Queries.GetAuditSettings;
 using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Queries.GetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Queries.GetAgencyConfigurations;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -173,6 +175,19 @@ public sealed class AuditSettingsTests : IDisposable
         Assert.Equal((AuditSettingValues.False, AuditSettingValues.True, AuditSettingValues.True), (references.DefaultValue, references.StoredValue, references.EffectiveValue));
         Assert.NotNull(references.ChangedAtUtc);
         Assert.Equal(new AuditSettings(1095, false, true), view.Effective);
+    }
+
+    [Fact]
+    public async Task The_raw_configuration_reads_leave_the_audit_settings_out()
+    {
+        // config.read is every role's: the audit settings are read only with audit.manage (D20).
+        await Send(_admin, new SetAuditSettingsCommand(PurgeSuspended: true));
+        await Send(_admin, new SetAgencyConfigurationCommand(ConfigurationKeys.LockTimeoutSeconds, "600"));
+
+        Assert.Null(await Send(_command, new GetAgencyConfigurationQuery(ConfigurationKeys.AuditPurgeSuspended)));
+        var all = await Send(_command, new GetAgencyConfigurationsQuery());
+        Assert.DoesNotContain(all, c => AuditSettings.Keys.Contains(c.Key));
+        Assert.Contains(all, c => c.Key == ConfigurationKeys.LockTimeoutSeconds);
     }
 
     [Fact]

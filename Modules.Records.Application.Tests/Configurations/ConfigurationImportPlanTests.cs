@@ -74,6 +74,10 @@ public sealed class ConfigurationImportPlanTests
 
         Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.AuditAccessRetentionDays).Kind);
         Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.AuditPurgeSuspended).Kind);
+        // The preview takes admin.config only: it never shows the agency's value of an audit setting, which takes
+        // audit.manage to read (a hand-made file naming AuditPurgeSuspended must not tell the importer a hold is on).
+        Assert.Null(Row(preview, ConfigurationKeys.AuditPurgeSuspended).CurrentValue);
+        Assert.Null(Row(preview, ConfigurationKeys.AuditAccessRetentionDays).CurrentValue);
         Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.AuditRecordReferenceReads);
         Assert.DoesNotContain(preview.Rows, r => r.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.ResetToDefault
             && r.Key.StartsWith("Audit", StringComparison.Ordinal));

@@ -250,9 +250,12 @@ internal static partial class ConfigurationImportPlan
             return Row(ImportRowKind.Refused, setting.Value, $"{setting.Key} is not a setting.");
         if (definition.Scope == SettingScope.System)
             return Row(ImportRowKind.Skipped, setting.Value, "Kept by the application; never imported.");
-        // An export never holds one (roadmap 1.4, D20): a file that does was edited, and is not the way to change it.
+        // An export never holds one (roadmap 1.4, D20): a file that does was edited, and is not the way to change it. The row
+        // does not show the agency's value: reading it takes audit.manage (GetAuditSettingsQuery), and the preview only
+        // admin.config, so a hand-made file naming AuditPurgeSuspended does not tell an importer that a hold is on.
         if (definition.Scope == SettingScope.Audit)
-            return Row(ImportRowKind.Skipped, setting.Value, "An audit setting, changed only by an audit manager; never imported.");
+            return new(ConfigurationSections.Settings, setting.Key, definition.Title, ImportRowKind.Skipped, CurrentValue: null, setting.Value,
+                "An audit setting, changed only by an audit manager; never imported.");
         if (definition.IdentifiesAgency)
             return Row(ImportRowKind.Skipped, setting.Value, "It identifies one agency, so it is never imported; your agency keeps its own.");
         if (!MayChange(definition, currentUser))
