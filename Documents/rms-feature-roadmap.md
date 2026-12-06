@@ -211,7 +211,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.7 | Report prints and general data export | 1 | M | 4 | Done: output log, permissions, settings, CSV exports, record prints, HTTP API, screens (spec `Documents/specs/1.7-prints-and-export.md`) |
 | 1.8 | Attachments on any record | 1 | M | 4 | Mugshots only |
 | 1.9 | Vehicle index | 1 | L | 5 | In progress: vehicle record, plates, matching and search, owners and status history, vehicles on reports and the HTTP API built (`Documents/specs/1.9-vehicle-index.md`) |
-| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) specified (`Documents/specs/1.10N-nibrs-property-segment.md`: the Property Segments derived from the report's property, the FBI property rules, resubmission and Texas Segment 8's drug seizure, in seven build PRs) (`Documents/specs/1.10-property-index.md`) |
+| 1.10 | Property index, with the NIBRS property segment | 1 | L | 5 | In progress: item index, property on reports, owner links, the HTTP API and the React screens built; the NIBRS property segment (1.10N) specified (`Documents/specs/1.10N-nibrs-property-segment.md`: the Property Segments derived from the report's property, the FBI property rules, resubmission and Texas Segment 8's drug seizure, in seven build PRs; 1.10N is sized L) (`Documents/specs/1.10-property-index.md`) |
 | 1.11 | Property and evidence custody | 1 | XL | 5 | Specified, not yet built (`Documents/specs/1.11-evidence-custody.md`) |
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
@@ -688,6 +688,9 @@ NIBRS property segment moved here from 1.2. That part also depends on 1.2; the i
 itself does not, so it can be built alongside the NIBRS work. It covers loss type, value, quantity
 and recovery from the property involvements, and the property rules in `NibrsRules`.
 Done when a Group A incident with property passes every NIBRS rule.
+
+1.10N is sized L (seven build PRs; the owner re-sized it from M on 6 December 2026). The schedule's unit numbers in
+`Documents/rms-feature-dependencies.md` are not recomputed.
 
 ### 1.11 Property and evidence custody
 
