@@ -328,11 +328,10 @@ function CitationRecord({
                   rows={[
                     [
                       'Plate',
-                      vehicle?.plateNumber
-                        ? [vehicle.plateNumber, label(vehicle.plateStateId), vehicle.plateYear]
-                            .filter(Boolean)
-                            .join(', ')
-                        : '—',
+                      // The state or year is shown even without a number: each may be saved alone.
+                      [vehicle?.plateNumber, label(vehicle?.plateStateId), vehicle?.plateYear]
+                        .filter(Boolean)
+                        .join(', ') || '—',
                     ],
                     ['Model year', vehicle?.modelYear ?? '—'],
                     ['Make', vehicle?.make || '—'],

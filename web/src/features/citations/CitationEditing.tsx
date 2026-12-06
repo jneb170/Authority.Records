@@ -300,16 +300,28 @@ export function useCitationEditing(
   };
 
   const [confirmBlankNumber, setConfirmBlankNumber] = useState(false);
+  // The question belongs to the edit that asked it: once the lock is let go, lapses or is lost, it is withdrawn, so it
+  // never comes back by itself on the next Modify.
+  useEffect(() => {
+    if (!editing) setConfirmBlankNumber(false);
+  }, [editing]);
   const submit = handleSubmit(
     async (values) => {
       // A date or time input left half filled reads as blank, which the save would send as a cleared value: it is
       // refused here instead, so a court appearance or affidavit date is never deleted by a slip of the keyboard.
-      const partial = (['fAppearance', 'fAffidavitDate'] as const).filter(
+      // The defendant's date of birth and the issue date are on this form too: the same slip would clear or drop them.
+      const partial = (['issueDate', 'fAppearance', 'fAffidavitDate', 'sDateOfBirth'] as const).filter(
         (f) => (document.getElementById(fieldId(citationFormId, f)) as HTMLInputElement | null)?.validity?.badInput,
       );
       if (partial.length > 0) {
         for (const f of partial)
-          form.setError(f, { type: 'partial', message: 'Enter the whole date and time, or clear the field.' });
+          form.setError(f, {
+            type: 'partial',
+            message:
+              f === 'fAffidavitDate' || f === 'sDateOfBirth'
+                ? 'Enter the whole date, or clear the field.'
+                : 'Enter the whole date and time, or clear the field.',
+          });
         setFailedSubmits((n) => n + 1);
         return;
       }

@@ -483,7 +483,8 @@ const whole = (value: string, digits: number) =>
 function partRules(v: PartValues, add: (path: keyof PartValues, message: string) => void) {
   for (const [field, width] of Object.entries(partWidths) as [keyof typeof partWidths, number][])
     if (v[field].length > width) add(field, `Must be ${width} characters or fewer.`);
-  const officerFilled = (['oTitle', 'oBadge', 'oUnit', 'oSourceNameId'] as const).some((f) => v[f].trim() !== '');
+  // The name record alone is not an officer (toPartRequests drops it with the rest), and it is hidden without name.read.
+  const officerFilled = (['oTitle', 'oBadge', 'oUnit'] as const).some((f) => v[f].trim() !== '');
   if (officerFilled && !v.oName.trim()) add('oName', officerNameRequiredMessage);
   // GreaterThanOrEqualTo(0) on SpeedMph and ZoneMph; nine digits keep within the int column.
   if (!whole(v.fSpeed, 9)) add('fSpeed', 'Enter the speed as a whole number, 0 or more.');
@@ -701,7 +702,16 @@ export function toPartRequests(
       badgeOrIdentifier: text('oBadge', o?.badgeOrIdentifier),
       unitNumber: text('oUnit', o?.unitNumber),
     } satisfies Required<NonNullable<UpdateCitationRequest['officerProfile']>>;
-    officerProfile = blank(part) ? null : part;
+    // No officer is left when every text is blank: a name record alone is not one (the server needs the name), and a
+    // role without name.read, which cannot see it, could not otherwise remove the officer.
+    officerProfile = blank({
+      officerName: part.officerName,
+      title: part.title,
+      badgeOrIdentifier: part.badgeOrIdentifier,
+      unitNumber: part.unitNumber,
+    })
+      ? null
+      : part;
   }
 
   let vehicle: PartRequests['vehicle'] = v

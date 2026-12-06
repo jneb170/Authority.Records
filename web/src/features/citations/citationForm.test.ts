@@ -490,6 +490,15 @@ describe('the officer, vehicle, offense, state form fields and flags in the save
     });
   });
 
+  it('removes the officer when every text is blank, though a name record is still held', () => {
+    const linked = {
+      ...stored,
+      officerProfile: { ...stored.officerProfile, sourceNameId: 'name7', sourceNameRecordNumber: 20007 },
+    } as Citation;
+    const values = { ...citationValues(linked, zone), oName: '', oTitle: '', oBadge: '', oUnit: '' };
+    expect(body(values, linked, 'oName', 'oTitle', 'oBadge', 'oUnit').officerProfile).toBeNull();
+  });
+
   it('sends the hand-ticked flags once changed, never a charge’s, and null (kept) otherwise', () => {
     const withCharge = {
       ...stored,
@@ -614,6 +623,18 @@ describe('the citation form rules', () => {
       vPlateYear: 'Enter the year as a number, such as 2026.',
     });
     expect(errors(citationFormSchema(ctx()), { ...base, oName: ' ' })).toEqual({ oName: officerNameRequiredMessage });
+    // A name record alone is not an officer field typed: the officer is removed, not refused.
+    expect(
+      errors(citationFormSchema(ctx()), {
+        ...base,
+        oName: '',
+        oTitle: '',
+        oBadge: '',
+        oUnit: '',
+        oSourceNameId: 'name7',
+        oSourceNameRecordNumber: '20007',
+      }),
+    ).toEqual({});
     // No officer at all is not a missing name.
     expect(
       errors(citationFormSchema(ctx()), {

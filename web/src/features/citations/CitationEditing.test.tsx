@@ -302,6 +302,21 @@ describe('the defendant and the snapshot', () => {
     expect(saved[0]).toMatchObject({ defendantNameId: 'name1' });
   });
 
+  it('refuses a date of birth left half typed rather than clear it', async () => {
+    record = {
+      ...withDefendant,
+      atTimeOfName: { ...withDefendant.atTimeOfName, dateOfBirth: '1990-04-02T00:00:00' },
+    } as Citation;
+    mount();
+    await modify();
+    const dob = screen.getByLabelText('Date of birth');
+    fireEvent.change(dob, { target: { value: '' } });
+    Object.defineProperty(dob, 'validity', { value: { badInput: true }, configurable: true });
+    await save();
+    await waitFor(() => expect(dob).toHaveAccessibleDescription(/Enter the whole date, or clear the field\./));
+    expect(saved).toHaveLength(0);
+  });
+
   it('sends no snapshot when nothing in it is changed', async () => {
     mount();
     await modify();
@@ -806,6 +821,15 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
       texasDetails: { docketNumber: 'D-1', pageNumber: null },
       description: 'Speeding',
     });
+  });
+
+  it('shows a plate state or year saved without a plate number', async () => {
+    record = {
+      ...base,
+      vehicle: { plateNumber: null, plateYear: 2026, isCommercial: false, carriesHazardousMaterial: false },
+    } as Citation;
+    mount();
+    expect(await screen.findByRole('region', { name: 'Vehicle' })).toHaveTextContent(/Plate\s*2026/);
   });
 
   it('unticks a flag ticked by hand, sending the list without it', async () => {
