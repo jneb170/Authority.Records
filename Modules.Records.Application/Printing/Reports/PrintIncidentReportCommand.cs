@@ -206,7 +206,7 @@ public sealed class PrintIncidentReportHandler(
             else
                 notIncluded.Add("Charges (no permission)");
 
-            var nibrs = await sender.Send(new GetIncidentNibrsQuery(incident.Id), cancellationToken);
+            var nibrs = await sender.Send(new GetIncidentNibrsQuery(incident.Id) { AsRecorded = true }, cancellationToken);
             blocks.Add(new ReportTable(["NIBRS offense", "Code", "Attempted or completed"],
                 nibrs.Offenses.Select(o => (IReadOnlyList<string?>)[o.OffenseName, o.OffenseCode,
                     NibrsCodes.AttemptedCompleted.MeaningOf(o.Details.AttemptedCompleted)]).ToList(), "No NIBRS offenses entered."));
@@ -244,7 +244,7 @@ public sealed class PrintIncidentReportHandler(
 
         if (sections.Contains(PrintSections.Narratives))
         {
-            var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id), cancellationToken);
+            var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
             var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             // In the narratives' display order, as on the incident page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(

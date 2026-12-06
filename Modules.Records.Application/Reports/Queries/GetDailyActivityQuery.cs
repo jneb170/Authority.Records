@@ -34,7 +34,14 @@ public static class DailyActivity
 /// <param name="To">The window's end (not included), a wall-clock time in the agency's zone, at most 24 hours after its start.</param>
 [RequiresPermission(Permissions.ReportsRun)]
 [Audited(AuditKind.List)]
-public sealed record GetDailyActivityQuery(DateOnly? Date = null, DateTime? From = null, DateTime? To = null) : IRequest<DailyActivityDto>;
+public sealed record GetDailyActivityQuery(DateOnly? Date = null, DateTime? From = null, DateTime? To = null) : IRequest<DailyActivityDto>
+{
+    /// <summary>
+    /// As recorded, with no victim pseudonym honoured (roadmap 1.27): for the prints, exports and release copies, which
+    /// substitute pseudonyms themselves and must read the same whoever runs them. Set only from this assembly.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
+}
 
 /// <summary>
 /// What a briefing reads: each section null where the reader cannot read its type (and named in <c>NotIncluded</c>),
@@ -166,11 +173,11 @@ public sealed class GetDailyActivityHandler(
             if (request.From is not null)
                 captions.Add("Arrests and citations with no time entered are left out of a window; cases are listed by the days the window touches.");
             // Victim pseudonyms (roadmap 1.27): as the screen shows the arrestees and the citations' descriptions.
-            return await Outputs.DailyActivityPseudonyms.ScreenAsync(db, user, new DailyActivityDto(
+            var report = new DailyActivityDto(
                 date, request.From, request.To, now, run.Readiness == ReportFactsStatus.Refreshing,
                 incidents, arrests, citations, cases, drafts, notIncluded, captions,
-                [new ReportCountingNote(ReportMeasures.IncidentsApproved, ReportMeasures.Get(ReportMeasures.IncidentsApproved).HowCounted)]),
-                cancellationToken);
+                [new ReportCountingNote(ReportMeasures.IncidentsApproved, ReportMeasures.Get(ReportMeasures.IncidentsApproved).HowCounted)]);
+            return request.AsRecorded ? report : await Outputs.DailyActivityPseudonyms.ScreenAsync(db, user, report, cancellationToken);
         });
     }
 

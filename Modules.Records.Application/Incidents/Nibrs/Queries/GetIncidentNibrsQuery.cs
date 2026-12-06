@@ -28,7 +28,14 @@ namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 /// </summary>
 [RequiresPermission(Permissions.IncidentRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record GetIncidentNibrsQuery(Guid IncidentId) : IRequest<IncidentNibrsDto>;
+public sealed record GetIncidentNibrsQuery(Guid IncidentId) : IRequest<IncidentNibrsDto>
+{
+    /// <summary>
+    /// As recorded, with no victim pseudonym honoured (roadmap 1.27): for the prints, exports and release copies, which
+    /// substitute pseudonyms themselves and must read the same whoever runs them. Set only from this assembly.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
+}
 
 public sealed record IncidentNibrsDto(
     Guid IncidentId,
@@ -176,7 +183,9 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
 
         // Victim pseudonyms (roadmap 1.27): a segment linked to a victim with one shows the pseudonym, with no record number
         // or name id, to a caller who may not see the name; saving it with no name id keeps the link (the save commands).
-        var screen = (await ScreenPseudonyms.LoadAsync(db, reader, [incident.Id], cancellationToken)).For(incident.Id);
+        var screen = request.AsRecorded
+            ? ScreenSubstitution.Nothing
+            : (await ScreenPseudonyms.LoadAsync(db, reader, [incident.Id], cancellationToken)).For(incident.Id);
         (string? Display, long? Number, string? Pseudonym) Screened(Guid? nameId)
         {
             var (display, number) = NameOf(nameId);

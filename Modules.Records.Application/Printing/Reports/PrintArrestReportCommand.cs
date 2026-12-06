@@ -179,7 +179,7 @@ public sealed class PrintArrestReportHandler(
 
         if (sections.Contains(PrintSections.Narratives))
         {
-            var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, arrest.Id), cancellationToken);
+            var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Arrest, arrest.Id) { AsRecorded = true }, cancellationToken);
             var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
             // In the narratives' display order, as on the arrest page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(

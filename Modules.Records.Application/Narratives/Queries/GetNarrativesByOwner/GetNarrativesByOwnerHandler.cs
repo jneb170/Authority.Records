@@ -53,7 +53,9 @@ public sealed class GetNarrativesByOwnerHandler
                 .ToDictionaryAsync(l => l.NarrativeId, l => l.ReviewStatus, cancellationToken);
 
         // Victim pseudonyms (roadmap 1.27): the text as the caller may see it.
-        var incidents = results.Count == 0 ? [] : await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        var incidents = results.Count == 0 || request.AsRecorded
+            ? []
+            : await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
         var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
 
         return results.Select(r => (r.narrative.ToDto() with

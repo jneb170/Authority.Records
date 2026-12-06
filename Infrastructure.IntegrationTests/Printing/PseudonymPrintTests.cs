@@ -104,7 +104,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
 
         var narrative = Assert.IsType<ReportText>(Assert.Single(printed.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
         Assert.Equal("Narrative: Statement of [A.B.]", narrative.Heading);
-        Assert.Equal($"Officers spoke to [A.B.] at the scene. [A.B.] said Dale Suspectson left on foot. Ms. [A.B.]’s phone is ({PseudonymText.Withheld}.", narrative.Body);
+        Assert.Equal($"Officers spoke to [A.B.] at the scene. [A.B.] said Dale Suspectson left on foot. Ms. [A.B.]’s phone is {PseudonymText.Withheld}.", narrative.Body);
         var description = printed.Sections[0].Blocks.OfType<ReportText>().Single();
         Assert.Equal($"[A.B.] reported that a man followed her home. Call her at {PseudonymText.Withheld}.", description.Body);
 
@@ -277,7 +277,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_suspect_who_shares_the_victims_surname_keeps_it_while_the_victims_full_name_is_replaced()
+    public async Task A_suspect_who_shares_the_victims_surname_keeps_it_in_his_full_name_while_it_is_withheld_alone()
     {
         var incidentId = await CreateIncidentAsync(number: "26-PSDFAM1");
         var victim = await CreateNameAsync("Smithfield", "Mary", Adult);
@@ -288,12 +288,14 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
         await Send(new RecordVictimPseudonymCommand(involvement, "M.S.", VictimPseudonyms.FamilyViolence, null, new DateOnly(2026, 11, 20)));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Report",
-            "John Smithfield struck Mary Smithfield. Mary ran; Smithfield followed."));
+            "John Smithfield struck Mary Smithfield. Mary ran; Smithfield followed. Smithfield, John was arrested."));
 
         var printed = await Send(new PrintIncidentReportCommand(incidentId));
 
         var narrative = Assert.IsType<ReportText>(Assert.Single(printed.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
-        Assert.Equal("John Smithfield struck [M.S.]. [M.S.] ran; Smithfield followed.", narrative.Body);
+        // Roadmap 1.27, the owner's ruling on #508: the surname alone is withheld, never given the pseudonym (which would
+        // put his acts on her), and stays inside John's full name in either order.
+        Assert.Equal($"John Smithfield struck [M.S.]. [M.S.] ran; {PseudonymText.Withheld} followed. Smithfield, John was arrested.", narrative.Body);
         Assert.StartsWith("Smithfield, John", PersonRow(printed, "Suspect")[1]);
     }
 

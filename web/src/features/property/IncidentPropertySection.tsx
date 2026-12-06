@@ -1077,7 +1077,11 @@ function FactsForm({
           control={control}
           isDrugs={entry.propertyDescriptionCode === PropertyCodes.drugs}
           settings={settings}
-          withheld={{ ownerPseudonym: entry.ownerPseudonym, owner: entry.ownerWithheld, remarks: entry.remarksWithheld }}
+          withheld={{
+            ownerPseudonym: entry.ownerPseudonym,
+            owner: entry.ownerWithheld ?? false,
+            remarks: entry.remarksWithheld ?? false,
+          }}
         />
         <div className={styles.formActions}>
           <Button variant="primary" type="submit" isDisabled={formState.isSubmitting}>
