@@ -229,7 +229,11 @@ Since 4c's second part a change to a record's restrictions or list releases the 
 it (`IUserRecordAccess` answers for a user other than the one signed in), every grant written or ended has its own audit
 row (`RecordAccessGranted`, `RecordAccessGrantEnded`), and a protection order whose restrained person was a juvenile
 withholds their date of birth and address from a reader without `restricted.juvenile` (the order itself stays).
-Not built yet: the unit's default restriction, juvenile-only names, the record stamped on each audit row, and scopes. When a new feature reads a record another record points at only to decide
+Since 4c's third part a unit can carry a default restriction (Sensitive or Internal, set by a holder of `record.restrict`
+and of the category, `PUT /api/v1/units/{unitId}/default-restriction`): each record created with it as the owning unit is
+restricted in the creating save, through the ledger, with the unit on its access list. Each audit row names, when written,
+the restrictable record it is about (`AuditLogReadModel.RestrictedRecordId`), and the audit viewers withhold the row by it
+too. Not built yet: juvenile-only names (D15, the fourth part) and scopes. When a new feature reads a record another record points at only to decide
 something (a count that blocks, a marking, a check), read it with `ReadToDecide` and word the answer so it does not
 say a hidden record exists, as the incident close check does.
 
