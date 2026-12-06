@@ -124,6 +124,44 @@ public sealed class SignInAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task A_name_that_cannot_be_tokenized_is_recorded_as_provided_and_never_logged()
+    {
+        // 1.4 PR 5b: the keyed tokenizer throws when it has no key. The refusal is still recorded, the name only as
+        // "provided", and the log names the error's type, never the name.
+        var log = new CapturingLogger();
+        var recorder = new SignInAuditRecorder(_audit, SystemAuditOrigin.Instance, _provider.GetRequiredService<IServiceScopeFactory>(),
+            new ThrowingTokenizer(), log);
+
+        await recorder.RecordAnonymousAsync(AuthenticationActions.SignInFailed, "PasswordSignIn",
+            "Sign-in refused: no account has that user name.", "Tr0ub4dor&3@nowhere.example");
+
+        var row = Assert.Single(_audit.Entries);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Equal(Modules.Records.Application.Common.Audit.AuditCriteria.Provided,
+            JsonDocument.Parse(row.Payload).RootElement.GetProperty("attemptedUserName").GetString());
+        Assert.DoesNotContain("Tr0ub4dor", row.Payload);
+        var line = Assert.Single(log.Lines);
+        Assert.Contains(nameof(InvalidOperationException), line);
+        Assert.DoesNotContain("Tr0ub4dor", line, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class ThrowingTokenizer : IAuditIdentifierTokenizer
+    {
+        public string? Tokenize(AuditIdentifier identifier, string value) =>
+            throw new InvalidOperationException("No key " + value);
+    }
+
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<SignInAuditRecorder>
+    {
+        public List<string> Lines { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Add(formatter(state, exception) + (exception is null ? "" : " " + exception));
+    }
+
+    [Fact]
     public async Task A_domain_no_account_uses_is_not_kept_either()
     {
         await CreateUserAsync("officer@example.com");

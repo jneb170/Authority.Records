@@ -404,16 +404,18 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | Circuit disconnects for one user | Their network; for everyone at once, an app restart or memory pressure |
 | `Audit integrity break in chain …` (critical) | The verifier or the sealer found an audit row altered, inserted outside the app, or missing, a deleted chain, or an altered head. Treat as a suspected security incident (below) until explained; each break is also an `Integrity` row. Roadmap 1.4, `Documents/specs/1.4-complete-audit.md`, "Integrity" |
 | `The audit integrity key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced: a new audit key and epoch began, and rows sealed with the old key can no longer be verified (`KeyUnavailable`). Restore the keys volume if it can be found |
-| `The audit identifier key … cannot be read` or `The audit username key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced, or `Audit__IdentifierKey` changed: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored). Restore the keys volume, or the earlier configured key, if it can be found |
+| `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
 
 **Identifier tokens (roadmap 1.4 PR 5b).** An SSN, licence, plate, phone number, e-mail address, date of birth or other
 identifier in an audit row is written only as its token (`idt-…`), an HMAC under the installation's identifier key, and
 a user name under a user-name key of its own. Both keys are generated on the first start of the version that brings them
 and kept in `auth.AuditKeys`, protected by the Data Protection keys like the integrity key, so the `app-keys` volume is
 also what lets a search match tokens written before a restart. `Audit__IdentifierKey` in `app.env` (base64, at least 32
-bytes, never in a tracked file, and different from `Audit__IntegrityKey`) overrides the generated identifier key; the
-user-name key has no setting. Losing the keys, or changing the configured key, makes a new key (a `KeyReplaced` row);
-the old tokens then match nothing. Rows written before PR 5b keep "provided" and `[SSN]`, and so does a rollback to an
+bytes, never in a tracked file, and never a key that is or was `Audit__IntegrityKey`) overrides the generated identifier
+key; the user-name key has no setting. The trail names each key in use (`KeyRecorded` rows, on the first start and after
+each reset). Losing the keys, or changing the configured key, makes a new key (a `KeyReplaced` row, and a critical line);
+the old tokens then match nothing. Setting a configured key over the generated one writes a `KeyReplaced` row too, at
+Information: the generated key can still be read, so its tokens still match. Rows written before PR 5b keep "provided" and `[SSN]`, and so does a rollback to an
 image from before it; nothing needs a migration or a data step.
 
 **Audit integrity (roadmap 1.4 PR 5a).** Every audit row is MAC'd with the installation's integrity key, generated on

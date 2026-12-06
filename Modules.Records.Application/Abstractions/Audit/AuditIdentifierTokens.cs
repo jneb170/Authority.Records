@@ -37,7 +37,7 @@ public static partial class AuditIdentifierTokens
     public const int DigestBytes = 12;
 
     /// <summary>A whole token, and nothing else.</summary>
-    [GeneratedRegex("^idt-[bcdfghjklmnpqrst]{8}-[bcdfghjklmnpqrst]{24}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^idt-[bcdfghjklmnpqrst]{8}-[bcdfghjklmnpqrst]{24}\z", RegexOptions.CultureInvariant)]
     private static partial Regex WholeToken();
 
     /// <summary>True when <paramref name="value"/> is a whole token, as a token is written.</summary>

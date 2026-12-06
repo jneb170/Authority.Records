@@ -178,6 +178,22 @@ public sealed class AuditCriteriaTests
             [("remark", "aaaa123456789aaaaaaaaaaaaaaaaaaa")], new NoAuditIdentifierTokenizer())).RootElement.GetProperty("Remark").GetString());
     }
 
+    [Fact]
+    public void An_arguments_phone_number_and_e_mail_address_are_their_tokens()
+    {
+        // 1.4 PR 5b: an account's phone number (AccountChangeReader) and e-mail address are tokens; a password "provided".
+        var tokenizer = new RecordingTokenizer();
+
+        var json = JsonDocument.Parse(AuditCriteria.SerializeArguments(
+            [("phoneNumber", "512-555-0147"), ("email", "jane@example.com"), ("newPassword", "hunter2")], tokenizer)).RootElement;
+
+        Assert.Contains((AuditIdentifier.Phone, "512-555-0147"), tokenizer.Calls);
+        Assert.Contains((AuditIdentifier.Email, "jane@example.com"), tokenizer.Calls);
+        Assert.DoesNotContain(tokenizer.Calls, c => c.Item2 == "hunter2");
+        Assert.Equal(AuditCriteria.Provided, json.GetProperty("NewPassword").GetString());
+        Assert.DoesNotContain("0147", json.GetRawText());
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(150)]

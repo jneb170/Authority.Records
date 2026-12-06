@@ -48,7 +48,7 @@ public static class IdentifierLeakAssert
     // Kept here rather than read from AuditIdentifierTokens: this file is linked into a test project that does not
     // reference the Application layer. AuditIdentifierTokenTests checks the two agree.
     private static readonly Regex WholeIdentifierToken = new(
-        "^idt-[bcdfghjklmnpqrst]{8}-[bcdfghjklmnpqrst]{24}$", RegexOptions.CultureInvariant);
+        @"^idt-[bcdfghjklmnpqrst]{8}-[bcdfghjklmnpqrst]{24}\z", RegexOptions.CultureInvariant);
     private static readonly Regex EmbeddedIdOrTimestamp = new(
         $@"(?<![0-9A-Za-z])(?:{GuidPattern}|{TimestampPattern})(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
 

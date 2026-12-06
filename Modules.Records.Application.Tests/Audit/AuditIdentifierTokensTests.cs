@@ -41,6 +41,7 @@ public sealed class AuditIdentifierTokensTests
     [InlineData("IDT-BNCPDQFR-BBCCDDFFGGHHJJKKLLMMNNPP")] // upper case
     [InlineData(" idt-bncpdqfr-bbccddffgghhjjkkllmmnnpp")] // anything around it
     [InlineData("[SSN:idt-bncpdqfr-bbccddffgghhjjkkllmmnnpp]")]
+    [InlineData("idt-bncpdqfr-bbccddffgghhjjkkllmmnnpp\n")] // a line ending after it ($ would match before it)
     public void Only_a_whole_token_reads_as_one(string? value)
     {
         Assert.False(AuditIdentifierTokens.IsToken(value));

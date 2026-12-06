@@ -1,9 +1,13 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.ReadModels;
+using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.Audit.Integrity;
 
@@ -29,16 +33,18 @@ public sealed class AuditIdentifierKeyRing(
         "identifiers tokenized with the old one can no longer be matched (no identifier is lost: none was ever stored).";
 
     /// <summary>
-    /// The configured identifier key, refused when it is the configured integrity key: one key for both would let anyone
-    /// who learned it for one purpose use it for the other.
+    /// Refuses a configured identifier key that is, or ever was, an integrity key: one key for both would let anyone who
+    /// learned it for one purpose use it for the other. Compared by check value (an HMAC of a fixed label under the key),
+    /// so a key HMAC treats as the same (padded with zero bytes, or a long key and its hash) is refused too, and a key
+    /// once configured as the integrity key and since rotated out is still known by its stored check value.
     /// </summary>
-    protected override byte[]? ConfiguredKey()
+    protected override async Task CheckConfiguredKeyAsync(byte[] key, AuthDbContext db, CancellationToken cancellationToken)
     {
-        var key = ReadConfiguredKey(Configuration, IdentifierKeySetting);
-        if (key is not null && ReadConfiguredKey(Configuration, AuditKeyRing.IntegrityKeySetting) is { } integrity
-            && CryptographicOperations.FixedTimeEquals(key, integrity))
-            throw new InvalidOperationException($"{IdentifierKeySetting} must differ from {AuditKeyRing.IntegrityKeySetting}.");
-        return key;
+        var check = AuditKeyRing.KeyCheck(key);
+        var integrity = ReadConfiguredKey(Configuration, AuditKeyRing.IntegrityKeySetting);
+        if ((integrity is not null && AuditKeyRing.KeyCheck(integrity) == check)
+            || await db.AuditKeys.AnyAsync(k => k.Purpose == AuditKeyPurposes.Integrity && k.KeyCheck == check, cancellationToken))
+            throw new InvalidOperationException($"{IdentifierKeySetting} must differ from {AuditKeyRing.IntegrityKeySetting}, now and before.");
     }
 }
 
@@ -102,30 +108,94 @@ public sealed class AuditIdentifierTokenizer(
         AuditTokens.Make(identifier == AuditIdentifier.UserName ? userNames.Current() : identifiers.Current(), identifier, value);
 
     /// <summary>
-    /// Loads both keys, making each the first time, before the host serves anything. A key that could not be read and was
-    /// replaced is written in the trail as a <see cref="IntegrityActions.KeyReplaced"/> row in the system's records chain,
-    /// so a search that no longer finds tokens from before it says why.
+    /// Loads both keys, making each the first time, before the host serves anything, and makes the trail say which key
+    /// each purpose uses. What happened to a key is worked out from the trail at every start, never remembered from the
+    /// start that did it, so a start that stopped, or a row that could not be written, is caught up by the next:
+    /// <list type="bullet">
+    /// <item>the trail names no key of the purpose yet (the first start of PR 5b, a records database created afresh): a
+    /// <see cref="IntegrityActions.KeyRecorded"/> row names the current one;</item>
+    /// <item>the trail's latest key of the purpose is another, still readable (a configured key set over a generated
+    /// one): a <see cref="IntegrityActions.KeyReplaced"/> row says so, and its tokens are still matched;</item>
+    /// <item>it is another that cannot be read (the Data Protection keys lost, a configured key changed or removed), or
+    /// that is no longer in the accounts database at all (its row deleted or altered): a critical log line and a
+    /// <see cref="IntegrityActions.KeyReplaced"/> row at <c>Warning</c> say that the tokens made with it can no longer be
+    /// matched.</item>
+    /// </list>
+    /// The rows are in the system's records chain, MAC'd and sealed, so deleting one is a break.
     /// </summary>
     public async Task EnsureLoadedAsync(CancellationToken cancellationToken)
     {
-        await identifiers.EnsureLoadedAsync(cancellationToken);
-        await userNames.EnsureLoadedAsync(cancellationToken);
+        await RecordAsync(identifiers, AuditKeyPurposes.Identifier, "identifier", cancellationToken);
+        await RecordAsync(userNames, AuditKeyPurposes.UserName, "user-name", cancellationToken);
+    }
 
-        if (identifiers.ReplacedUnavailableKey)
+    private async Task RecordAsync(AuditKeyRingBase ring, string purpose, string name, CancellationToken cancellationToken)
+    {
+        var current = await ring.EnsureLoadedAsync(cancellationToken);
+        var recorded = await RecordedKeyAsync(purpose, cancellationToken);
+        if (recorded == current.Id)
+            return;
+
+        if (recorded is null)
         {
-            var key = await identifiers.CurrentAsync(cancellationToken);
-            await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.KeyReplaced, Writer, "Warning", null, null,
-                "The audit identifier key could not be read, so a new one was made. Identifiers tokenized before this can no longer be matched by a search.",
-                new { purpose = AuditKeyPurposes.Identifier, keyId = key.Id }, cancellationToken);
+            await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.KeyRecorded, Writer, "Information", null, null,
+                $"Audit {name} tokens are made with key {current.Id}.",
+                new { purpose, keyId = current.Id }, cancellationToken);
+            return;
         }
 
-        if (userNames.ReplacedUnavailableKey)
+        var (state, _) = await ring.FindAsync(recorded, refreshNow: true, cancellationToken);
+        var previous = state switch
         {
-            var key = await userNames.CurrentAsync(cancellationToken);
-            await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.KeyReplaced, Writer, "Warning", null, null,
-                "The audit user-name key could not be read, so a new one was made. User names tokenized before this can no longer be told apart from those after it.",
-                new { purpose = AuditKeyPurposes.UserName, keyId = key.Id }, cancellationToken);
+            AuditKeyState.Available => "readable",
+            AuditKeyState.Unavailable => "unreadable",
+            _ => "missing",
+        };
+        var message = state switch
+        {
+            AuditKeyState.Available =>
+                $"The audit {name} key {recorded} was replaced by key {current.Id}. It can still be read, so tokens made with it are still matched.",
+            AuditKeyState.Unavailable =>
+                $"The audit {name} key {recorded} could not be read, so key {current.Id} replaced it. Tokens made with it can no longer be matched.",
+            _ =>
+                $"The audit {name} key {recorded} the trail names is not in the accounts database; key {current.Id} replaced it. Tokens made with it can no longer be matched.",
+        };
+        if (state != AuditKeyState.Available)
+            logger.LogCritical(
+                "The audit {Purpose} key {KeyId} is {State}; key {NewKeyId} replaced it, and tokens made with it can no longer be matched.",
+                purpose, recorded, previous, current.Id);
+        await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.KeyReplaced, Writer,
+            state == AuditKeyState.Available ? "Information" : "Warning", null, null, message,
+            new { purpose, keyId = current.Id, previousKeyId = recorded, previous }, cancellationToken);
+    }
+
+    /// <summary>The key the trail last named for <paramref name="purpose"/>, or null when it names none.</summary>
+    private async Task<Guid?> RecordedKeyAsync(string purpose, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.Category == AuditCategories.Integrity && r.EventType == Writer
+                && (r.ActionType == IntegrityActions.KeyRecorded || r.ActionType == IntegrityActions.KeyReplaced))
+            .OrderByDescending(r => r.OccurredOnUtc)
+            .Select(r => r.Payload)
+            .ToListAsync(cancellationToken);
+
+        foreach (var payload in rows)
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(payload);
+                if (json.RootElement.TryGetProperty("purpose", out var p) && p.GetString() == purpose
+                    && json.RootElement.TryGetProperty("keyId", out var id) && id.TryGetGuid(out var keyId))
+                    return keyId;
+            }
+            catch (JsonException)
+            {
+                // Not a row this step wrote; the verifier reports a row whose content was changed.
+            }
         }
+        return null;
     }
 }
 

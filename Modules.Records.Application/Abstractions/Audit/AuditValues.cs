@@ -48,8 +48,14 @@ public static class IntegrityActions
     public const string EpochStarted = "EpochStarted";
 
     /// <summary>
-    /// An identifier or user-name key could not be read, so a new one was made (PR 5b): tokens made with the old one can
-    /// no longer be matched.
+    /// The key a purpose's identifier tokens are made with, named in the trail (PR 5b): on its first start, and on the
+    /// first start over a records database created afresh.
+    /// </summary>
+    public const string KeyRecorded = "KeyRecorded";
+
+    /// <summary>
+    /// An identifier or user-name key the trail named was replaced (PR 5b): still readable, or lost, in which case the
+    /// tokens made with it can no longer be matched.
     /// </summary>
     public const string KeyReplaced = "KeyReplaced";
 }

@@ -103,6 +103,12 @@ public abstract class AuditKeyRingBase(
     /// <summary>The configured key, checked; null when none is configured. Its value is never quoted.</summary>
     protected virtual byte[]? ConfiguredKey() => ReadConfiguredKey(configuration, ConfiguredSetting);
 
+    /// <summary>
+    /// Refuses a configured key this ring must not use, before it becomes current. Nothing by default; the identifier ring
+    /// refuses any key that is, or ever was, an integrity key. What it throws never quotes the key.
+    /// </summary>
+    protected virtual Task CheckConfiguredKeyAsync(byte[] key, AuthDbContext db, CancellationToken cancellationToken) => Task.CompletedTask;
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile Loaded? _loaded;
 
@@ -260,6 +266,9 @@ public abstract class AuditKeyRingBase(
         var current = rows.SingleOrDefault(r => r.RetiredUtc is null);
         AuditIntegrityKey? currentKey = current is null ? null : keys[current.Id];
 
+        if (configured is not null)
+            await CheckConfiguredKeyAsync(configured, db, cancellationToken);
+
         if (configured is not null && (current?.Source != AuditKeySources.Configured || currentKey is null))
         {
             // A configured key that is not the current one becomes current; the earlier key is kept, retired, so what it
@@ -267,6 +276,11 @@ public abstract class AuditKeyRingBase(
             // A current key this host cannot read (another configured key, or a generated one whose Data Protection key
             // is gone) is replaced, and startup is told.
             var replacesUnreadable = current is not null && currentKey is null;
+            if (replacesUnreadable)
+                logger.LogCritical(
+                    "The audit {Purpose} key {KeyId} cannot be read (it was configured and is not now, or its Data Protection " +
+                    "key is missing). The key configured in {Setting} replaces it; {Consequence}",
+                    Purpose, current!.Id, ConfiguredSetting, LostKeyConsequence);
             var row = AuditKey.Configured(Purpose, AuditKeyRing.KeyCheck(configured), now);
             currentKey = new AuditIntegrityKey(row.Id, configured, Purpose);
             await ReplaceCurrentAsync(db, current, row, now, cancellationToken);

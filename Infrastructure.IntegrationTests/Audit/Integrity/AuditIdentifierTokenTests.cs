@@ -199,9 +199,10 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
             Assert.Matches("^[0-9a-f]{16}$", current.KeyCheck!);
         }
 
-        // The generated key it replaced can still be read, so the lookup matches tokens of either.
+        // The generated key it replaced can still be read, so the lookup matches tokens of either, and the trail says so.
         Assert.Equal(2, (await _h.Lookup.TokensForAsync(AuditIdentifier.SocialSecurityNumber, Ssn, default)).Count);
-        Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced));
+        var readable = Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced));
+        Assert.Equal(("Information", "readable"), (readable.Severity, Previous(readable)));
 
         await _h.RestartAsync(loseDataProtectionKeys: true);
         await _h.StartAllAsync();
@@ -212,7 +213,8 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         await _h.RestartAsync();
         await _h.StartAllAsync();
         Assert.NotEqual(configured, _h.Tokenizer.Tokenize(AuditIdentifier.SocialSecurityNumber, Ssn));
-        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced), r => r.Message.Contains("identifier key", StringComparison.Ordinal));
+        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced),
+            r => Purpose(r) == AuditKeyPurposes.Identifier && Previous(r) == "unreadable" && r.Severity == "Warning");
     }
 
     [Fact]
@@ -246,8 +248,88 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         // It is unreadable under the identifier key's own Data Protection purpose, so it is replaced, never used.
         Assert.NotEqual(identifier.Id, (await _h.IdentifierKeys.CurrentAsync()).Id);
         Assert.Equal(integrityKey.Id, (await _h.Keys.CurrentAsync()).Id);
-        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced), r => r.Message.Contains("identifier key", StringComparison.Ordinal));
+        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced),
+            r => Purpose(r) == AuditKeyPurposes.Identifier && Previous(r) == "unreadable");
     }
+
+    [Fact]
+    public async Task The_first_start_names_each_key_in_the_trail_once()
+    {
+        var recorded = await _h.IntegrityRowsAsync(IntegrityActions.KeyRecorded);
+        Assert.Equal([AuditKeyPurposes.Identifier, AuditKeyPurposes.UserName], recorded.Select(Purpose).Order());
+        Assert.Contains(recorded, r => KeyId(r) == _h.IdentifierKeys.Current().Id);
+
+        await _h.RestartAsync();
+        await _h.StartAllAsync();
+        Assert.Equal(2, (await _h.IntegrityRowsAsync(IntegrityActions.KeyRecorded)).Count);
+        Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced));
+    }
+
+    [Fact]
+    public async Task A_key_row_deleted_from_the_accounts_database_is_said_to_be_missing()
+    {
+        // Someone with the accounts database alone deletes the identifier key, so every earlier token is unmatched.
+        var deleted = await _h.IdentifierKeys.CurrentAsync();
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditKeys.Where(k => k.Id == deleted.Id).ExecuteDeleteAsync();
+
+        await _h.RestartAsync();
+        await _h.StartAllAsync();
+
+        var row = Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced));
+        Assert.Equal((AuditKeyPurposes.Identifier, "missing", "Warning"), (Purpose(row), Previous(row), row.Severity));
+        Assert.Equal((await _h.IdentifierKeys.CurrentAsync()).Id, KeyId(row));
+        Assert.Contains(deleted.Id.ToString(), row.Message);
+    }
+
+    [Fact]
+    public async Task A_replacement_whose_row_was_never_written_is_written_by_the_next_start()
+    {
+        // A start lost the Data Protection keys and replaced the key, then stopped before it wrote its row.
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.IdentifierKeys.EnsureLoadedAsync();
+        Assert.Empty(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced));
+
+        await _h.RestartAsync();
+        await _h.StartAllAsync();
+
+        Assert.Contains(await _h.IntegrityRowsAsync(IntegrityActions.KeyReplaced),
+            r => Purpose(r) == AuditKeyPurposes.Identifier && Previous(r) == "unreadable");
+    }
+
+    [Theory]
+    [InlineData(false)] // the configured integrity key with a zero byte added: HMAC takes it for the same key
+    [InlineData(true)] // a key that was the configured integrity key before it was rotated out
+    public async Task An_identifier_key_HMAC_treats_as_an_integrity_key_is_refused(bool rotatedOut)
+    {
+        var integrity = Enumerable.Range(40, 32).Select(i => (byte)i).ToArray();
+        _h.Settings[AuditKeyRing.IntegrityKeySetting] = Convert.ToBase64String(integrity);
+        await _h.RestartAsync();
+        await _h.Keys.EnsureLoadedAsync();
+
+        if (rotatedOut)
+        {
+            _h.Settings[AuditKeyRing.IntegrityKeySetting] = Convert.ToBase64String(Enumerable.Range(80, 32).Select(i => (byte)i).ToArray());
+            await _h.RestartAsync();
+            await _h.Keys.EnsureLoadedAsync();
+            _h.Settings[AuditIdentifierKeyRing.IdentifierKeySetting] = Convert.ToBase64String(integrity);
+        }
+        else
+            _h.Settings[AuditIdentifierKeyRing.IdentifierKeySetting] = Convert.ToBase64String([.. integrity, 0]);
+        await _h.RestartAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _h.IdentifierKeys.EnsureLoadedAsync());
+        Assert.Contains(AuditIdentifierKeyRing.IdentifierKeySetting, error.Message);
+        Assert.DoesNotContain(Convert.ToBase64String(integrity), error.Message);
+    }
+
+    private static string? Purpose(Modules.Records.Application.ReadModels.AuditLogReadModel row) => Field(row, "purpose");
+    private static string? Previous(Modules.Records.Application.ReadModels.AuditLogReadModel row) => Field(row, "previous");
+    private static Guid? KeyId(Modules.Records.Application.ReadModels.AuditLogReadModel row) =>
+        Guid.TryParse(Field(row, "keyId"), out var id) ? id : null;
+
+    private static string? Field(Modules.Records.Application.ReadModels.AuditLogReadModel row, string name) =>
+        System.Text.Json.JsonDocument.Parse(row.Payload).RootElement.TryGetProperty(name, out var value) ? value.ToString() : null;
 
     [Fact]
     public async Task Rows_holding_tokens_are_MACd_sealed_and_verify_with_the_key_replacement_row()
