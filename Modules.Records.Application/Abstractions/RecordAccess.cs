@@ -23,8 +23,9 @@ namespace Modules.Records.Application.Abstractions;
 /// </para>
 /// <para>
 /// Record restrictions (D11 to D21): an incident, arrest or citation carrying a restriction (<see cref="RestrictedRecord"/>)
-/// is visible only to a user who holds the permission for each of its categories (<see cref="Qualifies"/>), or who took
-/// part in it (a <see cref="RecordAccessGrant"/>); a case and the children of a record follow it. Anyone else gets "not
+/// is visible only to a user who holds the permission for each of its categories at a scope that reaches the record (see
+/// "Restricted access at a scope" below), or who took part in it (a <see cref="RecordAccessGrant"/>); a case and the
+/// children of a record follow it. Anyone else gets "not
 /// found" (D17). The context supplies the tables the check reads (<see cref="WithRestrictionSources"/>); outside system
 /// mode a user with no id takes part in nothing.
 /// </para>
@@ -134,7 +135,8 @@ public sealed class RecordAccess
 
     /// <summary>
     /// What unit scope covers for the user: their units today and every unit beneath them (<c>IUserOrganization</c>).
-    /// Worked out on first use, and only for a user who reads something at unit or division scope.
+    /// Worked out on first use, and only for a user who reads something, or holds a restricted-access permission, at unit or
+    /// division scope.
     /// </summary>
     public IReadOnlyList<Guid> UnitSubtree => _scopeUnits.Value.UnitSubtree;
 
@@ -246,7 +248,10 @@ public sealed class RecordAccess
     /// </summary>
     public IQueryable<JuvenileOnlyNameRecord>? JuvenileOnlyNames { get; }
 
-    /// <summary>True when the user qualifies for Juvenile (<see cref="Permissions.RestrictedJuvenile"/>).</summary>
+    /// <summary>
+    /// True when the user qualifies for Juvenile on every record of the agency (<see cref="Permissions.RestrictedJuvenile"/>
+    /// reaching agency-wide, <see cref="Qualifies"/>); a holder for some units only is decided record by record.
+    /// </summary>
     public bool QualifiesForJuvenile => (Qualifies & RecordRestrictions.Juvenile) != 0;
 
     /// <summary>
@@ -345,9 +350,10 @@ public sealed class RecordAccess
     /// null, as before scopes.
     /// </param>
     /// <param name="scopeUnits">
-    /// The agency's <c>OrganizationScope</c> and the user's unit and division subtrees, asked for only when a read is held at
-    /// unit or division scope. When null, or when it answers null, such a read covers no unit: only unowned records and those
-    /// the user is assigned to (fails closed).
+    /// The agency's <c>OrganizationScope</c> and the user's unit and division subtrees, asked for only when a read or a
+    /// restricted-access permission is held at unit or division scope. When null, or when it answers null, such a grant covers
+    /// no unit: a read reaches only unowned records and those the user is assigned to, a restricted grant only unowned records
+    /// (fails closed).
     /// </param>
     public static RecordAccess For(
         Guid agencyId, Guid userId, Func<string, bool> hasPermission, Func<IReadOnlyCollection<Guid>?>? coveringUnits = null,

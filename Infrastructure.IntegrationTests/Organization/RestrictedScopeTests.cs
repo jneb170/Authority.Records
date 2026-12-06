@@ -19,6 +19,7 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
@@ -436,6 +437,40 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Directory.Add(southColleague, AgencyA, "Sid South", RoleNames.Officer);
         await AssignAsync(southColleague, layout.South, Today.AddDays(-30));
         Assert.Empty(await IncidentsSeenAsync(southColleague, layout.ByA2));
+    }
+
+    [Theory]
+    [InlineData(PermissionScope.Unit)]
+    [InlineData(PermissionScope.Division)]
+    public async Task A_name_merge_by_a_scoped_holder_gives_a_grant_only_on_the_records_their_grant_reached(PermissionScope scope)
+    {
+        // D44: a merge moves the person's links on every record, those the merger cannot see included; taking part in a
+        // record they could not see must open nothing. The retired name is a witness on Vice's and South's Sensitive reports.
+        var layout = await LayoutAsync();
+        var witness = await RoleAsync("Witness");
+        var retired = await NewNameAsync();
+        var survivor = await NewNameAsync();
+        AsAdminA();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, layout.ByA3, retired, witness));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, layout.ByA2, retired, witness));
+        await SensitiveAsync(layout.ByA2, layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope, Permissions.NameMerge);
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person"));
+        AsAdminA();
+
+        await using (var db = CreateDb())
+        {
+            Assert.True(await db.NameInvolvements.IgnoreQueryFilters().AnyAsync(i => i.OwnerId == layout.ByA3 && i.NameId == survivor && !i.IsDeleted));
+            Assert.False(await db.RecordAccessGrants.IgnoreQueryFilters().AnyAsync(g => g.RecordId == layout.ByA3 && g.UserId == OfficerA));
+            // South is within a division grant's reach, not a unit grant's: a part in it only where they could see it.
+            Assert.Equal(scope == PermissionScope.Division, await db.RecordAccessGrants.IgnoreQueryFilters()
+                .AnyAsync(g => g.RecordId == layout.ByA2 && g.UserId == OfficerA && g.Reason == RecordAccessReason.Contributor));
+        }
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
     }
 
     [Fact]
