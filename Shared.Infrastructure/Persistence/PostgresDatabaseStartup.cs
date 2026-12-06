@@ -41,7 +41,9 @@ public static class PostgresDatabaseStartup
     // A connection refused before the server listens, or one it ends while starting or shutting down.
     private static readonly string[] StartingUpStates = { "57P03", "57P01", "53300" };
 
-    public static async Task PrepareAsync(
+    /// <returns>Whether the records database was created, or had no table, before this start (roadmap 1.4 PR 5: the audit
+    /// chain heads then move to a new epoch).</returns>
+    public static async Task<bool> PrepareAsync(
         IServiceProvider services,
         IConfiguration configuration,
         ILogger logger,
@@ -71,7 +73,7 @@ public static class PostgresDatabaseStartup
         var records = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var accounts = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
 
-        await CreateOrMigrateAsync(records, app.Database!, accounts, logger, cancellationToken);
+        var recordsCreated = await CreateOrMigrateAsync(records, app.Database!, accounts, logger, cancellationToken);
         await CreateOrMigrateAsync(accounts, auth.Database!, records, logger, cancellationToken);
 
         // The demo's accounts, once, from its SQLite file (PR 4), and only while neither database holds a row: at the
@@ -84,6 +86,8 @@ public static class PostgresDatabaseStartup
             var empty = await HoldsNoRowsAsync(records, cancellationToken) && await HoldsNoRowsAsync(accounts, cancellationToken);
             await LegacyAuthImport.RunIfNeededAsync(configuration, accounts, databasesAreEmpty: empty, logger, cancellationToken);
         }
+
+        return recordsCreated;
     }
 
     /// <summary>
@@ -239,7 +243,8 @@ public static class PostgresDatabaseStartup
         _ => false,
     };
 
-    private static async Task CreateOrMigrateAsync(
+    /// <returns>Whether the database was new: missing, or with no table but EF's history.</returns>
+    private static async Task<bool> CreateOrMigrateAsync(
         DbContext db, string database, DbContext other, ILogger logger, CancellationToken cancellationToken)
     {
         var context = db.GetType().Name;
@@ -250,7 +255,8 @@ public static class PostgresDatabaseStartup
             throw new InvalidOperationException($"{context} has no PostgreSQL migrations, so its database cannot be built.");
         }
 
-        if (!await IsNewAsync(db, cancellationToken))
+        var isNew = await IsNewAsync(db, cancellationToken);
+        if (!isNew)
         {
             var applied = (await db.Database.GetAppliedMigrationsAsync(cancellationToken)).ToList();
             if (applied.Count == 0)
@@ -287,6 +293,7 @@ public static class PostgresDatabaseStartup
         await db.Database.MigrateAsync(cancellationToken);
         await RequireTheModelsTablesAsync(db, database, cancellationToken);
         logger.LogInformation("PostgreSQL database {Database} ({Context}) is migrated.", database, context);
+        return isNew;
     }
 
     /// <summary>

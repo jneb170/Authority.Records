@@ -1,0 +1,132 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.ReadModels;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Audit.Integrity;
+
+/// <summary>The current epoch as the sealer and the verifier read it.</summary>
+/// <param name="Number">The latest epoch's number; 0 when there is none yet.</param>
+/// <param name="MacValid">Whether its MAC checks out. One that does not is reported, and opens no legacy window.</param>
+/// <param name="LegacyBeforeUtc">While the legacy window is open (and the epoch's MAC checks out), the moment before
+/// which a row with no MAC is legacy; null otherwise.</param>
+public sealed record AuditEpochState(int Number, bool MacValid, DateTime? LegacyBeforeUtc);
+
+/// <summary>
+/// The epochs of the chain heads (roadmap 1.4 PR 5, "Epochs"). The demo's nightly reset starts on an empty records
+/// database and keeps the accounts one, and a restore can do the same: on a start where the records database's
+/// migrations ran from nothing, the heads move to a new epoch, so the new chains are not reported as the old ones deleted.
+/// A whole deleted database cannot be hidden this way, because every record in it is gone too; rows deleted out of a
+/// database that still exists are a break, not a new epoch. A new epoch also begins when the current key could not be
+/// read and a new one was made, and the first when integrity began.
+/// </summary>
+public sealed class AuditEpochService(
+    IServiceScopeFactory scopes, AuditKeyRing keys, TimeProvider time, ILogger<AuditEpochService> logger)
+{
+    public const string Writer = "AuditIntegrityStartup";
+
+    /// <summary>The latest epoch. The newest row is current even when its MAC fails, which is reported, so a forged or
+    /// damaged epoch cannot make the heads before it disappear.</summary>
+    public async Task<AuditEpochState> CurrentAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var latest = await auth.AuditEpochs.AsNoTracking().OrderByDescending(e => e.Number).FirstOrDefaultAsync(cancellationToken);
+        if (latest is null)
+            return new AuditEpochState(0, false, null);
+
+        var valid = await VerifiesAsync(latest, cancellationToken);
+        return new AuditEpochState(latest.Number, valid, valid && latest.LegacyWindowOpen ? latest.LegacyBeforeUtc : null);
+    }
+
+    /// <summary>Closes the legacy window: every row written before integrity began has been sealed.</summary>
+    public async Task CloseLegacyWindowAsync(int number, CancellationToken cancellationToken)
+    {
+        var key = await keys.CurrentAsync(cancellationToken);
+        await using var scope = scopes.CreateAsyncScope();
+        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var epoch = await auth.AuditEpochs.SingleAsync(e => e.Number == number, cancellationToken);
+        if (!await VerifiesAsync(epoch, cancellationToken))
+            return;
+        epoch.CloseLegacyWindow(time.GetUtcNow().UtcDateTime, key);
+        await auth.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Starts the first epoch, or a new one when <paramref name="recordsDatabaseCreated"/> or the key ring replaced a key it
+    /// could not read, and writes its <see cref="IntegrityActions.EpochStarted"/> row. Called once at startup, after both
+    /// databases are migrated and before anything else writes.
+    /// </summary>
+    public async Task<AuditEpoch?> EnsureAsync(bool recordsDatabaseCreated, CancellationToken cancellationToken)
+    {
+        var key = await keys.EnsureLoadedAsync(cancellationToken);
+        var now = time.GetUtcNow().UtcDateTime;
+
+        AuditEpoch? previous;
+        AuditEpoch started;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            previous = await auth.AuditEpochs.AsNoTracking().OrderByDescending(e => e.Number).FirstOrDefaultAsync(cancellationToken);
+
+            string? reason = previous is null ? AuditEpochReasons.IntegrityStarted
+                : recordsDatabaseCreated ? AuditEpochReasons.RecordsDatabaseCreated
+                : keys.ReplacedUnavailableKey ? AuditEpochReasons.KeyUnavailable
+                : null;
+            if (reason is null)
+                return null;
+
+            // Rows saved before integrity began have no MAC; they are sealed as legacy until the sealer has found them
+            // all. A first epoch over an empty records database has none, so its window is closed from the start.
+            DateTime? legacyBefore = null;
+            if (previous is null && !recordsDatabaseCreated)
+            {
+                var app = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                if (await app.Set<AuditLogReadModel>().AnyAsync(r => r.RowMac == null && r.ChainSequence == null, cancellationToken))
+                    legacyBefore = now;
+            }
+
+            started = AuditEpoch.Start((previous?.Number ?? 0) + 1, now, reason, legacyBefore, key);
+            auth.AuditEpochs.Add(started);
+            await auth.SaveChangesAsync(cancellationToken);
+        }
+
+        logger.LogWarning("Audit integrity epoch {Epoch} started: {Reason}.", started.Number, started.Reason);
+
+        // A new installation's first epoch moved nothing; every other start of an epoch is written in the records
+        // database too, in the system's chain, so the trail itself says when and why its heads moved.
+        if (previous is not null || !recordsDatabaseCreated)
+        {
+            await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.EpochStarted, Writer, "Warning", null, null,
+                started.Reason switch
+                {
+                    AuditEpochReasons.RecordsDatabaseCreated =>
+                        $"Audit integrity epoch {started.Number} began: the records database was created afresh. The chain heads of epoch {previous?.Number} are kept.",
+                    AuditEpochReasons.KeyUnavailable =>
+                        $"Audit integrity epoch {started.Number} began: the integrity key could not be read, so a new one was made. Entries sealed with the old key can no longer be verified.",
+                    _ => started.LegacyBeforeUtc is null
+                        ? $"Audit integrity began (epoch {started.Number})."
+                        : $"Audit integrity began (epoch {started.Number}). Entries written before now have no MAC of their own; they are sealed as legacy entries.",
+                },
+                new { epoch = started.Number, reason = started.Reason, previousEpoch = previous?.Number, legacy = started.LegacyBeforeUtc is not null },
+                cancellationToken);
+        }
+
+        return started;
+    }
+
+    private async Task<bool> VerifiesAsync(AuditEpoch epoch, CancellationToken cancellationToken)
+    {
+        var (state, key) = await keys.FindAsync(epoch.KeyId, cancellationToken);
+        return state == AuditKeyState.Available && key!.Verifies(epoch.Canonical(epoch.KeyId), epoch.Mac);
+    }
+}
+
+/// <summary>Startup's step for audit integrity: the key ring, then the epoch, before anything else writes.</summary>
+public static class AuditIntegrityStartup
+{
+    public static async Task RunAsync(IServiceProvider services, bool recordsDatabaseCreated, CancellationToken cancellationToken = default) =>
+        await services.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseCreated, cancellationToken);
+}

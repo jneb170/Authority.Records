@@ -32,6 +32,25 @@ public static class AuditOutcomes
     public const string Failed = "Failed";
 }
 
+/// <summary>
+/// The <c>ActionType</c> of an <see cref="AuditCategories.Integrity"/> row (roadmap 1.4 PR 5, CJIS AU-9): what the
+/// audit trail's own protection did. Integrity rows go in the never-purged <c>records:</c> chains.
+/// </summary>
+public static class IntegrityActions
+{
+    /// <summary>A summary: the sealer chained the rows written before integrity began.</summary>
+    public const string Sealed = "Sealed";
+
+    /// <summary>The verifier checked the chains and found nothing new wrong.</summary>
+    public const string VerificationPassed = "VerificationPassed";
+
+    /// <summary>The sealer or the verifier found a break: an altered, inserted or missing row, or a deleted chain.</summary>
+    public const string BreakDetected = "BreakDetected";
+
+    /// <summary>The chain heads moved to a new epoch: the records database was created afresh, or its key was lost.</summary>
+    public const string EpochStarted = "EpochStarted";
+}
+
 /// <summary>Where a request came from (CJIS AU-3: the source of the event).</summary>
 public static class AuditSources
 {

@@ -178,7 +178,18 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(32)")
                         .HasDefaultValue("Change");
 
+                    b.Property<string>("ChainId")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)");
+
+                    b.Property<long?>("ChainSequence")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("ClientAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ContentDigest")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
@@ -194,6 +205,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<string>("EventType")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("Hash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("HashKeyId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("JurisdictionId")
                         .HasColumnType("uuid");
@@ -217,6 +235,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("PreviousHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<long?>("RecordNumber")
                         .HasColumnType("bigint");
 
@@ -234,6 +256,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("RestrictedRecordId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("RowMac")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("RowMacKeyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SealFlag")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("SessionId")
                         .HasMaxLength(64)
@@ -283,11 +316,18 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("UserId");
 
+                    b.HasIndex("ChainId", "ChainSequence")
+                        .IsUnique()
+                        .HasFilter("\"ChainSequence\" IS NOT NULL");
+
                     b.HasIndex("JurisdictionId", "OccurredOnUtc");
 
                     b.HasIndex("RecordType", "RecordNumber");
 
                     b.HasIndex("JurisdictionId", "AgencyId", "OccurredOnUtc");
+
+                    b.HasIndex(new[] { "OccurredOnUtc" }, "IX_AuditTrailEntries_Unsealed")
+                        .HasFilter("\"ChainSequence\" IS NULL");
 
                     b.ToTable("AuditTrailEntries", (string)null);
                 });

@@ -1,0 +1,347 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.ReadModels;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Audit.Integrity;
+
+/// <summary>What one verification run did.</summary>
+/// <param name="Chains">Chains looked at.</param>
+/// <param name="Entries">Entries checked.</param>
+/// <param name="FullChains">Chains checked from their start (the weekly check, or one whose progress could not be trusted).</param>
+/// <param name="Breaks">Breaks found, known ones included.</param>
+/// <param name="NewBreaks">Breaks found for the first time, each reported.</param>
+public sealed record AuditVerificationResult(int Chains, long Entries, int FullChains, int Breaks, int NewBreaks);
+
+/// <summary>
+/// Checks the audit chains (roadmap 1.4 PR 5, "Verifier"). Incremental: it keeps how far each chain was checked, MAC'd,
+/// in the accounts database, and reads only newer rows, except that each chain is checked from its start every
+/// <see cref="FullEvery"/>, and at once when its rows no longer run without a gap or its progress fails its MAC.
+/// </summary>
+/// <remarks>
+/// For each chain it checks that every row's content matches its digest, that every row MAC and chain hash recomputes with
+/// the key the row names, that the row is in the chain its own columns name, that sequence numbers run from 1 without a
+/// gap, that each row continues from the one before it, and that the chain reaches its head in the current epoch: a head
+/// ahead of the table is a deleted tail, a head whose chain is gone a deleted chain. Each break is reported once
+/// (<see cref="AuditBreakReporter"/>); every row before and after it is still checked.
+/// </remarks>
+public sealed class AuditChainVerifier(
+    IServiceScopeFactory scopes,
+    AuditKeyRing keys,
+    AuditEpochService epochs,
+    AuditBreakReporter breaks,
+    TimeProvider time,
+    ILogger<AuditChainVerifier> logger)
+{
+    public static readonly TimeSpan FullEvery = TimeSpan.FromDays(7);
+    public const int PageSize = 200;
+    public const string Writer = "AuditChainVerifier";
+
+    /// <summary>The pseudo-chain under which a damaged epoch is reported.</summary>
+    public const string EpochsChain = "epochs";
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public async Task<AuditVerificationResult> VerifyAsync(bool forceFull, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await VerifyOnceAsync(forceFull, cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private sealed class Run(int epoch)
+    {
+        public int Epoch { get; } = epoch;
+        public long Entries;
+        public int Full;
+        public int Breaks;
+        public int NewBreaks;
+    }
+
+    private async Task<AuditVerificationResult> VerifyOnceAsync(bool forceFull, CancellationToken cancellationToken)
+    {
+        var epoch = await epochs.CurrentAsync(cancellationToken);
+        var run = new Run(epoch.Number);
+        if (epoch.Number > 0 && !epoch.MacValid)
+            await FoundAsync(run, EpochsChain, epoch.Number, "The current epoch does not match its MAC.", AuditBreakKinds.AlteredHead, cancellationToken);
+
+        List<string> chainIds;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            var inTable = await db.Set<AuditLogReadModel>().IgnoreQueryFilters()
+                .Where(r => r.ChainId != null && r.ChainSequence != null)
+                .Select(r => r.ChainId!)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            var withHeads = await auth.AuditChainHeads.Where(h => h.Epoch == epoch.Number).Select(h => h.ChainId).ToListAsync(cancellationToken);
+            chainIds = inTable.Union(withHeads, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        }
+
+        foreach (var chainId in chainIds)
+            await VerifyChainAsync(run, chainId, forceFull, cancellationToken);
+
+        var result = new AuditVerificationResult(chainIds.Count, run.Entries, run.Full, run.Breaks, run.NewBreaks);
+        if (result.Breaks == 0 && result.Entries > 0)
+        {
+            await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.VerificationPassed, Writer, "Information", null, null,
+                $"Verified {result.Entries:N0} audit entries in {result.Chains:N0} chains ({result.FullChains:N0} in full): no break found.",
+                new { epoch = epoch.Number, chains = result.Chains, entries = result.Entries, fullChains = result.FullChains },
+                cancellationToken);
+        }
+        else if (result.Breaks > 0)
+        {
+            logger.LogCritical(
+                "Audit verification found {Breaks} breaks ({NewBreaks} new) in {Chains} chains.", result.Breaks, result.NewBreaks, result.Chains);
+        }
+        return result;
+    }
+
+    private async Task VerifyChainAsync(Run run, string chainId, bool forceFull, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        var rows = db.Set<AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking()
+            .Where(r => r.ChainId == chainId && r.ChainSequence != null);
+
+        var head = await auth.AuditChainHeads.AsNoTracking()
+            .FirstOrDefaultAsync(h => h.ChainId == chainId && h.Epoch == run.Epoch, cancellationToken);
+        if (head is not null && !await VerifiesAsync(head.KeyId, head.Canonical(head.KeyId), head.Mac, cancellationToken))
+        {
+            await FoundAsync(run, chainId, head.Sequence, "Its head in the accounts database does not match its MAC.", AuditBreakKinds.AlteredHead, cancellationToken);
+            head = null;
+        }
+
+        var progress = await auth.AuditChainVerifications
+            .FirstOrDefaultAsync(v => v.ChainId == chainId && v.Epoch == run.Epoch, cancellationToken);
+        var progressTrusted = progress is not null
+            && await VerifiesAsync(progress.KeyId, progress.Canonical(progress.KeyId), progress.Mac, cancellationToken);
+        if (progress is not null && !progressTrusted)
+            await FoundAsync(run, chainId, progress.VerifiedSequence, "The verifier's progress in the accounts database does not match its MAC.", AuditBreakKinds.AlteredHead, cancellationToken);
+
+        var count = await rows.LongCountAsync(cancellationToken);
+        if (count == 0)
+        {
+            if (head is not null && head.Sequence > 0)
+                await FoundAsync(run, chainId, 1, $"Its head is at entry {head.Sequence}, and none of its entries is left.", AuditBreakKinds.DeletedChain, cancellationToken);
+            return;
+        }
+
+        var stats = new
+        {
+            First = (await rows.MinAsync(r => r.ChainSequence, cancellationToken))!.Value,
+            Last = (await rows.MaxAsync(r => r.ChainSequence, cancellationToken))!.Value,
+        };
+        // A chain with no gap starts at its first entry and has one row per sequence up to its last: anything else sends
+        // the daily run back to the start, so a deleted row is found the next day, not only at the weekly check.
+        var unbroken = stats.First == 1 && count == stats.Last - stats.First + 1;
+
+        // More rows than sequences: two share one, which the unique index forbids, so it was dropped to insert one. The
+        // paging below, by sequence, can step over one that falls at a page's edge, so they are found here.
+        if (count > stats.Last - stats.First + 1)
+        {
+            var shared = await rows.GroupBy(r => r.ChainSequence).Where(g => g.Count() > 1).Select(g => g.Key!.Value)
+                .OrderBy(x => x).Take(100).ToListAsync(cancellationToken);
+            foreach (var sequence in shared)
+                await FoundAsync(run, chainId, sequence, $"Two or more entries share entry {sequence}.", AuditBreakKinds.UnauthenticatedInsert, cancellationToken);
+        }
+        var full = forceFull || !progressTrusted || !unbroken
+            || now - progress!.FullVerifiedUtc >= FullEvery
+            || progress.VerifiedSequence > stats.Last;
+
+        // From the chain's start (its first entry follows none), or from the last entry an earlier run checked.
+        if (full)
+            run.Full++;
+        var expected = full ? 1 : progress!.VerifiedSequence + 1;
+        var previous = full ? null : progress!.VerifiedHash;
+        var previousKnown = true;
+
+        var lastSequence = full ? 0 : progress!.VerifiedSequence;
+        var lastHash = full ? null : progress!.VerifiedHash;
+        var unavailableRun = false;
+        while (true)
+        {
+            var from = expected;
+            var page = await rows.Where(r => r.ChainSequence >= from)
+                .OrderBy(r => r.ChainSequence)
+                .Take(PageSize)
+                .ToListAsync(cancellationToken);
+            if (page.Count == 0)
+                break;
+            var subjects = await AuditIntegrityReads.SubjectsAsync(db, page.Select(r => r.Id).ToList(), cancellationToken);
+
+            foreach (var row in page)
+            {
+                var sequence = row.ChainSequence!.Value;
+                if (sequence > expected)
+                {
+                    await FoundAsync(run, chainId, expected,
+                        sequence - expected == 1 ? $"Entry {expected} is missing." : $"Entries {expected} to {sequence - 1} are missing.",
+                        AuditBreakKinds.MissingRows, cancellationToken);
+                    previousKnown = false;
+                }
+                else if (previousKnown && !SameOrBothNull(row.PreviousHash, previous))
+                {
+                    await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} does not continue from the entry before it.", AuditBreakKinds.AlteredRow, cancellationToken);
+                }
+
+                var (unavailable, hashChecks) = await CheckRowAsync(
+                    run, chainId, row, subjects.GetValueOrDefault(row.Id, []), unavailableRun, cancellationToken);
+                unavailableRun = unavailable;
+                if (head is not null && sequence == head.Sequence && !AuditCanonical.Same(row.Hash, head.Hash))
+                    await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} differs from the chain's head in the accounts database.", AuditBreakKinds.AlteredRow, cancellationToken);
+
+                run.Entries++;
+                expected = sequence + 1;
+                previous = row.Hash;
+                // A row whose own hash failed is reported once, there; the next is not blamed for not following it.
+                previousKnown = hashChecks;
+                lastSequence = sequence;
+                lastHash = row.Hash;
+            }
+
+            if (page.Count < PageSize)
+                break;
+        }
+
+        if (head is not null)
+        {
+            if (stats.Last < head.Sequence)
+            {
+                await FoundAsync(run, chainId, stats.Last + 1,
+                    $"The chain ends at entry {stats.Last}; its head in the accounts database is at entry {head.Sequence}.",
+                    AuditBreakKinds.DeletedTail, cancellationToken);
+            }
+            else if (head.Sequence > 0 && head.Sequence < (full ? 1 : progress!.VerifiedSequence + 1))
+            {
+                // The head's row was checked by an earlier run: it must still be the row the head names.
+                var at = await rows.Where(r => r.ChainSequence == head.Sequence).Select(r => new { r.Id, r.Hash }).FirstOrDefaultAsync(cancellationToken);
+                if (at is not null && !AuditCanonical.Same(at.Hash, head.Hash))
+                    await FoundAsync(run, chainId, head.Sequence, $"Entry {at.Id:D} differs from the chain's head in the accounts database.", AuditBreakKinds.AlteredRow, cancellationToken);
+            }
+        }
+
+        if (lastSequence > 0)
+        {
+            var key = await keys.CurrentAsync(cancellationToken);
+            if (progress is null)
+            {
+                progress = AuditChainVerification.Create(chainId, run.Epoch);
+                auth.AuditChainVerifications.Add(progress);
+            }
+            // Progress that failed its MAC is overwritten whole: this run was in full.
+            progress.Record(lastSequence, lastHash, now, full, key);
+            await auth.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Checks one sealed row. Returns whether its key cannot be read (so it is in a run of such rows), and whether its chain
+    /// hash checked out or could not be checked for want of its key.
+    /// </summary>
+    private async Task<(bool Unavailable, bool HashChecks)> CheckRowAsync(
+        Run run, string chainId, AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, bool unavailableRun,
+        CancellationToken cancellationToken)
+    {
+        var sequence = row.ChainSequence!.Value;
+        var unavailable = false;
+
+        if (row.SealFlag == AuditSealFlags.Unauthenticated)
+            await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} reached the sealer without a valid MAC.", AuditBreakKinds.UnauthenticatedInsert, cancellationToken);
+
+        if (!string.Equals(AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId), chainId, StringComparison.Ordinal))
+            await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} is not in the chain its own columns name.", AuditBreakKinds.AlteredRow, cancellationToken);
+
+        if (!AuditCanonical.Same(AuditCanonical.Sha256(AuditCanonical.Content(row, subjects)), row.ContentDigest))
+            await FoundAsync(run, chainId, sequence, $"The content of entry {row.Id:D} does not match its digest.", AuditBreakKinds.AlteredContent, cancellationToken);
+
+        var (macState, macKey) = await keys.FindAsync(row.RowMacKeyId, cancellationToken);
+        if (macState == AuditKeyState.Unavailable)
+            unavailable = true;
+        else if (macState == AuditKeyState.Unknown || row.ContentDigest is null
+                 || !macKey!.Verifies(AuditCanonical.Row(row, row.ContentDigest, row.RowMacKeyId!.Value), row.RowMac))
+            await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} does not match its MAC.", AuditBreakKinds.AlteredRow, cancellationToken);
+
+        var hashChecks = true;
+        var (hashState, hashKey) = await keys.FindAsync(row.HashKeyId, cancellationToken);
+        if (hashState == AuditKeyState.Unavailable)
+        {
+            unavailable = true;
+        }
+        else if (hashState == AuditKeyState.Unknown
+                 || !hashKey!.Verifies(AuditCanonical.Chain(chainId, sequence, row.PreviousHash, row.RowMac, row.RowMacKeyId, row.SealFlag, row.HashKeyId!.Value), row.Hash))
+        {
+            hashChecks = false;
+            await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} does not match its chain hash.", AuditBreakKinds.AlteredRow, cancellationToken);
+        }
+
+        // One report per run of rows whose key is gone, at its first entry.
+        if (unavailable && !unavailableRun)
+            await FoundAsync(run, chainId, sequence, $"Entries from {sequence} were MAC'd with a key that cannot be read now.", AuditBreakKinds.KeyUnavailable, cancellationToken);
+        return (unavailable, hashChecks);
+    }
+
+    private async Task FoundAsync(Run run, string chainId, long sequence, string detail, string kind, CancellationToken cancellationToken)
+    {
+        run.Breaks++;
+        if (await breaks.ReportAsync(chainId, run.Epoch, sequence, kind, detail, cancellationToken))
+            run.NewBreaks++;
+    }
+
+    private async Task<bool> VerifiesAsync(Guid keyId, byte[] canonical, string mac, CancellationToken cancellationToken)
+    {
+        var (state, key) = await keys.FindAsync(keyId, cancellationToken);
+        return state == AuditKeyState.Available && key!.Verifies(canonical, mac);
+    }
+
+    private static bool SameOrBothNull(string? a, string? b) => a is null ? b is null : AuditCanonical.Same(a, b);
+}
+
+/// <summary>
+/// Runs the verifier daily: shortly after the host starts, then every day. Each chain it reads from where it last
+/// stopped, and in full once a week.
+/// </summary>
+internal sealed class AuditVerificationService(AuditChainVerifier verifier, ILogger<AuditVerificationService> logger) : BackgroundService
+{
+    private static readonly TimeSpan FirstRun = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan Every = TimeSpan.FromDays(1);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await Task.Delay(FirstRun, stoppingToken);
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    var result = await verifier.VerifyAsync(forceFull: false, stoppingToken);
+                    logger.LogInformation(
+                        "Audit verification: {Entries} entries in {Chains} chains ({Full} in full), {Breaks} breaks ({NewBreaks} new).",
+                        result.Entries, result.Chains, result.FullChains, result.Breaks, result.NewBreaks);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    logger.LogError(exception, "Verifying the audit trail failed; it runs again tomorrow.");
+                }
+                await Task.Delay(Every, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopping.
+        }
+    }
+}

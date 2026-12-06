@@ -1,0 +1,325 @@
+namespace Shared.Infrastructure.Audit.Integrity;
+
+/// <summary>
+/// A table of the audit trail's own protection, kept in the accounts database (roadmap 1.4 PR 5, D7): not an account,
+/// so <c>AccountAuditInterceptor</c> writes no Account row for it. What changes in these tables is recorded by the
+/// Integrity rows the integrity services write (an epoch, a break, a verification).
+/// </summary>
+public interface IAuditIntegrityRecord;
+
+/// <summary>Why an integrity key exists: the row MACs and chain hashes, or the identifier tokens (D11).</summary>
+public static class AuditKeyPurposes
+{
+    public const string Integrity = "integrity";
+    public const string Identifier = "identifier";
+}
+
+/// <summary>Where a key's secret is: generated and stored protected here, or in the host's configuration only.</summary>
+public static class AuditKeySources
+{
+    public const string Generated = "Generated";
+    public const string Configured = "Configured";
+}
+
+/// <summary>
+/// One key of the installation's audit key ring (table <c>AuditKeys</c>). A generated key is stored protected by ASP.NET
+/// Data Protection, so a copy of this database alone cannot read it; a configured one (<c>Audit:IntegrityKey</c>) is never
+/// stored, only a check value that tells it apart. A retired key is kept, so the rows it MAC'd still verify.
+/// </summary>
+public sealed class AuditKey : IAuditIntegrityRecord
+{
+    public Guid Id { get; private set; }
+    public string Purpose { get; private set; } = string.Empty;
+    public string Source { get; private set; } = string.Empty;
+
+    /// <summary>The key, protected by Data Protection (purpose <c>Authority.Records.Audit.Keys</c>). Null for a configured key.</summary>
+    public string? ProtectedKey { get; private set; }
+
+    /// <summary>A configured key's check value (an HMAC of a fixed label under the key): which configured key this is.</summary>
+    public string? KeyCheck { get; private set; }
+
+    public DateTime CreatedUtc { get; private set; }
+    public DateTime? RetiredUtc { get; private set; }
+
+    private AuditKey() { }
+
+    public static AuditKey Generated(string purpose, string protectedKey, DateTime nowUtc) => new()
+    {
+        Id = Guid.NewGuid(),
+        Purpose = purpose,
+        Source = AuditKeySources.Generated,
+        ProtectedKey = protectedKey,
+        CreatedUtc = nowUtc,
+    };
+
+    public static AuditKey Configured(string purpose, string keyCheck, DateTime nowUtc) => new()
+    {
+        Id = Guid.NewGuid(),
+        Purpose = purpose,
+        Source = AuditKeySources.Configured,
+        KeyCheck = keyCheck,
+        CreatedUtc = nowUtc,
+    };
+
+    public void Retire(DateTime nowUtc) => RetiredUtc ??= nowUtc;
+}
+
+/// <summary>Why the chain heads moved to a new epoch.</summary>
+public static class AuditEpochReasons
+{
+    /// <summary>The first epoch of an installation, or of one whose records were there before integrity began.</summary>
+    public const string IntegrityStarted = "IntegrityStarted";
+
+    /// <summary>The records database was created afresh (the demo's reset, a restore onto an empty database).</summary>
+    public const string RecordsDatabaseCreated = "RecordsDatabaseCreated";
+
+    /// <summary>The current integrity key could not be read (the Data Protection keys were lost), so a new one began.</summary>
+    public const string KeyUnavailable = "KeyUnavailable";
+}
+
+/// <summary>
+/// One epoch of the chain heads (table <c>AuditEpochs</c>). Only the heads of the latest epoch whose MAC checks out are
+/// compared with the records database; earlier epochs' heads are kept. The first epoch over records written before
+/// integrity began names the moment it began: rows older than that and never MAC'd are sealed as legacy, until the
+/// sealer has found them all and closes the window.
+/// </summary>
+public sealed class AuditEpoch : IAuditIntegrityRecord
+{
+    public int Number { get; private set; }
+    public DateTime StartedUtc { get; private set; }
+    public string Reason { get; private set; } = string.Empty;
+
+    /// <summary>Rows written before this instant without a MAC are legacy, not unauthenticated inserts.</summary>
+    public DateTime? LegacyBeforeUtc { get; private set; }
+
+    /// <summary>When the sealer had sealed every legacy row: from then on a row without a MAC is an unauthenticated insert.</summary>
+    public DateTime? LegacySealedUtc { get; private set; }
+
+    public Guid KeyId { get; private set; }
+    public string Mac { get; private set; } = string.Empty;
+
+    private AuditEpoch() { }
+
+    public static AuditEpoch Start(int number, DateTime nowUtc, string reason, DateTime? legacyBeforeUtc, AuditIntegrityKey key)
+    {
+        var epoch = new AuditEpoch
+        {
+            Number = number,
+            StartedUtc = TruncateToMilliseconds(nowUtc),
+            Reason = reason,
+            LegacyBeforeUtc = legacyBeforeUtc is { } before ? TruncateToMilliseconds(before) : null,
+            LegacySealedUtc = legacyBeforeUtc is null ? TruncateToMilliseconds(nowUtc) : null,
+        };
+        epoch.Sign(key);
+        return epoch;
+    }
+
+    /// <summary>True while rows written before integrity began may still be sealed as legacy.</summary>
+    public bool LegacyWindowOpen => LegacyBeforeUtc is not null && LegacySealedUtc is null;
+
+    public void CloseLegacyWindow(DateTime nowUtc, AuditIntegrityKey key)
+    {
+        LegacySealedUtc ??= TruncateToMilliseconds(nowUtc);
+        Sign(key);
+    }
+
+    public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.EpochLabel)
+        .Number("Number", Number)
+        .Time("StartedUtc", StartedUtc)
+        .Text("Reason", Reason)
+        .Time("LegacyBeforeUtc", LegacyBeforeUtc)
+        .Time("LegacySealedUtc", LegacySealedUtc)
+        .Id("KeyId", keyId)
+        .ToArray();
+
+    private void Sign(AuditIntegrityKey key)
+    {
+        KeyId = key.Id;
+        Mac = key.Mac(Canonical(key.Id));
+    }
+
+    internal static DateTime TruncateToMilliseconds(DateTime value) =>
+        new(value.Ticks - value.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
+}
+
+/// <summary>
+/// How far one chain was sealed in one epoch (table <c>AuditChainHeads</c>): its last sequence and that row's hash, MAC'd.
+/// Kept in the other database, so deleting the newest rows of a chain, or a whole chain, from the records database is
+/// found: the head is then ahead of the table, or has no table at all.
+/// </summary>
+public sealed class AuditChainHead : IAuditIntegrityRecord
+{
+    public string ChainId { get; private set; } = string.Empty;
+    public int Epoch { get; private set; }
+    public long Sequence { get; private set; }
+    public string Hash { get; private set; } = string.Empty;
+    public DateTime UpdatedUtc { get; private set; }
+    public Guid KeyId { get; private set; }
+    public string Mac { get; private set; } = string.Empty;
+
+    private AuditChainHead() { }
+
+    public static AuditChainHead Create(string chainId, int epoch) => new() { ChainId = chainId, Epoch = epoch };
+
+    public void MoveTo(long sequence, string hash, DateTime nowUtc, AuditIntegrityKey key)
+    {
+        Sequence = sequence;
+        Hash = hash;
+        UpdatedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc);
+        KeyId = key.Id;
+        Mac = key.Mac(Canonical(key.Id));
+    }
+
+    public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.HeadLabel)
+        .Text("ChainId", ChainId)
+        .Number("Epoch", Epoch)
+        .Number("Sequence", Sequence)
+        .Text("Hash", Hash)
+        .Id("KeyId", keyId)
+        .ToArray();
+}
+
+/// <summary>
+/// How far the verifier has checked one chain in one epoch (table <c>AuditChainVerifications</c>), so a daily run reads
+/// only new rows. MAC'd, so a change to it here cannot put off the weekly check in full: one that fails its MAC is a break,
+/// and the chain is checked from its start.
+/// </summary>
+public sealed class AuditChainVerification : IAuditIntegrityRecord
+{
+    public string ChainId { get; private set; } = string.Empty;
+    public int Epoch { get; private set; }
+    public long VerifiedSequence { get; private set; }
+    public string? VerifiedHash { get; private set; }
+    public DateTime VerifiedUtc { get; private set; }
+    public DateTime FullVerifiedUtc { get; private set; }
+    public Guid KeyId { get; private set; }
+    public string Mac { get; private set; } = string.Empty;
+
+    private AuditChainVerification() { }
+
+    public static AuditChainVerification Create(string chainId, int epoch) => new() { ChainId = chainId, Epoch = epoch };
+
+    public void Record(long sequence, string? hash, DateTime nowUtc, bool full, AuditIntegrityKey key)
+    {
+        VerifiedSequence = sequence;
+        VerifiedHash = hash;
+        VerifiedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc);
+        if (full)
+            FullVerifiedUtc = VerifiedUtc;
+        KeyId = key.Id;
+        Mac = key.Mac(Canonical(key.Id));
+    }
+
+    public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.VerificationLabel)
+        .Text("ChainId", ChainId)
+        .Number("Epoch", Epoch)
+        .Number("VerifiedSequence", VerifiedSequence)
+        .Text("VerifiedHash", VerifiedHash)
+        .Time("VerifiedUtc", VerifiedUtc)
+        .Time("FullVerifiedUtc", FullVerifiedUtc)
+        .Id("KeyId", keyId)
+        .ToArray();
+}
+
+/// <summary>The kinds of break the sealer and the verifier report (spec, "Breaks").</summary>
+public static class AuditBreakKinds
+{
+    /// <summary>The row's content (record, message, payload, subjects) no longer matches its digest.</summary>
+    public const string AlteredContent = "AlteredContent";
+
+    /// <summary>Another column, the digest, the MAC or the chain hash no longer checks out, or the row names no known key.</summary>
+    public const string AlteredRow = "AlteredRow";
+
+    /// <summary>A row reached the sealer without a valid MAC: written by something other than this application.</summary>
+    public const string UnauthenticatedInsert = "UnauthenticatedInsert";
+
+    /// <summary>Sequence numbers are missing inside the chain, or before its first remaining row.</summary>
+    public const string MissingRows = "MissingRows";
+
+    /// <summary>The chain ends before its head in the accounts database: its newest rows were deleted.</summary>
+    public const string DeletedTail = "DeletedTail";
+
+    /// <summary>A head names a chain the records database no longer has.</summary>
+    public const string DeletedChain = "DeletedChain";
+
+    /// <summary>A head, an epoch or the verifier's progress in the accounts database fails its MAC.</summary>
+    public const string AlteredHead = "AlteredHead";
+
+    /// <summary>Rows MAC'd with a key that can no longer be read (the Data Protection keys were lost): they cannot be checked.</summary>
+    public const string KeyUnavailable = "KeyUnavailable";
+}
+
+/// <summary>
+/// A break the sealer or the verifier found (table <c>AuditChainBreaks</c>), once: <c>(ChainId, Epoch, Sequence, Kind)</c>
+/// is unique, so a break found again by a later run is not reported twice. MAC'd, so a break cannot be marked acknowledged
+/// here by hand. Acknowledging one, with a reason, is <c>audit.manage</c>'s (a later part of 1.4 PR 5); the verifier keeps
+/// checking every row before and after it.
+/// </summary>
+public sealed class AuditChainBreak : IAuditIntegrityRecord
+{
+    public Guid Id { get; private set; }
+    public string ChainId { get; private set; } = string.Empty;
+    public int Epoch { get; private set; }
+    public long Sequence { get; private set; }
+    public string Kind { get; private set; } = string.Empty;
+    public DateTime DetectedUtc { get; private set; }
+
+    /// <summary>What was found, for the investigator: a row's id, a range, what its MAC was. Never a key.</summary>
+    public string? Detail { get; private set; }
+
+    public DateTime? AcknowledgedUtc { get; private set; }
+    public Guid? AcknowledgedByUserId { get; private set; }
+    public string? AcknowledgedReason { get; private set; }
+    public Guid KeyId { get; private set; }
+    public string Mac { get; private set; } = string.Empty;
+
+    private AuditChainBreak() { }
+
+    public static AuditChainBreak Detected(
+        string chainId, int epoch, long sequence, string kind, string? detail, DateTime nowUtc, AuditIntegrityKey key)
+    {
+        var found = new AuditChainBreak
+        {
+            Id = Guid.NewGuid(),
+            ChainId = chainId,
+            Epoch = epoch,
+            Sequence = sequence,
+            Kind = kind,
+            Detail = detail is { Length: > 512 } ? detail[..512] : detail,
+            DetectedUtc = AuditEpoch.TruncateToMilliseconds(nowUtc),
+        };
+        found.KeyId = key.Id;
+        found.Mac = key.Mac(found.Canonical(key.Id));
+        return found;
+    }
+
+    public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.BreakLabel)
+        .Id("Id", Id)
+        .Text("ChainId", ChainId)
+        .Number("Epoch", Epoch)
+        .Number("Sequence", Sequence)
+        .Text("Kind", Kind)
+        .Time("DetectedUtc", DetectedUtc)
+        .Text("Detail", Detail)
+        .Time("AcknowledgedUtc", AcknowledgedUtc)
+        .Id("AcknowledgedByUserId", AcknowledgedByUserId)
+        .Text("AcknowledgedReason", AcknowledgedReason)
+        .Id("KeyId", keyId)
+        .ToArray();
+}
+
+/// <summary>Why a row was sealed without a write-time MAC that checked out (<c>AuditLogReadModel.SealFlag</c>).</summary>
+public static class AuditSealFlags
+{
+    /// <summary>Written before integrity began; MAC'd when it was sealed, so it cannot change unseen from then on.</summary>
+    public const string Legacy = "Legacy";
+
+    /// <summary>
+    /// Reached the sealer without a valid MAC: inserted, or changed before it was sealed, by something other than this
+    /// application. Sealed all the same, so it cannot be hidden, with a MAC of the row as found, and reported as a break.
+    /// </summary>
+    public const string Unauthenticated = "Unauthenticated";
+
+    /// <summary>Its MAC was made with a key that cannot be read now, so it could not be checked when it was sealed.</summary>
+    public const string Unverified = "Unverified";
+}
