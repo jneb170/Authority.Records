@@ -4,7 +4,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { AnalyticsMapMarker } from './api';
+import type { AnalyticsMapMarker, HotSpotCell } from './api';
 
 interface Drawn {
   options: { title: string; label: string; position: { lat: number; lng: number } };
@@ -41,6 +41,25 @@ const stub = {
     }
   },
 };
+interface Square {
+  options: {
+    bounds: { north: number; south: number; east: number; west: number };
+    fillOpacity: number;
+    clickable: boolean;
+  };
+  removed: boolean;
+}
+let squaresDrawn: Square[] = [];
+(stub as Record<string, unknown>).Rectangle = class {
+  entry: Square;
+  constructor(options: Square['options']) {
+    this.entry = { options, removed: false };
+    squaresDrawn.push(this.entry);
+  }
+  setMap(map: unknown) {
+    if (map === null) this.entry.removed = true;
+  }
+};
 let loadResult: () => Promise<unknown> = () => Promise.resolve(stub);
 const load = vi.fn(() => loadResult());
 vi.mock('../../maps/loadGoogleMaps', () => ({
@@ -70,6 +89,7 @@ const shown = () => drawn.filter((d) => !d.removed);
 beforeEach(() => {
   zoom = 11;
   drawn = [];
+  squaresDrawn = [];
   fits.length = 0;
   idle = undefined;
   loadResult = () => Promise.resolve(stub);
@@ -138,4 +158,44 @@ it('says the list holds the records when the map cannot load', async () => {
   loadResult = () => Promise.reject(new Error('offline'));
   await open(near);
   expect(screen.getByText(/The map could not be loaded/)).toBeInTheDocument();
+});
+
+const cell = (south: number, west: number, count: number): HotSpotCell => ({
+  south,
+  west,
+  north: Math.round((south + 0.0022) * 1e6) / 1e6,
+  east: Math.round((west + 0.0026) * 1e6) / 1e6,
+  count,
+});
+
+it('draws the hot-spot squares, shaded by count, in place of the points, and fits them', async () => {
+  const onSelect = vi.fn();
+  render(
+    <ActivityMap
+      apiKey="k"
+      start={{ lat: 33, lng: -96.7 }}
+      markers={near}
+      heat={[cell(33.01, -96.71, 20), cell(33.02, -96.7, 5)]}
+      label="Heat map"
+      fitKey="heat:1"
+      onSelect={onSelect}
+    />,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Show map' }));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  act(() => idle?.());
+  // The points handed in alongside are not drawn: the squares replace them.
+  expect(drawn).toEqual([]);
+  expect(squaresDrawn.map((s) => s.options.bounds)).toEqual([
+    { north: 33.0122, south: 33.01, east: -96.7074, west: -96.71 },
+    { north: 33.0222, south: 33.02, east: -96.6974, west: -96.7 },
+  ]);
+  // The most is the darkest; a smaller count is lighter, and a square is not a button.
+  const [darkest, lighter] = squaresDrawn.map((q) => q.options.fillOpacity);
+  expect(darkest).toBeCloseTo(0.75);
+  expect(lighter).toBeLessThan(darkest ?? 0);
+  expect(squaresDrawn.every((s) => s.options.clickable === false)).toBe(true);
+  expect(fits).toEqual([{ north: 33.0222, south: 33.01, east: -96.6974, west: -96.71 }]);
 });

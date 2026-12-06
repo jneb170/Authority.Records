@@ -87,6 +87,29 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var map = await JsonAsync(await supervisor.GetAsync("/api/v1/analytics/map?window=Last28Days"));
         Assert.Equal("Last28Days", map.GetProperty("window").GetString());
 
+        // The hot-spot layer (roadmap 2.8): squares and their counts, no record; audited as a Report that names none.
+        var hot = await JsonAsync(await supervisor.GetAsync("/api/v1/analytics/hot-spots"));
+        Assert.Equal(JsonValueKind.Array, hot.GetProperty("cells").ValueKind);
+        Assert.Equal(250, hot.GetProperty("cellMeters").GetInt32());
+        Assert.Equal(28, hot.GetProperty("windowDays").GetInt32());
+        Assert.Equal(5, hot.GetProperty("minimumCount").GetInt32());
+        Assert.Contains("over the last 28 days", hot.GetProperty("howCounted").GetString());
+        Assert.DoesNotContain("recordId", hot.GetRawText());
+        Assert.False(hot.GetProperty("includesArrests").GetBoolean());
+        Assert.DoesNotContain("police-initiated", hot.GetProperty("howCounted").GetString());
+        var withArrests = await JsonAsync(await supervisor.GetAsync("/api/v1/analytics/hot-spots?includeArrests=true&includeCitations=true"));
+        Assert.True(withArrests.GetProperty("includesArrests").GetBoolean());
+        Assert.True(withArrests.GetProperty("includesCitations").GetBoolean());
+        Assert.Contains("police-initiated", withArrests.GetProperty("howCounted").GetString());
+        var hotRow = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == "GetAnalyticsHotSpotsQuery").OrderBy(r => r.OccurredOnUtc).First();
+        Assert.Equal(AuditKind.Report.ToString(), hotRow.Category);
+        Assert.Equal(AuditOutcomes.Succeeded, hotRow.Outcome);
+        Assert.Empty(await NamedAsync(hotRow));
+        // The row keeps the request's choices, so a read with arrests and citations is told from one without.
+        var hotRows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == "GetAnalyticsHotSpotsQuery").OrderBy(r => r.OccurredOnUtc).ToList();
+        Assert.Equal(2, hotRows.Count);
+        Assert.NotEqual(hotRows[0].Payload, hotRows[1].Payload);
+
         var daily = await JsonAsync(await supervisor.GetAsync($"/api/v1/reports/daily-activity?date={DateTime.UtcNow:yyyy-MM-dd}"));
         Assert.Equal(JsonValueKind.Array, daily.GetProperty("incidents").ValueKind);
         Assert.Contains(await host.AuditRowsForAsync(account.UserId), r => r.RequestName == "GetDailyActivityQuery");
@@ -145,6 +168,7 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         // A dispatcher holds no reports.run.
         using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency));
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await dispatcher.GetAsync("/api/v1/reports/catalog"), HttpStatusCode.Forbidden)));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await dispatcher.GetAsync("/api/v1/analytics/hot-spots"), HttpStatusCode.Forbidden)));
     }
 
     [Fact]
@@ -289,7 +313,7 @@ public sealed class ReportApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         foreach (var path in new[]
                  {
                      "/api/v1/reports/catalog", "/api/v1/reports/standard/{key}/run", "/api/v1/reports/cell-rows",
-                     "/api/v1/reports/daily-activity", "/api/v1/analytics/summary", "/api/v1/analytics/map",
+                     "/api/v1/reports/daily-activity", "/api/v1/analytics/summary", "/api/v1/analytics/map", "/api/v1/analytics/hot-spots",
                      "/api/v1/reports/export",
                  })
             Assert.True(paths.TryGetProperty(path, out _), path);
