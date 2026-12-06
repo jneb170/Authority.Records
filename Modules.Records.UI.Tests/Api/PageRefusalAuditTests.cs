@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
@@ -45,7 +46,9 @@ public sealed class PageRefusalAuditTests(ApiTestHost host) : IClassFixture<ApiT
         var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
         Assert.Equal("Admin.PicklistItems", row.RequestName);
         // The route value is kept as typed text, its SSN-shaped run scrubbed; the query is never kept.
-        Assert.Equal("Eye Color [SSN]", JsonDocument.Parse(row.Payload).RootElement.GetProperty("RouteValues").GetProperty("PicklistType").GetString());
+        var ssnToken = Assert.Single(await host.Services.GetRequiredService<IAuditIdentifierTokenLookup>()
+            .TokensForAsync(AuditIdentifier.SocialSecurityNumber, "123-45-6789", default));
+        Assert.Equal($"Eye Color [SSN:{ssnToken}]", JsonDocument.Parse(row.Payload).RootElement.GetProperty("RouteValues").GetProperty("PicklistType").GetString());
         Assert.DoesNotContain("6789", row.Payload + row.Message + row.RequestName);
         Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
     }

@@ -227,6 +227,13 @@ public sealed class AuditLogReadModel
     }
 
     /// <summary>
+    /// Replaces the payload of a row not yet saved with its scrubbed form (roadmap 1.4 PR 5b: the typed text of a change
+    /// row a handler added itself, masked as an event's is). Only before the save: the row is MAC'd as it is saved, so a
+    /// payload changed afterwards is a break.
+    /// </summary>
+    public void ScrubPayload(Func<string, string> scrub) => Payload = scrub(Payload);
+
+    /// <summary>
     /// Stamps a change row with the request it was written in (roadmap 1.4): the correlation id that links it to the
     /// request's access row, and where the request came from. Background saves have no request and stay <c>System</c>.
     /// </summary>
