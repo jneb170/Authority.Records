@@ -54,7 +54,7 @@ internal static class LockTakeover
     /// Every check a TakeOver*Lock handler makes before it moves the lock, in its order: <c>records.read</c>; for a
     /// narrative, that the caller may reach and change it; the agency's takeover roles; for a shared record (a name, a
     /// location, a narrative, a property item), that the holder works for the caller's agency; and the record's own rules
-    /// (<see cref="LockableAggregateRoot{TAggregate}.EnsureCanTakeOverLock"/>). Each refusal is the exception the
+    /// (<see cref="LockableAggregateRoot{TAggregate}.EnsureCanTakeOverLock"/>). A vehicle is shared as a property item is. Each refusal is the exception the
     /// takeover answers with. <c>CanTakeOverRecordLockQuery</c> runs the same checks, so the advice a lock refusal
     /// gives and the takeover itself agree. The take-over command's permission is the pipeline's, checked before.
     /// </summary>
@@ -86,6 +86,8 @@ internal static class LockTakeover
                 db, agencyId, ConfigurationKeys.NarrativeLockTimeoutSeconds, ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds, cancellationToken),
             PropertyItem { LockedByUserId: not null, LockedByAgencyId: { } holder } =>
                 await LockTimeoutResolver.ResolveAsync(db, holder, cancellationToken),
+            Vehicle { LockedByUserId: not null, LockedByAgencyId: { } holder } =>
+                await LockTimeoutResolver.ResolveAsync(db, holder, cancellationToken),
             _ => await LockTimeoutResolver.ResolveAsync(db, agencyId, cancellationToken),
         };
 
@@ -110,6 +112,9 @@ internal static class LockTakeover
                 break;
             case PropertyItem item when item.IsLockActive(lockTimeout):
                 EnsureHolderInAgency(item.LockedByAgencyId, agencyId);
+                break;
+            case Vehicle vehicle when vehicle.IsLockActive(lockTimeout):
+                EnsureHolderInAgency(vehicle.LockedByAgencyId, agencyId);
                 break;
         }
 

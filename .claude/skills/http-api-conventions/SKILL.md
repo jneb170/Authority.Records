@@ -29,6 +29,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - names
 - locations
 - property
+- vehicles (1.9 PR 5: `/vehicles` with its plates, people, statuses, lock and searches, `/incidents/{id}/vehicles`)
 - persons on an incident
 - protection orders
 - warrants
@@ -182,9 +183,9 @@ One per line, so two PRs adding different areas merge cleanly:
   jurisdiction. Do not add an `agencyId` parameter. A multi-agency user acts in their
   primary agency through the API.
 - The EF Core query filters do the scoping. Incidents, arrests and citations belong to
-  one agency; names, locations and identifiable property items are shared by the
-  jurisdiction's agencies (issue #118), and a property item that cannot be told apart is its
-  entering agency's only (1.10, D6). A record outside the caller's scope does not exist for the query, so it is a
+  one agency; names, locations, identifiable property items and identified vehicles are shared by the
+  jurisdiction's agencies (issue #118), and a property item that cannot be told apart, or a vehicle with
+  no VIN, owner-applied number or plate, is its entering agency's only (1.10 D6, 1.9 D1). A record outside the caller's scope does not exist for the query, so it is a
   404, never a 403: the API cannot tell "missing" from "not yours" and must not try.
   When a list query would answer an empty list for a parent the caller cannot see, read
   the parent first and answer 404 (`IncidentApiEndpoints.ListNarrativesAsync`).
@@ -204,7 +205,7 @@ in the remarks on `ApiProblems`:
 | 400 | `bad-request`, `antiforgery` | A body that is not valid JSON or does not bind; a missing or bad token |
 | 401 | `unauthenticated` | Not signed in |
 | 403 | `forbidden`, `module-switched-off`, `mfa-required` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor |
-| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order") gives the record and the scope |
+| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order", "Person link", "Status entry") gives the record and the scope (a vehicle, its plate or person link: "jurisdiction") |
 | 404 | `nibrs.texas.unavailable` | The Texas DPS NIBRS segments (`/incidents/{id}/nibrs/texas/...`) for an agency whose state has no addendum (`TexasNibrsAvailability.UnavailableCode`, roadmap 1.2): they do not exist for it |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
@@ -212,9 +213,10 @@ in the remarks on `ApiProblems`:
 | 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |
 | 409 | `property.possible-duplicate` | The property item duplicate check (1.10, D9), with `matches`, `reasonRequired`, `reasonMissing` |
+| 409 | `vehicle.possible-duplicate` | The vehicle duplicate check (1.9, D10) on a create, a VIN change or a restore, with `matches`, `blocked`, `vinIndexed`, `reasonRequired`, `reasonMissing` |
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
 | 422 | `incident.link.voided`, `incident.link.archived` | A link to or from a voided or archived incident (`IncidentLinkRefusedException`, 1.25 PR 8), with `incidentId` and `incidentRecordNumber` |
-| 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it |
+| 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it; a VIN that fails its checks without a reason is `vehicle.vin-warning` with the `warnings` (codes, never the VIN) |
 | 429 | `demo-limit`, `rate-limited` | The demo quota; the sign-in limit |
 | 500 | `server-error` | Anything else, logged with the trace id |
 | 503 | `audit-unavailable` | A read (view, search, list, print, export, audit read) refused because its access audit row could not be written (roadmap 1.4); the client may retry |
@@ -440,7 +442,7 @@ between (1.25 PR 5).
   reason (a protection order) takes `{ "reason": "..." }` in the DELETE's body (`ReasonRequest`, `[FromBody]`), never in
   the query string. A deleted incident still reads, with `isDeleted` set, because the
   incident page shows it read-only and its read model keeps it; a deleted arrest, citation, name,
-  location, property item or narrative is a 404 on every route but restore (and an arrest's
+  location, property item, vehicle or narrative is a 404 on every route but restore (and an arrest's
   `actions`, for a caller who may restore it) until restored. A deleted list is offered only through a paged
   query (`GET /incidents/deleted`).
 - **A record with no lock, and items under it** (cases, 1.25 slice D: `CaseApiEndpoints`).

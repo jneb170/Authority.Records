@@ -11,6 +11,7 @@ using Modules.Records.Application.Names.Commands.TakeOverNameLock;
 using Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock;
 using Modules.Records.Application.PropertyItems.Commands.PropertyItemLocks;
 using Modules.Records.Application.ProtectionOrders.Commands;
+using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Application.Warrants.Commands;
 using Modules.Records.Domain.Common.Exceptions;
 
@@ -70,6 +71,7 @@ public sealed class RecordLockService(ISender sender, IAgencyClock clock) : IRec
         LockableRecord.PropertyItem => sender.Send(new TakeOverPropertyItemLockCommand(id, reason, expectedHolderUserId)),
         LockableRecord.ProtectionOrder => sender.Send(new TakeOverProtectionOrderLockCommand(id, reason, expectedHolderUserId)),
         LockableRecord.Warrant => sender.Send(new TakeOverWarrantLockCommand(id, reason, expectedHolderUserId)),
+        LockableRecord.Vehicle => sender.Send(new TakeOverVehicleLockCommand(id, reason, expectedHolderUserId)),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 

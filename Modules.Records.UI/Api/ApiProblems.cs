@@ -16,6 +16,7 @@ using Modules.Records.Application.Reports;
 using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Application.Reports.Running;
+using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
@@ -51,7 +52,9 @@ namespace Modules.Records.UI.Api;
 /// (<c>concurrency</c>), or a name create or edit stopped by the duplicate check (<c>name.possible-duplicate</c>,
 /// or <c>name.duplicate-blocked</c> when the existing record has to be used), with the <c>matches</c>, a property
 /// item create stopped by the duplicate check (<c>property.possible-duplicate</c>, roadmap 1.10), with the
-/// <c>matches</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, or a configuration
+/// <c>matches</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, a vehicle create, VIN change or restore stopped by
+/// the duplicate check (<c>vehicle.possible-duplicate</c>, roadmap 1.9), with the <c>matches</c>, <c>blocked</c>,
+/// <c>vinIndexed</c>, <c>reasonRequired</c> and <c>reasonMissing</c>, or a configuration
 /// import whose agency changed after its preview (<c>configuration-changed</c>).</description></item>
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
 /// file over 1 MB.</description></item>
@@ -62,7 +65,8 @@ namespace Modules.Records.UI.Api;
 /// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries
 /// <c>incidentId</c> and <c>incidentRecordNumber</c>. A citation that cannot be issued yet is
 /// <c>citation.issue.incomplete</c>, with the <c>problems</c> that block it (each a <c>code</c> and a
-/// <c>message</c>).</description></item>
+/// <c>message</c>). A VIN that fails the standard checks, saved without a reason, is <c>vehicle.vin-warning</c>, with
+/// the <c>warnings</c> (codes, never the VIN; roadmap 1.9, D2).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
 /// (<c>rate-limited</c>).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
@@ -102,6 +106,12 @@ public static class ApiProblems
     public const string NamePossibleDuplicateCode = "name.possible-duplicate";
     public const string NameDuplicateBlockedCode = "name.duplicate-blocked";
     public const string PropertyPossibleDuplicateCode = "property.possible-duplicate";
+
+    /// <summary>A vehicle create, VIN change or restore stopped by the duplicate check (roadmap 1.9, D10).</summary>
+    public const string VehiclePossibleDuplicateCode = "vehicle.possible-duplicate";
+
+    /// <summary>A VIN that fails the standard checks, saved without a reason (roadmap 1.9, D2): 422 with the warning codes.</summary>
+    public const string VinWarningCode = "vehicle.vin-warning";
     public const string LockTakeoverConflictCode = "record.lock.takeover.conflict";
     public const string ConfigurationChangedCode = ImportAgencyConfigurationCommand.ConfigurationChangedCode;
 
@@ -207,6 +217,12 @@ public static class ApiProblems
         PossibleDuplicateNameException duplicate => PossibleDuplicate(duplicate),
 
         PossibleDuplicatePropertyException duplicate => PossibleDuplicate(duplicate),
+
+        PossibleDuplicateVehicleException duplicate => PossibleDuplicate(duplicate),
+
+        // The VIN's warnings (codes, never the VIN), so a screen can ask for the reason to keep it (roadmap 1.9, D2).
+        VinWarningsException vin => Problem(StatusCodes.Status422UnprocessableEntity, vin.Code, "Check the VIN", vin.Message,
+            new Dictionary<string, object?> { ["warnings"] = vin.Warnings }),
 
         DomainException domain when IsLockConflict(domain) =>
             Problem(StatusCodes.Status409Conflict, domain.Code, "Record lock", domain.Message),
@@ -314,6 +330,30 @@ public static class ApiProblems
                 ["reasonMissing"] = duplicate.ReasonMissing,
             });
 
+    /// <summary>
+    /// The duplicate check that stopped a vehicle create, a save that set or changed the VIN, or a restore (roadmap 1.9,
+    /// D10): the candidates, best first, with the evidence and no VIN, plate or owner-applied number. Send the request
+    /// again naming every candidate in <c>reviewedMatchVehicleIds</c>, and with <c>notDuplicateReason</c> when
+    /// <c>reasonRequired</c>. When <c>blocked</c>, the agency refuses a second vehicle with this VIN and no reason
+    /// overrides it: use the vehicle offered. Nothing was saved.
+    /// </summary>
+    /// <param name="withheld">For a caller whose roles may write vehicles but not read the index: no candidates, and
+    /// a message that names no record. Such a caller cannot review a match.</param>
+    public static IResult PossibleDuplicate(PossibleDuplicateVehicleException duplicate, bool withheld = false) =>
+        Problem(StatusCodes.Status409Conflict, VehiclePossibleDuplicateCode,
+            duplicate.Blocked ? "Existing vehicle has to be used" : "Possible duplicate vehicle",
+            withheld
+                ? "This vehicle may already be in the vehicle index. Your roles may not read the index, so someone who can must review the matches."
+                : duplicate.Message,
+            new Dictionary<string, object?>
+            {
+                ["matches"] = withheld ? Array.Empty<VehicleMatchCandidateDto>() : duplicate.Matches,
+                ["blocked"] = duplicate.Blocked,
+                ["vinIndexed"] = duplicate.VinIndexed,
+                ["reasonRequired"] = duplicate.ReasonRequired,
+                ["reasonMissing"] = duplicate.ReasonMissing,
+            });
+
     public static IResult ServerError() => Problem(StatusCodes.Status500InternalServerError, ServerErrorCode,
         "Something went wrong", "The request failed on the server. Quote the trace id if you report it.");
 
@@ -342,7 +382,7 @@ public static class ApiProblems
     private static IResult NotFoundFrom(string message)
     {
         var what = RequestExceptionClassifier.NotFoundRecordType(message);
-        return NotFound(what, what is "name" or "location" or "property item" ? "jurisdiction" : "agency");
+        return NotFound(what, what is "name" or "location" or "property item" or "vehicle" or "plate" or "person link" ? "jurisdiction" : "agency");
     }
 
     /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.": the record is gone or out of reach.</summary>
