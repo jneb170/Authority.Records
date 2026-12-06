@@ -96,5 +96,6 @@ All are on the agency's settings page, area Reports, with their defaults:
 | `BlotterMarking` | "Preliminary information from reports received. It may change as cases are investigated." | The line on every page |
 
 **If your agency set `PublicSensitiveOffensesExtra` before 6 December 2026,** it keeps the list it set, without 370: a
-pornography or obscene material report's blotter row then prints with its place, number and offense. Add 370 to the list on the settings
-page to have them reduced, as an agency that never set it gets by default (the owner's ruling of 6 December).
+pornography or obscene material report's blotter row then prints with its place, number and offense. Add 370 to the
+list on the settings page to have such rows reduced, as an agency that never set it gets by default (the owner's ruling
+of 6 December).
