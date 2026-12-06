@@ -49,6 +49,23 @@ public sealed class AuditLogReadModelConfiguration : IEntityTypeConfiguration<Au
         // index, so adding the column to a large trail is instant; "rows about record X" (2.3) adds one when it needs it.
         builder.Property(x => x.RestrictedRecordId);
 
+        // Roadmap 1.4 PR 5: tamper evidence. Every column is nullable, so a row written before it (or by an image from
+        // before it) still saves, and adding them to a large trail is instant on PostgreSQL.
+        builder.Property(x => x.ContentDigest).HasMaxLength(64);
+        builder.Property(x => x.RowMac).HasMaxLength(64);
+        builder.Property(x => x.ChainId).HasMaxLength(96);
+        builder.Property(x => x.PreviousHash).HasMaxLength(64);
+        builder.Property(x => x.Hash).HasMaxLength(64);
+        builder.Property(x => x.SealFlag).HasMaxLength(16);
+        builder.Ignore(x => x.ListedSubjects);
+        // A sequence number is used once per chain; two sealers that raced cannot both write one.
+        builder.HasIndex(x => new { x.ChainId, x.ChainSequence })
+            .IsUnique()
+            .HasFilter("\"ChainSequence\" IS NOT NULL");
+        // What the sealer has still to reach, oldest first.
+        builder.HasIndex(x => x.OccurredOnUtc, "IX_AuditTrailEntries_Unsealed")
+            .HasFilter("\"ChainSequence\" IS NULL");
+
         builder.HasMany(x => x.Subjects)
             .WithOne()
             .HasForeignKey(x => x.AuditEntryId)

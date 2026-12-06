@@ -20,9 +20,10 @@ internal static class AuditLogQueryExecutor
         var pageNumber = Math.Max(1, request.PageNumber);
         var pageSize = Math.Clamp(request.PageSize, 10, 200);
 
-        // Who read the audit log, and what for, is shown only to those who may oversee its readers (D20, CJIS AU-9(4)):
-        // holders of audit.manage, which PR 5 of the 1.4 spec adds. Until then no search shows those rows; they are kept.
-        query = query.Where(x => x.Category != AuditCategories.AuditRead);
+        // Who read the audit log, and what for, and what the trail's own protection found, are shown only to those who
+        // may oversee its readers (D20, CJIS AU-9(4)): holders of audit.manage, which a later part of the 1.4 spec's PR 5
+        // adds. Until then no search shows those rows; they are kept.
+        query = query.Where(x => x.Category != AuditCategories.AuditRead && x.Category != AuditCategories.Integrity);
 
         // The category first, so the filter lists offer only what the chosen view can show (roadmap 1.4).
         query = ApplyCategory(query, request.Category);

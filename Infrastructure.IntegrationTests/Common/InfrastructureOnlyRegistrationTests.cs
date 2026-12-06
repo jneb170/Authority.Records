@@ -1,9 +1,11 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure;
+using Shared.Infrastructure.Audit.Integrity;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Common;
@@ -39,6 +41,23 @@ public sealed class InfrastructureOnlyRegistrationTests
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IClosePolicy<Arrest>>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IClosePolicy<Citation>>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAgencyWallClock>());
+    }
+
+    /// <summary>
+    /// Audit integrity (roadmap 1.4 PR 5a) runs as two hosted services in any host that adds the infrastructure, and what
+    /// they run resolves; the test hosts remove hosted services, so nothing else would notice one dropped.
+    /// </summary>
+    [Fact]
+    public void AddInfrastructureAlone_RunsTheAuditSealerAndVerifier()
+    {
+        using var provider = BuildInfrastructureOnly(out var services);
+
+        var hosted = services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType).ToList();
+        Assert.Contains(typeof(AuditChainSealerService), hosted);
+        Assert.Contains(typeof(AuditVerificationService), hosted);
+        Assert.NotNull(provider.GetRequiredService<AuditChainSealer>());
+        Assert.NotNull(provider.GetRequiredService<AuditChainVerifier>());
+        Assert.NotNull(provider.GetRequiredService<AuditEpochService>());
     }
 
     private static ServiceProvider BuildInfrastructureOnly(out ServiceCollection services)

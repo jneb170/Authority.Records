@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -45,13 +46,27 @@ public static class DependencyInjection
 
         services.AddScoped<AuditInterceptor>();
 
+        // Roadmap 1.4 PR 5: every audit row is MAC'd as it is saved, with the installation's key ring (kept in the
+        // accounts database, protected by Data Protection), and a sealer chains the rows in the background.
+        services.AddDataProtection();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<Audit.Integrity.AuditKeyRing>();
+        services.AddSingleton<Audit.Integrity.AuditSealSignal>();
+        services.AddSingleton<Audit.Integrity.AuditRowMacInterceptor>();
+        services.AddSingleton<Audit.Integrity.AuditEpochService>();
+        services.AddSingleton<Audit.Integrity.AuditBreakReporter>();
+        services.AddSingleton<Audit.Integrity.AuditChainSealer>();
+        services.AddSingleton<Audit.Integrity.AuditChainVerifier>();
+        services.AddHostedService<Audit.Integrity.AuditChainSealerService>();
+        services.AddHostedService<Audit.Integrity.AuditVerificationService>();
+
         var dbProvider = DatabaseProviderResolver.Resolve(configuration);
 
         services.AddDbContext<AppDbContext>((sp, options) =>
         {
             var auditInterceptor = sp.GetRequiredService<AuditInterceptor>();
             ConfigureProvider(options, dbProvider, isAuth: false, configuration);
-            options.AddInterceptors(auditInterceptor);
+            options.AddInterceptors(auditInterceptor, sp.GetRequiredService<Audit.Integrity.AuditRowMacInterceptor>());
         }, ServiceLifetime.Transient);
 
         // Roadmap 1.4, D14: every change saved to the accounts database is an Account audit row, whichever service

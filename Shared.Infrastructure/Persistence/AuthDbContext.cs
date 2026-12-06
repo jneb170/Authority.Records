@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Shared.Infrastructure.Audit.Integrity;
 using AgencyEntity = Shared.Infrastructure.Identity.Agency;
 using JurisdictionEntity = Shared.Infrastructure.Identity.Jurisdiction;
 using UserAgencyEntity = Shared.Infrastructure.Identity.ApplicationUserAgency;
@@ -15,6 +16,13 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     public DbSet<JurisdictionEntity> Jurisdictions => Set<JurisdictionEntity>();
     public DbSet<AgencyEntity> Agencies => Set<AgencyEntity>();
     public DbSet<UserAgencyEntity> UserAgencies => Set<UserAgencyEntity>();
+
+    // Roadmap 1.4 PR 5 (D7): the audit trail's keys and chain heads, kept apart from the records database it protects.
+    public DbSet<AuditKey> AuditKeys => Set<AuditKey>();
+    public DbSet<AuditEpoch> AuditEpochs => Set<AuditEpoch>();
+    public DbSet<AuditChainHead> AuditChainHeads => Set<AuditChainHead>();
+    public DbSet<AuditChainVerification> AuditChainVerifications => Set<AuditChainVerification>();
+    public DbSet<AuditChainBreak> AuditChainBreaks => Set<AuditChainBreak>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -44,9 +52,61 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.HasKey(ua => new { ua.UserId, ua.AgencyId });
         });
 
-        // The accounts model has no DateTime today (its timestamps are DateTimeOffset, which carries its
-        // own offset). Applied anyway, so that one added later gets a kind, or an error that says how to
-        // give it one, exactly as in AppDbContext.
+        builder.Entity<AuditKey>(e =>
+        {
+            e.ToTable("AuditKeys");
+            e.HasKey(k => k.Id);
+            e.Property(k => k.Purpose).IsRequired().HasMaxLength(16);
+            e.Property(k => k.Source).IsRequired().HasMaxLength(16);
+            e.Property(k => k.KeyCheck).HasMaxLength(16);
+            // One current key per purpose; a second process that made one at the same moment is refused and reads it.
+            e.HasIndex(k => k.Purpose).IsUnique().HasFilter("\"RetiredUtc\" IS NULL");
+        });
+
+        builder.Entity<AuditEpoch>(e =>
+        {
+            e.ToTable("AuditEpochs");
+            e.HasKey(x => x.Number);
+            e.Property(x => x.Number).ValueGeneratedNever();
+            e.Property(x => x.Reason).IsRequired().HasMaxLength(32);
+            e.Property(x => x.Mac).IsRequired().HasMaxLength(64);
+        });
+
+        builder.Entity<AuditChainHead>(e =>
+        {
+            e.ToTable("AuditChainHeads");
+            e.HasKey(x => new { x.ChainId, x.Epoch });
+            e.Property(x => x.ChainId).HasMaxLength(96);
+            e.Property(x => x.Hash).IsRequired().HasMaxLength(64);
+            // The MAC changes with every move, so a writer that read an older head (two sealers, or the sealer catching a
+            // head up) is refused rather than moving it back.
+            e.Property(x => x.Mac).IsRequired().HasMaxLength(64).IsConcurrencyToken();
+        });
+
+        builder.Entity<AuditChainVerification>(e =>
+        {
+            e.ToTable("AuditChainVerifications");
+            e.HasKey(x => new { x.ChainId, x.Epoch });
+            e.Property(x => x.ChainId).HasMaxLength(96);
+            e.Property(x => x.VerifiedHash).HasMaxLength(64);
+            e.Property(x => x.Mac).IsRequired().HasMaxLength(64);
+        });
+
+        builder.Entity<AuditChainBreak>(e =>
+        {
+            e.ToTable("AuditChainBreaks");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ChainId).IsRequired().HasMaxLength(96);
+            e.Property(x => x.Kind).IsRequired().HasMaxLength(32);
+            e.Property(x => x.Detail).HasMaxLength(512);
+            e.Property(x => x.AcknowledgedReason).HasMaxLength(500);
+            e.Property(x => x.Mac).IsRequired().HasMaxLength(64);
+            // A break is reported once, however many runs find it again.
+            e.HasIndex(x => new { x.ChainId, x.Epoch, x.Sequence, x.Kind }).IsUnique();
+        });
+
+        // The accounts' own timestamps are DateTimeOffset, which carries its offset; the audit integrity tables' are
+        // DateTime named ...Utc, UTC instants, as in AppDbContext.
         DateTimeKindConvention.Apply(builder, postgres: Database.IsNpgsql());
     }
 }
