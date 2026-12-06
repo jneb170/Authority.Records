@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner;
@@ -12,11 +13,13 @@ public sealed class GetNarrativesByOwnerHandler
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetNarrativesByOwnerHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public GetNarrativesByOwnerHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
     }
 
     public async Task<IReadOnlyList<NarrativeDto>> Handle(
@@ -49,10 +52,14 @@ public sealed class GetNarrativesByOwnerHandler
                 .Select(l => new { l.NarrativeId, l.ReviewStatus })
                 .ToDictionaryAsync(l => l.NarrativeId, l => l.ReviewStatus, cancellationToken);
 
-        return results.Select(r => r.narrative.ToDto() with
+        // Victim pseudonyms (roadmap 1.27): the text as the caller may see it.
+        var incidents = results.Count == 0 ? [] : await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+
+        return results.Select(r => (r.narrative.ToDto() with
         {
             IsSupplement = r.IsSupplement,
             SupplementReviewStatus = r.IsSupplement ? reviewStates.GetValueOrDefault(r.narrative.Id) : null,
-        }).ToList();
+        }).Screened(screen)).ToList();
     }
 }

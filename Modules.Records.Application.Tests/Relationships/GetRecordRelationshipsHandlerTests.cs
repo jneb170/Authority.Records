@@ -13,6 +13,14 @@ namespace Modules.Records.Application.Tests.Relationships;
 
 public sealed class GetRecordRelationshipsHandlerTests
 {
+    private static readonly ICurrentUserContext NoUser = new Reader();
+
+    private sealed class Reader : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => false;
+        public bool IsDemoUser => false;
+    }
+
     private static RelationshipTestDbContext WithAccess(RelationshipTestDbContext db, Guid agencyId)
     {
         db.Access = RecordAccess.AllOf(agencyId);
@@ -40,7 +48,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         db.IncidentCitationLinkReadModels.Add(ReadModelRows.IncidentCitationLink(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", citationId, DateTime.UtcNow));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId), NoUser);
 
         var result = await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Incident, 1001),
@@ -75,7 +83,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         await db.SaveChangesAsync(CancellationToken.None);
 
         db.Access = RecordAccess.For(agencyId, Guid.Empty, p => p is not (Permissions.ArrestRead or Permissions.LocationRead));
-        var handler = new GetRecordRelationshipsHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetRecordRelationshipsHandler(db, new FakeTenantProvider(jurisdictionId, agencyId), NoUser);
 
         var result = await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Incident, 1001),
@@ -97,7 +105,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         await db.SaveChangesAsync(CancellationToken.None);
 
         db.Access = RecordAccess.For(agencyId, Guid.Empty, p => p != Permissions.ArrestRead);
-        var handler = new GetRecordRelationshipsHandler(db, new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetRecordRelationshipsHandler(db, new FakeTenantProvider(jurisdictionId, agencyId), NoUser);
 
         Assert.Null(await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Arrest, 2001),
@@ -124,7 +132,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         db.IncidentArrestLinkReadModels.Add(ReadModelRows.IncidentArrestLink(Guid.NewGuid(), jurisdictionId, linkedIncidentId, 1002, "INC-1002", arrestId, DateTime.UtcNow));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId), NoUser);
 
         var result = await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Arrest, 2001),
@@ -154,7 +162,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         db.IncidentCitationLinkReadModels.Add(ReadModelRows.IncidentCitationLink(Guid.NewGuid(), jurisdictionId, incidentId, 1001, "INC-1001", citationId, DateTime.UtcNow));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId), NoUser);
 
         var result = await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Citation, 4001),
@@ -173,7 +181,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         var jurisdictionId = Guid.NewGuid();
         var agencyId = Guid.NewGuid();
 
-        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId), NoUser);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             handler.Handle(
@@ -198,7 +206,7 @@ public sealed class GetRecordRelationshipsHandlerTests
             CreateArrest(Guid.NewGuid(), 2002, jurisdictionId, tenantAgencyId, nameId, "AR-2002"));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var handler = new GetRecordRelationshipsHandler(WithAccess(db, tenantAgencyId), new FakeTenantProvider(jurisdictionId, tenantAgencyId));
+        var handler = new GetRecordRelationshipsHandler(WithAccess(db, tenantAgencyId), new FakeTenantProvider(jurisdictionId, tenantAgencyId), NoUser);
 
         var result = await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Name, 3001),
@@ -234,7 +242,7 @@ public sealed class GetRecordRelationshipsHandlerTests
             CreateCitation(Guid.NewGuid(), 4006, otherJurisdictionId, agencyId, "Loitering", "CT-4006", defendantNameId: nameId));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId), NoUser);
 
         var result = await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Name, 3001),
@@ -273,7 +281,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         db.CitationReadModels.Add(CreateCitation(Guid.NewGuid(), 4001, jurisdictionId, agencyId, "Speeding", "CT-4001"));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId), NoUser);
 
         var result = await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Name, 3001),
@@ -302,7 +310,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         db.CitationReadModels.Add(CreateCitation(Guid.NewGuid(), 4001, jurisdictionId, agencyId, "Public intoxication", "CT-4001", defendantNameId: nameId));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId));
+        var handler = new GetRecordRelationshipsHandler(WithAccess(db, agencyId), new FakeTenantProvider(jurisdictionId, agencyId), NoUser);
 
         var result = await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Name, 3001),
@@ -337,7 +345,7 @@ public sealed class GetRecordRelationshipsHandlerTests
             CreateName(Guid.NewGuid(), 3901, otherJurisdictionId, "Other", "Olivia", primaryLocationId: locationId));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var handler = new GetRecordRelationshipsHandler(WithAccess(db, tenantAgencyId), new FakeTenantProvider(tenantJurisdictionId, tenantAgencyId));
+        var handler = new GetRecordRelationshipsHandler(WithAccess(db, tenantAgencyId), new FakeTenantProvider(tenantJurisdictionId, tenantAgencyId), NoUser);
 
         var result = await handler.Handle(
             new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Location, 8001),
@@ -558,7 +566,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<NibrsReportState> NibrsReportStates => throw new NotImplementedException();
         public DbSet<AgencyPrintLogo> AgencyPrintLogos => throw new NotImplementedException();
         public DbSet<ReleaseRequest> ReleaseRequests => throw new NotImplementedException();
-        public DbSet<VictimPseudonym> VictimPseudonyms => throw new NotImplementedException();
+        public DbSet<VictimPseudonym> VictimPseudonyms { get; set; } = null!;
         public DbSet<CourtOrder> CourtOrders => throw new NotImplementedException();
         public DbSet<ReleaseCopy> ReleaseCopies => throw new NotImplementedException();
         public DbSet<ReleaseCopyFile> ReleaseCopyFiles => throw new NotImplementedException();
@@ -626,6 +634,19 @@ public sealed class GetRecordRelationshipsHandlerTests
             // Unused here, and its JSON-converted values need the production mapping.
 
             modelBuilder.Ignore<NameProposedUpdate>();
+            // Victim pseudonyms (roadmap 1.27): read by the incident's screens; mapped as in AppDbContext.
+            modelBuilder.Entity<VictimPseudonym>(b =>
+            {
+                b.HasKey(x => x.Id);
+                b.Ignore(x => x.IsInForce);
+                b.Ignore(x => x.OutstandingDuties);
+                b.OwnsMany(x => x.DutiesDone, d =>
+                {
+                    d.WithOwner().HasForeignKey(x => x.PseudonymId);
+                    d.HasKey(x => x.Id);
+                });
+                b.Navigation(x => x.DutiesDone).UsePropertyAccessMode(PropertyAccessMode.Field);
+            });
             modelBuilder.Entity<IncidentReadModel>().HasKey(x => x.Id);
             modelBuilder.Entity<ArrestReadModel>().HasKey(x => x.Id);
             modelBuilder.Entity<CitationReadModel>().HasKey(x => x.Id);

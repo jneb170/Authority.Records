@@ -683,6 +683,17 @@ public static class ConfigurationKeys
 
     public const int MaxPseudonymPrintNoticeLength = 300;
 
+    /// <summary>
+    /// Whether internal screens show a victim's pseudonym in place of their true name (roadmap 1.27): <c>On</c> or
+    /// <c>Off</c>. With it on, the incident's people, the people on its linked arrests and citations, the name's
+    /// involvements and search counts, the relationships, protection orders, property owners, the audit trail and the name
+    /// print show the pseudonym and withhold the victim's date of birth, address and phone, and free text has their name
+    /// replaced, except to a user holding <c>records.pseudonym</c>, whose every view of the true name is audited. The default
+    /// follows the state (<see cref="StateProfile.RequiresPseudonymOnInternalRecords"/>): on in Texas, which may not turn it
+    /// off; off elsewhere.
+    /// </summary>
+    public const string PseudonymOnScreens = "PseudonymOnScreens";
+
     /// <summary>The fixed line every print that substituted a pseudonym carries, before the agency's notice.</summary>
     public const string PseudonymPrintLine = "Victim pseudonyms replace the victims' names on this copy, and the date of birth, address and telephone number recorded for each of those victims are withheld.";
 

@@ -28,4 +28,23 @@ public sealed record NarrativeDto(
     /// or Approved. Null for a report narrative, which is reviewed with its report.
     /// </summary>
     public string? SupplementReviewStatus { get; init; }
+
+    /// <summary>
+    /// The title or text names a victim who has a pseudonym and was shown with their name, phone, address or date of birth
+    /// replaced, since the caller may not see them (roadmap 1.27). Only a user who may can change it.
+    /// </summary>
+    public bool TextWithheld { get; init; }
+
+    /// <summary>The narrative as a screen shows it under <paramref name="screen"/> (roadmap 1.27).</summary>
+    internal NarrativeDto Screened(Release.Pseudonyms.ScreenSubstitution screen)
+    {
+        var title = screen.Text(Title) ?? Title;
+        var content = screen.Text(Content) ?? Content;
+        return this with
+        {
+            Title = title,
+            Content = content,
+            TextWithheld = !string.Equals(title, Title, StringComparison.Ordinal) || !string.Equals(content, Content, StringComparison.Ordinal),
+        };
+    }
 }

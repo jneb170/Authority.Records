@@ -1122,6 +1122,9 @@
               "integer"
             ]
           },
+          "nameWithheld": {
+            "type": "boolean"
+          },
           "primaryIncidentId": {
             "format": "uuid",
             "type": [
@@ -1143,6 +1146,12 @@
             ]
           },
           "primaryMugshotUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pseudonym": {
             "type": [
               "null",
               "string"
@@ -4090,6 +4099,9 @@
               "string"
             ]
           },
+          "nameWithheld": {
+            "type": "boolean"
+          },
           "needsCorrection": {
             "type": "boolean"
           },
@@ -4111,6 +4123,12 @@
               {
                 "$ref": "#/components/schemas/CitationOfficerProfileDto"
               }
+            ]
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "recordNumber": {
@@ -9837,6 +9855,12 @@
               "integer"
             ]
           },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "sequenceLabel": {
             "type": "string"
           },
@@ -10499,6 +10523,12 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "sequenceLabel": {
@@ -11266,6 +11296,15 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "nameWithheld": {
+            "type": "boolean"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "race": {
@@ -15105,6 +15144,9 @@
               "null",
               "string"
             ]
+          },
+          "textWithheld": {
+            "type": "boolean"
           },
           "title": {
             "type": "string"
@@ -23507,6 +23549,9 @@
               "string"
             ]
           },
+          "descriptionWithheld": {
+            "type": "boolean"
+          },
           "estimatedAgeHigh": {
             "format": "int32",
             "type": [
@@ -23551,6 +23596,15 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "nameWithheld": {
+            "type": "boolean"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
             ]
           },
           "roleId": {
@@ -23942,6 +23996,15 @@
               "string"
             ]
           },
+          "ownerPseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerWithheld": {
+            "type": "boolean"
+          },
           "propertyDescriptionCode": {
             "type": "string"
           },
@@ -23964,6 +24027,9 @@
               "null",
               "string"
             ]
+          },
+          "remarksWithheld": {
+            "type": "boolean"
           },
           "roleId": {
             "format": "uuid",

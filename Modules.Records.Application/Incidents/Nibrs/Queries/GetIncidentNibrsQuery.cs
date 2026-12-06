@@ -15,6 +15,8 @@ using Modules.Records.Domain.Entities;
 
 using Modules.Records.Application.Common.Scopes;
 
+using Modules.Records.Application.Release.Pseudonyms;
+
 namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 
 /// <summary>
@@ -112,7 +114,14 @@ public sealed record IncidentVictimDto(
     string SequenceLabel,
     string? NameDisplay,
     long? NameRecordNumber,
-    IncidentVictimDetails Details);
+    IncidentVictimDetails Details)
+{
+    /// <summary>
+    /// The victim pseudonym in force for the linked person (roadmap 1.27): beside the name, or, for a caller who may not see
+    /// it, in its place (<see cref="NameDisplay"/> is the pseudonym and <see cref="NameRecordNumber"/> null).
+    /// </summary>
+    public string? Pseudonym { get; init; }
+}
 
 public sealed record IncidentOffenderDto(
     Guid Id,
@@ -121,7 +130,11 @@ public sealed record IncidentOffenderDto(
     bool IsUnknown,
     string? NameDisplay,
     long? NameRecordNumber,
-    IncidentOffenderDetails Details);
+    IncidentOffenderDetails Details)
+{
+    /// <summary>As <see cref="IncidentVictimDto.Pseudonym"/>.</summary>
+    public string? Pseudonym { get; init; }
+}
 
 public sealed class GetIncidentNibrsValidator : AbstractValidator<GetIncidentNibrsQuery>
 {
@@ -161,16 +174,35 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             .Select(o => new IncidentOffenseDto(o.Id, o.OffenseCode, o.Offense.Name, o.Offense.CrimeAgainst, o.Details))
             .ToList();
 
+        // Victim pseudonyms (roadmap 1.27): a segment linked to a victim with one shows the pseudonym, with no record number
+        // or name id, to a caller who may not see the name; saving it with no name id keeps the link (the save commands).
+        var screen = (await ScreenPseudonyms.LoadAsync(db, reader, [incident.Id], cancellationToken)).For(incident.Id);
+        (string? Display, long? Number, string? Pseudonym) Screened(Guid? nameId)
+        {
+            var (display, number) = NameOf(nameId);
+            if (nameId is null || screen.Person(nameId) is not { } shown)
+                return (display, number, null);
+            return shown.Hide ? (shown.NameCell, null, shown.Pseudonym) : (display, number, shown.Pseudonym);
+        }
+
         var victims = incident.Victims.Select(v =>
         {
-            var (display, number) = NameOf(v.NameId);
-            return new IncidentVictimDto(v.Id, v.SequenceNumber, v.SequenceLabel, display, number, v.Details);
+            var (display, number, pseudonym) = Screened(v.NameId);
+            var hidden = pseudonym is not null && !screen.SeesTrueName;
+            return new IncidentVictimDto(v.Id, v.SequenceNumber, v.SequenceLabel, display, number, hidden ? v.Details with { NameId = null } : v.Details)
+            {
+                Pseudonym = pseudonym,
+            };
         }).ToList();
 
         var offenders = incident.Offenders.Select(o =>
         {
-            var (display, number) = NameOf(o.NameId);
-            return new IncidentOffenderDto(o.Id, o.SequenceNumber, o.SequenceLabel, o.IsUnknown, display, number, o.Details);
+            var (display, number, pseudonym) = Screened(o.NameId);
+            var hidden = pseudonym is not null && !screen.SeesTrueName;
+            return new IncidentOffenderDto(o.Id, o.SequenceNumber, o.SequenceLabel, o.IsUnknown, display, number, hidden ? o.Details with { NameId = null } : o.Details)
+            {
+                Pseudonym = pseudonym,
+            };
         }).ToList();
 
         var charges = await IncidentNibrsCharges.LinkedAsync(db, incident.Id, cancellationToken);

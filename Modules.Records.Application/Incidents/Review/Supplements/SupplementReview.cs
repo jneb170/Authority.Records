@@ -325,6 +325,8 @@ public sealed class GetSupplementReviewHandler(
         var allowsSelf = await SupplementReviewSupport.AllowsSelfApprovalAsync(db, incident.AgencyId, cancellationToken);
         // Comments are for the people who must act on them: its authors, anyone who submitted one of its rounds, and reviewers.
         var mayReadComments = isAuthor || canApprove || link.SupplementReviews.Any(r => r.SubmittedByUserId == me);
+        // Victim pseudonyms (roadmap 1.27): a comment naming one is shown with the name replaced to a caller who may not see it.
+        var screen = (await Release.Pseudonyms.ScreenPseudonyms.LoadAsync(db, currentUser, [incident.Id], cancellationToken)).For(incident.Id);
 
         var narrativeDeleted = await db.Narratives.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(n => n.Id == link.NarrativeId).Select(n => n.IsDeleted).FirstOrDefaultAsync(cancellationToken);
@@ -385,7 +387,7 @@ public sealed class GetSupplementReviewHandler(
                 r.Id, r.SubmittedByUserId, NameOf(r.SubmittedByUserId), r.SubmittedAtUtc,
                 r.Outcome, ReviewOutcomes.Label(r.Outcome),
                 r.DecidedByUserId, NameOf(r.DecidedByUserId), r.DecidedAtUtc, r.IsSelfApproval,
-                mayReadComments ? r.Comments : null,
+                mayReadComments ? screen.Text(r.Comments) : null,
                 CommentsHidden: !mayReadComments && r.Comments is not null))
             .ToList();
 

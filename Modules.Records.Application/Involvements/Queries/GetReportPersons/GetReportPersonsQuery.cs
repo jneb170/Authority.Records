@@ -16,4 +16,11 @@ public sealed record GetReportPersonsQuery(string OwnerType, Guid OwnerId) : IRe
 {
     /// <summary>The record whose people are shown (roadmap 1.4); its type is in the request.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+
+    /// <summary>
+    /// The people as recorded, with no victim pseudonym put in place of a name (roadmap 1.27): for the prints and release
+    /// copies, which find and substitute pseudonyms themselves, read to decide. Set only from this assembly; a screen and
+    /// the HTTP API never set it.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
 }

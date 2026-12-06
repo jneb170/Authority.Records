@@ -679,12 +679,28 @@ function OffensesBlock({
   );
 }
 
-function NameOf({ nameId, name }: { nameId: string | null | undefined; name: string | null | undefined }) {
+/**
+ * The linked person's name. A victim with a pseudonym (roadmap 1.27) comes with no name id when the user may not see the
+ * name, and the name is then the pseudonym, so it is not linked; for a user who may, the pseudonym is shown beside it.
+ */
+function NameOf({
+  nameId,
+  name,
+  pseudonym,
+}: {
+  nameId: string | null | undefined;
+  name: string | null | undefined;
+  pseudonym?: string | null | undefined;
+}) {
   if (!name) return null;
+  const beside = pseudonym && nameId ? ` (pseudonym on file: use ${pseudonym} on anything that leaves)` : '';
   return nameId ? (
-    <Link to="/names/$nameId" params={{ nameId }}>
-      {name}
-    </Link>
+    <>
+      <Link to="/names/$nameId" params={{ nameId }}>
+        {name}
+      </Link>
+      {beside}
+    </>
   ) : (
     <span>{name}</span>
   );
@@ -737,7 +753,7 @@ function VictimsBlock({
                 <div className={styles.entryHead}>
                   <h4 className={styles.entryTitle}>Victim {v.sequenceLabel}</h4>
                   <span className={styles.tag}>{meaningOf(codes.victimType, d.victimType)}</span>
-                  <NameOf nameId={d.nameId} name={v.nameDisplay} />
+                  <NameOf nameId={d.nameId} name={v.nameDisplay} pseudonym={v.pseudonym} />
                 </div>
                 {person && <p>{personSummary(d, codes)}</p>}
                 <dl className={styles.facts}>
@@ -831,7 +847,7 @@ function OffendersBlock({
               <li key={o.id} className={styles.entry}>
                 <div className={styles.entryHead}>
                   <h4 className={styles.entryTitle}>Offender {o.sequenceLabel}</h4>
-                  {!o.isUnknown && <NameOf nameId={o.details.nameId} name={o.nameDisplay} />}
+                  {!o.isUnknown && <NameOf nameId={o.details.nameId} name={o.nameDisplay} pseudonym={o.pseudonym} />}
                 </div>
                 <p>{o.isUnknown ? 'Nothing is known about the offenders.' : personSummary(o.details, codes)}</p>
                 {canWrite && (

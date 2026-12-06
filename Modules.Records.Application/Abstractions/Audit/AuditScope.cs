@@ -76,6 +76,30 @@ public sealed class AuditScope
             _outputsToConfirm.Add(outputId);
     }
 
+    private readonly List<AuditSubject> _protectedShown = [];
+
+    /// <summary>
+    /// The protected details this request showed the caller because they may see them: each victim pseudonym whose
+    /// victim's true name an internal screen showed in its place (roadmap 1.27). The request's access row names each, so
+    /// every view of a true name behind a pseudonym is in the trail, and is written even where it otherwise would not be.
+    /// </summary>
+    public IReadOnlyList<AuditSubject> ProtectedShown
+    {
+        get
+        {
+            lock (_protectedShown)
+                return [.. _protectedShown];
+        }
+    }
+
+    /// <summary>Called by a read that showed a protected detail (<see cref="ProtectedShown"/>).</summary>
+    public void RecordProtectedShown(AuditSubject subject)
+    {
+        lock (_protectedShown)
+            if (!_protectedShown.Contains(subject))
+                _protectedShown.Add(subject);
+    }
+
     /// <summary>Makes <paramref name="scope"/> current until the returned handle is disposed.</summary>
     internal static IDisposable Enter(AuditScope scope)
     {

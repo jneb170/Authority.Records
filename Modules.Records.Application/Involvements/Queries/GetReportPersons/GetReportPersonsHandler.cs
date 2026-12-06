@@ -5,6 +5,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.ReportPersons;
+using Modules.Records.Application.Printing;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -16,10 +18,12 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
     private static readonly ReportPersonsDto Empty = new([], []);
 
     private readonly IApplicationDbContext _dbContext;
+    private readonly ICurrentUserContext _currentUser;
 
-    public GetReportPersonsHandler(IApplicationDbContext dbContext)
+    public GetReportPersonsHandler(IApplicationDbContext dbContext, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
+        _currentUser = currentUser;
     }
 
     public async Task<ReportPersonsDto> Handle(GetReportPersonsQuery request, CancellationToken cancellationToken)
@@ -114,8 +118,67 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             .ThenBy(a => a.RecordNumber)
             .ToList();
 
-        return new ReportPersonsDto(people, arresteeDtos);
+        if (request.AsRecorded || (people.Count == 0 && arresteeDtos.Count == 0))
+            return new ReportPersonsDto(people, arresteeDtos);
+
+        // Victim pseudonyms (roadmap 1.27): a person with one in force on the incident (or on an incident the arrest or
+        // citation is linked to) is shown by it, unless the caller may see the true name, which is audited.
+        var incidents = await ScreenPseudonyms.IncidentsOfAsync(_dbContext, request.OwnerType, request.OwnerId, cancellationToken);
+        var screen = (await ScreenPseudonyms.LoadAsync(_dbContext, _currentUser, incidents, cancellationToken)).For(incidents);
+        return new ReportPersonsDto(
+            people.Select(p => Screen(p, screen)).ToList(),
+            arresteeDtos.Select(a => Screen(a, screen)).ToList());
     }
+
+    /// <summary>A person as the screen shows them under <paramref name="screen"/> (roadmap 1.27).</summary>
+    private static ReportPersonDto Screen(ReportPersonDto p, ScreenSubstitution screen)
+    {
+        var description = screen.Text(p.DescriptionAtTime);
+        var screened = p with
+        {
+            DescriptionAtTime = description,
+            DescriptionWithheld = !string.Equals(description, p.DescriptionAtTime, StringComparison.Ordinal),
+        };
+        var s = p.Snapshot;
+        if (screen.Person(p.NameId, s is null ? null : PrintedName(s.FirstName, s.MiddleName, s.LastOrBusinessName), s?.DateOfBirth) is not { } shown)
+            return screened;
+        if (!shown.Hide)
+            return screened with { Pseudonym = shown.Pseudonym };
+        return screened with
+        {
+            NameId = Guid.Empty,
+            NameRecordNumber = null,
+            NameRecordDiffers = false,
+            Pseudonym = shown.Pseudonym,
+            NameWithheld = true,
+            Snapshot = s is null ? null : s with
+            {
+                DisplayName = shown.NameCell,
+                LastOrBusinessName = shown.Pseudonym,
+                FirstName = null,
+                MiddleName = null,
+                Suffix = null,
+                DateOfBirth = null,
+                Address = null,
+                Phone = null,
+                PhoneExtension = null,
+                SourceNameRecordNumber = null,
+            },
+        };
+    }
+
+    private static LinkedArresteeDto Screen(LinkedArresteeDto a, ScreenSubstitution screen)
+    {
+        // The arrest's or citation's own copy is "LAST, First Middle"; its full name in either order is a victim's.
+        if (screen.Person(a.NameId, a.DisplayName, a.DateOfBirth) is not { } shown)
+            return a;
+        return shown.Hide
+            ? a with { NameId = null, NameRecordNumber = null, DisplayName = shown.NameCell, DateOfBirth = null, Pseudonym = shown.Pseudonym, NameWithheld = true }
+            : a with { Pseudonym = shown.Pseudonym };
+    }
+
+    private static string? PrintedName(string? first, string? middle, string? last) =>
+        string.Join(' ', new[] { first, middle, last }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim())) is { Length: > 0 } name ? name : null;
 
     private async Task<Dictionary<Guid, string?>> PrimaryAddressesAsync(IEnumerable<Name> names, CancellationToken cancellationToken)
     {

@@ -165,10 +165,12 @@ public sealed class GetDailyActivityHandler(
             var captions = new List<string> { ReportLabels.InternalLine };
             if (request.From is not null)
                 captions.Add("Arrests and citations with no time entered are left out of a window; cases are listed by the days the window touches.");
-            return new DailyActivityDto(
+            // Victim pseudonyms (roadmap 1.27): as the screen shows the arrestees and the citations' descriptions.
+            return await Outputs.DailyActivityPseudonyms.ScreenAsync(db, user, new DailyActivityDto(
                 date, request.From, request.To, now, run.Readiness == ReportFactsStatus.Refreshing,
                 incidents, arrests, citations, cases, drafts, notIncluded, captions,
-                [new ReportCountingNote(ReportMeasures.IncidentsApproved, ReportMeasures.Get(ReportMeasures.IncidentsApproved).HowCounted)]);
+                [new ReportCountingNote(ReportMeasures.IncidentsApproved, ReportMeasures.Get(ReportMeasures.IncidentsApproved).HowCounted)]),
+                cancellationToken);
         });
     }
 

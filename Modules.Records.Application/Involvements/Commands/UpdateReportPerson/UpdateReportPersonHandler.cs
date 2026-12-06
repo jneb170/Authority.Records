@@ -1,6 +1,7 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Involvements.ReportPersons;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -11,11 +12,13 @@ public sealed class UpdateReportPersonHandler : IRequestHandler<UpdateReportPers
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
 
-    public UpdateReportPersonHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public UpdateReportPersonHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task<Guid> Handle(UpdateReportPersonCommand request, CancellationToken cancellationToken)
@@ -24,6 +27,11 @@ public sealed class UpdateReportPersonHandler : IRequestHandler<UpdateReportPers
         var involvement = await ReportPersonRules.FindAsync(_dbContext, request.InvolvementId, cancellationToken);
         await ReportPersonRules.EnsureReportMayChangeAsync(
             _dbContext, involvement.OwnerType, involvement.OwnerId, replacingCopy: false, cancellationToken);
+
+        // A description shown with a pseudonym victim's details replaced is kept as stored, or refused if changed (roadmap 1.27).
+        var description = await ScreenPseudonyms.TextToSaveAsync(
+            _dbContext, _currentUser, await ScreenPseudonyms.IncidentsOfAsync(_dbContext, involvement.OwnerType, involvement.OwnerId, cancellationToken),
+            involvement.DescriptionAtTime, request.DescriptionAtTime, nameof(request.DescriptionAtTime), cancellationToken);
 
         var target = involvement;
         if (request.RoleId != involvement.RoleId)
@@ -46,7 +54,7 @@ public sealed class UpdateReportPersonHandler : IRequestHandler<UpdateReportPers
             request.StatementTaken,
             request.EstimatedAgeLow,
             request.EstimatedAgeHigh,
-            request.DescriptionAtTime,
+            description,
             userId);
 
         await InvolvementRules.SaveAsync(_dbContext, cancellationToken);

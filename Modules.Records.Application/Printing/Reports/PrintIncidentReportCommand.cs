@@ -133,7 +133,7 @@ public sealed class PrintIncidentReportHandler(
 
         if (sections.Contains(PrintSections.Persons))
         {
-            var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident.Id), cancellationToken);
+            var persons = await sender.Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
             // In the query's order (by role, then number within the role), as the incident page lists them.
             var rows = persons.People.Select(x =>
             {
@@ -220,7 +220,7 @@ public sealed class PrintIncidentReportHandler(
             // The query the incident page's property section reads, so its rules apply here too: the report's own copy
             // of each item, a vehicle's identifiers only to a reader of vehicles (1.9 D24), unlinked entries left out.
             // Null means the report's property is not visible to the printer: named as left out, never printed as "none".
-            var property = await sender.Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident.Id), cancellationToken);
+            var property = await sender.Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
             if (property is null)
                 notIncluded.Add($"{PrintSections.Label(PrintSections.Property)} (not available)");
             else
@@ -260,7 +260,7 @@ public sealed class PrintIncidentReportHandler(
             var blocks = new List<ReportBlock>();
             if (p.Can(Permissions.ArrestRead))
             {
-                var arrests = await sender.Send(new GetArrestsByIncidentQuery(incident.Id), cancellationToken);
+                var arrests = await sender.Send(new GetArrestsByIncidentQuery(incident.Id) { AsRecorded = true }, cancellationToken);
                 var facts = new Export.LinkedRecordFacts(db);
                 await facts.LoadAsync(arrests.Select(a => a.NameId), [], cancellationToken, arrests.Select(a => a.Id));
                 blocks.Add(new ReportTable(["Arrest", "Person", "Arrested", "Status"],
@@ -283,7 +283,7 @@ public sealed class PrintIncidentReportHandler(
 
             if (p.Can(Permissions.CitationRead))
             {
-                var citations = await sender.Send(new GetCitationsByIncidentQuery(incident.Id), cancellationToken);
+                var citations = await sender.Send(new GetCitationsByIncidentQuery(incident.Id) { AsRecorded = true }, cancellationToken);
                 var facts = new Export.LinkedRecordFacts(db);
                 await facts.LoadAsync(citations.Select(c => c.DefendantNameId), [], cancellationToken);
                 blocks.Add(new ReportTable(["Citation", "Person", "Issued", "Status"],
