@@ -22,6 +22,7 @@ Modules.Records.Application.Arrests.Commands.UpdateArrestDetails.UpdateArrestDet
 Modules.Records.Application.Arrests.Queries.GetArrestActions.GetArrestActionsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestById.GetArrestByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber.GetArrestByRecordNumberQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
+Modules.Records.Application.Arrests.Queries.GetArrestReadiness.GetArrestReadinessQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestsByIncident.GetArrestsByIncidentQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction.GetArrestsByJurisdictionQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestsPage.GetArrestsPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
@@ -123,6 +124,7 @@ Modules.Records.Application.Common.Locks.GetLockTakeoverNotice.GetLockTakeoverNo
 Modules.Records.Application.Common.Queries.GetDashboardCounts.GetDashboardCountsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Queries.GetMapMarkers.CountMapMarkersQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Queries.GetMapMarkers.GetMapMarkersQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Common.Queries.GetMyLocks.GetMyLocksQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Queries.GetMyRecentWork.GetMyRecentWorkQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Queries.GetRecentActivity.GetRecentActivityQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand	Admin	administration

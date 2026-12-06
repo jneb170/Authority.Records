@@ -82,3 +82,37 @@ export const myRecentWorkQuery = queryOptions({
   refetchOnMount: 'always',
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/me/recent-work', { signal })),
 });
+
+export type MyLocks = components['schemas']['MyLocksDto'];
+export type MyLock = components['schemas']['MyLockDto'];
+
+/**
+ * The record locks the signed-in user holds now (records.read), the oldest first: the user's own, in their agency,
+ * never a colleague's. The server audits the read as a list naming exactly the rows it returns. Read again whenever
+ * home is shown, so a lock released on a record's page is not listed still.
+ */
+export const myLocksQuery = queryOptions({
+  queryKey: ['me', 'locks', 'home'] as const,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/me/locks', { signal })),
+});
+
+/**
+ * Lets go of a lock through the record's own release route, which refuses a lock the user does not hold (the server
+ * decides; nothing here checks ownership). One typed call per record type the list can hold.
+ */
+export function releaseMyLock(lock: Pick<MyLock, 'recordType' | 'recordId'>): Promise<unknown> {
+  const init = { params: { path: { id: lock.recordId } } };
+  switch (lock.recordType) {
+    case 'Incident':
+      return unwrap(() => api.DELETE('/api/v1/incidents/{id}/lock', init));
+    case 'Arrest':
+      return unwrap(() => api.DELETE('/api/v1/arrests/{id}/lock', init));
+    case 'Citation':
+      return unwrap(() => api.DELETE('/api/v1/citations/{id}/lock', init));
+    case 'Name':
+      return unwrap(() => api.DELETE('/api/v1/names/{id}/lock', init));
+    default:
+      return Promise.reject(new Error(`No release route for ${lock.recordType}`));
+  }
+}

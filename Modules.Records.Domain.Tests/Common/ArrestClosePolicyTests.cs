@@ -55,6 +55,33 @@ public sealed class ArrestClosePolicyTests
     }
 
     [Fact]
+    public void Requirements_NameAndTimeAlways_FinalityOnlyWhereTheJurisdictionRequiresIt()
+    {
+        var zone = new CentralTimeZones().GetTimeZone(Guid.NewGuid());
+
+        Assert.Equal(
+            [ArrestReadinessItems.Arrestee, ArrestReadinessItems.ArrestDate],
+            ArrestClosePolicy.Requirements(mustBeFinalized: false, NowUtc, zone).Select(r => r.Item));
+        Assert.Equal(
+            [ArrestReadinessItems.Arrestee, ArrestReadinessItems.ArrestDate, ArrestReadinessItems.Finalized],
+            ArrestClosePolicy.Requirements(mustBeFinalized: true, NowUtc, zone).Select(r => r.Item));
+    }
+
+    [Fact]
+    public void Requirements_NameDateAndFinality_EachFailsItsOwnItem()
+    {
+        var zone = new CentralTimeZones().GetTimeZone(Guid.NewGuid());
+        // An hour ahead of the agency clock, unnamed, not final.
+        var arrest = new Arrest(Guid.NewGuid(), Guid.NewGuid(), null, new DateTime(2026, 11, 24, 13, 0, 0), string.Empty, null);
+
+        var failing = ArrestClosePolicy.Requirements(mustBeFinalized: true, NowUtc, zone)
+            .Where(r => !r.Specification.IsSatisfiedBy(arrest))
+            .Select(r => r.Item);
+
+        Assert.Equal([ArrestReadinessItems.Arrestee, ArrestReadinessItems.ArrestDate, ArrestReadinessItems.Finalized], failing);
+    }
+
+    [Fact]
     public void ValidateCanClose_CentralAgency_UsesDaylightTimeInSummer()
     {
         // 17:00 UTC on 1 Jul 2026 is 12:00 CDT (UTC-5).

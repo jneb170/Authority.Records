@@ -1289,6 +1289,27 @@
         },
         "type": "object"
       },
+      "ArrestReadinessDto": {
+        "properties": {
+          "isComplete": {
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "missingText": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "missing",
+          "missingText"
+        ],
+        "type": "object"
+      },
       "ArrestReviewActionsDto": {
         "properties": {
           "canApprove": {
@@ -12243,6 +12264,69 @@
           "agency",
           "overrides",
           "effective"
+        ],
+        "type": "object"
+      },
+      "MyLockDto": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "identifier": {
+            "type": "string"
+          },
+          "lockedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "identifier",
+          "description",
+          "status",
+          "lockedAtUtc",
+          "expiresAtUtc"
+        ],
+        "type": "object"
+      },
+      "MyLocksDto": {
+        "properties": {
+          "locks": {
+            "items": {
+              "$ref": "#/components/schemas/MyLockDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "locks"
         ],
         "type": "object"
       },
@@ -33244,6 +33328,38 @@
         ]
       }
     },
+    "/api/v1/arrests/{id}/readiness": {
+      "get": {
+        "description": "`missing` holds item codes in display order: Arrestee, ArrestDate, ArrestType, Finalized. Each is a requirement the close policy or the save already enforces; nothing new is required.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrestReadinessDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What the arrest still lacks that the rules in force require (roadmap 2.6)",
+        "tags": [
+          "Arrests"
+        ]
+      }
+    },
     "/api/v1/arrests/{id}/report": {
       "post": {
         "description": "Optional body: `sections`, the section codes to print (null for the agency's defaults, empty for the front page only), and `recipient`, who the copy is for. Needs records.print and the record's read permission; a section you may not read is left out and named on the front page. The print is logged under the output number it carries.",
@@ -41834,6 +41950,27 @@
           }
         },
         "summary": "Set your keyboard shortcuts",
+        "tags": [
+          "My work"
+        ]
+      }
+    },
+    "/api/v1/me/locks": {
+      "get": {
+        "description": "Needs records.read. The incidents, arrests, citations and names you hold a lock on that has not lapsed, the oldest lock first, each with when you took or last renewed it (lockedAtUtc; working on the record renews it) and when it lapses unless you keep working (expiresAtUtc). Only your own locks in your agency: never a colleague's. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. To let one go, call the record's own DELETE /{area}/{id}/lock, which checks you hold it.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyLocksDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The record locks you hold now",
         "tags": [
           "My work"
         ]

@@ -3,10 +3,9 @@
 // disabled button with a hint, no dead end (Documents/specs/web-incidents.md, "Lifecycle").
 import { forwardRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ListTodo } from 'lucide-react';
+import { ReadinessChecklist, type ReadinessItem } from '../../components/ReadinessChecklist';
 import { unlessDeleted } from '../../api/deletedRecords';
 import { incidentKeys, incidentReadinessQuery } from './api';
-import styles from './incidents.module.css';
 
 /** Where each requirement (IncidentReportRequirements) is supplied: element ids, the first that exists wins. */
 export interface ReadinessTargets {
@@ -37,46 +36,20 @@ export const ReadinessPanel = forwardRef<
     retry: false,
   });
   if (error || !data) return null;
-  if (data.isComplete)
-    return (
-      <div ref={ref} tabIndex={-1} className={styles.readiness} role="status">
-        <CheckCircle2 aria-hidden="true" />
-        <p>Ready to {next}: everything your agency requires is on the report.</p>
-      </div>
-    );
+  const items: ReadinessItem[] = data.isComplete
+    ? []
+    : data.missing.map((code) => ({
+        code,
+        label: labels[code] ?? code,
+        targets: targets[code as keyof ReadinessTargets] ?? [],
+      }));
   return (
-    <div ref={ref} tabIndex={-1} className={styles.readiness} role="region" aria-labelledby="readiness-title">
-      <ListTodo aria-hidden="true" />
-      <div>
-        <h2 id="readiness-title" className={styles.readinessTitle}>
-          Before you {next}, add:
-        </h2>
-        <ul>
-          {data.missing.map((code) => (
-            <li key={code}>
-              <a
-                href={`#${firstExisting(targets[code as keyof ReadinessTargets] ?? [])}`}
-                onClick={focusTarget(targets, code)}
-              >
-                {labels[code] ?? code}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
+    <ReadinessChecklist
+      ref={ref}
+      id="readiness"
+      heading={`Before you ${next}, add:`}
+      ready={`Ready to ${next}: everything your agency requires is on the report.`}
+      items={items}
+    />
   );
 });
-
-function firstExisting(ids: string[]): string {
-  return ids.find((id) => typeof document !== 'undefined' && document.getElementById(id)) ?? ids[0] ?? '';
-}
-
-const focusTarget = (targets: ReadinessTargets, code: string) => (event: React.MouseEvent<HTMLAnchorElement>) => {
-  const id = firstExisting(targets[code as keyof ReadinessTargets] ?? []);
-  const target = document.getElementById(id);
-  if (!target) return;
-  event.preventDefault();
-  target.focus();
-  target.scrollIntoView?.({ block: 'center' });
-};
