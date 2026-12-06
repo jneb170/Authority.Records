@@ -64,3 +64,13 @@ The owner turned this on for the open-ended run of 6 December 2026. Quality rule
 4. Size each work item to one PR. Bundle small follow-ups that share an area and a risk level.
 5. Briefs name the exact files and sections to read, not "read the skill".
 6. Children push, mark the PR ready, send the conductor the PR number and full head SHA, then end their turn without waiting on CI. The conductor checks CI and wakes a child only when CI fails.
+
+## Context hygiene (every run, `lean` or not)
+
+The audit of 6 December 2026 (`Documents/context-audit-2026-12.md`) found that what a session reads is billed again on every later turn, that review rounds read the most, and that the conductor's own session cost more than the fourteen children together. These rules change no quality rule; they cut what enters a context.
+
+1. **Briefs name files and sections.** A brief gives the exact files and the section or line range to read ("the `Rounds and reviewers by risk` table in `ship`", "`Documents/core-files-digest.md`, the `AppDbContext` table"), not "read the skill" or "read the spec". For a spec, name the headings, since a spec runs to 100 to 220 KB.
+2. **Reviewers are briefed from a saved diff.** A child that launches review rounds follows `references/independent-review.md` in the `ship` skill: the diff is saved once and its path goes in the brief.
+3. **The conductor reads children cheaply.** Ask a child for its result as one line (PR number, full head SHA, the findings count). To look at a child's transcript use `list_events` with `kinds` and a small `limit`, never a whole page of tool results. Check CI by the one run or check you need, not by listing every run.
+4. **The conductor's context is kept short.** Keep the run's state (the queue, what each child is doing, PR numbers and SHAs, decisions waiting for the owner) in a small file in the conductor's session notes or in the plan document, and compact the conversation (`/compact`) when it passes about 250,000 tokens, or, between slots, end it and start a fresh conductor session that reads that file. The state file must hold everything the hard-stop report needs.
+5. **No polling.** A child ends its turn instead of waiting; the conductor wakes on a scheduled check or a message, not on a loop of short checks.

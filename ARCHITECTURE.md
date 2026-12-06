@@ -1,6 +1,6 @@
 # Authority.Records — Architecture & Component Reference
 
-**Read only the sections the work needs.** This file is about 140 KB; most tasks need two or
+**Read only the sections the work needs.** This file is about 230 KB; most tasks need two or
 three sections. Find their lines with `grep -n '^##' ARCHITECTURE.md` and read from one heading
 to the next (the Read tool's `offset` and `limit`), rather than the whole file.
 
