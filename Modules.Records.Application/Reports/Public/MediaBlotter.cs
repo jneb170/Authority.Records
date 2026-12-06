@@ -30,8 +30,9 @@ public static class BlotterElements
     public const string When = nameof(BlotterPrintedRow.When);
 
     /// <summary>
-    /// Each Group A offense as its FBI offense name, with "attempted"; an arrest's most serious charge and level (D8), the charge
-    /// named by the agency's neutral label where its category can reveal family violence or a child (<see cref="BlotterChargeNames"/>).
+    /// Each Group A offense as its FBI offense name, with "attempted"; an arrest's most serious charge and level (D8): the charge
+    /// by its NIBRS offense name (or, by the agency's choice, its catalog description), and by the agency's neutral label where
+    /// its category can reveal family violence or a child, or its NIBRS offense is not settled (<see cref="BlotterChargeNames"/>).
     /// </summary>
     public const string What = nameof(BlotterPrintedRow.What);
 
@@ -54,8 +55,9 @@ public static class BlotterElements
 }
 
 /// <summary>
-/// Which arrest charges the media blotter names by the agency's neutral label (<c>BlotterNeutralChargeLabel</c>) instead of
-/// their catalog description (the owner's ruling of 4 December; spec 1.21, D38): the offense categories that can reveal family
+/// How the media blotter names an arrest's charge: by its NIBRS offense name by default (the owner's ruling of 6 December,
+/// <see cref="NibrsName"/>), and by the agency's neutral label (<c>BlotterNeutralChargeLabel</c>) instead of any name
+/// (the owner's ruling of 4 December; spec 1.21, D38) for the offense categories that can reveal family
 /// violence or a child (those D39 reduces a row for family violence in, D5, and those named for a family or a child). So a
 /// description such as "ASSAULT CAUSES BODILY INJURY FAMILY
 /// MEMBER" or "INJ CHILD/ELDERLY/DISABLED" never says what the records' own data does not (an arrest linked to no incident, or
@@ -86,6 +88,23 @@ internal static class BlotterChargeNames
             return true;
         var known = Known(codes);
         return known.Count == 0 || known.Any(Labelled) || Known([arrestOffense]).Any(Labelled);
+    }
+
+    /// <summary>
+    /// The FBI's name for a charge's NIBRS offense (the owner's ruling of 6 December, ruling 2), as the blotter names an
+    /// incident's offenses: its own code; else the arrest's NIBRS arrest offense (DE 45) when the catalog lists it among the
+    /// charge's codes; else the one offense its listed codes name. Null when none of these settles one offense (a charge the
+    /// catalog maps to several, none of them the arrest's): the row then prints the neutral label, failing closed, since the
+    /// catalog's description is what the ruling replaces.
+    /// </summary>
+    public static string? NibrsName(string? ownCode, IEnumerable<string?> listedCodes, string? arrestOffense)
+    {
+        if (Known([ownCode]) is [var own])
+            return NibrsOffenses.Find(own)!.Name;
+        var listed = Known(listedCodes).Distinct(StringComparer.Ordinal).ToList();
+        if (Known([arrestOffense]) is [var offense] && listed.Contains(offense, StringComparer.Ordinal))
+            return NibrsOffenses.Find(offense)!.Name;
+        return listed is [var only] ? NibrsOffenses.Find(only)!.Name : null;
     }
 
     private static List<string> Known(IEnumerable<string?> codes) =>
@@ -148,19 +167,11 @@ internal static class MediaBlotter
         var sensitive = settings.SensitiveOffenses;
 
         // ---- Candidates, through the preparer's own visibility (D37) ----
-        var incidents = await db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, access)
-            .Where(f => f.AgencyId == agencyId && f.ApprovedDay == day && f.HasGroupAOffense)
-            .Select(f => new
-            {
-                f.IncidentId, f.Status, f.OccurredDate, f.OccurredHour, f.OccurredEstimated, f.AreaZip, f.HundredBlock,
-            })
-            .ToListAsync(cancellationToken);
+        var incidents = await IncidentCandidatesAsync(
+            db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, access).Where(f => f.AgencyId == agencyId && f.ApprovedDay == day),
+            cancellationToken);
         var incidentIds = incidents.Select(i => i.IncidentId).ToList();
-        var offenses = (await db.OffenseFacts.AsNoTracking()
-                .Where(f => incidentIds.Contains(f.IncidentId))
-                .Select(f => new { f.IncidentId, f.OffenseCode, f.Attempted, f.Unfounded, f.CrimeAgainst })
-                .ToListAsync(cancellationToken))
-            .ToLookup(f => f.IncidentId);
+        var offenses = await OffensesAsync(db, incidentIds, cancellationToken);
 
         var withArrests = reads.Contains(Permissions.ArrestRead);
         var arrests = withArrests
@@ -178,16 +189,17 @@ internal static class MediaBlotter
                 .ToListAsync(cancellationToken))
             .ToLookup(f => f.ArrestId);
         // Every NIBRS code a charge may map to: a Texas DPS row mapped to several ("11A, 11B, 11C" for a sexual assault) has
-        // none of its own on the fact, and is sensitive when any of them is (D39(b)).
-        var chargeCodes = charges.SelectMany(g => g).Select(c => c.ChargeId).Distinct().ToList() is { Count: > 0 } everyCharge
+        // none of its own on the fact, and is sensitive when any of them is (D39(b)). Its own code is kept apart, for its name.
+        var chargeMappings = charges.SelectMany(g => g).Select(c => c.ChargeId).Distinct().ToList() is { Count: > 0 } everyCharge
             ? (await db.Charges.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Agency])
                     .Where(c => everyCharge.Contains(c.Id))
                     .Select(c => new { c.Id, c.UcrCode, c.NibrsCandidateCodes })
                     .ToListAsync(cancellationToken))
-                .ToDictionary(c => c.Id, c => (IReadOnlyList<string>)new[] { c.UcrCode }
-                    .Concat((c.NibrsCandidateCodes ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    .Where(code => code.Length > 0).ToList())
-            : new Dictionary<Guid, IReadOnlyList<string>>();
+                .ToDictionary(c => c.Id, c => (Own: c.UcrCode, Listed: (IReadOnlyList<string>)(c.NibrsCandidateCodes ?? "")
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
+            : new Dictionary<Guid, (string Own, IReadOnlyList<string> Listed)>();
+        var chargeCodes = chargeMappings.ToDictionary(m => m.Key,
+            m => (IReadOnlyList<string>)m.Value.Listed.Prepend(m.Value.Own).Where(code => code.Length > 0).ToList());
         var chargeIds = arrests.Select(a => a.MostSeriousChargeId).OfType<Guid>().Distinct().ToList();
         var chargeNames = chargeIds.Count == 0
             ? new Dictionary<Guid, (string Name, OffenseLevel? Level)>()
@@ -214,18 +226,10 @@ internal static class MediaBlotter
 
         // ---- Restrictions (D37's allow-list), the incidents' own facts, and the protections, all read to decide ----
         var everyIncident = incidentIds.Concat(linkedOf.Values.SelectMany(v => v)).Distinct().ToList();
-        var restricted = await RestrictionsAsync(db, everyIncident.Concat(arrestIds).ToList(), cancellationToken);
-        var childAge = Math.Max(printer.State.ChildVictimAge, printer.AdultCriminalAge);
-        var incidentFacts = await IncidentFactsAsync(db, access, everyIncident, sensitive, printer.State, childAge, cancellationToken);
-        var juvenileBySegment = await JuvenileBySegmentAsync(db, access, everyIncident, printer.AdultCriminalAge, cancellationToken);
-
-        var protections = new Dictionary<Guid, ReleaseProtections?>();
-        async Task<ReleaseProtections?> IncidentProtectionsAsync(Guid incidentId)
-        {
-            if (!protections.TryGetValue(incidentId, out var p))
-                protections[incidentId] = p = await TryAsync(() => ReleaseProtections.LoadAsync(db, incidentId, printer, cancellationToken));
-            return p;
-        }
+        var decide = await IncidentRules.LoadAsync(db, printer, settings, everyIncident, arrestIds, cancellationToken);
+        var restricted = decide.Restricted;
+        var incidentFacts = decide.Facts;
+        var juvenileBySegment = decide.JuvenileBySegment;
 
         var rows = new List<(BlotterRowContent Row, (int Order, DateOnly Date, int Hour, string Tie) Sort)>();
         var leftOut = 0;
@@ -233,44 +237,17 @@ internal static class MediaBlotter
 
         foreach (var i in incidents)
         {
-            var flags = restricted.GetValueOrDefault(i.IncidentId);
-            switch (PublicOutputRestrictions.ForBlotter(flags))
-            {
-                case BlotterRestrictionRule.Drop:
-                    continue; // never shown, counted, or counted as left out (D37)
-                case BlotterRestrictionRule.LeaveOut:
-                    leftOut++;
-                    continue;
-            }
-            var facts = incidentFacts.GetValueOrDefault(i.IncidentId);
-            var p = await IncidentProtectionsAsync(i.IncidentId);
-            // A juvenile offender, arrestee or cited person (D39(a)): by the people on the record, or by the age the NIBRS
-            // segment of an arrest or citation linked to it gives.
-            if (p?.Refusal == "release.juvenile" || juvenileBySegment.Contains(i.IncidentId))
+            var decided = await DecideIncidentAsync(i, offenses[i.IncidentId].ToList(), decide, settings, confirmedAges, leftOutRows);
+            if (decided is not { } row)
+                continue; // never shown, counted, or counted as left out (D37)
+            if (row.Row is null)
             {
                 leftOut++;
                 continue;
             }
-
-            var counted = offenses[i.IncidentId].Where(o => !o.Unfounded && IsGroupA(o.OffenseCode)).OrderBy(o => o.OffenseCode, StringComparer.Ordinal).ToList();
-            var reduced = facts is null || facts.Reduces || p is null || p.HasChildOrPseudonym;
-            // D38: only the area for a crime against a person; an unfounded one counts too, failing closed, as D39(b) counts
-            // an unfounded sensitive offense.
-            var personCrime = offenses[i.IncidentId].Any(o => o.CrimeAgainst == "Person");
-            var key = $"incident.{i.IncidentId}";
-            var printed = reduced
-                ? new BlotterPrintedRow(IncidentType, null, DateText(i.OccurredDate, i.OccurredEstimated),
-                    Groups(counted.Select(o => o.CrimeAgainst)), null, null, null)
-                : new BlotterPrintedRow(IncidentType, facts!.Number,
-                    WhenText(i.OccurredDate, i.OccurredEstimated ? null : i.OccurredHour, i.OccurredEstimated, settings.BlotterTimePrecision),
-                    string.Join("; ", counted.Select(o => OffenseName(o.OffenseCode) + (o.Attempted ? " (attempted)" : ""))),
-                    personCrime ? Area(i.AreaZip) : Masked(i.HundredBlock, i.AreaZip, settings.PublicLocationPrecision),
-                    StatusText(i.Status), null);
-            var (treatment, held) = Treat(key, [p], reduced, confirmedAges, leftOutRows);
-            if (treatment == BlotterTreatment.Full)
-                fullIncidentNumbers[i.IncidentId] = printed.Number!;
-            rows.Add((new BlotterRowContent(key, IncidentType, i.IncidentId, facts?.Number ?? "", treatment, held, p is null, printed),
-                (0, i.OccurredDate, reduced ? 99 : i.OccurredHour ?? 24, reduced ? i.IncidentId.ToString("N") : facts!.Number)));
+            if (row.Row.Treatment == BlotterTreatment.Full)
+                fullIncidentNumbers[i.IncidentId] = row.Row.Printed.Number!;
+            rows.Add((row.Row, row.Sort));
         }
 
         // Each arrest's number, and what its NIBRS arrestee segment says: the offense (DE 45) and the age (DE 47).
@@ -302,7 +279,7 @@ internal static class MediaBlotter
             if (linked.Count == 0)
                 ps.Add(await TryAsync(() => ReleaseProtections.LoadForArrestAsync(db, a.ArrestId, printer, cancellationToken)));
             foreach (var incidentId in linked)
-                ps.Add(await IncidentProtectionsAsync(incidentId));
+                ps.Add(await decide.ProtectionsAsync(incidentId));
             var segment = arrestDetails.GetValueOrDefault(a.ArrestId);
             // A juvenile arrestee (D39(a)), by the people on the record or by the age its NIBRS arrestee segment gives.
             if (ps.Any(p => p?.Refusal == "release.juvenile") || ExportJuveniles.ReportedAgeUnder(segment.Age, printer.AdultCriminalAge)
@@ -330,7 +307,16 @@ internal static class MediaBlotter
                 var fact = arrestCharges.FirstOrDefault(c => c.ChargeId == chargeId);
                 var codes = (chargeCodes.GetValueOrDefault(chargeId) ?? []).Append(fact?.NibrsCode);
                 labelled = BlotterChargeNames.UsesNeutralLabel(codes, fact?.CrimeAgainst, segment.Offense);
-                name = labelled ? settings.BlotterNeutralChargeLabel : charge.Name;
+                // The owner's ruling of 6 December: by default, outside the labelled categories, the charge is named as the FBI
+                // names its NIBRS offense, never by the catalog's description; a charge whose offense is not settled is labelled.
+                string? described = charge.Name;
+                if (!labelled && settings.BlotterChargeWording != ReportSettingValues.CatalogDescription)
+                {
+                    var mapping = chargeMappings.GetValueOrDefault(chargeId);
+                    described = BlotterChargeNames.NibrsName(fact?.NibrsCode ?? mapping.Own, mapping.Listed ?? [], segment.Offense);
+                    labelled = described is null;
+                }
+                name = labelled ? settings.BlotterNeutralChargeLabel : described!;
                 level = charge.Level is { } l ? l.Label() : a.MostSeriousLevel;
             }
             // D38: the arrest location only when every charge is against property or society (an assault's is often the
@@ -361,19 +347,227 @@ internal static class MediaBlotter
         return new BlotterBuild(content, leftOut, ordered.Count(r => r.Treatment == BlotterTreatment.Held));
     }
 
+    /// <summary>An incident the blotter may carry, from its facts: what its row prints when it prints in full.</summary>
+    private sealed record IncidentCandidate(
+        Guid IncidentId, string Status, DateOnly OccurredDate, int? OccurredHour, bool OccurredEstimated, string? AreaZip, string? HundredBlock,
+        int ApprovedDay);
+
+    /// <summary>One offense of an incident, from its facts.</summary>
+    private sealed record OffenseRow(Guid IncidentId, string OffenseCode, bool Attempted, bool Unfounded, string? CrimeAgainst);
+
+    /// <summary>The incidents of <paramref name="facts"/> with a Group A offense that is not unfounded: none other is on a blotter (D38).</summary>
+    private static Task<List<IncidentCandidate>> IncidentCandidatesAsync(IQueryable<IncidentFact> facts, CancellationToken cancellationToken) =>
+        facts.Where(f => f.HasGroupAOffense)
+            .Select(f => new IncidentCandidate(f.IncidentId, f.Status, f.OccurredDate, f.OccurredHour, f.OccurredEstimated, f.AreaZip, f.HundredBlock,
+                f.ApprovedDay))
+            .ToListAsync(cancellationToken);
+
+    private static async Task<ILookup<Guid, OffenseRow>> OffensesAsync(IApplicationDbContext db, IReadOnlyList<Guid> incidentIds, CancellationToken cancellationToken) =>
+        incidentIds.Count == 0
+            ? Array.Empty<OffenseRow>().ToLookup(o => o.IncidentId)
+            : (await db.OffenseFacts.AsNoTracking()
+                    .Where(f => incidentIds.Contains(f.IncidentId))
+                    .Select(f => new OffenseRow(f.IncidentId, f.OffenseCode, f.Attempted, f.Unfounded, f.CrimeAgainst))
+                    .ToListAsync(cancellationToken))
+                .ToLookup(f => f.IncidentId);
+
+    /// <summary>
+    /// What the blotter decides an incident's row by (D37, D39), read to decide whatever the preparer can open: each record's
+    /// restriction flags, the incident's own facts, the juvenile ages its linked arrests and citations report, and its
+    /// protections (1.19's rules), loaded once per incident.
+    /// </summary>
+    private sealed class IncidentRules
+    {
+        private readonly IApplicationDbContext _db;
+        private readonly ReportPrinter _printer;
+        private readonly CancellationToken _cancellationToken;
+        private readonly Dictionary<Guid, ReleaseProtections?> _protections = [];
+
+        private IncidentRules(IApplicationDbContext db, ReportPrinter printer, CancellationToken cancellationToken)
+        {
+            _db = db;
+            _printer = printer;
+            _cancellationToken = cancellationToken;
+        }
+
+        /// <summary>Each record's restriction flags (incidents and the other records asked for), never shown.</summary>
+        public IReadOnlyDictionary<Guid, int> Restricted { get; private set; } = new Dictionary<Guid, int>();
+
+        public IReadOnlyDictionary<Guid, IncidentPublicFacts> Facts { get; private set; } = new Dictionary<Guid, IncidentPublicFacts>();
+
+        /// <summary>The incidents a linked arrest's or citation's NIBRS segment gives a juvenile's age (D39(a)).</summary>
+        public IReadOnlySet<Guid> JuvenileBySegment { get; private set; } = new HashSet<Guid>();
+
+        public static async Task<IncidentRules> LoadAsync(
+            IApplicationDbContext db, ReportPrinter printer, ReportSettings settings, IReadOnlyList<Guid> incidentIds,
+            IReadOnlyList<Guid> otherRecordIds, CancellationToken cancellationToken)
+        {
+            var access = db.Access;
+            var childAge = Math.Max(printer.State.ChildVictimAge, printer.AdultCriminalAge);
+            return new IncidentRules(db, printer, cancellationToken)
+            {
+                Restricted = await RestrictionsAsync(db, incidentIds.Concat(otherRecordIds).ToList(), cancellationToken),
+                Facts = await IncidentFactsAsync(db, access, incidentIds, settings.SensitiveOffenses, printer.State, childAge, cancellationToken),
+                JuvenileBySegment = await JuvenileBySegmentAsync(db, access, incidentIds, printer.AdultCriminalAge, cancellationToken),
+            };
+        }
+
+        /// <summary>The incident's protections, or null when they cannot be read (fails closed: held until left out).</summary>
+        public async Task<ReleaseProtections?> ProtectionsAsync(Guid incidentId)
+        {
+            if (!_protections.TryGetValue(incidentId, out var p))
+                _protections[incidentId] = p = await TryAsync(() => ReleaseProtections.LoadAsync(_db, incidentId, _printer, _cancellationToken));
+            return p;
+        }
+    }
+
+    /// <summary>
+    /// Where a full incident row prints its place (D38, D42): only the area when any offense is a crime against a person
+    /// (an unfounded one counts too, failing closed, as D39(b) counts an unfounded sensitive offense); else the hundred block,
+    /// or the area at the agency's precision or where there is no street. Null when neither is known: the row prints no place.
+    /// </summary>
+    private static string? IncidentPlace(IncidentCandidate i, IReadOnlyList<OffenseRow> offenses, ReportSettings settings) =>
+        offenses.Any(o => o.CrimeAgainst == "Person") ? Area(i.AreaZip) : Masked(i.HundredBlock, i.AreaZip, settings.PublicLocationPrecision);
+
+    /// <summary>
+    /// The blotter's decision for one incident: null when the public rules drop it (never shown, counted, or counted as left
+    /// out, D37); a null row when it is left out under D39(a), counted for the preparer; else its row, with the order it sorts in.
+    /// </summary>
+    private static async Task<(BlotterRowContent? Row, (int Order, DateOnly Date, int Hour, string Tie) Sort)?> DecideIncidentAsync(
+        IncidentCandidate i, IReadOnlyList<OffenseRow> offenses, IncidentRules rules, ReportSettings settings,
+        IReadOnlySet<string> confirmedAges, IReadOnlySet<string> leftOutRows)
+    {
+        switch (PublicOutputRestrictions.ForBlotter(rules.Restricted.GetValueOrDefault(i.IncidentId)))
+        {
+            case BlotterRestrictionRule.Drop:
+                return null;
+            case BlotterRestrictionRule.LeaveOut:
+                return (null, default);
+        }
+        var facts = rules.Facts.GetValueOrDefault(i.IncidentId);
+        var p = await rules.ProtectionsAsync(i.IncidentId);
+        // A juvenile offender, arrestee or cited person (D39(a)): by the people on the record, or by the age the NIBRS
+        // segment of an arrest or citation linked to it gives.
+        if (p?.Refusal == "release.juvenile" || rules.JuvenileBySegment.Contains(i.IncidentId))
+            return (null, default);
+
+        var counted = offenses.Where(o => !o.Unfounded && IsGroupA(o.OffenseCode)).OrderBy(o => o.OffenseCode, StringComparer.Ordinal).ToList();
+        var reduced = facts is null || facts.Reduces || p is null || p.HasChildOrPseudonym;
+        var key = $"incident.{i.IncidentId}";
+        var printed = reduced
+            ? new BlotterPrintedRow(IncidentType, null, DateText(i.OccurredDate, i.OccurredEstimated),
+                Groups(counted.Select(o => o.CrimeAgainst)), null, null, null)
+            : new BlotterPrintedRow(IncidentType, facts!.Number,
+                WhenText(i.OccurredDate, i.OccurredEstimated ? null : i.OccurredHour, i.OccurredEstimated, settings.BlotterTimePrecision),
+                string.Join("; ", counted.Select(o => OffenseName(o.OffenseCode) + (o.Attempted ? " (attempted)" : ""))),
+                IncidentPlace(i, offenses, settings),
+                StatusText(i.Status), null);
+        var (treatment, held) = Treat(key, [p], reduced, confirmedAges, leftOutRows);
+        return (new BlotterRowContent(key, IncidentType, i.IncidentId, facts?.Number ?? "", treatment, held, p is null, printed),
+            (0, i.OccurredDate, reduced ? 99 : i.OccurredHour ?? 24, reduced ? i.IncidentId.ToString("N") : facts!.Number));
+    }
+
+    /// <summary>
+    /// The incidents of <paramref name="incidentIds"/> the media blotter places (the owner's ruling of 6 December, ruling 1),
+    /// so the area table of public statistics counts no incident the blotters leave out, drop, reduce or print without a place:
+    /// <list type="bullet">
+    /// <item>where a blotter was issued for the day the incident first left Draft, as the blotter in force for that day (the
+    /// last issued, a correction included) printed it: placed when it printed its row in full with a place, and not
+    /// otherwise, whatever the rules say of it today. So a
+    /// protection the incident gains later (a sealing, a linked juvenile arrest) never moves it out of a later table, which
+    /// would tie the issued row to that protection; nor does one it loses move it in;</item>
+    /// <item>for a day no blotter was issued for, as <see cref="BuildAsync"/> would print the row today. A row held for a person
+    /// whose age is unknown counts as not placed, and so does one whose protections cannot be read (fails closed).</item>
+    /// </list>
+    /// Read to decide, whatever the preparer can open, as public statistics read (D37): the restrictions decide what the
+    /// blotter's visibility would. Nothing here is shown.
+    /// </summary>
+    internal static async Task<IReadOnlySet<Guid>> PlacedIncidentsAsync(
+        IApplicationDbContext db, ReportPrinter printer, ReportSettings settings, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        if (incidentIds.Count == 0)
+            return new HashSet<Guid>();
+        var agencyId = db.Access.AgencyId;
+        var ids = incidentIds.Distinct().ToList();
+        var incidents = await IncidentCandidatesAsync(
+            db.IncidentFacts.AsNoTracking().Where(f => f.AgencyId == agencyId && ids.Contains(f.IncidentId)), cancellationToken);
+        var (issuedDays, placedWhenIssued) = await IssuedPlacementsAsync(db, incidents.Select(i => i.ApprovedDay).Distinct().ToList(), cancellationToken);
+        var placed = incidents.Where(i => issuedDays.Contains(i.ApprovedDay) && placedWhenIssued.Contains(i.IncidentId)).Select(i => i.IncidentId).ToHashSet();
+        incidents = incidents.Where(i => !issuedDays.Contains(i.ApprovedDay)).ToList();
+
+        var candidateIds = incidents.Select(i => i.IncidentId).ToList();
+        var offenses = await OffensesAsync(db, candidateIds, cancellationToken);
+        var rules = await IncidentRules.LoadAsync(db, printer, settings, candidateIds, [], cancellationToken);
+        var none = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var i in incidents)
+        {
+            var own = offenses[i.IncidentId].ToList();
+            // Rows that cannot print in full with a place whatever their protections say, decided before those are loaded
+            // (they are the costly read): dropped or left out by a restriction, a juvenile by a linked segment, reduced by the
+            // incident's own facts, or with no place to print.
+            if (PublicOutputRestrictions.ForBlotter(rules.Restricted.GetValueOrDefault(i.IncidentId)) is not null
+                || rules.JuvenileBySegment.Contains(i.IncidentId)
+                || rules.Facts.GetValueOrDefault(i.IncidentId) is not { Reduces: false }
+                || IncidentPlace(i, own, settings) is null)
+                continue;
+            var decided = await DecideIncidentAsync(i, own, rules, settings, none, none);
+            if (decided is { Row: { Treatment: BlotterTreatment.Full, Printed.Where: not null } })
+                placed.Add(i.IncidentId);
+        }
+        return placed;
+    }
+
+    /// <summary>
+    /// The days among <paramref name="approvedDays"/> a blotter was issued for, and the incidents the blotter in force for each
+    /// of those days printed in full with a place: the last one issued, which a correction replaces (D40), by its stored
+    /// content, which the issue checked against what it printed. So a correction that leaves an incident out takes it out of
+    /// the area table too. Only this agency's, whatever the context's agency filter.
+    /// </summary>
+    private static async Task<(IReadOnlySet<int> Days, IReadOnlySet<Guid> Placed)> IssuedPlacementsAsync(
+        IApplicationDbContext db, IReadOnlyList<int> approvedDays, CancellationToken cancellationToken)
+    {
+        var agencyId = db.Access.AgencyId;
+        var dates = approvedDays.Select(DateOnly.FromDayNumber).ToList();
+        var issued = dates.Count == 0
+            ? []
+            : await db.IssuedPublicOutputs.AsNoTracking()
+                .Where(o => o.AgencyId == agencyId && o.Kind == PublicOutputs.MediaBlotter && o.BlotterDate != null && dates.Contains(o.BlotterDate.Value))
+                .Select(o => new { Date = o.BlotterDate!.Value, o.PreparedOutputId, o.IssuedAtUtc })
+                .ToListAsync(cancellationToken);
+        var inForce = issued.GroupBy(o => o.Date)
+            .Select(g => g.OrderByDescending(o => o.IssuedAtUtc).ThenByDescending(o => o.PreparedOutputId).First().PreparedOutputId)
+            .ToList();
+        var contents = inForce.Count == 0
+            ? []
+            : await db.PreparedPublicOutputs.AsNoTracking().Where(p => p.AgencyId == agencyId && inForce.Contains(p.Id))
+                .Select(p => p.ContentJson).ToListAsync(cancellationToken);
+        var placed = contents.Select(PublicOutputContent.Deserialize<BlotterContent>)
+            .SelectMany(c => c.Rows)
+            .Where(r => r.RecordType == IncidentType && r.Treatment == BlotterTreatment.Full && r.Printed.Where is not null)
+            .Select(r => r.RecordId)
+            .ToHashSet();
+        return (issued.Select(o => o.Date.DayNumber).ToHashSet(), placed);
+    }
+
     /// <summary>What a blotter says about itself: what it holds and how it is masked.</summary>
     internal static IReadOnlyList<string> Notes(DateOnly date, ReportSettings settings)
     {
         var notes = new List<string>();
+        var byNibrs = settings.BlotterChargeWording != ReportSettingValues.CatalogDescription;
         notes.Add($"Incidents whose reports were approved on {date.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture)} with at least one " +
-                  "NIBRS Group A offense, and custodial arrests made that day. Offenses are named as the FBI names them.");
+                  "NIBRS Group A offense, and custodial arrests made that day. " +
+                  (byNibrs ? "Offenses, and an arrest's charge, are named as the FBI names them." : "Offenses are named as the FBI names them."));
         notes.Add(settings.PublicLocationPrecision == ReportSettingValues.Area
             ? "Locations are given by area only."
             : "Locations are given to the hundred block, and only by area for a crime against a person.");
         notes.Add("Some entries give only the kind of crime and the date, to protect the people involved. No entry names a person.");
         // Which categories is the spec's, not the blotter's: naming them would narrow each labelled row to a rarer few.
-        notes.Add($"An arrest may give its charge as \"{settings.BlotterNeutralChargeLabel}\", with its level, since a charge's name can " +
-                  "say who was involved.");
+        notes.Add(byNibrs
+            ? $"An arrest may give its charge as \"{settings.BlotterNeutralChargeLabel}\", with its level, since a charge's name can " +
+              "say who was involved, or where its offense is not settled."
+            : $"An arrest may give its charge as \"{settings.BlotterNeutralChargeLabel}\", with its level, since a charge's name can " +
+              "say who was involved.");
         return notes;
     }
 

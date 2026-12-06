@@ -23,7 +23,8 @@ namespace Modules.Records.Application.Reports;
 /// <param name="BlotterMarking">The agency's line on the media blotter and public statistics (D41).</param>
 /// <remarks>
 /// The owner's rulings on the spec's questions 2 and 6 are <see cref="PreparerRoles"/> and
-/// <see cref="PublicStatisticsCountRestricted"/>; the ruling of 4 December on charge names is <see cref="BlotterNeutralChargeLabel"/>.
+/// <see cref="PublicStatisticsCountRestricted"/>; the ruling of 4 December on charge names is <see cref="BlotterNeutralChargeLabel"/>,
+/// and that of 6 December <see cref="BlotterChargeWording"/>.
 /// </remarks>
 public sealed record ReportSettings(
     StateProfile State,
@@ -58,6 +59,12 @@ public sealed record ReportSettings(
     /// </summary>
     public string BlotterNeutralChargeLabel { get; init; } = ConfigurationKeys.DefaultBlotterNeutralChargeLabel;
 
+    /// <summary>
+    /// How the media blotter names an arrest's charge outside the labelled categories (the owner's ruling of 6 December,
+    /// ruling 2): by its NIBRS offense name (the default) or by the catalog's description.
+    /// </summary>
+    public string BlotterChargeWording { get; init; } = ReportSettingValues.NibrsOffenseName;
+
     /// <summary>True when nobody who prepared a public output, or confirmed one of its held rows, may issue it (D40).</summary>
     public bool RequiresAnotherIssuer => PublicOutputIssueSeparation != ReportSettingValues.PreparerMayIssue;
 
@@ -88,6 +95,11 @@ public sealed record ReportSettings(
             PublicStatisticsCountRestricted =
                 settings.Effective(ConfigurationKeys.PublicStatisticsRestrictedRecords) != ReportSettingValues.LeaveRestrictedOut,
             BlotterNeutralChargeLabel = settings.Effective(ConfigurationKeys.BlotterNeutralChargeLabel) ?? ConfigurationKeys.DefaultBlotterNeutralChargeLabel,
+            // Anything but the catalog's description is the NIBRS name: a stored value the catalog no longer accepts fails
+            // to the wording that says less.
+            BlotterChargeWording = settings.Effective(ConfigurationKeys.BlotterChargeWording) == ReportSettingValues.CatalogDescription
+                ? ReportSettingValues.CatalogDescription
+                : ReportSettingValues.NibrsOffenseName,
         };
     }
 }
@@ -123,6 +135,11 @@ public static class ReportSettingValues
     public const string LeaveRestrictedOut = "LeaveOut";
     public static readonly IReadOnlyList<string> RestrictedRecordChoices = [CountRestricted, LeaveRestrictedOut];
 
+    // BlotterChargeWording (the owner's ruling of 6 December, ruling 2).
+    public const string NibrsOffenseName = "NibrsOffense";
+    public const string CatalogDescription = "CatalogDescription";
+    public static readonly IReadOnlyList<string> ChargeWordings = [NibrsOffenseName, CatalogDescription];
+
     // PublicOutputIssueSeparation (D40).
     public const string AnotherUser = "AnotherUser";
     public const string PreparerMayIssue = "PreparerMayIssue";
@@ -133,6 +150,13 @@ public static class ReportSettingValues
     /// assault with an object, criminal sexual contact, incest, statutory rape and human trafficking.
     /// </summary>
     public static readonly IReadOnlyList<string> FixedSensitiveOffenses = ["11A", "11B", "11C", "11D", "36A", "36B", "64A", "64B"];
+
+    /// <summary>
+    /// What <c>PublicSensitiveOffensesExtra</c> holds until an agency sets it (the owner's ruling of 6 December, ruling 2):
+    /// pornography/obscene material (370), which holds child pornography, so its rows print no place. Unlike the fixed codes,
+    /// an agency may take it out.
+    /// </summary>
+    public const string DefaultExtraSensitiveOffenses = "370";
 
     /// <summary>The codes an agency may add: the Group A offenses a local agency reports, but the fixed ones, in code order.</summary>
     public static readonly IReadOnlyList<NibrsOffense> ExtraSensitiveOffenseChoices =

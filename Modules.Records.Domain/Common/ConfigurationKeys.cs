@@ -733,7 +733,10 @@ public static class ConfigurationKeys
     /// <summary>How precisely public outputs give a location (D42): <c>HundredBlock</c>, or <c>Area</c> where blocks hold one house.</summary>
     public const string PublicLocationPrecision = "PublicLocationPrecision";
 
-    /// <summary>NIBRS Group A codes the agency treats as sensitive on public outputs besides the fixed list (D39(b)); additions only.</summary>
+    /// <summary>
+    /// NIBRS Group A codes the agency treats as sensitive on public outputs besides the fixed list (D39(b)), which it cannot
+    /// remove. Default <c>370</c> (the owner's ruling of 6 December), which it may take out.
+    /// </summary>
     public const string PublicSensitiveOffensesExtra = "PublicSensitiveOffensesExtra";
 
     /// <summary>How precisely the media blotter gives when an offense occurred (D38): <c>Hour</c>, <c>FourHours</c> or <c>DateOnly</c>.</summary>
@@ -760,6 +763,15 @@ public static class ConfigurationKeys
     public const string DefaultBlotterNeutralChargeLabel = "Charge not described";
 
     public const int MaxBlotterNeutralChargeLabelLength = 60;
+
+    /// <summary>
+    /// How the media blotter names an arrest's most serious charge outside the categories it labels (the owner's ruling of
+    /// 6 December, ruling 2; spec 1.21, D38): <c>NibrsOffense</c> (the default) prints the FBI's name for the charge's NIBRS
+    /// offense, as the blotter names an incident's offenses; <c>CatalogDescription</c> prints the charge catalog's description,
+    /// which can name a family member, a child or a protective order. A labelled charge prints
+    /// <see cref="BlotterNeutralChargeLabel"/> either way.
+    /// </summary>
+    public const string BlotterChargeWording = "BlotterChargeWording";
 
     /// <summary>
     /// The roles whose members may prepare the media blotter and public statistics (D40; the owner's ruling on the spec's
