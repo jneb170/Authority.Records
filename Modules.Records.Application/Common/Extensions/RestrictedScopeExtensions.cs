@@ -8,8 +8,9 @@ namespace Modules.Records.Application.Common.Extensions;
 /// Restricted access at a scope, decided record by record outside a query (roadmap 1.3, PR 5, second part): which of a
 /// restricted record's categories a user does not qualify for by permission, once the restricted-access permissions they hold
 /// at unit or division scope have covered the records their unit or division subtree owns, or no unit owns (D9). For the checks
-/// that read a record's restrictions into memory (the audit viewer's redaction, the access log's basis, the restriction
-/// requests); the queries apply the same rule through <c>WhereVisibleTo</c> and the Visibility filter.
+/// that read a record's restrictions into memory (the audit viewer's redaction, the access log's basis); the queries apply the
+/// same rule through <c>WhereVisibleTo</c> and the Visibility filter. The restriction requests do not use it: marking, lifting
+/// and access lists need each category agency-wide (<c>RestrictableRecords.RequireQualifies</c>).
 /// </summary>
 /// <remarks>
 /// A record's owning unit is read from the record itself, in the user's active agency, deleted records included

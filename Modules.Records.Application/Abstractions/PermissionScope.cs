@@ -54,9 +54,10 @@ public static class PermissionScopes
     };
 
     /// <summary>
-    /// The permissions a narrower scope is enforced for in this release (PR 5, first part): reading incidents, arrests,
-    /// citations and cases, which join the visibility rule. A narrower scope on any other scopable permission is refused
-    /// until the check that enforces it lands (PR 5's later parts), so no role can be given a limit nothing applies.
+    /// The permissions every narrower scope is enforced for (PR 5, first part): reading incidents, arrests, citations and
+    /// cases, which join the visibility rule. The restricted-access permissions take unit and division scope
+    /// (<see cref="RestrictedByUnit"/>, second part). A narrower scope on any other scopable permission is refused until the
+    /// check that enforces it lands (PR 5's third part), so no role can be given a limit nothing applies.
     /// </summary>
     private static readonly HashSet<string> EnforcedNarrower = new(StringComparer.Ordinal)
     {
