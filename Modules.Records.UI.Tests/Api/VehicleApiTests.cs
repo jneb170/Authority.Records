@@ -379,6 +379,88 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     }
 
     [Fact]
+    public async Task AnotherAgencysRemovedPlate_IsAnsweredAsAPlateTheVehicleNeverHad()
+    {
+        var agencyA = Guid.NewGuid();
+        var agencyB = Guid.NewGuid();
+        using var clientA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agencyA));
+        using var clientB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agencyB));
+        var id = await CreateVehicleAsync(clientA, NewVin(), NewPlate());
+        var path = $"/api/v1/vehicles/{id}";
+        // A plate entered in error by A: A still sees it, as removed; B never does.
+        var wrongNumber = NewPlate();
+        var wrongPlate = (await JsonAsync(await clientA.PostAsync($"{path}/plates", new { number = wrongNumber, stateCode = "TX" }),
+            HttpStatusCode.Created)).GetProperty("plateId").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await clientA.DeleteAsync($"{path}/plates/{wrongPlate}")).StatusCode);
+
+        // As the plate seen on B's report, A's removed plate gets the very refusal a plate the vehicle never had gets.
+        var incidentB = await CreateIncidentAsync(clientB);
+        var roleB = await host.AddPicklistItemAsync(agencyB, PicklistTypes.VehicleInvolvementRole, "Involved", "Involved");
+        async Task<string> RefusedPlateSeenAsync(Guid plateId) => Problem.WithoutTrace((await Problem.ReadAsync(
+            await clientB.PostAsync($"/api/v1/incidents/{incidentB}/vehicles", new { vehicleId = id, roleId = roleB, facts = new { plateId } }),
+            HttpStatusCode.UnprocessableEntity)).GetRawText());
+        var removedRefusal = await RefusedPlateSeenAsync(wrongPlate);
+        Assert.Equal(await RefusedPlateSeenAsync(Guid.NewGuid()), removedRefusal);
+        Assert.Contains("report.vehicle.plate", removedRefusal);
+        Assert.DoesNotContain(wrongPlate.ToString(), removedRefusal, StringComparison.OrdinalIgnoreCase);
+
+        // A reason repeating it: refused to A, who sees the plate, and taken from B as any number the vehicle never had.
+        var reason = $"Plate {wrongNumber} was on the tow sheet";
+        var towed = new Dictionary<Guid, Guid>
+        {
+            [agencyA] = await host.AddPicklistItemAsync(agencyA, PicklistTypes.VehicleStatus, VehicleStatusValues.Towed, "Towed"),
+            [agencyB] = await host.AddPicklistItemAsync(agencyB, PicklistTypes.VehicleStatus, VehicleStatusValues.Towed, "Towed"),
+        };
+        async Task<Guid> StatusAsync(ApiClient client, Guid agency) => (await JsonAsync(await client.PostAsync($"{path}/status",
+            new { statusId = towed[agency], effectiveDate = "2026-11-20" }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var entryA = await StatusAsync(clientA, agencyA);
+        Assert.Equal("vehicle.reason.number", Problem.Code(await Problem.ReadAsync(
+            await clientA.SendAsync(HttpMethod.Delete, $"{path}/status/{entryA}", new { reason }), HttpStatusCode.UnprocessableEntity)));
+        var entryB = await StatusAsync(clientB, agencyB);
+        Assert.Equal(HttpStatusCode.NoContent, (await clientB.SendAsync(HttpMethod.Delete, $"{path}/status/{entryB}", new { reason })).StatusCode);
+        // A plate B can see is still refused.
+        var plateB = await JsonAsync(await clientB.GetAsync(path));
+        var visible = Assert.Single(plateB.GetProperty("plates").EnumerateArray()).GetProperty("number").GetString();
+        var secondB = await StatusAsync(clientB, agencyB);
+        Assert.Equal("vehicle.reason.number", Problem.Code(await Problem.ReadAsync(await clientB.SendAsync(HttpMethod.Delete,
+            $"{path}/status/{secondB}", new { reason = $"Plate {visible} was on the tow sheet" }), HttpStatusCode.UnprocessableEntity)));
+    }
+
+    [Fact]
+    public async Task AReportTypeTheReaderCannotRead_IsWithheld_NotShownAsNone()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreateVehicleAsync(officer, NewVin());
+        var incident = await CreateIncidentAsync(officer);
+        var role = await host.AddPicklistItemAsync(agency, PicklistTypes.VehicleInvolvementRole, "Involved", "Involved");
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incident}/vehicles", new { vehicleId = id, roleId = role }), HttpStatusCode.Created);
+
+        var all = await JsonAsync(await officer.GetAsync($"/api/v1/vehicles/{id}/reports"));
+        Assert.Single(all.GetProperty("involvements").EnumerateArray());
+        Assert.Empty(all.GetProperty("withheldReportTypes").EnumerateArray());
+
+        // Reports and property readable, arrests not: the incident is listed, and the arrests are named as withheld.
+        var noArrests = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noArrests, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p is not Permissions.ArrestRead).ToArray());
+        using var incidentsOnly = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noArrests));
+        var partial = await JsonAsync(await incidentsOnly.GetAsync($"/api/v1/vehicles/{id}/reports"));
+        Assert.Equal(JsonValueKind.Array, partial.GetProperty("involvements").ValueKind);
+        Assert.Equal(["Arrest"], partial.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
+
+        // Neither incidents nor arrests: the vehicle's entries are withheld (null), never an empty list.
+        var noReports = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noReports, RoleNames.Officer, RolePermissions.For(RoleNames.Officer)
+            .Where(p => p is not Permissions.IncidentRead and not Permissions.ArrestRead and not Permissions.CitationRead).ToArray());
+        using var neither = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noReports));
+        var none = await JsonAsync(await neither.GetAsync($"/api/v1/vehicles/{id}/reports"));
+        Assert.Equal(JsonValueKind.Null, none.GetProperty("involvements").ValueKind);
+        Assert.Equal(JsonValueKind.Null, none.GetProperty("propertyInvolvements").ValueKind);
+        Assert.Equal(["Incident", "Arrest", "Citation"], none.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
+    }
+
+    [Fact]
     public async Task WithoutNameOrPropertyRead_PeopleAndPropertyAreWithheld_NotShownAsNone()
     {
         var agency = Guid.NewGuid();

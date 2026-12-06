@@ -49,6 +49,12 @@ public sealed class VehiclePlate : Entity
 
     public bool IsRemoved => RemovedAtUtc.HasValue;
 
+    /// <summary>
+    /// Whether <paramref name="agencyId"/> may know of the plate: a removed plate is its recording agency's only (D20), so
+    /// to any other agency it is a plate the vehicle never had.
+    /// </summary>
+    public bool IsVisibleTo(Guid agencyId) => !IsRemoved || RecordedByAgencyId == agencyId;
+
     /// <summary>On the vehicle now: not removed and not ended.</summary>
     public bool IsCurrent => !IsRemoved && ToDate is null;
 

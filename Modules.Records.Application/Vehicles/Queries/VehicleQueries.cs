@@ -345,7 +345,7 @@ internal static class VehicleDtoMapper
 
         // A removed plate is its recording agency's only.
         var plates = vehicle.Plates
-            .Where(p => !p.IsRemoved || p.RecordedByAgencyId == agencyId)
+            .Where(p => p.IsVisibleTo(agencyId))
             .OrderByDescending(p => p.IsCurrent)
             .ThenByDescending(p => p.FromDate ?? p.RecordedAtUtc.Date)
             .ThenByDescending(p => p.RecordedAtUtc)

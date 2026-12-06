@@ -97,6 +97,9 @@ internal static class VehicleReportRules
             ?? throw new InvalidOperationException("Vehicle not found.");
     }
 
+    /// <summary>The refusal of a plate seen that is not one of the vehicle's plates in use, whatever the reason.</summary>
+    public const string PlateRefusal = "That plate is not one of this vehicle's plates, or was removed as entered in error.";
+
     /// <summary>
     /// Checks what a report says about a vehicle and returns it with the plate seen. The plate must be one of the
     /// vehicle's plates and not removed as entered in error, unless the report already names it; with no plate given on a
@@ -124,10 +127,11 @@ internal static class VehicleReportRules
         VehiclePlate? plate = null;
         if (plateId is { } id)
         {
-            plate = vehicle.Plates.FirstOrDefault(p => p.Id == id)
-                ?? throw new DomainException("report.vehicle.plate", "That plate is not one of this vehicle's plates.");
-            if (plate.IsRemoved && id != plateSource?.PlateId)
-                throw new DomainException("report.vehicle.plate", "That plate was removed from the vehicle as entered in error.");
+            // One refusal for a plate the vehicle never had and for one removed as entered in error: a removed plate is its
+            // recording agency's only (D20), and a different answer would confirm another agency's to the caller.
+            plate = vehicle.Plates.FirstOrDefault(p => p.Id == id);
+            if (plate is null || (plate.IsRemoved && id != plateSource?.PlateId))
+                throw new DomainException("report.vehicle.plate", PlateRefusal);
         }
 
         if (input.DriverNameId is { } driver && driver != current?.DriverNameId)
