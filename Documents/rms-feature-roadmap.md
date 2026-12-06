@@ -510,7 +510,7 @@ and when, and an altered audit row is detected.
 
 ### 1.5 Session and password hardening
 
-Effort S · Value 4 · Status: TOTP MFA, lockout after 5 failures, 8-hour sliding cookie · Depends on: none
+Effort S · Value 4 · Status: specified, not yet built (`Documents/specs/1.5-session-and-password-hardening.md`: server-side sessions, the idle lock, the absolute limit, the logon notice, the second factor, passwords, privileged re-authentication and account inactivity, in eleven build PRs; the spec reads the size as M). Built before it: TOTP MFA, lockout after 5 failures, 8-hour sliding cookie · Depends on: none
 
 **Scope.** Idle timeout with re-authentication, an absolute session limit, a logon banner
 the user acknowledges, and a breached-password check on set and change. See the gap list in
