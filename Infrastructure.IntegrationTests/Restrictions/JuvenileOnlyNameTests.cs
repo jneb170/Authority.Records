@@ -18,6 +18,9 @@ using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Mugshots.Queries.GetMugshotsByOwner;
 using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.ReleaseNameLock;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
@@ -270,6 +273,42 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, link));
         ActAsReader(Reader.Outsider);
         Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
+    }
+
+    [Fact]
+    public async Task A_save_of_one_person_works_out_only_that_person_and_a_save_of_the_report_everyone_on_it()
+    {
+        var people = await ReportAsync();
+        // The juvenile's rows are taken away by hand, so any save that works the juvenile out again puts them back.
+        async Task<int> JuvenileRowsAsync()
+        {
+            await using var db = CreateDb();
+            return await db.JuvenileOnlyNameRecords.CountAsync(j => j.NameId == people.Juvenile);
+        }
+        await using (var db = CreateDb())
+            await db.JuvenileOnlyNameRecords.Where(j => j.NameId == people.Juvenile).ExecuteDeleteAsync();
+
+        // Opening the juvenile's own record for editing changes nothing D15 reads, so it works out nothing.
+        ActAsReader(Reader.Author);
+        await Send(new AcquireNameLockCommand(people.Juvenile));
+        await Send(new ReleaseNameLockCommand(people.Juvenile));
+        Assert.Equal(0, await JuvenileRowsAsync());
+
+        // Changing the adult co-suspect works out the co-suspect, not everyone beside them on their reports (review).
+        (string Last, string? First, DateTime? Born) adult;
+        await using (var db = CreateDb())
+            adult = await db.Names.IgnoreQueryFilters().Where(n => n.Id == people.AdultSuspect)
+                .Select(n => new ValueTuple<string, string?, DateTime?>(n.LastOrBusinessName, n.FirstName, n.DateOfBirth)).SingleAsync();
+        await Send(new AcquireNameLockCommand(people.AdultSuspect));
+        await Send(new UpdateNameDetailsCommand(people.AdultSuspect, NameTypes.Person, adult.Last, adult.First, null, null, null,
+            adult.Born, null, null, null, 181, null, null, null, null, null, null, null, false, null));
+        Assert.Equal(0, await JuvenileRowsAsync());
+
+        // A save of the report works out everyone on it.
+        var another = await CreateNameAsync("ADULT", "TWO" + Suffix(), YearsAgo(50));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, people.IncidentId, another,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        Assert.Equal(2, await JuvenileRowsAsync()); // the incident and the arrest
     }
 
     [Fact]

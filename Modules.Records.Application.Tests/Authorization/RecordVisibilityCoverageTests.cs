@@ -300,7 +300,7 @@ public sealed class RecordVisibilityCoverageTests
 
     private static readonly Regex NameSetUse = new(@"\.(" + string.Join('|', NameIndexSets) + @")\b", RegexOptions.Compiled);
 
-    private static readonly Regex AppliesNameRule = new(@"\b(WhereVisibleTo|WhereNameAllows|ReadAsNamedOnOrder)\s*\(", RegexOptions.Compiled);
+    private static readonly Regex AppliesNameRule = new(@"\b(WhereVisibleTo|WhereNameAllows)\s*\(", RegexOptions.Compiled);
 
     /// <summary>
     /// Every file that reads one of <see cref="NameIndexSets"/> in a statement that does not apply the D15 test, how many
@@ -323,6 +323,11 @@ public sealed class RecordVisibilityCoverageTests
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 2,
         ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 1,
         ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 1,
+        // An order names its parties, and a warrant its subject, to every reader of orders or warrants who reads names, a
+        // party whose name record is hidden from them as any other (ReadAsNamedOnOrder, Family Code 86.001), so they do not
+        // tell whose record is hidden; the name record itself stays not found.
+        ["ProtectionOrders/ProtectionOrderPresenter.cs"] = 1,
+        ["Warrants/WarrantPresenter.cs"] = 1,
     };
 
     private static IEnumerable<string> UnfilteredNameStatements(string code) =>

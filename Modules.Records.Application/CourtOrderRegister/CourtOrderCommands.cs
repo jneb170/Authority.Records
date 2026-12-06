@@ -352,7 +352,6 @@ internal static class CourtOrderRules
     private static Task<bool> RecordExistsAsync(
         IApplicationDbContext db, string recordType, Guid recordId, CancellationToken cancellationToken)
     {
-        string[] softDelete = [QueryFilterNames.SoftDelete];
         string[] hidden = [QueryFilterNames.SoftDelete, QueryFilterNames.Visibility];
         return recordType switch
         {

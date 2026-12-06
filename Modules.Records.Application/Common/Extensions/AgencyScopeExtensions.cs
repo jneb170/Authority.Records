@@ -436,8 +436,9 @@ internal static class AgencyScopeExtensions
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);
 
     /// <summary>
-    /// The jurisdiction's names (a shared index, D29), deleted ones included, read only to decide a protective check.
-    /// <paramref name="access"/> is taken for symmetry and so a later restriction can narrow it.
+    /// The jurisdiction's names (a shared index, D29), deleted ones and those hidden from the caller as only a juvenile
+    /// subject (D15) included, read only to decide a protective check. <paramref name="access"/> is taken for symmetry and
+    /// so a later restriction can narrow it.
     /// </summary>
     public static IQueryable<Name> ReadToDecide(this IQueryable<Name> query, RecordAccess access)
         => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]);

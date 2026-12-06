@@ -64,6 +64,16 @@ internal static class RecordRestrictionStamper
         /// </summary>
         public HashSet<Guid> NameIds { get; } = [];
 
+        /// <summary>
+        /// The records whose names are worked out again (D15): those the save touched itself, and every record of an agency
+        /// whose rule changed; not the other records of a name the save changed, nor those linked to a touched record. Whether
+        /// a name is only a juvenile subject rests on its own places, its own part, date of birth and merges, and on each of its
+        /// records' date, deletion and agency rule, never on another name on the record, so a change to one person (their date
+        /// of birth, a merge) need not work out everyone they appear beside (review: a person with many reports beside many
+        /// others would otherwise lock and read a large part of the index on each save of their record).
+        /// </summary>
+        public HashSet<Guid> SeedRecords { get; } = [];
+
         public bool Any =>
             Incidents.Count + Arrests.Count + Citations.Count + Names.Count + Narratives.Count
             + CaseIncidents.Count + Agencies.Count + Contributed.Count + AccessLists.Count + NameIds.Count > 0;
@@ -174,7 +184,8 @@ internal static class RecordRestrictionStamper
                     touched.Add(RestrictableRecordTypes.Citation, link.CitationId, hasUser);
                     touched.CaseIncidents.Add(link.IncidentId);
                     break;
-                case Name name when entry.State == EntityState.Modified:
+                // Taking, renewing, releasing or taking over a name's lock changes nothing a record's flags or D15 read.
+                case Name name when entry.State == EntityState.Modified && !OnlyTakesTheLock(db, entry, name):
                     touched.Names.Add(name.Id);
                     // Merged into another, or unmerged: it follows another name's records now, or its own again (D15).
                     touched.NameIds.Add(name.Id);
@@ -460,6 +471,7 @@ internal static class RecordRestrictionStamper
             touched.Arrests.UnionWith(everything.Arrests);
             touched.Citations.UnionWith(everything.Citations);
         }
+        touched.SeedRecords.UnionWith(touched.Incidents.Concat(touched.Arrests).Concat(touched.Citations));
 
         if (touched.Names.Count > 0)
         {
