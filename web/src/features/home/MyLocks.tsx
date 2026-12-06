@@ -2,7 +2,6 @@
 // records the signed-in user is editing now (GET /api/v1/me/locks, their own locks in their agency only), each with when
 // the lock was last renewed (taken, or renewed by working on the record), a link to open the record and Release, which sends the record's own release route: the server
 // checks the lock is theirs. A lock someone took over or that lapsed is simply gone from the next read.
-import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-aria-components';
 import { Button } from '../../components/Button';
@@ -46,10 +45,8 @@ export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clo
 
 function LockRow({ lock, when }: { lock: MyLock; when: (utc: string) => string }) {
   const queryClient = useQueryClient();
-  const [released, setReleased] = useState(false);
   const release = useMutation({
     mutationFn: () => releaseMyLock(lock),
-    onSuccess: () => setReleased(true),
     // Whatever the answer, read the list again: a refused release is often a lock that lapsed or was taken over.
     onSettled: () => queryClient.invalidateQueries({ queryKey: myLocksQuery.queryKey }),
   });
@@ -68,7 +65,7 @@ function LockRow({ lock, when }: { lock: MyLock; when: (utc: string) => string }
       <Button
         variant="secondary"
         onPress={() => release.mutate()}
-        isDisabled={release.isPending || released}
+        isDisabled={release.isPending}
         aria-label={`Release lock on ${label}`}
       >
         Release

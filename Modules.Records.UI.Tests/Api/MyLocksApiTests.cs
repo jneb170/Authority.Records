@@ -9,7 +9,7 @@ namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
 /// The home page's open locks (<c>GET /api/v1/me/locks</c>, roadmap 2.2) over the real host: the signed-in user's own
-/// locks only, each with when it was taken and when it lapses, released through the record's own release route (which
+/// locks only, each with when it was last renewed and when it lapses, released through the record's own release route (which
 /// checks ownership), left out for a type the user cannot read, and audited as naming exactly the rows returned.
 /// </summary>
 public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
@@ -17,7 +17,7 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     private const string Route = "/api/v1/me/locks";
 
     [Fact]
-    public async Task Lists_my_locks_with_when_taken_and_nothing_of_a_colleagues()
+    public async Task Lists_my_locks_with_their_times_and_nothing_of_a_colleagues()
     {
         var agency = Guid.NewGuid();
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
@@ -114,13 +114,20 @@ public sealed class MyLocksApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var agency = Guid.NewGuid();
         var account = await host.CreateUserAsync(RoleNames.Officer, agency);
         using var officer = await host.SignedInAsync(account);
+        using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         var id = await CreateIncidentAsync(officer);
+        var unlocked = await CreateIncidentAsync(officer);
+        var theirs = await CreateIncidentAsync(colleague);
         await officer.PostAsync($"/api/v1/incidents/{id}/lock");
+        await colleague.PostAsync($"/api/v1/incidents/{theirs}/lock");
         await JsonAsync(await officer.GetAsync(Route));
 
         var row = Assert.Single(await host.AuditRowsForAsync(account.UserId), r => r.RequestName == "GetMyLocksQuery");
         Assert.Equal(AuditOutcomes.Succeeded, row.Outcome);
-        Assert.Contains(id.ToString(), JsonSerializer.Serialize(row), StringComparison.OrdinalIgnoreCase);
+        var audited = JsonSerializer.Serialize(row);
+        Assert.Contains(id.ToString(), audited, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(unlocked.ToString(), audited, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(theirs.ToString(), audited, StringComparison.OrdinalIgnoreCase);
 
         var other = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(other, RoleNames.Officer,

@@ -32,7 +32,7 @@ public static class MyWorkApiEndpoints
             .Produces<MyLocksDto>()
             .WithSummary("The record locks you hold now")
             .WithDescription("Needs records.read. The incidents, arrests, citations and names you hold a lock on that has not lapsed, the oldest lock first, "
-                + "each with when you took it (lockedAtUtc) and when it lapses unless you keep working (expiresAtUtc). Only your own locks in your "
+                + "each with when you took or last renewed it (lockedAtUtc; working on the record renews it) and when it lapses unless you keep working (expiresAtUtc). Only your own locks in your "
                 + "agency: never a colleague's. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. "
                 + "To let one go, call the record's own DELETE /{area}/{id}/lock, which checks you hold it.");
 
