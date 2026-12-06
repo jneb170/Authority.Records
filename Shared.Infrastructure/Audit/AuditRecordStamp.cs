@@ -41,13 +41,21 @@ internal static class AuditRecordStamp
         var parts = new List<AuditLogReadModel>();
         foreach (var row in rows)
         {
-            if (RestrictableRecordTypes.All.Contains(row.RecordType) && row.AggregateId == Guid.Empty)
+            var payload = Properties(row.Payload);
+            if (RestrictableRecordTypes.All.Contains(row.RecordType))
             {
-                if (row.RecordNumber is not null && row.AgencyId is not null)
+                // A row typed as a record is about that record: the one its payload names as its own first, since a link's
+                // or an output's row carries the link's or the output's id as its aggregate (round 2 of review), else its
+                // subject, else its number.
+                if (OwnId(payload, row.RecordType) is { } own)
+                    row.StampRestrictedRecord(own);
+                else if (row.AggregateId != Guid.Empty)
+                    row.StampRestrictedRecord(row.AggregateId);
+                else if (row.RecordNumber is not null && row.AgencyId is not null)
                     byNumber.Add(row);
                 continue;
             }
-            if (FromPayload(row.Payload) is { } named)
+            if (Owner(payload) is { } named)
                 row.StampRestrictedRecord(named);
             else if (PartTypes.Contains(row.RecordType) && row.AggregateId != Guid.Empty)
                 parts.Add(row);
@@ -57,32 +65,47 @@ internal static class AuditRecordStamp
         await StampPartsAsync(db, parts, cancellationToken);
     }
 
-    /// <summary>
-    /// The restrictable record a row's payload names at its top level: an owner of a restrictable type (a person, narrative
-    /// or photo on a report), else an incident, arrest or citation id (a case's task, a release copy, a link). Payloads are
-    /// written in either letter case, so names are matched without it.
-    /// </summary>
-    internal static Guid? FromPayload(string? payload)
+    /// <summary>A payload's top-level properties, matched without letter case (payloads are written in either); none when it is not a JSON object.</summary>
+    private static Dictionary<string, JsonElement> Properties(string? payload)
     {
         if (string.IsNullOrWhiteSpace(payload) || payload[0] != '{')
-            return null;
+            return [];
         try
         {
             using var document = JsonDocument.Parse(payload);
-            var properties = document.RootElement.EnumerateObject()
+            return document.RootElement.EnumerateObject()
                 .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.First().Value, StringComparer.OrdinalIgnoreCase);
-
-            if (properties.TryGetValue("OwnerType", out var ownerType) && ownerType.ValueKind == JsonValueKind.String
-                && RestrictableRecordTypes.All.Contains(ownerType.GetString()!)
-                && Id(properties, "OwnerId") is { } owner)
-                return owner;
-            return Id(properties, "IncidentId") ?? Id(properties, "ArrestId") ?? Id(properties, "CitationId");
+                .ToDictionary(g => g.Key, g => g.First().Value.Clone(), StringComparer.OrdinalIgnoreCase);
         }
         catch (JsonException)
         {
-            return null;
+            return [];
         }
+    }
+
+    /// <summary>
+    /// The record a row typed <paramref name="recordType"/> names as its own in its payload: <c>{type}Id</c> (an arrest's
+    /// link row names its <c>ArrestId</c>), or <c>SubjectId</c> with <c>SubjectRecordType</c> the row's type (a print or a
+    /// release of the record).
+    /// </summary>
+    private static Guid? OwnId(Dictionary<string, JsonElement> properties, string recordType) =>
+        Id(properties, recordType + "Id")
+        ?? (properties.TryGetValue("SubjectRecordType", out var subjectType) && subjectType.ValueKind == JsonValueKind.String
+            && subjectType.GetString() == recordType
+                ? Id(properties, "SubjectId")
+                : null);
+
+    /// <summary>
+    /// The restrictable record a row's payload names at its top level: an owner of a restrictable type (a person, narrative
+    /// or photo on a report), else an incident, arrest or citation id (a case's task, a release copy, a link).
+    /// </summary>
+    private static Guid? Owner(Dictionary<string, JsonElement> properties)
+    {
+        if (properties.TryGetValue("OwnerType", out var ownerType) && ownerType.ValueKind == JsonValueKind.String
+            && RestrictableRecordTypes.All.Contains(ownerType.GetString()!)
+            && Id(properties, "OwnerId") is { } owner)
+            return owner;
+        return Id(properties, "IncidentId") ?? Id(properties, "ArrestId") ?? Id(properties, "CitationId");
     }
 
     private static Guid? Id(Dictionary<string, JsonElement> properties, string name) =>

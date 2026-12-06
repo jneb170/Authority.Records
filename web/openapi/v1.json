@@ -40930,7 +40930,7 @@
     },
     "/api/v1/records/{type}/{id}/access-list": {
       "put": {
-        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look.",
+        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry a unit's default restriction wrote lets its members past that category only (limitedTo in the read), and stays as it is while the unit stays on the list.",
         "parameters": [
           {
             "in": "path",
@@ -40965,7 +40965,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Replace a record's access list: the users and units who see it whatever its restrictions",
+        "summary": "Replace a record's access list: the users and units who see it past its restrictions",
         "tags": [
           "Restrictions"
         ]

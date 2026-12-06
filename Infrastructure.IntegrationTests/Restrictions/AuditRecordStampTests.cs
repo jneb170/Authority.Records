@@ -183,6 +183,10 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
             ["no report"] = (Row("Name", nameId, $$"""{"OwnerType":"Name","OwnerId":"{{nameId}}"}"""), null),
             ["not an object"] = (Row("Name", nameId, $$"""["{{incidentId}}"]"""), null),
             ["not json"] = (Row("Name", nameId, "{ not json"), null),
+            // A row typed as a record takes the one its payload names as its own over its aggregate (a link's, an output's).
+            ["report row"] = (Row("Incident", incidentId, "{}"), incidentId),
+            ["link row"] = (Row("Incident", Guid.NewGuid(), $$"""{"IncidentId":"{{incidentId}}","ReportAsArrestee":true}"""), incidentId),
+            ["output row"] = (Row("Incident", Guid.NewGuid(), $$"""{"SubjectRecordType":"Incident","SubjectId":"{{incidentId}}"}"""), incidentId),
         };
         await using (var db = CreateDb())
         {

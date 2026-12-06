@@ -297,6 +297,26 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
         As(Commander, RoleNames.Command);
         var view = await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Arrest, arrestId));
         Assert.Equal(["Sensitive"], Assert.Single(view!.Units).LimitedTo);
+
+        // Nor does the audit viewer show the colleague the arrest's rows (were they given audit.read), and a save of theirs
+        // that touches the arrest (here, linking it to their own report) gives them no part in it (D44).
+        ActAs(Partner, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Officer).Append(Permissions.AuditRead).ToHashSet(StringComparer.Ordinal));
+        var rows = (await Send(new Modules.Records.Application.Admin.Queries.GetAuditLogs.GetJurisdictionAuditLogsQuery(
+            new Modules.Records.Application.Admin.Queries.GetAuditLogs.AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => r.AggregateId == arrestId).ToList();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.True(r.RecordRestricted, r.ActionType));
+
+        var partnersReport = await IncidentByAsync(Partner);
+        await using (var db = CreateDb())
+        {
+            db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, partnersReport, arrestId, Partner));
+            await db.SaveChangesAsync();
+        }
+        await using (var db = CreateDb())
+            Assert.False(await db.RecordAccessGrants.AnyAsync(g => g.RecordId == arrestId && g.UserId == Partner));
+        Assert.False(await SeesArrestAsync(Partner, RoleNames.Officer));
     }
 
     /// <summary>Who is assigned where today: a primary unit, which new records are stamped with, and the units it covers.</summary>

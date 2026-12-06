@@ -283,7 +283,24 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// </summary>
     internal static bool IsRestrictionRace(DbUpdateException ex) =>
         IsUniqueViolation(ex.InnerException)
-        && ex.Entries.Any(e => e.Entity is RestrictedRecord or RecordAccessGrant or RecordRestriction or RecordAccessListEntry);
+        && ex.Entries.Any(e => e.Entity is RestrictedRecord or RecordAccessGrant or RecordRestriction or RecordAccessListEntry)
+        // The violated key must be one of theirs: a save that creates a record of a unit with a default restriction carries
+        // ledger and list rows beside it (PR 4c, third part), and its own duplicate (a report number taken) is not a race.
+        && OnRestrictionTable(ex.InnerException);
+
+    private static readonly string[] RestrictionTables = ["RestrictedRecords", "RecordAccessGrants", "RecordRestrictionLedger", "RecordAccessListEntries"];
+
+    /// <summary>
+    /// True when the unique violation names one of the restriction tables (PostgreSQL gives the table; SQLite names it in its
+    /// message), or when the provider does not say which table, as before.
+    /// </summary>
+    private static bool OnRestrictionTable(Exception? inner) => inner switch
+    {
+        Npgsql.PostgresException { TableName: { } table } => RestrictionTables.Contains(table),
+        Microsoft.Data.Sqlite.SqliteException lite when lite.Message.Contains("constraint failed: ", StringComparison.Ordinal) =>
+            RestrictionTables.Any(t => lite.Message.Contains($"failed: {t}.", StringComparison.Ordinal)),
+        _ => true,
+    };
 
     private static bool IsUniqueViolation(Exception? inner) => inner switch
     {

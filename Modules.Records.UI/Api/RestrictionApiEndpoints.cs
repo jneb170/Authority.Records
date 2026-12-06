@@ -52,9 +52,10 @@ public static class RestrictionApiEndpoints
                 return TypedResults.NoContent();
             })
             .Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Replace a record's access list: the users and units who see it whatever its restrictions")
+            .WithSummary("Replace a record's access list: the users and units who see it past its restrictions")
             .WithDescription("Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those "
-                + "assigned to it or to a unit beneath it, on the day they look.");
+                + "assigned to it or to a unit beneath it, on the day they look. An entry a unit's default restriction wrote lets "
+                + "its members past that category only (limitedTo in the read), and stays as it is while the unit stays on the list.");
 
         // A unit's default restriction (PR 4c): the records it owns carry it from their creation.
         api.MapPut("/units/{unitId:guid}/default-restriction", async (Guid unitId, SetUnitDefaultRestrictionRequest body, ISender sender, CancellationToken ct) =>

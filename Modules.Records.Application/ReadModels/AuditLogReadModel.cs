@@ -88,7 +88,7 @@ public sealed class AuditLogReadModel
             RestrictedRecordId = recordId;
     }
 
-    /// <summary>The row's own subject when it is an incident, arrest or citation named by id; null otherwise.</summary>
+    /// <summary>An access row's first subject when it is an incident, arrest or citation named by id; null otherwise.</summary>
     private static Guid? RestrictableSubject(string recordType, Guid aggregateId) =>
         aggregateId != Guid.Empty && RestrictableRecordTypes.All.Contains(recordType) ? aggregateId : null;
 
@@ -220,7 +220,8 @@ public sealed class AuditLogReadModel
             Message = Truncate(message, 512),
             Payload = payload
         };
-        row.RestrictedRecordId = RestrictableSubject(row.RecordType, aggregateId);
+        // Not stamped here: a domain event's row typed as a record may carry another aggregate's id (a link's, an output's),
+        // so the save works out the record from its payload too (AuditRecordStamp).
         return row;
     }
 }

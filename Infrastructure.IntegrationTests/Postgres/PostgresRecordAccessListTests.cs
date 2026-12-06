@@ -147,6 +147,38 @@ public sealed class PostgresRecordAccessListTests : IDisposable
             await covered.Incidents.Where(i => i.Id == sensitiveOnly || i.Id == alsoInternal).Select(i => i.Id).ToListAsync());
     }
 
+    [PostgresFact]
+    public async Task A_report_number_taken_in_a_save_that_carries_a_units_default_is_not_answered_as_a_restriction_race_on_postgres()
+    {
+        // Round 2 of review: PostgreSQL reports every entry of the batch, the ledger and list rows of the default included,
+        // so the violated key's table decides. Only the restriction tables' own keys are a race to retry.
+        var number = "26-DUP" + Random.Shared.Next(100000, 999999);
+        Incident New() => new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = Database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = number, Description = "Taken", LocalNum = string.Empty },
+        });
+        await using (var app = Database.CreateAppContext())
+        {
+            app.Incidents.Add(New());
+            await app.SaveChangesAsync();
+        }
+
+        await using (var app = Database.CreateAppContext())
+        {
+            var second = New();
+            app.Incidents.Add(second);
+            app.Set<RecordRestriction>().Add(RecordRestriction.Apply(Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident,
+                second.Id, RecordRestrictions.Sensitive, "Default of unit Vice: informants.", Guid.NewGuid(), DateTime.UtcNow));
+            app.Set<RecordAccessListEntry>().Add(RecordAccessListEntry.ForUnitDefault(Database.TenantId, Database.AgencyId,
+                RestrictableRecordTypes.Incident, second.Id, Unit, RecordRestrictions.Sensitive, Guid.NewGuid(), DateTime.UtcNow));
+
+            var refused = await Assert.ThrowsAnyAsync<DbUpdateException>(() => app.SaveChangesAsync());
+            Assert.IsNotType<DbUpdateConcurrencyException>(refused);
+        }
+    }
+
     private sealed class FixedAccess(RecordAccess access) : IRecordAccessContext
     {
         public RecordAccess Current => access;
