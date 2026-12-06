@@ -136,7 +136,13 @@ public sealed class PublicOutputRulesTests
         Assert.True(withholdTotal);
         // The limit: assuming F (5) and the total (11) unchanged, M and U make 6, U is "fewer than 5" and a withheld M is 0 or at
         // least 5, so U can only be 1. The spec records this as accepted rather than withholding issues of the table altogether.
-        var possible = Enumerable.Range(1, 4).Where(u => (11 - 5 - u) is 0 or >= 5).ToList();
+        // What the reader may use is what the code printed: a figure the code marked Small is known to be 1 to 4, one it marked
+        // Complement is withheld for another's sake and could be anything, and a figure it left unmarked would be shown.
+        Assert.DoesNotContain(None, cells);
+        var possible = Enumerable.Range(0, 12)
+            .Where(u => cells[2] == Small ? u is >= 1 and <= 4 : true)
+            .Where(u => 11 - 5 - u is var m && (cells[0] != Complement || m >= 0) && (m is 0 or >= 5))
+            .ToList();
         Assert.Equal([1], possible);
     }
 

@@ -176,3 +176,39 @@ public sealed class ReleaseSpanFinderTests
         Assert.DoesNotContain("6789", Redact("SSN 123  45  6789 on file."));
     }
 }
+
+/// <summary>
+/// The client's <c>mergeSpans</c> (<c>web/src/features/release/copyText.ts</c>) mirrors <see cref="ReleaseSpans.Merge"/>. Both
+/// test projects read the same cases, <c>web/src/features/release/spanMergeCases.json</c>, so the client's expectations are
+/// the server's output and not a second hand-written copy.
+/// </summary>
+public sealed class ReleaseSpanMergeSharedCasesTests
+{
+    private sealed record Case(string Name, List<Row> Input, List<Row> Expected);
+    private sealed record Row(int Start, int Length, string ReasonCode, string? Replacement, bool Mandatory);
+
+    private static string FixturePath()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "web", "src", "features", "release", "spanMergeCases.json");
+            if (File.Exists(path))
+                return path;
+        }
+        throw new FileNotFoundException("web/src/features/release/spanMergeCases.json");
+    }
+
+    [Fact]
+    public void The_servers_merge_gives_what_the_shared_cases_say_and_the_client_expects()
+    {
+        var cases = System.Text.Json.JsonSerializer.Deserialize<List<Case>>(File.ReadAllText(FixturePath()),
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        Assert.NotEmpty(cases);
+        foreach (var c in cases)
+        {
+            var merged = ReleaseSpans.Merge(c.Input.Select(r => new ReleaseSpan(r.Start, r.Length, r.ReasonCode, r.Replacement, r.Mandatory)))
+                .Select(m => new Row(m.Start, m.Length, m.ReasonCode, m.Replacement, m.Mandatory));
+            Assert.True(c.Expected.SequenceEqual(merged), c.Name);
+        }
+    }
+}

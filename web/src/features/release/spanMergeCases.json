@@ -1,0 +1,38 @@
+[
+  {
+    "name": "joins overlapping and touching spans, keeping the mandatory reason",
+    "input": [
+      { "start": 5, "length": 3, "reasonCode": "CLERK", "replacement": null, "mandatory": false },
+      { "start": 0, "length": 5, "reasonCode": "SYS", "replacement": null, "mandatory": true },
+      { "start": 20, "length": 2, "reasonCode": "X", "replacement": null, "mandatory": false }
+    ],
+    "expected": [
+      { "start": 0, "length": 8, "reasonCode": "SYS", "replacement": null, "mandatory": true },
+      { "start": 20, "length": 2, "reasonCode": "X", "replacement": null, "mandatory": false }
+    ]
+  },
+  {
+    "name": "takes a later mandatory reason over an earlier clerk one",
+    "input": [
+      { "start": 0, "length": 6, "reasonCode": "CLERK", "replacement": null, "mandatory": false },
+      { "start": 2, "length": 2, "reasonCode": "SYS", "replacement": null, "mandatory": true }
+    ],
+    "expected": [{ "start": 0, "length": 6, "reasonCode": "SYS", "replacement": null, "mandatory": true }]
+  },
+  {
+    "name": "keeps a pseudonym only when every part shares it",
+    "input": [
+      { "start": 0, "length": 4, "reasonCode": "X", "replacement": "A.B.", "mandatory": false },
+      { "start": 2, "length": 4, "reasonCode": "X", "replacement": "A.B.", "mandatory": false }
+    ],
+    "expected": [{ "start": 0, "length": 6, "reasonCode": "X", "replacement": "A.B.", "mandatory": false }]
+  },
+  {
+    "name": "drops the pseudonym when a part has none",
+    "input": [
+      { "start": 0, "length": 4, "reasonCode": "X", "replacement": "A.B.", "mandatory": false },
+      { "start": 3, "length": 4, "reasonCode": "X", "replacement": null, "mandatory": false }
+    ],
+    "expected": [{ "start": 0, "length": 7, "reasonCode": "X", "replacement": null, "mandatory": false }]
+  }
+]

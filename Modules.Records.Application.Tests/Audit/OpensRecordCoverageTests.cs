@@ -44,6 +44,35 @@ public sealed class OpensRecordCoverageTests
             + string.Join(", ", unmarked));
     }
 
+    /// <summary>
+    /// The scope, stated: D28 audits the opens of the main record only. The views below show a part of a record or review
+    /// state around it (a list of its parts, a review view, a per-record part list) and are not opens; each must stay
+    /// unmarked, so a view moving into this list or out of it is a decision, not an accident.
+    /// </summary>
+    private static readonly string[] PartsAndReviewViewsNotOpens =
+    [
+        "GetChargesByIncidentQuery", "GetNarrativesByOwnerQuery",
+    ];
+
+    [Fact]
+    public void The_scope_is_the_main_record_only_so_a_view_answering_with_a_part_is_not_marked_as_an_open()
+    {
+        var all = CommandAuthorizationCoverageTests.RequestTypes().ToList();
+        foreach (var name in PartsAndReviewViewsNotOpens)
+            Assert.False(AuditRequestRule.For(Assert.Single(all, t => t.Name == name)).OpensRecord, name);
+
+        // Every marked view answers with a whole record, is a print or export, or is one of the hand-marked views.
+        var handMarked = new HashSet<string>(StringComparer.Ordinal) { "GetReleaseCopyQuery" };
+        var marked = all.Where(t => t.GetCustomAttribute<AuditedAttribute>(inherit: false)?.Kind == AuditKind.View)
+            .Where(t => AuditRequestRule.For(t).OpensRecord)
+            .Where(t => !(ResponseType(t) is { } r && WholeRecords.Contains(r.Name)) && !handMarked.Contains(t.Name))
+            .Select(t => t.Name)
+            .ToList();
+        Assert.True(marked.Count == 0,
+            "Only a view of a whole incident, arrest, citation or case (or a hand-marked one) opens a record (D28); review views "
+            + "and part lists are not opens: " + string.Join(", ", marked));
+    }
+
     [Theory]
     [InlineData("GetIncidentByIdQuery")]
     [InlineData("GetIncidentByRecordNumberQuery")]
