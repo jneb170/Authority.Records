@@ -365,8 +365,10 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
     private async Task MoveEmployerReferencesAsync(
         Guid jurisdictionId, Guid survivorId, Guid retiredId, NameMerge merge, Guid userId, CancellationToken cancellationToken)
     {
+        // Every name's, those hidden from the reviewer included (roadmap 1.3, D15, as D44 for records): a row left naming the
+        // retired business would split its history. Nothing of those names is shown.
         var owners = await _db.Names
-            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
             .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null
                         && n.Id != survivorId && n.Id != retiredId
                         && n.Employers.Any(e => e.EmployerNameId == retiredId))

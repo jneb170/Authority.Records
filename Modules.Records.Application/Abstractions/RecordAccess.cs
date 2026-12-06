@@ -51,7 +51,8 @@ public sealed class RecordAccess
         IQueryable<RestrictedRecord>? restrictedRecords = null,
         IQueryable<RecordAccessGrant>? grants = null,
         Lazy<IReadOnlyList<Guid>>? coveringUnits = null,
-        IQueryable<RecordAccessListEntry>? accessLists = null)
+        IQueryable<RecordAccessListEntry>? accessLists = null,
+        IQueryable<JuvenileOnlyNameRecord>? juvenileOnlyNames = null)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -74,6 +75,7 @@ public sealed class RecordAccess
         Grants = grants;
         _coveringUnits = coveringUnits ?? NoUnits;
         AccessLists = accessLists;
+        JuvenileOnlyNames = juvenileOnlyNames;
     }
 
     private readonly DeletedRecordTypes _deleted;
@@ -123,14 +125,45 @@ public sealed class RecordAccess
     public IQueryable<RecordAccessGrant>? Grants { get; }
 
     /// <summary>
+    /// The names that are only a juvenile subject, with their records (D15), of the context this snapshot was taken from;
+    /// null for a context without them.
+    /// </summary>
+    public IQueryable<JuvenileOnlyNameRecord>? JuvenileOnlyNames { get; }
+
+    /// <summary>True when the user qualifies for Juvenile (<see cref="Permissions.RestrictedJuvenile"/>).</summary>
+    public bool QualifiesForJuvenile => (Qualifies & RecordRestrictions.Juvenile) != 0;
+
+    /// <summary>
+    /// True when no name of the index is hidden from the user by D15: they qualify for Juvenile, or the context has no
+    /// juvenile-only names or restriction tables to decide with (design time, hand-built test contexts).
+    /// </summary>
+    public bool SeesEveryName => QualifiesForJuvenile || JuvenileOnlyNames is null || RestrictedRecords is null || Grants is null;
+
+    /// <summary>The agency-owned record types whose deleted records the user may see (D30), for an <c>IN</c> list in SQL.</summary>
+    public IReadOnlyList<string> DeletedReportTypesSeen
+    {
+        get
+        {
+            var types = new List<string>(3);
+            if (CanSeeDeletedIncidents) types.Add("Incident");
+            if (CanSeeDeletedArrests) types.Add("Arrest");
+            if (CanSeeDeletedCitations) types.Add("Citation");
+            return types;
+        }
+    }
+
+    /// <summary>
     /// This snapshot, checking restrictions against <paramref name="restrictedRecords"/> and <paramref name="grants"/>: the
     /// sets of the database context the queries run on, which must be the context that took the snapshot.
     /// </summary>
     public RecordAccess WithRestrictionSources(
-        IQueryable<RestrictedRecord> restrictedRecords, IQueryable<RecordAccessGrant> grants, IQueryable<RecordAccessListEntry>? accessLists = null) =>
+        IQueryable<RestrictedRecord> restrictedRecords,
+        IQueryable<RecordAccessGrant> grants,
+        IQueryable<RecordAccessListEntry>? accessLists = null,
+        IQueryable<JuvenileOnlyNameRecord>? juvenileOnlyNames = null) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
-            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants, _coveringUnits, accessLists);
+            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }

@@ -57,7 +57,7 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
         // the index's current name, searched letter by letter, would tell what the answer withholds.
         var rows = _dbContext.Access.CanReadNames
             ? from a in arrests
-              join n in _dbContext.NameReadModels.AsNoTracking() on a.NameId equals (Guid?)n.Id into linked
+              join n in _dbContext.NameReadModels.AsNoTracking().WhereVisibleTo(_dbContext.Access) on a.NameId equals (Guid?)n.Id into linked
               from n in linked.DefaultIfEmpty()
               select new ArrestRow
               {

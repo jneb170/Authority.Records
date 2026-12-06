@@ -85,6 +85,21 @@ internal sealed class ProtectionOrderPresenter
                 .Select(n => new NameSummary(n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth))
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
 
+        // A party whose index entry is hidden from the reader because it is only a juvenile subject (roadmap 1.3, D15) is
+        // still named on the order: Family Code 86.001 keeps an order, and who it restrains and protects, before every
+        // officer who reads orders. The order shows the person; the entry stays hidden, so no record number (and so no
+        // link to it) is given. The date of birth follows the order's own juvenile mask (PR 4c, second part).
+        var hiddenParties = nameIds.Count == 0
+            ? []
+            : await AgencyScopeExtensions.HiddenNamesAsync(db.JuvenileOnlyNameRecords, db.Access, nameIds, cancellationToken);
+        if (hiddenParties.Count > 0)
+            foreach (var party in await db.NameReadModels.AsNoTracking()
+                         .ReadAsProtectionOrderParty(db.Access)
+                         .Where(n => hiddenParties.Contains(n.Id))
+                         .Select(n => new NameSummary(n.Id, null, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth))
+                         .ToListAsync(cancellationToken))
+                names[party.Id] = party;
+
         // The name each party's name was merged into, if any, so two parties who are now one person are noticed. Read to
         // decide (#284): the ids decide an advisory and are never shown.
         var activeNameOf = nameIds.ToDictionary(id => id, id => id);
@@ -342,8 +357,9 @@ internal sealed class ProtectionOrderPresenter
 
     private string? Label(Guid picklistId) => _picklist.TryGetValue(picklistId, out var item) ? item.Label : null;
 
+    /// <summary>A party's name from the index; <paramref name="RecordNumber"/> null for an entry the reader may not open (D15).</summary>
     private sealed record NameSummary(
-        Guid Id, long RecordNumber, string NameType, string Last, string? First, string? Middle, DateTime? DateOfBirth)
+        Guid Id, long? RecordNumber, string NameType, string Last, string? First, string? Middle, DateTime? DateOfBirth)
     {
         public string DisplayName =>
             NameType == NameTypes.Business || string.IsNullOrWhiteSpace(First) ? Last

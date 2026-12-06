@@ -5,6 +5,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Citations.Queries;
 
@@ -32,6 +33,9 @@ internal static class CitationDtoMapper
         var names = defendantNameIds.Count > 0
             ? await dbContext.NameReadModels
                 .AsNoTracking()
+                // D15 only (roadmap 1.3): the defendant of a citation the reader sees is never hidden by it, so this keeps
+                // the answer as it was; whether the index name needs name.read here is D41's, unchanged.
+                .WhereNameAllows(dbContext.Access, n => n.Id)
                 .Where(n => defendantNameIds.Contains(n.Id))
                 .ToDictionaryAsync(n => n.Id, cancellationToken)
             : new Dictionary<Guid, NameReadModel>();

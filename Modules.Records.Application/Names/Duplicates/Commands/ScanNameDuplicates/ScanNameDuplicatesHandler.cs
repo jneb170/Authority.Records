@@ -53,6 +53,10 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
 
         try
         {
+            // The queue is the jurisdiction's, kept for every reviewer: the scan matches the whole index, names hidden from
+            // whoever pressed "scan now" included (roadmap 1.3, D15), or it would take their pairs off as no longer
+            // matching. It returns counts only; the queue shows each reviewer the pairs they may see.
+            using var system = SystemAccess.Begin();
             return await ScanAsync(jurisdictionId, request.FullScan, cancellationToken);
         }
         finally

@@ -4,6 +4,7 @@ using Modules.Records.Application.Names.Nicknames;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Matching;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Names.Matching;
 
@@ -45,8 +46,7 @@ internal sealed class NameMatchFinder
         if (ids.Count == 0)
             return [];
 
-        var candidates = await _db.NameReadModels
-            .AsNoTracking()
+        var candidates = await Names()
             .Where(n => n.JurisdictionId == jurisdictionId && ids.Contains(n.Id) && n.MergedIntoNameId == null)
             .ToListAsync(cancellationToken);
 
@@ -82,6 +82,16 @@ internal sealed class NameMatchFinder
         return NameMatcher.Compare(probe, other, nicknames);
     }
 
+    /// <summary>
+    /// The name index as the caller may match against it (roadmap 1.3, D15): a name that is only a juvenile subject the
+    /// reader may not see is no match for them, a duplicate being the smaller harm. In system mode (the duplicate scan, which
+    /// keeps the jurisdiction's queue and has no user to ask for) the whole index.
+    /// </summary>
+    private IQueryable<NameReadModel> Names() =>
+        SystemAccess.IsActive
+            ? _db.NameReadModels.AsNoTracking()
+            : _db.NameReadModels.AsNoTracking().WhereNameAllows(_db.Access, n => n.Id);
+
     private async Task<NicknameTable> NicknamesForAsync(Guid jurisdictionId, NameMatchProfile probe, CancellationToken cancellationToken) =>
         probe.NameType == NameTypes.Person && !probe.IsUnidentified
             ? await NicknameLookup.LoadForAsync(
@@ -91,8 +101,7 @@ internal sealed class NameMatchFinder
     /// <summary>The profile of a name already in the index, for scanning it against the rest.</summary>
     public async Task<NameMatchProfile?> ProfileOfAsync(Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken)
     {
-        var name = await _db.NameReadModels
-            .AsNoTracking()
+        var name = await Names()
             .FirstOrDefaultAsync(n => n.JurisdictionId == jurisdictionId && n.Id == nameId, cancellationToken);
         if (name is null || name.MergedIntoNameId is not null)
             return null; // a retired name is not matched; its survivor is
@@ -310,8 +319,7 @@ internal sealed class NameMatchFinder
 
         // Stored as entered by the name screens: normally XXX-XX-XXXX, possibly bare digits.
         var dashed = $"{digits[..3]}-{digits[3..5]}-{digits[5..]}";
-        var matches = await _db.NameReadModels
-            .AsNoTracking()
+        var matches = await Names()
             .Where(n => n.JurisdictionId == jurisdictionId
                         && n.NameType == probe.NameType
                         && (n.SocialSecurityNumber == dashed || n.SocialSecurityNumber == digits))

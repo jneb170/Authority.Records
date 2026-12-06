@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Names.Merging.Queries.GetNameMerges;
 
@@ -35,6 +36,16 @@ public sealed class GetNameMergesHandler : IRequestHandler<GetNameMergesQuery, I
                 m.UnmergedAtUtc, m.UnmergedByUserId, m.UnmergeReason
             })
             .ToListAsync(cancellationToken);
+        if (merges.Count == 0)
+            return [];
+
+        // A merge with a name that is only a juvenile subject the reader may not see is left out, and so is every merge of
+        // such a name asked for by its id (roadmap 1.3, D15).
+        var hidden = await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, _db.Access,
+            merges.SelectMany(m => new[] { m.SurvivorNameId, m.RetiredNameId }).Append(request.NameId).ToList(), cancellationToken);
+        if (hidden.Contains(request.NameId))
+            return [];
+        merges = merges.Where(m => !hidden.Contains(m.SurvivorNameId) && !hidden.Contains(m.RetiredNameId)).ToList();
         if (merges.Count == 0)
             return [];
 

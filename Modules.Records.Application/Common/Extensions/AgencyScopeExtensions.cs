@@ -96,8 +96,20 @@ internal static class AgencyScopeExtensions
         return query.WhereRestrictionsAllow(access, x => x.OwnerId);
     }
 
-    /// <summary>The shared name index, for users who can read names.</summary>
+    /// <summary>
+    /// The shared name index, for users who can read names; a name that is only a juvenile subject only for those who
+    /// qualify for Juvenile or can see one of its records (D15, <see cref="WhereNameAllows{T}"/>).
+    /// </summary>
     public static IQueryable<NameReadModel> WhereVisibleTo(this IQueryable<NameReadModel> query, RecordAccess access)
+        => access.CanReadNames ? query.WhereNameAllows(access, x => x.Id) : query.Where(_ => false);
+
+    /// <summary>
+    /// The names of a protection order's parties, for a reader who can read names, past D15 (roadmap 1.3, PR 4c fourth
+    /// part): Family Code 86.001 keeps an order and the people on it before every officer who reads orders, so a party whose
+    /// index entry is only a juvenile subject is still named on the order. Only for the parties of an order the reader may
+    /// see (<c>ProtectionOrderPresenter</c>), and never their record number: the entry itself stays hidden.
+    /// </summary>
+    public static IQueryable<NameReadModel> ReadAsProtectionOrderParty(this IQueryable<NameReadModel> query, RecordAccess access)
         => access.CanReadNames ? query : query.Where(_ => false);
 
     /// <summary>The shared location index, for users who can read locations.</summary>
@@ -165,6 +177,8 @@ internal static class AgencyScopeExtensions
     {
         if (!access.CanReadNames)
             return query.Where(_ => false);
+        // The Visibility filter applies D15 already; repeated for a query that switches every filter off.
+        query = query.WhereNameAllows(access, x => x.Id);
         return access.CanSeeDeletedNames ? query : query.Where(x => !x.IsDeleted);
     }
 
@@ -281,8 +295,17 @@ internal static class AgencyScopeExtensions
     internal static IQueryable<T> WhereRestrictionsAllow<T>(
         this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> recordId)
     {
-        if (access.SeesEveryRestriction || SystemAccess.IsActive)
+        if (RecordAllows(access) is not { } allows)
             return query;
+        var body = new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body);
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
+    }
+
+    /// <summary>The records' test on a record id (see <see cref="WhereRestrictionsAllow{T}"/>); null when it lets every record through.</summary>
+    private static Expression<Func<Guid, bool>>? RecordAllows(RecordAccess access)
+    {
+        if (access.SeesEveryRestriction || SystemAccess.IsActive)
+            return null;
         var restricted = access.RestrictedRecords!;
         var grants = access.Grants!;
         var unqualified = access.UnqualifiedRestrictions;
@@ -298,8 +321,75 @@ internal static class AgencyScopeExtensions
                     || lists.Any(l => l.RecordId == id && l.UnitId != null && units.Contains(l.UnitId.Value)
                                       && (l.LimitedTo == null
                                           || !restricted.Any(r => r.RecordId == id && (r.Restrictions & unqualified & ~l.LimitedTo.Value) != 0)));
-        var body = new ReplaceParameter(allows.Parameters[0], recordId.Body).Visit(allows.Body);
-        return query.Where(Expression.Lambda<Func<T, bool>>(body, recordId.Parameters[0]));
+        return allows;
+    }
+
+    /// <summary>
+    /// Keeps the rows whose name (picked by <paramref name="nameId"/>) the user may see under D15 (roadmap 1.3, PR 4c, fourth
+    /// part): a name that is not only a juvenile subject, or one of whose records the user can see (of their agency, of a
+    /// type they read, not deleted unless they may see deleted ones of its type, and passing <see cref="WhereRestrictionsAllow{T}"/>).
+    /// The same test as the Visibility filter on names. Whether the user reads names at all is the caller's to check.
+    /// </summary>
+    internal static IQueryable<T> WhereNameAllows<T>(this IQueryable<T> query, RecordAccess access, Expression<Func<T, Guid>> nameId)
+    {
+        if (access.SeesEveryName || SystemAccess.IsActive)
+            return query;
+        var allows = NameAllows(access);
+        var body = new ReplaceParameter(allows.Parameters[0], nameId.Body).Visit(allows.Body);
+        return query.Where(Expression.Lambda<Func<T, bool>>(body, nameId.Parameters[0]));
+    }
+
+    /// <summary>The ids among <paramref name="nameIds"/> of names the user may not see under D15; none when they see every name.</summary>
+    internal static async Task<HashSet<Guid>> HiddenNamesAsync(
+        IQueryable<JuvenileOnlyNameRecord> juvenileOnlyNames, RecordAccess access, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        if (access.SeesEveryName || SystemAccess.IsActive || nameIds.Count == 0)
+            return [];
+        var ids = nameIds.Distinct().ToList();
+        var juvenileOnly = await juvenileOnlyNames.Where(j => ids.Contains(j.NameId)).Select(j => j.NameId).Distinct()
+            .ToListAsync(cancellationToken);
+        if (juvenileOnly.Count == 0)
+            return [];
+        var seen = await juvenileOnlyNames.Where(j => juvenileOnly.Contains(j.NameId)).Select(j => j.NameId).Distinct()
+            .WhereNameAllows(access, id => id)
+            .ToListAsync(cancellationToken);
+        return juvenileOnly.Except(seen).ToHashSet();
+    }
+
+    /// <summary>
+    /// D15's test on a name id: not a juvenile-only name, or one with a record the user can see. Only for an access that
+    /// does not see every name (<see cref="RecordAccess.SeesEveryName"/> false), whose sources are all set.
+    /// </summary>
+    private static Expression<Func<Guid, bool>> NameAllows(RecordAccess access)
+    {
+        var names = access.JuvenileOnlyNames!;
+        var agencyId = access.AgencyId;
+        var types = access.ReadableReportTypes.ToList();
+        var deleted = access.DeletedReportTypesSeen.ToList();
+        Expression<Func<Guid, bool>> template = id => !names.Any(j => j.NameId == id)
+            || names.Any(j => j.NameId == id
+                              && j.AgencyId == agencyId
+                              && types.Contains(j.RecordType)
+                              && (!j.RecordDeleted || deleted.Contains(j.RecordType))
+                              && RecordSeen(j.RecordId));
+        return (Expression<Func<Guid, bool>>)new InlineRecordSeen(RecordAllows(access)).Visit(template);
+    }
+
+    /// <summary>A marker in <see cref="NameAllows"/>'s template, replaced by the records' test before EF Core sees it.</summary>
+    private static bool RecordSeen(Guid recordId) => throw new InvalidOperationException("Replaced before translation.");
+
+    /// <summary>Replaces <see cref="RecordSeen"/> with the records' test on its argument (true when it lets every record through).</summary>
+    private sealed class InlineRecordSeen(Expression<Func<Guid, bool>>? allows) : ExpressionVisitor
+    {
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Method.Name != nameof(RecordSeen) || node.Method.DeclaringType != typeof(AgencyScopeExtensions))
+                return base.VisitMethodCall(node);
+            var argument = Visit(node.Arguments[0]);
+            return allows is null
+                ? Expression.Constant(true)
+                : new ReplaceParameter(allows.Parameters[0], argument).Visit(allows.Body);
+        }
     }
 
     private sealed class ReplaceParameter(ParameterExpression from, Expression to) : ExpressionVisitor
@@ -349,7 +439,7 @@ internal static class AgencyScopeExtensions
     /// <paramref name="access"/> is taken for symmetry and so a later restriction can narrow it.
     /// </summary>
     public static IQueryable<Name> ReadToDecide(this IQueryable<Name> query, RecordAccess access)
-        => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]);
+        => query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]);
 
     /// <summary>
     /// The active agency's release copies, read only to decide (roadmap 1.19, D8): whether an issued copy under a request
