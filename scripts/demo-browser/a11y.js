@@ -124,6 +124,8 @@ const DEFAULT_PAGES = [
     { route: '/app/names/new' },
     // The property index (roadmap 1.10): the list, an item, an item in Modify, the new-item form, and the Property
     // section of a seeded incident with its link form open (DemoProperty.cs puts the laptop on 26-004583).
+    { route: '/app/narrative-templates' },
+    { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
     { route: '/app/property' },
     { route: '/app/property', clicks: [APP_FREE_ROW], as: 'property item' },
     { route: '/app/property', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'property item editing' },

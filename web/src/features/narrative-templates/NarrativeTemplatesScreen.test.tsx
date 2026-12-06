@@ -62,7 +62,9 @@ describe('the narrative templates screen', () => {
   it('lists the templates with their codes and state, and passes axe', async () => {
     const { container } = show();
     const list = await screen.findByRole('list', { name: 'Narrative templates' });
-    const [burglary, general] = within(list).getAllByRole('listitem');
+    const items = within(list).getAllByRole('listitem');
+    const burglary = items[0] as HTMLElement;
+    const general = items[1] as HTMLElement;
     expect(within(burglary).getByRole('heading', { name: 'Burglary' })).toBeInTheDocument();
     expect(burglary).toHaveTextContent('On · Offense codes: 220');
     expect(general).toHaveTextContent('Off · Offered for every report');
