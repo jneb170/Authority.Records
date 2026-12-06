@@ -75,7 +75,8 @@ public sealed class AuditLogReadModel
     /// <summary>
     /// The restrictable record (an incident, arrest or citation) the row is about, stamped when the row is written (roadmap
     /// 1.3, PR 4c): the row's subject, the owner its payload names, or the record a part it is about (a case, a filing, a
-    /// narrative, a person or item on a report, a photo) was on then. Null for a row about no such record. The audit viewers
+    /// narrative, a person or item on a report, a photo) was on then. One record: a search or export that names several
+    /// is stamped with its first, as the row itself names it. Null for a row about no such record. The audit viewers
     /// withhold the row's text from a reader who may not see that record, whatever its restrictions are when it is read, so
     /// the row is withheld even after the part that led to it is unlinked or moved. Never changed once written.
     /// </summary>

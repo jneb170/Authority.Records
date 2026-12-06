@@ -113,7 +113,9 @@ public sealed record LiftRecordRestrictionCommand(string RecordType, Guid Record
 /// Replaces a record's access list with <paramref name="UserIds"/> (users of the active agency) and
 /// <paramref name="UnitIds"/> (its active units). A user on the list sees the record whatever its restrictions; a unit
 /// covers those assigned to it or to a unit beneath it, on the day they look. Only on a record marked Sensitive or Internal,
-/// and only by a user who holds the permission for every category it carries.
+/// and only by a user who holds the permission for every category it carries. A unit its default restriction put on the
+/// list for that category only (<see cref="RecordAccessListEntry.LimitedTo"/>) stays so while it stays on the list; taken off
+/// and named again, it covers every category, as any unit this request lists.
 /// </summary>
 [RequiresPermission(Permissions.RecordRestrict)]
 [Audited(AuditKind.Change)]

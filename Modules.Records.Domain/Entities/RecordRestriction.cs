@@ -98,7 +98,7 @@ public sealed class RecordRestriction : IMultiTenant, IAgencyOwned
 /// <summary>
 /// A user or a unit named on a restricted record's access list (roadmap 1.3, PR 4c, D20). A user on the list sees the
 /// record whatever its restrictions; a unit covers the users assigned to it, or to a unit beneath it, on the day they
-/// look. The persistence layer keeps an <see cref="RecordAccessReason.AccessList"/> grant for each user entry, so the
+/// look, past every restriction, or past only <see cref="LimitedTo"/> for the entry a unit's default restriction wrote. The persistence layer keeps an <see cref="RecordAccessReason.AccessList"/> grant for each user entry, so the
 /// visibility rule reads users as it reads every other part in a record; units are read by the rule directly.
 /// Exactly one of <see cref="UserId"/> and <see cref="UnitId"/> is set.
 /// </summary>

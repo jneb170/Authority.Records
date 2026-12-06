@@ -319,6 +319,31 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
         Assert.False(await SeesArrestAsync(Partner, RoleNames.Officer));
     }
 
+    [Fact]
+    public async Task Setting_the_list_keeps_the_units_place_limited_while_it_stays_and_naming_it_again_opens_every_category()
+    {
+        var (vice, _) = await UnitsAsync();
+        await SetDefaultAsync(vice, RestrictionCategories.Sensitive, "Informants.", Supervisor, RolePermissions.For(RoleNames.Supervisor));
+        var incidentId = await IncidentByAsync(Detective);
+        UserAgencies[Partner] = AgencyA;
+
+        async Task<int?> LimitAsync()
+        {
+            await using var db = CreateDb();
+            return (await db.RecordAccessListEntries.SingleAsync(e => e.RecordId == incidentId && e.UnitId == vice)).LimitedTo;
+        }
+
+        // A supervisor adds a user and keeps the unit: the unit's place still lifts Sensitive only.
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Partner], [vice]));
+        Assert.Equal((int)RecordRestrictions.Sensitive, await LimitAsync());
+
+        // Taken off and named again by a holder of every category the record carries, it is a person's entry.
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Partner], []));
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [Partner], [vice]));
+        Assert.Null(await LimitAsync());
+    }
+
     /// <summary>Who is assigned where today: a primary unit, which new records are stamped with, and the units it covers.</summary>
     private sealed class Organizations : IUserOrganization
     {
