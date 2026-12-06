@@ -12,7 +12,7 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 /// <remarks>
 /// <para><b>Errors.</b> <c>report-needs-permission</c> (403, naming <c>permission</c>) without <c>restricted.juvenile</c>,
-/// <c>restricted.sensitive</c> or a read the output needs; a plain 403 for a preparer outside the agency's preparer roles;
+/// <c>restricted.sensitive</c> or a read the output needs, each held at agency scope (roadmap 1.3, PR 5); a plain 403 for a preparer outside the agency's preparer roles;
 /// <c>report-facts-building</c> (503) while any record is queued for the figures; <c>public-output-changed</c> (409) when the
 /// output built again at issue differs from what was prepared; <c>public-output-held-rows</c> (422) while a held row is
 /// undecided; <c>reports.separation</c> (422) when the preparer, or someone who decided a held row, tries to issue it under the

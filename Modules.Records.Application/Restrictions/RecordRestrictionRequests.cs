@@ -233,14 +233,16 @@ internal static class RestrictableRecords
             .FirstOrDefaultAsync(cancellationToken) ?? 0);
 
     /// <summary>
-    /// Refuses unless the user holds the permission for every category in <paramref name="categories"/> (D37: nobody gives
-    /// what they do not hold). A part in the record (author, contributor, a place on its list) does not count.
+    /// Refuses unless the user holds the permission for every category in <paramref name="categories"/> agency-wide (D37:
+    /// nobody gives what they do not hold). A part in the record (author, contributor, a place on its list) does not count, nor
+    /// does a category held at unit or division scope (roadmap 1.3, PR 5, second part): marking, lifting and listing are
+    /// <c>record.restrict</c>'s, whose scope the third part of PR 5 enforces, and until then they need the category everywhere.
     /// </summary>
     public static void RequireQualifies(RecordAccess access, RecordRestrictions categories, string what)
     {
         if (((int)categories & access.UnqualifiedRestrictions) != 0)
             throw new UnauthorizedAccessException(
-                $"You can {what} only for a record whose restrictions you hold the permissions for ({string.Join(", ", RestrictionCategories.Names(categories))}).");
+                $"You can {what} only for a record whose restrictions you hold the permissions for agency-wide ({string.Join(", ", RestrictionCategories.Names(categories))}).");
     }
 
     /// <summary>
@@ -272,6 +274,7 @@ internal static class RestrictableRecords
         if (target is not { Holder: { } holder } || holder == Guid.Empty)
             return;
 
+        // The record's own read model carries its owning unit, which decides the holder's unit and division grants (PR 5).
         var access = (await users.ForAsync(record.AgencyId, holder, cancellationToken))
             .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries);
         var sees = record.RecordType switch

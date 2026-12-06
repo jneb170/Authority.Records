@@ -40,7 +40,7 @@
 {
     <p class="text-muted small">
         @if (_page.LastScanCompletedAtUtc is { } scannedAt
-             && (CurrentUser.HasPermission(Permissions.RestrictedJuvenile) || _page.LastNamesScanned + _page.LastPairsFound + _page.LastPairsClosed > 0))
+             && (CurrentUser.ScopeOf(Permissions.RestrictedJuvenile) == PermissionScope.Agency || _page.LastNamesScanned + _page.LastPairsFound + _page.LastPairsClosed > 0))
         {
             <text>Last scan @FormatTime(scannedAt): @_page.LastNamesScanned names checked, @_page.LastPairsFound pairs added, @_page.LastPairsClosed taken off.</text>
         }

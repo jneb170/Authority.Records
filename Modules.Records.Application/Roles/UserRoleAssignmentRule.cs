@@ -76,7 +76,9 @@ public static class UserRoleAssignmentRule
 
     /// <summary>
     /// The restricted-access permissions (<see cref="RolePermissions.RestrictedAccess"/>) that <paramref name="grants"/> give
-    /// and the assigner does not hold: allowed under D27's default mode, Warn, and logged by the caller.
+    /// and the assigner does not hold, or holds narrower (roadmap 1.3, PR 5: <c>restricted.juvenile at agency scope (you hold
+    /// it at unit)</c>, as <see cref="RoleGrants.NotHeldBy"/> names them): allowed under D27's default mode, Warn, and logged by
+    /// the caller.
     /// </summary>
     public static IReadOnlyList<string> RestrictedAccessGiven(
         IAgencyRolePermissions roles,
@@ -86,8 +88,9 @@ public static class UserRoleAssignmentRule
         var given = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var (role, agencyId) in grants.Distinct())
         {
-            var assignerHolds = roles.GrantedBy(agencyId, assignerIsInRole);
-            given.UnionWith(roles.For(agencyId, role).Where(p => RolePermissions.RestrictedAccess.Contains(p) && !assignerHolds.Contains(p)));
+            var assignerHolds = roles.ScopesGrantedBy(agencyId, assignerIsInRole);
+            given.UnionWith(RoleGrants.NotHeldBy(
+                roles.GrantsFor(agencyId, role).Where(g => RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds));
         }
         return given.ToList();
     }

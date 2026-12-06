@@ -587,7 +587,7 @@ internal static class PublicOutputRules
     /// <summary>What <see cref="BlotterReads"/> or <see cref="RequireTableReads"/> requires, answered without refusing.</summary>
     private static bool HoldsIssueReads(PreparedPublicOutput prepared, ICurrentUserContext user, IAgencyModules modules, Guid agencyId)
     {
-        if (!user.HasPermission(Permissions.RestrictedJuvenile) || !user.HasPermission(Permissions.RestrictedSensitive))
+        if (!PublicOutputAccess.Restricted.All(r => PublicOutputAccess.HoldsAgencyWide(user, r)))
             return false;
         IReadOnlyList<string> reads;
         if (prepared.Kind == PublicOutputs.MediaBlotter)

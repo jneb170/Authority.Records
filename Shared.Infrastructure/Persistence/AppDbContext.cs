@@ -362,13 +362,27 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// <summary>The scope at which the user reads cases.</summary>
     public int VisibilityCaseScope => ReadScope(RecordAccess.CaseRecordType);
 
-    /// <summary>What unit scope covers for the user: their units and those beneath. Read only when a scope can use it.</summary>
+    /// <summary>
+    /// What unit scope covers for the user: their units and those beneath. Read only when a scope can use it: a read, or a
+    /// restricted-access permission (PR 5, second part), held at unit or division scope.
+    /// </summary>
     public List<Guid> VisibilityUnitSubtree =>
-        SystemAccess.IsActive || _recordAccess is null || VisibilityAccess() is not { ReadsAgencyWide: false } access ? NoUnits : [.. access.UnitSubtree];
+        SystemAccess.IsActive || _recordAccess is null || VisibilityAccess() is not { UsesUnitScopes: true } access ? NoUnits : [.. access.UnitSubtree];
 
     /// <summary>What division scope covers for the user: their divisions and everything beneath.</summary>
     public List<Guid> VisibilityDivisionSubtree =>
-        SystemAccess.IsActive || _recordAccess is null || VisibilityAccess() is not { ReadsAgencyWide: false } access ? NoUnits : [.. access.DivisionSubtree];
+        SystemAccess.IsActive || _recordAccess is null || VisibilityAccess() is not { UsesUnitScopes: true } access ? NoUnits : [.. access.DivisionSubtree];
+
+    /// <summary>
+    /// The restriction bits the user qualifies for on a record owned within their unit subtree, or by no unit, beyond those
+    /// held agency-wide (PR 5, second part): held at unit or division scope. Zero for everyone who holds none that way.
+    /// </summary>
+    public int VisibilityUnitQualified =>
+        SystemAccess.IsActive || _recordAccess is null ? 0 : (int)VisibilityAccess().QualifiesInUnitSubtree;
+
+    /// <summary>The restriction bits the user qualifies for on a record owned within their division subtree, beyond those held agency-wide.</summary>
+    public int VisibilityDivisionQualified =>
+        SystemAccess.IsActive || _recordAccess is null ? 0 : (int)VisibilityAccess().QualifiesInDivisionSubtree;
 
     private int ReadScope(string recordType) =>
         SystemAccess.IsActive || _recordAccess is null ? (int)PermissionScope.Agency : (int)VisibilityAccess().ReadScopeOf(recordType);

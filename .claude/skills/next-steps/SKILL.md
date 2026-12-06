@@ -14,4 +14,6 @@ Whenever you suggest a next step (a roadmap item, a follow-up fix, a PR to start
 
 Anything no rule covers, such as the field client decision (D1), defaults to Opus 5.5 at `high`. Read-only search and summarizing subagents you delegate to are outside these rules: run them on Haiku 5.5 or Sonnet 5.5 at `low`, whatever the topic. `max` is for a single stubborn bug that `xhigh` didn't crack, not for planned work.
 
+Test-only fixes and test-gap follow-ups (tests added for code that already exists, no product code changed) take Sonnet 5.5 `medium` even when the code under test is on the `xhigh` list, unless the test needs a design decision about access or audit. Under the `lean` modifier the conductor runs at most two Opus sessions (see `Documents/conductor-runs.md`).
+
 Effort here is the reasoning effort to run the suggested work with. It is not a `/code-review` level, and nothing in this section asks for `/code-review` at `max`.

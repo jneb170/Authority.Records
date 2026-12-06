@@ -46,7 +46,8 @@ internal sealed record BuilderReader(
     public void Require(string permission)
     {
         if (!Holds(permission))
-            throw ReportRefusal.Needs(Modules, AgencyId, permission);
+            throw ReportRefusal.Needs(Modules, AgencyId, permission,
+                heldNarrower: ReportRunContext.RestrictedHeldNarrower(User, permission));
     }
 }
 
