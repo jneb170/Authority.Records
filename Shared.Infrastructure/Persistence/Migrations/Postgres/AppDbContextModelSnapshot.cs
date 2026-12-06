@@ -232,6 +232,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<long?>("ResponseBytes")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("RestrictedRecordId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("SessionId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -7162,6 +7165,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("DefaultRestriction")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DefaultRestrictionReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid?>("DefaultRestrictionSetBy")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -8095,6 +8108,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("LimitedTo")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("RecordId")
                         .HasColumnType("uuid");

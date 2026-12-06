@@ -69,7 +69,12 @@ public sealed record RecordRestrictionEntryDto(
 
 public sealed record RecordAccessListUserDto(Guid UserId, string Name, DateTime AddedAtUtc);
 
-public sealed record RecordAccessListUnitDto(Guid UnitId, string Name, DateTime AddedAtUtc);
+/// <param name="LimitedTo">
+/// The categories the unit's members are let past when only those (the unit's default restriction put it on the list, PR 4c,
+/// third part), as <see cref="RestrictionCategories.Names"/> gives them; null for a unit a person listed, which lets them past
+/// every category. Setting the list keeps such an entry as it is while the unit stays on it.
+/// </param>
+public sealed record RecordAccessListUnitDto(Guid UnitId, string Name, DateTime AddedAtUtc, IReadOnlyList<string>? LimitedTo);
 
 /// <summary>
 /// A record's restrictions, ledger and access list. Needs the record's read permission (checked in the handler, as one
@@ -108,7 +113,9 @@ public sealed record LiftRecordRestrictionCommand(string RecordType, Guid Record
 /// Replaces a record's access list with <paramref name="UserIds"/> (users of the active agency) and
 /// <paramref name="UnitIds"/> (its active units). A user on the list sees the record whatever its restrictions; a unit
 /// covers those assigned to it or to a unit beneath it, on the day they look. Only on a record marked Sensitive or Internal,
-/// and only by a user who holds the permission for every category it carries.
+/// and only by a user who holds the permission for every category it carries. A unit its default restriction put on the
+/// list for that category only (<see cref="RecordAccessListEntry.LimitedTo"/>) stays so while it stays on the list; taken off
+/// and named again, it covers every category, as any unit this request lists.
 /// </summary>
 [RequiresPermission(Permissions.RecordRestrict)]
 [Audited(AuditKind.Change)]
@@ -354,7 +361,8 @@ public sealed class GetRecordRestrictionsHandler(
             listed.Where(e => e.UserId is not null)
                 .Select(e => new RecordAccessListUserDto(e.UserId!.Value, Name(e.UserId!.Value), e.AddedAtUtc)).ToList(),
             listed.Where(e => e.UnitId is not null)
-                .Select(e => new RecordAccessListUnitDto(e.UnitId!.Value, units.GetValueOrDefault(e.UnitId!.Value, "Unknown unit"), e.AddedAtUtc)).ToList(),
+                .Select(e => new RecordAccessListUnitDto(e.UnitId!.Value, units.GetValueOrDefault(e.UnitId!.Value, "Unknown unit"), e.AddedAtUtc,
+                    e.LimitedTo is { } only ? RestrictionCategories.Names((RecordRestrictions)only) : null)).ToList(),
             // The requests' own checks, so a screen offers nothing the server refuses.
             restricts && ((int)flags & access.UnqualifiedRestrictions) == 0,
             restricts

@@ -400,6 +400,7 @@ Modules.Records.Application.Restrictions.GetRecordRestrictionsQuery	Admin,Analys
 Modules.Records.Application.Restrictions.LiftRecordRestrictionCommand	Supervisor	restricted
 Modules.Records.Application.Restrictions.RestrictRecordCommand	Supervisor	restricted
 Modules.Records.Application.Restrictions.SetRecordAccessListCommand	Supervisor	restricted
+Modules.Records.Application.Restrictions.SetUnitDefaultRestrictionCommand	Supervisor	restricted
 Modules.Records.Application.Reports.Outputs.ExportReportResultCommand	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Public.GetIssuedPublicOutputFileQuery	Command	reports
 Modules.Records.Application.Reports.Public.GetIssuedPublicOutputsQuery	Command	reports

@@ -265,11 +265,15 @@ public sealed class RestrictedRecordAccessLog(
         var units = access.CoveringUnitIds.ToList();
         if (units.Count > 0)
         {
-            foreach (var listed in await db.RecordAccessListEntries.AsNoTracking()
+            var unqualified = access.UnqualifiedRestrictions;
+            foreach (var listed in (await db.RecordAccessListEntries.AsNoTracking()
                          .Where(l => l.AgencyId == agencyId && restrictedIds.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
-                         .Select(l => l.RecordId)
-                         .Distinct()
+                         .Select(l => new { l.RecordId, l.LimitedTo })
                          .ToListAsync(cancellationToken))
+                         // A unit's default lists the unit for its own category only (PR 4c, third part).
+                         .Where(l => l.LimitedTo is not { } only || ((int)restrictions[l.RecordId] & unqualified & ~only) == 0)
+                         .Select(l => l.RecordId)
+                         .Distinct())
             {
                 if (!grants.TryGetValue(listed, out var reasons))
                     grants[listed] = reasons = [];

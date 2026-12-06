@@ -535,6 +535,10 @@ internal static partial class AuditLogEntryFactory
         // The agency's structure (1.3): units, shifts and assignments name what changed.
         if (domainEvent is OrgUnitChangedDomainEvent unit)
         {
+            // A default restriction decides who sees the unit's records from their creation (1.3, PR 4c).
+            if (unit.Change == OrgUnitChanges.DefaultRestriction)
+                return new AuditLogMetadata("Warning", "Unit", unit.Change,
+                    Truncate($"Unit default restriction changed: {unit.Description}.", AuditMessageMaxLength));
             var severity = unit.Change is OrgUnitChanges.Deactivated or OrgUnitChanges.Moved ? "Warning" : "Information";
             return new AuditLogMetadata(severity, "Unit", unit.Change,
                 Truncate($"Unit {unit.Change.ToLowerInvariant()}: {unit.Description}.", AuditMessageMaxLength));

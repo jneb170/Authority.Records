@@ -16,6 +16,9 @@ internal sealed class OrgUnitConfiguration : IEntityTypeConfiguration<OrgUnit>
         builder.Property(x => x.TypeLabel).HasMaxLength(OrgUnit.TypeLabelMaxLength);
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(x => x.Path).HasMaxLength(OrgUnit.PathMaxLength).IsRequired();
+        // The flag's integer, as RestrictedRecords stores flags; 0 (none) for every unit that predates it (1.3, PR 4c).
+        builder.Property(x => x.DefaultRestriction).HasConversion<int>();
+        builder.Property(x => x.DefaultRestrictionReason).HasMaxLength(OrgUnit.DefaultRestrictionReasonMaxLength);
         builder.Property(x => x.RowVersion).IsConcurrencyToken();
 
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.ParentId });

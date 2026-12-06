@@ -283,7 +283,24 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// </summary>
     internal static bool IsRestrictionRace(DbUpdateException ex) =>
         IsUniqueViolation(ex.InnerException)
-        && ex.Entries.Any(e => e.Entity is RestrictedRecord or RecordAccessGrant or RecordRestriction or RecordAccessListEntry);
+        && ex.Entries.Any(e => e.Entity is RestrictedRecord or RecordAccessGrant or RecordRestriction or RecordAccessListEntry)
+        // The violated key must be one of theirs: a save that creates a record of a unit with a default restriction carries
+        // ledger and list rows beside it (PR 4c, third part), and its own duplicate (a report number taken) is not a race.
+        && OnRestrictionTable(ex.InnerException);
+
+    private static readonly string[] RestrictionTables = ["RestrictedRecords", "RecordAccessGrants", "RecordRestrictionLedger", "RecordAccessListEntries"];
+
+    /// <summary>
+    /// True when the unique violation names one of the restriction tables (PostgreSQL gives the table; SQLite names it in its
+    /// message), or when the provider does not say which table, as before.
+    /// </summary>
+    private static bool OnRestrictionTable(Exception? inner) => inner switch
+    {
+        Npgsql.PostgresException { TableName: { } table } => RestrictionTables.Contains(table),
+        Microsoft.Data.Sqlite.SqliteException lite when lite.Message.Contains("constraint failed: ", StringComparison.Ordinal) =>
+            RestrictionTables.Any(t => lite.Message.Contains($"failed: {t}.", StringComparison.Ordinal)),
+        _ => true,
+    };
 
     private static bool IsUniqueViolation(Exception? inner) => inner switch
     {
@@ -436,6 +453,9 @@ public class AppDbContext : DbContext, IApplicationDbContext
         UpdateRowVersions();
         AssignSqliteRecordNumbers();
         StampOwningUnits();
+        // Roadmap 1.3, PR 4c: a record created with a unit whose records are Sensitive or Internal from their creation
+        // carries it from this save, through the ledger, with the unit on its access list (stamped below with the rest).
+        await UnitDefaultRestrictions.ApplyAsync(this, TryGetCurrentUserId(), cancellationToken);
         // Roadmap 2.2: note the records this save changes as the saving user's, for their "My recent work"; a new row is
         // written in this save, and the rest once it has succeeded (below).
         var notedChanges = await UserRecordChangeRecorder.NoteAsync(this, TryGetCurrentUserId(), TryGetActorAgencyId(), cancellationToken);
@@ -506,6 +526,10 @@ public class AppDbContext : DbContext, IApplicationDbContext
             OutboxMessages.Add(outboxMessage);
             outboxMessages.Add(outboxMessage);
         }
+
+        // Roadmap 1.3, PR 4c: every audit row added in this save names the restrictable record it is about, read while the
+        // parts that lead to it are as the row describes them, so the audit viewers can withhold it for good.
+        await Audit.AuditRecordStamp.ApplyAsync(this, cancellationToken);
 
         // Roadmap 1.4: every change row added in this save, whether built above or added by a handler itself, carries
         // the request it was written in, so its access row and its change rows can be read together.
@@ -1151,23 +1175,32 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// </summary>
     private void ApplyVisibilityFilters(ModelBuilder modelBuilder)
     {
-        // A unit on the record's access list covers the user when it is one of their units or above one (PR 4c).
+        // A unit on the record's access list covers the user when it is one of their units or above one (PR 4c); an entry a
+        // unit's default wrote lets them past its own category only (LimitedTo), never past another the record carries.
         modelBuilder.Entity<Incident>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
             || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                && (l.LimitedTo == null
+                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
         modelBuilder.Entity<Arrest>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
             || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                && (l.LimitedTo == null
+                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
         modelBuilder.Entity<Citation>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
             || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                && (l.LimitedTo == null
+                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
         modelBuilder.Entity<Case>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified) != 0)
             || Set<RecordAccessGrant>().Any(g => g.RecordId == e.IncidentId && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.IncidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.IncidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                && (l.LimitedTo == null
+                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
     }
 
     private void ApplyReportFactFilters<TFact>(ModelBuilder modelBuilder)
