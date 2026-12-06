@@ -54,12 +54,14 @@ public static class RolePermissions
         Permissions.AdminCharges, Permissions.AdminCodeTables, Permissions.AdminConfig, Permissions.AdminNameIndex,
         Permissions.AdminMaintenance, Permissions.AdminUsers, Permissions.AdminAgencies, Permissions.AdminRoles,
         Permissions.AdminOrg, Permissions.AuditRead,
+        // Managing the audit log (roadmap 1.4, D20): the agency administrator only, not Command, who reads the log.
+        Permissions.AuditManage,
     ];
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ByRole =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
-            [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperJurisdictions),
+            [RoleNames.Super] = Set(Permissions.SuperAuditRead, Permissions.SuperAuditManage, Permissions.SuperJurisdictions),
             // Every agency permission another default role holds, but the restricted-access ones (RestrictedAccess): the
             // agency administrator gives users their roles, and may give only what they hold (D37).
             // So it sees juvenile and sensitive records only where it took part in them (D16, D27); an agency that wants its

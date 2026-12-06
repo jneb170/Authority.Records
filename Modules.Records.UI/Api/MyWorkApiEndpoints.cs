@@ -1,4 +1,5 @@
 using MediatR;
+using Modules.Records.Application.Common.Queries.GetMyLocks;
 using Modules.Records.Application.Common.Queries.GetMyRecentWork;
 using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Pins;
@@ -26,6 +27,14 @@ public static class MyWorkApiEndpoints
                 + "row names a colleague or says what they did. "
                 + "A record type you cannot read, and a restricted record you may not see, is left out as on the lists. "
                 + "activityAtUtc is when you last did what activity says.");
+
+        me.MapGet("/locks", (ISender sender, CancellationToken ct) => sender.Send(new GetMyLocksQuery(), ct))
+            .Produces<MyLocksDto>()
+            .WithSummary("The record locks you hold now")
+            .WithDescription("Needs records.read. The incidents, arrests, citations and names you hold a lock on that has not lapsed, the oldest lock first, "
+                + "each with when you took or last renewed it (lockedAtUtc; working on the record renews it) and when it lapses unless you keep working (expiresAtUtc). Only your own locks in your "
+                + "agency: never a colleague's. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. "
+                + "To let one go, call the record's own DELETE /{area}/{id}/lock, which checks you hold it.");
 
         // Pinned records (roadmap 5.5): the user's own bookmarks. Whose pins comes from the session only. A pin of a record the
         // user may not see is refused as opening it is (404), and a pinned record they can no longer see is left out of the list

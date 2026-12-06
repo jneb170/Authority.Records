@@ -1,6 +1,8 @@
 Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsCommand	Admin	administration
+Modules.Records.Application.Admin.Commands.SetAuditSettings.SetAuditSettingsCommand	Admin	audit
 Modules.Records.Application.Admin.Queries.GetAuditLogs.GetJurisdictionAuditLogsQuery	Admin,Command	audit
 Modules.Records.Application.Admin.Queries.GetAuditLogs.GetSuperAuditLogsQuery	Super	-
+Modules.Records.Application.Admin.Queries.GetAuditSettings.GetAuditSettingsQuery	Admin	audit
 Modules.Records.Application.Arrests.Commands.AcquireArrestLock.AcquireArrestLockCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Commands.ArchiveArrest.ArchiveArrestCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Commands.CloseArrest.CloseArrestCommand	Admin,Investigator,Officer,Records,Supervisor	arrests
@@ -122,6 +124,7 @@ Modules.Records.Application.Common.Locks.GetLockTakeoverNotice.GetLockTakeoverNo
 Modules.Records.Application.Common.Queries.GetDashboardCounts.GetDashboardCountsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Queries.GetMapMarkers.CountMapMarkersQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Queries.GetMapMarkers.GetMapMarkersQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Common.Queries.GetMyLocks.GetMyLocksQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Queries.GetMyRecentWork.GetMyRecentWorkQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Common.Queries.GetRecentActivity.GetRecentActivityQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration.DeleteAgencyConfigurationCommand	Admin	administration
@@ -422,6 +425,7 @@ Modules.Records.Application.Reports.Public.GetPublicTablesQuery	Command	reports
 Modules.Records.Application.Reports.Public.IssuePublicOutputCommand	Command	reports
 Modules.Records.Application.Reports.Public.PrepareMediaBlotterCommand	Command	reports
 Modules.Records.Application.Reports.Public.PreparePublicStatisticsCommand	Command	reports
+Modules.Records.Application.Reports.Queries.GetAnalyticsHotSpotsQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetAnalyticsMapQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetAnalyticsSummaryQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports
 Modules.Records.Application.Reports.Queries.GetDailyActivityQuery	Admin,Analyst,Command,Investigator,Officer,Records,Supervisor	reports

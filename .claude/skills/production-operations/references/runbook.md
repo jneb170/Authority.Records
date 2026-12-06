@@ -481,7 +481,9 @@ restores the role: take a snapshot, then delete that agency's row for the role f
 `AgencyRoles` in `app.db` (`DELETE FROM AgencyRoles WHERE AgencyId = '<agency id>' AND RoleName
 = '<role>';`), and restart the app so the cached roles are reloaded. The role then follows its
 recommended default. Record who asked, why, and the row's `Permissions` value before deleting
-it; the audit trail keeps the role's earlier changes.
+it; the audit trail keeps the role's earlier changes. The same applies to an agency whose Admin role was edited before
+roadmap 1.4 PR 5c: no data step gave it `audit.manage`, so nobody in the agency holds it or can give it (its audit
+settings and audit-read rows are out of its reach) until its Admin role is restored to the default this way.
 
 ## When something is wrong
 

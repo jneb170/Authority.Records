@@ -30,6 +30,7 @@ import {
   type ReopenRequestQueueItem,
   type ReviewQueueItem,
 } from './api';
+import { MyLocks } from './MyLocks';
 import { MyRecentWork } from './MyRecentWork';
 import { PinnedRecords } from '../pins/PinnedRecords';
 import styles from './home.module.css';
@@ -103,6 +104,10 @@ export function HomeScreen() {
           clock={settings?.timeDisplayFormat}
           showsDrafts={[Permissions.incidentRead, Permissions.arrestRead, Permissions.citationRead].some(can)}
         />
+      )}
+      {/* The user's own open locks, with a way to open each record or let the lock go; the server lists only theirs. */}
+      {can(Permissions.recordsRead) && readsRecords && (
+        <MyLocks timeZone={settings?.timeZoneId} clock={settings?.timeDisplayFormat} />
       )}
       {can(Permissions.caseRead) && <WorkWaiting supervisor={can(Permissions.caseSupervise)} />}
     </>

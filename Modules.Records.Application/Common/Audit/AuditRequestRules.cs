@@ -95,10 +95,11 @@ public sealed class AuditRequestRule
     /// <summary>True when the request only reads, so a failed audit write refuses it (D9).</summary>
     public bool IsRead => Kind switch
     {
-        AuditKind.View or AuditKind.Search or AuditKind.List or AuditKind.Print or AuditKind.Export or AuditKind.AuditRead => true,
+        AuditKind.View or AuditKind.Search or AuditKind.List or AuditKind.Print or AuditKind.Export => true,
         // A run is a read; a command audited as a Report (a public statistics table prepared and stored, 1.21 D40) has saved
-        // its change by the time its row is written, so a failed row cannot refuse it.
-        AuditKind.Admin or AuditKind.Report => IsQuery,
+        // its change by the time its row is written, so a failed row cannot refuse it. So has a command that changes the audit
+        // log's own settings (SetAuditSettingsCommand, roadmap 1.4 D10): its change rows are committed with it.
+        AuditKind.Admin or AuditKind.Report or AuditKind.AuditRead => IsQuery,
         AuditKind.Reference => true,
         _ => false,
     };

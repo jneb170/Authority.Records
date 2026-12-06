@@ -7,6 +7,7 @@ using FluentValidation.Results;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Configurations.Validators;
 
 namespace Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 
@@ -95,10 +96,15 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
 
     /// <summary>
     /// A setting may need a stricter permission than the command's <see cref="Permissions.AdminConfig"/>
-    /// (<see cref="SettingDefinition.Permission"/>). Without a user context to ask, such a setting is refused.
+    /// (<see cref="SettingDefinition.Permission"/>). Without a user context to ask, such a setting is refused. An audit
+    /// setting is refused whatever the caller holds: only <c>SetAuditSettingsCommand</c> writes it (roadmap 1.4, D20). The
+    /// commands' validators refuse it first; this stops a path that skips them.
     /// </summary>
     internal static void EnsureMayChange(SettingDefinition definition, ICurrentUserContext? currentUser)
     {
+        if (definition.Scope == SettingScope.Audit)
+            throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Key),
+                SettingWrites.AuditSettingRefusal(definition.Key))]);
         if (definition.Permission == Permissions.AdminConfig)
             return;
         if (currentUser is null || !currentUser.HasPermission(definition.Permission))

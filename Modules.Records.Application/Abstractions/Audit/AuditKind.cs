@@ -29,7 +29,10 @@ public enum AuditKind
     /// <summary>Agency administration: users, roles, settings, picklists, charges, code tables, maintenance. Always recorded.</summary>
     Admin,
 
-    /// <summary>Reads, verifies or acknowledges the audit log (CJIS AU-2 c (5)). Always recorded.</summary>
+    /// <summary>
+    /// Reads, verifies or acknowledges the audit log, or changes an audit setting (CJIS AU-2 c (5)). Always recorded, and
+    /// shown only to those who manage the log (roadmap 1.4, D20).
+    /// </summary>
     AuditRead,
 
     /// <summary>
