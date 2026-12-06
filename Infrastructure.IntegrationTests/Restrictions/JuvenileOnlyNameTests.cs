@@ -1,0 +1,439 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Common.Queries.GetRecentActivity;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
+using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
+using Modules.Records.Application.Mugshots.Queries.GetMugshotsByOwner;
+using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
+using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMerges;
+using Modules.Records.Application.Names.Queries.FindNameMatches;
+using Modules.Records.Application.Names.Queries.GetNameById;
+using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.Names.Queries.GetNameProfile;
+using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Printing.Export;
+using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.ProtectionOrders;
+using Modules.Records.Application.ProtectionOrders.Commands;
+using Modules.Records.Application.ProtectionOrders.Queries;
+using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ProtectionOrders;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Restrictions;
+
+/// <summary>
+/// Roadmap 1.3, D15 (PR 4c, fourth part): a name of the shared index that is only a juvenile subject is hidden, in every read
+/// of the index, from a user who does not qualify for Juvenile and can see none of its records. As the four readers of
+/// "Where it is enforced": an officer who took no part sees it nowhere; the report's author, a contributor (who saved the
+/// report before it became Juvenile) and a holder of <c>restricted.juvenile</c> see it everywhere. Names that are also a
+/// victim, a witness or an adult subject stay visible to everyone, and so does the juvenile's duplicate, which is on no record.
+/// </summary>
+public sealed class JuvenileOnlyNameTests : MasterIndexHarness
+{
+    private static readonly IReadOnlySet<string> Officer = RolePermissions.For(RoleNames.Officer);
+    private static readonly IReadOnlySet<string> Supervisor = RolePermissions.For(RoleNames.Supervisor);
+    private static readonly Guid Outsider = Guid.NewGuid();
+    private static readonly Guid Contributor = Guid.NewGuid();
+    private static readonly Guid Holder = Guid.NewGuid();
+
+    public enum Reader { Outsider, Author, Contributor, Holder }
+
+    private sealed record People(
+        Guid IncidentId, Guid ArrestId, string JuvenileFirst,
+        Guid Juvenile, long JuvenileNumber, Guid Duplicate, long DuplicateNumber,
+        Guid Witness, Guid AdultSuspect, Guid ChildVictim);
+
+    private static DateTime YearsAgo(int years) => DateTime.UtcNow.Date.AddYears(-years).AddDays(-10);
+
+    /// <summary>
+    /// UserA's report: a contributor links an adult witness while it is unrestricted; then UserA links a fourteen-year-old
+    /// suspect (the report becomes Juvenile), an adult co-suspect and a twelve-year-old victim, and arrests the juvenile on the
+    /// report. The juvenile is also entered a second time, on no record.
+    /// </summary>
+    private async Task<People> ReportAsync()
+    {
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        var incidentId = await CreateIncidentAsync();
+
+        ActAs(Contributor, AgencyA);
+        var witness = await CreateNameAsync("ADULT", "WIT" + Suffix(), YearsAgo(40));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, witness,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+
+        ActAs(UserA, AgencyA);
+        var juvenileFirst = "KID" + Suffix();
+        var juvenile = await CreateNameAsync("YOUNG", juvenileFirst, YearsAgo(14));
+        var suspect = await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect");
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, juvenile, suspect));
+        var adultSuspect = await CreateNameAsync("OLDER", "CO" + Suffix(), YearsAgo(35));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, adultSuspect, suspect));
+        var childVictim = await CreateNameAsync("SMALL", "VIC" + Suffix(), YearsAgo(12));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, childVictim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var duplicate = await CreateNameAsync("YOUNG", juvenileFirst, YearsAgo(14));
+        var today = DateTime.UtcNow.Date;
+        var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1);
+        var arrestNumber = await Send(new CreateArrestCommand(juvenile, arrestedAt, [], "AR-" + Random.Shared.Next(100000, 999999), incidentId));
+        // A photo of the juvenile, on their name record.
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0];
+        await Send(new UploadMugshotCommand(MugshotOwnerTypes.Name, juvenile, "photo.png", "image/png", png, MakePrimary: true));
+
+        await using var db = CreateDb();
+        var arrestId = await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == arrestNumber).Select(a => a.Id).SingleAsync();
+        // The juvenile is on two records, the incident and the arrest, as their juvenile subject; nobody else is only one.
+        Assert.Equal(
+            new[] { incidentId, arrestId }.Order(),
+            (await db.JuvenileOnlyNameRecords.Where(j => j.NameId == juvenile).Select(j => j.RecordId).ToListAsync()).Order());
+        Assert.Equal(2, await db.JuvenileOnlyNameRecords.CountAsync());
+        return new People(
+            incidentId, arrestId, juvenileFirst,
+            juvenile, await NumberAsync(db, juvenile), duplicate, await NumberAsync(db, duplicate),
+            witness, adultSuspect, childVictim);
+    }
+
+    private static string Suffix() => Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+
+    private static Task<long> NumberAsync(AppDbContext db, Guid nameId) =>
+        db.Names.IgnoreQueryFilters().Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
+
+    private void ActAsReader(Reader reader)
+    {
+        switch (reader)
+        {
+            case Reader.Outsider: ActAs(Outsider, AgencyA); ActWith(Officer); break;
+            case Reader.Author: ActAs(UserA, AgencyA); ActWith(Officer); break;
+            case Reader.Contributor: ActAs(Contributor, AgencyA); ActWith(Officer); break;
+            case Reader.Holder: ActAs(Holder, AgencyA); ActWith(Supervisor); break;
+        }
+    }
+
+    /// <summary>Runs <paramref name="read"/> with <paramref name="extra"/> added to the reader's permissions.</summary>
+    private async Task<T> WithAsync<T>(string extra, Func<Task<T>> read)
+    {
+        var (_, _, held) = Acting;
+        ActWith(new HashSet<string>(held ?? Supervisor) { extra });
+        try
+        {
+            return await read();
+        }
+        finally
+        {
+            ActWith(held);
+        }
+    }
+
+    /// <summary>Every read of the name index, each answering whether it showed the juvenile's name to the reader.</summary>
+    private async Task<IReadOnlyDictionary<string, bool>> NameSurfacesAsync(People people)
+    {
+        var page = await Send(new GetNamesPageQuery(PageSize: 100));
+        var recent = await Send(new GetRecentActivityQuery(Acting.UserId, JurisdictionId, IncludeAllUsers: true));
+        return new Dictionary<string, bool>
+        {
+            ["by id"] = await Send(new GetNameByIdQuery(people.Juvenile)) is not null,
+            ["by number"] = await Send(new GetNameByRecordNumberQuery(people.JuvenileNumber)) is not null,
+            ["profile"] = await Send(new GetNameProfileQuery(people.Juvenile)) is not null,
+            ["list"] = page.Items.Any(n => n.Id == people.Juvenile),
+            // The count and the pager agree with what the list shows: five names in all, one of them hidden.
+            ["list count"] = page.TotalCount == 5,
+            ["search"] = (await Send(new SearchNamesQuery(NameContains: people.JuvenileFirst))).Any(n => n.Id == people.Juvenile),
+            ["type-ahead (the jurisdiction's names)"] = (await Send(new GetNamesByJurisdictionQuery())).Any(n => n.Id == people.Juvenile),
+            // Search before create, as a new name of the same person runs it.
+            ["matches"] = (await Send(new FindNameMatchesQuery("Person", "YOUNG", people.JuvenileFirst, YearsAgo(14))))
+                .Any(m => m.NameId == people.Juvenile),
+            ["relationships"] = await Send(new GetRecordRelationshipsQuery("Name", people.JuvenileNumber)) is not null,
+            ["recent activity"] = recent.Any(r => r.RecordId == people.Juvenile),
+            ["print"] = await PrintsAsync(people.JuvenileNumber),
+            // The name export withholds every juvenile's row by age (1.7) and counts it: the juvenile, their duplicate and the
+            // child victim for a reader who sees all three; a name hidden from the reader is not reached, so not counted (D33).
+            ["export"] = (await WithAsync(Permissions.RecordsExport, () => Send(new ExportNameListCommand(new GetNamesPageQuery(PageSize: 100)))))
+                .WithheldCount == 3,
+            ["merge preview"] = await WithAsync(Permissions.NameMerge,
+                () => Send(new GetNameMergePreviewQuery(people.JuvenileNumber, people.DuplicateNumber))) is not null,
+            ["name links"] = (await WithAsync(Permissions.NameMerge, () => Send(new GetNameLinksQuery(people.Juvenile)))).Count > 0,
+            // A photo hangs off its name: a hidden name's photos are not found either (the owner check asks D15 itself).
+            ["photos of the name"] = (await Send(new GetMugshotsByOwnerQuery(MugshotOwnerTypes.Name, people.Juvenile))).Count > 0,
+            // The audit viewer keeps a row about the name, and its time, user and action, but withholds its text.
+            ["audit rows"] = (await WithAsync(Permissions.AuditRead, () => Send(new GetJurisdictionAuditLogsQuery(
+                    new AuditLogSearchRequest(RecordType: "Name", PageSize: 200))))).Items
+                .Where(r => r.AggregateId == people.Juvenile)
+                .All(r => !r.RecordRestricted),
+        };
+    }
+
+    private async Task<bool> PrintsAsync(long recordNumber)
+    {
+        var (_, _, held) = Acting;
+        ActWith(new HashSet<string>(held ?? Supervisor) { Permissions.RecordsPrint });
+        try
+        {
+            await Send(new RecordNamePrintCommand(recordNumber));
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+        finally
+        {
+            ActWith(held);
+        }
+    }
+
+    private static void AssertEverywhere(IReadOnlyDictionary<string, bool> surfaces, bool expected, Reader reader)
+    {
+        var wrong = surfaces.Where(s => s.Value != expected).Select(s => s.Key).ToList();
+        Assert.True(wrong.Count == 0,
+            $"{reader} should {(expected ? "" : "not ")}see the juvenile's name on: {string.Join(", ", wrong)}");
+    }
+
+    [Theory]
+    [InlineData(Reader.Outsider, false)]
+    [InlineData(Reader.Author, true)]
+    [InlineData(Reader.Contributor, true)]
+    [InlineData(Reader.Holder, true)]
+    public async Task A_name_that_is_only_a_juvenile_subject_shows_in_the_index_only_to_those_who_may_see_one_of_its_records(Reader reader, bool sees)
+    {
+        var people = await ReportAsync();
+
+        ActAsReader(reader);
+        AssertEverywhere(await NameSurfacesAsync(people), sees, reader);
+    }
+
+    [Fact]
+    public async Task The_audit_viewer_keeps_a_hidden_names_rows_and_withholds_their_text()
+    {
+        var people = await ReportAsync();
+
+        ActAsReader(Reader.Outsider);
+        var rows = (await WithAsync(Permissions.AuditRead, () => Send(new GetJurisdictionAuditLogsQuery(
+            new AuditLogSearchRequest(RecordType: "Name", PageSize: 200))))).Items.Where(r => r.AggregateId == people.Juvenile).ToList();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r =>
+        {
+            Assert.True(r.RecordRestricted);
+            Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, r.Message);
+            Assert.Equal(string.Empty, r.Payload);
+        });
+    }
+
+    [Theory]
+    [InlineData(Reader.Outsider)]
+    [InlineData(Reader.Holder)]
+    public async Task A_victim_a_witness_an_adult_co_suspect_and_a_duplicate_on_no_record_stay_visible_to_everyone(Reader reader)
+    {
+        var people = await ReportAsync();
+
+        ActAsReader(reader);
+        foreach (var name in new[] { people.Witness, people.AdultSuspect, people.ChildVictim, people.Duplicate })
+            Assert.NotNull(await Send(new GetNameByIdQuery(name)));
+    }
+
+    [Fact]
+    public async Task A_place_on_a_record_as_a_witness_opens_the_name_and_its_unlinking_hides_it_again()
+    {
+        var people = await ReportAsync();
+
+        // The author, who sees the name, puts the juvenile on an unrestricted report as a witness: the name is not only a
+        // juvenile subject now. (The outsider could not: the name is not found for them, as the last test shows.)
+        ActAsReader(Reader.Author);
+        var other = await CreateIncidentAsync();
+        var link = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, other, people.Juvenile,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        ActAsReader(Reader.Outsider);
+        Assert.NotNull(await Send(new GetNameByIdQuery(people.Juvenile)));
+        await using (var db = CreateDb())
+            Assert.False(await db.JuvenileOnlyNameRecords.AnyAsync(j => j.NameId == people.Juvenile));
+
+        ActAsReader(Reader.Author);
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Name, link));
+        ActAsReader(Reader.Outsider);
+        Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
+    }
+
+    [Fact]
+    public async Task A_name_merged_into_a_hidden_one_follows_it_and_whoever_sees_the_survivor_sees_both()
+    {
+        var people = await ReportAsync();
+        ActAsReader(Reader.Holder);
+        await WithAsync(Permissions.NameMerge, () => Send(new MergeNamesCommand(people.Juvenile, people.Duplicate, [], "The same child entered twice.")));
+
+        ActAsReader(Reader.Outsider);
+        Assert.Null(await Send(new GetNameByIdQuery(people.Duplicate)));
+        Assert.Null(await Send(new GetNameByRecordNumberQuery(people.DuplicateNumber)));
+        Assert.Empty(await Send(new GetNameMergesQuery(people.Duplicate)));
+
+        ActAsReader(Reader.Author);
+        Assert.NotNull(await Send(new GetNameByIdQuery(people.Duplicate)));
+        Assert.Single(await Send(new GetNameMergesQuery(people.Juvenile)));
+    }
+
+    [Fact]
+    public async Task An_administrators_duplicate_scan_keeps_a_hidden_names_pair_which_only_reviewers_who_may_see_it_are_shown()
+    {
+        var people = await ReportAsync();
+
+        // The administrator holds name.merge but not restricted.juvenile: the scan still matches the whole index.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Admin));
+        await Send(new ScanNameDuplicatesCommand(FullScan: true));
+        var adminQueue = await Send(new GetNameDuplicateCandidatesQuery());
+        Assert.DoesNotContain(adminQueue.Items, p => p.First.NameId == people.Juvenile || p.Second.NameId == people.Juvenile);
+        Assert.Equal(adminQueue.Items.Count, adminQueue.OpenCount);
+
+        await using (var db = CreateDb())
+            Assert.True(await db.NameDuplicateCandidates.AnyAsync(c =>
+                c.Status == NameDuplicateStatuses.Open
+                && (c.FirstNameId == people.Juvenile || c.SecondNameId == people.Juvenile)));
+
+        ActAsReader(Reader.Holder);
+        var queue = await WithAsync(Permissions.NameMerge, () => Send(new GetNameDuplicateCandidatesQuery()));
+        Assert.Contains(queue.Items, p => p.First.NameId == people.Juvenile || p.Second.NameId == people.Juvenile);
+
+        // A second scan by the administrator does not take the pair off as no longer matching.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Admin));
+        await Send(new ScanNameDuplicatesCommand(FullScan: true));
+        await using (var db = CreateDb())
+            Assert.True(await db.NameDuplicateCandidates.AnyAsync(c =>
+                c.Status == NameDuplicateStatuses.Open
+                && (c.FirstNameId == people.Juvenile || c.SecondNameId == people.Juvenile)));
+    }
+
+    [Fact]
+    public async Task The_rows_are_the_same_after_a_rebuild_by_an_administrator_who_does_not_qualify()
+    {
+        var people = await ReportAsync();
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string> { Permissions.AdminMaintenance });
+        await Send(new RebuildReadModelsCommand());
+
+        ActAsReader(Reader.Outsider);
+        Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
+        ActAsReader(Reader.Contributor);
+        Assert.NotNull(await Send(new GetNameByIdQuery(people.Juvenile)));
+        await using var db = CreateDb();
+        Assert.Equal(2, await db.JuvenileOnlyNameRecords.CountAsync(j => j.NameId == people.Juvenile));
+    }
+
+    [Fact]
+    public async Task The_start_up_step_works_out_the_names_of_records_saved_before_it_once()
+    {
+        var people = await ReportAsync();
+        // A database from before this part: no rows, and the step not yet run.
+        await using (var db = CreateDb())
+        {
+            await db.JuvenileOnlyNameRecords.ExecuteDeleteAsync();
+            await db.Set<CompletedDataStep>().ExecuteDeleteAsync();
+        }
+        ActAsReader(Reader.Outsider);
+        Assert.NotNull(await Send(new GetNameByIdQuery(people.Juvenile)));
+
+        await RecordRestrictionBackfill.RunAsync(Provider, NullLogger.Instance);
+
+        Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
+        await using (var db = CreateDb())
+        {
+            Assert.Equal(2, await db.JuvenileOnlyNameRecords.CountAsync(j => j.NameId == people.Juvenile));
+            Assert.True(await db.Set<CompletedDataStep>().AnyAsync(s => s.Key == "1.3/juvenile-only-names"));
+            // Once only: a row taken away by hand is not put back by the next start.
+            await db.JuvenileOnlyNameRecords.ExecuteDeleteAsync();
+        }
+        await RecordRestrictionBackfill.RunAsync(Provider, NullLogger.Instance);
+        await using (var db = CreateDb())
+            Assert.False(await db.JuvenileOnlyNameRecords.AnyAsync());
+    }
+
+    [Fact]
+    public async Task A_reviewer_who_may_not_see_a_hidden_name_cannot_merge_it_and_one_who_may_can()
+    {
+        var people = await ReportAsync();
+
+        ActAsReader(Reader.Outsider);
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => WithAsync(Permissions.NameMerge,
+            () => Send(new MergeNamesCommand(people.Duplicate, people.Juvenile, [], "The same child entered twice."))));
+        Assert.Contains("not found", refused.Message, StringComparison.OrdinalIgnoreCase);
+        await using (var db = CreateDb())
+            Assert.Null(await db.Names.IgnoreQueryFilters().Where(n => n.Id == people.Juvenile).Select(n => n.MergedIntoNameId).SingleAsync());
+
+        ActAsReader(Reader.Holder);
+        await WithAsync(Permissions.NameMerge,
+            () => Send(new MergeNamesCommand(people.Duplicate, people.Juvenile, [], "The same child entered twice.")));
+        // The survivor took the juvenile's places, so it is only a juvenile subject now, and the retired name follows it.
+        ActAsReader(Reader.Outsider);
+        Assert.Null(await Send(new GetNameByIdQuery(people.Duplicate)));
+        Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
+        ActAsReader(Reader.Author);
+        Assert.NotNull(await Send(new GetNameByIdQuery(people.Duplicate)));
+        Assert.NotNull(await Send(new GetNameByIdQuery(people.Juvenile)));
+    }
+
+    [Fact]
+    public async Task A_protection_order_names_its_restrained_juvenile_to_every_reader_of_orders_without_opening_the_name_record()
+    {
+        var people = await ReportAsync();
+        ActAs(Holder, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Records));
+        var options = await Send(new GetProtectionOrderOptionsQuery());
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var details = new ProtectionOrderDetails
+        {
+            TypeId = options.Types.Single(t => t.Value == TexasProtectionOrderTypes.EmergencyProtection).Id,
+            IssuingCourtName = "Magistrate, Precinct 2",
+            CourtCaseNumber = "MAG-2026-0100",
+            IssuedOn = today.AddDays(-1),
+            ReceivedOn = today,
+            ReceivedFrom = ProtectionOrderSource.Magistrate,
+            Parties =
+            [
+                new(null, ProtectionOrderPartyRole.Restrained, people.Juvenile),
+                new(null, ProtectionOrderPartyRole.Protected, people.ChildVictim),
+            ],
+            Conditions = [new(options.Conditions.Single(c => c.Value == NcicProtectionOrderConditions.StayAway).Id, ConditionAppliesTo.RestrainedPerson, "500 feet")],
+            Places = [],
+        };
+        var order = await Send(new CreateProtectionOrderCommand(details,
+            new ProtectionOrderExpiry(ProtectionOrderExpiryKind.Date, details.IssuedOn.AddDays(75))));
+
+        // Family Code 86.001: the officer who may not open the juvenile's name record is still told whom the order restrains,
+        // with no record number to open; the name record itself is not found for them.
+        ActAsReader(Reader.Outsider);
+        var seen = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
+        Assert.Equal("YOUNG, " + people.JuvenileFirst, seen.DisplayName);
+        Assert.Null(seen.NameRecordNumber);
+        Assert.Null(await Send(new GetNameByIdQuery(people.Juvenile)));
+
+        ActAsReader(Reader.Holder);
+        var full = (await Send(new GetProtectionOrderByIdQuery(order.Id)))!.Parties.Single(p => p.Role == ProtectionOrderPartyRole.Restrained);
+        Assert.Equal(people.JuvenileNumber, full.NameRecordNumber);
+    }
+
+    [Fact]
+    public async Task A_hidden_name_cannot_be_linked_to_a_record_by_a_reader_who_may_not_see_it()
+    {
+        var people = await ReportAsync();
+
+        ActAsReader(Reader.Outsider);
+        var incident = await CreateIncidentAsync();
+        var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
+        await Assert.ThrowsAnyAsync<Exception>(() => Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident,
+            people.Juvenile, witness)));
+        await using var db = CreateDb();
+        Assert.False(await db.NameInvolvements.IgnoreQueryFilters().AnyAsync(i => i.OwnerId == incident && i.NameId == people.Juvenile));
+    }
+}
