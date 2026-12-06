@@ -22,6 +22,9 @@ let recentWork: { drafts: unknown[]; draftCount: number; recent: unknown[] } = {
 let failRecentWork = false;
 // The pinned records (roadmap 5.5) are counted apart from the reads above, which tests list exactly.
 let pinned: unknown[] = [];
+// The user's open locks are likewise counted apart from the reads above.
+let locks: unknown[] = [];
+const askedLocks: string[] = [];
 const askedPins: string[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
@@ -84,6 +87,13 @@ vi.mock('./api', async (original) => {
       queryFn: () => {
         asked.push('reopen-requests');
         return Promise.resolve(page(reopenRequests));
+      },
+    },
+    myLocksQuery: {
+      ...actual.myLocksQuery,
+      queryFn: () => {
+        askedLocks.push('locks');
+        return Promise.resolve({ locks });
       },
     },
     myRecentWorkQuery: {
@@ -181,6 +191,8 @@ beforeEach(() => {
   failRecentWork = false;
   pinned = [];
   askedPins.length = 0;
+  locks = [];
+  askedLocks.length = 0;
 });
 
 describe('the home page', () => {
@@ -227,6 +239,44 @@ describe('the home page', () => {
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByRole('heading', { name: 'Pinned records' })).toBeNull();
       expect(askedPins).toEqual([]);
+    });
+  });
+
+  describe('my open locks (roadmap 2.2)', () => {
+    const lock = (recordType: string, recordId: string, identifier: string) => ({
+      recordType,
+      recordId,
+      recordNumber: 7,
+      identifier,
+      description: null,
+      status: 'Open',
+      lockedAtUtc: '2026-11-27T15:00:00',
+      expiresAtUtc: '2026-11-27T15:30:00',
+    });
+
+    it('lists each lock with the record to open and when it was taken, and passes axe', async () => {
+      locks = [lock('Incident', 'i1', '26-000001'), lock('Name', 'n1', 'Rivera, Ana')];
+      const { container } = mount();
+      const list = await screen.findByRole('list', { name: 'My open locks' });
+      expect(within(list).getByRole('link', { name: '26-000001' })).toHaveAttribute('href', '/app/incidents/i1');
+      expect(within(list).getByRole('link', { name: 'Rivera, Ana' })).toHaveAttribute('href', '/app/names/n1');
+      expect(within(list).getAllByText(/Locked Nov 27, 2026, 09:00 CST, lapses Nov 27, 2026, 09:30 CST/)).toHaveLength(2);
+      expect(within(list).getByRole('button', { name: 'Release lock on Incident 26-000001' })).toBeInTheDocument();
+      expect((await axe(container)).violations).toEqual([]);
+    });
+
+    it('says so when the user holds no lock', async () => {
+      mount();
+      expect(await screen.findByText(/No open locks/)).toBeInTheDocument();
+    });
+
+    it('is neither shown nor asked for by a role without records.read', async () => {
+      permissions = ['name.read'];
+      mount();
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.queryByRole('heading', { name: 'My open locks' })).toBeNull();
+      expect(askedLocks).toEqual([]);
     });
   });
 

@@ -12124,6 +12124,69 @@
         ],
         "type": "object"
       },
+      "MyLockDto": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "identifier": {
+            "type": "string"
+          },
+          "lockedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "recordType",
+          "recordId",
+          "recordNumber",
+          "identifier",
+          "description",
+          "status",
+          "lockedAtUtc",
+          "expiresAtUtc"
+        ],
+        "type": "object"
+      },
+      "MyLocksDto": {
+        "properties": {
+          "locks": {
+            "items": {
+              "$ref": "#/components/schemas/MyLockDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "locks"
+        ],
+        "type": "object"
+      },
       "MyPinsDto": {
         "properties": {
           "items": {
@@ -41675,6 +41738,27 @@
           }
         },
         "summary": "Set your keyboard shortcuts",
+        "tags": [
+          "My work"
+        ]
+      }
+    },
+    "/api/v1/me/locks": {
+      "get": {
+        "description": "Needs records.read. The incidents, arrests, citations and names you hold a lock on that has not lapsed, the oldest lock first, each with when you took it (lockedAtUtc) and when it lapses unless you keep working (expiresAtUtc). Only your own locks in your agency: never a colleague's. A record type you cannot read, and a restricted record you may not see, is left out as on the lists. To let one go, call the record's own DELETE /{area}/{id}/lock, which checks you hold it.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyLocksDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The record locks you hold now",
         "tags": [
           "My work"
         ]

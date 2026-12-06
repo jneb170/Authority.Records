@@ -1,0 +1,78 @@
+// Release on the home page's open locks: it sends the record's own release route for the record's type, takes the lock
+// off the list once the server agrees, and shows the server's refusal when it does not.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+
+const delete_ = vi.fn();
+let locks: unknown[] = [];
+
+vi.mock('../../api/client', async (original) => {
+  const actual = await original<typeof import('../../api/client')>();
+  return {
+    ...actual,
+    api: { ...actual.api, DELETE: (...args: unknown[]) => delete_(...args) },
+    unwrap: async (call: () => Promise<{ data?: unknown; error?: unknown }>) => {
+      const r = await call();
+      if (r.error) throw r.error;
+      return r.data;
+    },
+  };
+});
+vi.mock('./api', async (original) => {
+  const actual = await original<typeof import('./api')>();
+  return {
+    ...actual,
+    myLocksQuery: { ...actual.myLocksQuery, queryFn: () => Promise.resolve({ locks }) },
+  };
+});
+
+import { MyLocks } from './MyLocks';
+
+const arrest = {
+  recordType: 'Arrest',
+  recordId: 'a1',
+  recordNumber: 5,
+  identifier: '26-A-5',
+  description: null,
+  status: 'Draft',
+  lockedAtUtc: '2026-11-27T15:00:00',
+  expiresAtUtc: '2026-11-27T15:30:00',
+};
+
+function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MyLocks timeZone="America/Chicago" clock="24h" />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  delete_.mockReset();
+  locks = [arrest];
+});
+
+describe('releasing an open lock', () => {
+  it("sends the record type's own release route and lists the lock no more once it is gone", async () => {
+    delete_.mockImplementation(() => {
+      locks = [];
+      return Promise.resolve({ data: undefined });
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Release lock on Arrest 26-A-5' }));
+    expect(delete_).toHaveBeenCalledWith('/api/v1/arrests/{id}/lock', { params: { path: { id: 'a1' } } });
+    expect(await screen.findByText(/No open locks/)).toBeInTheDocument();
+  });
+
+  it("shows the server's refusal and keeps the lock listed", async () => {
+    delete_.mockResolvedValue({ error: new Error('refused') });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Release lock on Arrest 26-A-5' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(screen.getByRole('link', { name: '26-A-5' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Release lock on Arrest 26-A-5' })).toBeEnabled();
+  });
+});
