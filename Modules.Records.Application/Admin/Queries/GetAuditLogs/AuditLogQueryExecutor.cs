@@ -255,7 +255,8 @@ internal static class AuditLogQueryExecutor
     /// message, payload and link are withheld. Decided past the reader's own read permissions (D36), and closed when the
     /// record cannot be worked out (a row naming a record of an agency that is not the reader's by number only, written
     /// before rows were stamped with their record). Every record the row names counts: the one stamped on it when it was
-    /// written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it names now.
+    /// written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it names now. A row about a name of the index
+    /// that is only a juvenile subject the reader may not see (D15), or naming one in its payload, is withheld the same way.
     /// </summary>
     private static async Task<HashSet<Guid>> RestrictedRowsAsync(
         IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess access, CancellationToken cancellationToken)
@@ -373,6 +374,14 @@ internal static class AuditLogQueryExecutor
         var ids = recordOf.Values.SelectMany(v => v).Distinct().ToList();
         if (ids.Count == 0)
             return withheld;
+
+        // A name that is only a juvenile subject the reader may not see (D15, PR 4c fourth part) is withheld as a record is:
+        // a row about it, or naming it in its payload, keeps its time, user, type, action and number only.
+        var hiddenNames = await AgencyScopeExtensions.HiddenNamesAsync(db.JuvenileOnlyNameRecords, access, ids, cancellationToken);
+        if (hiddenNames.Count > 0)
+            foreach (var (rowId, recordIds) in recordOf)
+                if (recordIds.Overlaps(hiddenNames))
+                    withheld.Add(rowId);
 
         var unqualified = access.UnqualifiedRestrictions;
         var flagsOf = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])

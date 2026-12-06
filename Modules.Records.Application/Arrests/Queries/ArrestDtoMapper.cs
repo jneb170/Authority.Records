@@ -43,6 +43,7 @@ internal static class ArrestDtoMapper
         var names = nameIds.Count > 0 && canReadNames
             ? await dbContext.NameReadModels
                 .AsNoTracking()
+                .WhereVisibleTo(dbContext.Access)
                 .Where(n => nameIds.Contains(n.Id))
                 .ToDictionaryAsync(n => n.Id, cancellationToken)
             : new Dictionary<Guid, NameReadModel>();

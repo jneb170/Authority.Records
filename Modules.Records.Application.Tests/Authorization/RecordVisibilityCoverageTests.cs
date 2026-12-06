@@ -16,7 +16,8 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// A source scan, not a compiler analysis: a use is "covered" when its statement applies the rule. A read whose rows are
 /// reached through a record the caller can already see (a case's tasks read by the id of a case the Visibility filter
 /// returned) is correct but is a separate statement, so it is listed. Projections (<c>DomainEventHandlers</c>) run in
-/// system mode (D19) and are left out by rule. Names (D15, the name index's juvenile-only rule) are PR 4c's.
+/// system mode (D19) and are left out by rule. A fourth test holds the name index to D15 (a name that is only a juvenile
+/// subject), PR 4c's fourth part.
 /// </remarks>
 public sealed class RecordVisibilityCoverageTests
 {
@@ -240,8 +241,15 @@ public sealed class RecordVisibilityCoverageTests
     /// </summary>
     private static readonly IReadOnlyDictionary<string, int> VisibilityLiftsAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
     {
-        // ReadToDecide itself: incidents, arrests, citations and cases, read to decide only.
-        ["Common/Extensions/AgencyScopeExtensions.cs"] = 4,
+        // ReadToDecide itself: incidents, arrests, citations, cases and names, read to decide only.
+        ["Common/Extensions/AgencyScopeExtensions.cs"] = 5,
+        // A business merged, or its merge undone: the employer rows of every name naming it move, hidden names' included
+        // (D15, as D44 for records), and nothing of those names is shown.
+        ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 1,
+        ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 1,
+        // A name a record already holds and keeps unchanged (a protection order's party, a warrant's subject) is found past
+        // D15 when the record is saved again, restored or reactivated: keeping it shows the caller nothing of the name.
+        ["Names/Merging/ActiveNames.cs"] = 1,
         // Closing an incident counts linked arrests and citations hidden from the closer, and names neither (WithheldLinkedRecords).
         ["Incidents/Commands/CloseIncident/CloseIncidentHandler.cs"] = 2,
         // A name merge moves the person's links on every record (D44); what the reviewer is told is counted as they see it.
@@ -281,9 +289,108 @@ public sealed class RecordVisibilityCoverageTests
         Assert.True(stale.Count == 0, "Lower or remove these allow-list entries: " + string.Join(", ", stale));
     }
 
+    // ---- 4. The name index read without the D15 test ----
+
+    /// <summary>
+    /// The sets that show entries of the shared name index and have no global Visibility filter (roadmap 1.3, D15, PR 4c
+    /// fourth part): the name read model and the duplicate queue's pairs. The <c>Name</c> aggregate carries the Visibility
+    /// filter itself, so its reads need nothing.
+    /// </summary>
+    private static readonly string[] NameIndexSets = ["NameReadModels", "NameDuplicateCandidates"];
+
+    private static readonly Regex NameSetUse = new(@"\.(" + string.Join('|', NameIndexSets) + @")\b", RegexOptions.Compiled);
+
+    private static readonly Regex AppliesNameRule = new(@"\b(WhereVisibleTo|WhereNameAllows)\s*\(", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Every file that reads one of <see cref="NameIndexSets"/> in a statement that does not apply the D15 test, how many
+    /// such statements it holds, and why each is safe.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, int> UnfilteredNameReadsAllowed = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        // System mode (D19): the rebuild repopulates the name read model.
+        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 3,
+        // The audit viewer resolves a name's record number to its rows' ids: audit readers see that a row exists (D17), and a
+        // row about a name hidden from them is withheld by the same test (RestrictedRowsAsync).
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 1,
+        // An administrator's one-time conversion of the name index's descriptor codes: every name's codes, nothing shown.
+        ["Picklists/Commands/ConvertLegacyDescriptorCodes/ConvertLegacyDescriptorCodesHandler.cs"] = 1,
+        // The duplicate scan keeps the jurisdiction's queue in system mode, over the whole index; each reviewer's queue is
+        // read through WhereNameAllows.
+        ["Names/Duplicates/Commands/ScanNameDuplicates/ScanNameDuplicatesHandler.cs"] = 2,
+        // The pairs between two names the merge, its undoing or its preview loaded through the Visibility filter on names,
+        // and, on a merge, every open pair of the retired name, which closes whoever may see the other name.
+        ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 2,
+        ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 1,
+        ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 1,
+        // An order names its parties, and a warrant its subject, to every reader of orders or warrants who reads names, a
+        // party whose name record is hidden from them as any other (ReadAsNamedOnOrder, Family Code 86.001), so they do not
+        // tell whose record is hidden; the name record itself stays not found.
+        ["ProtectionOrders/ProtectionOrderPresenter.cs"] = 1,
+        ["Warrants/WarrantPresenter.cs"] = 1,
+    };
+
+    private static IEnumerable<string> UnfilteredNameStatements(string code) =>
+        Statements(code, NameSetUse).Where(statement => !AppliesNameRule.IsMatch(statement));
+
+    /// <summary>The statement around each match of <paramref name="use"/>: back to the previous <c>;</c> and on to the next, at its depth.</summary>
+    private static IEnumerable<string> Statements(string code, Regex use)
+    {
+        foreach (Match match in use.Matches(code))
+        {
+            var end = match.Index + match.Length;
+            for (var depth = 0; end < code.Length; end++)
+            {
+                var c = code[end];
+                if (c is '(' or '{' or '[') depth++;
+                else if (c is ')' or '}' or ']' && --depth < 0) break;
+                else if (c == ';' && depth == 0) break;
+            }
+
+            var start = match.Index;
+            for (var depth = 0; start > 0; start--)
+            {
+                var c = code[start];
+                if (c is ')' or '}' or ']') depth++;
+                else if (c is '(' or '{' or '[' && --depth < 0) break;
+                else if (c == ';' && depth == 0) break;
+            }
+
+            yield return code[start..end];
+        }
+    }
+
+    [Fact]
+    public void Every_read_of_the_name_index_applies_the_juvenile_only_rule_unless_listed()
+    {
+        var found = Sources(path => path.Contains("/DomainEventHandlers/", StringComparison.Ordinal))
+            .Select(s => (s.Path, Count: UnfilteredNameStatements(s.Code).Count()))
+            .Where(s => s.Count > 0)
+            .ToDictionary(s => s.Path, s => s.Count, StringComparer.Ordinal);
+
+        var unexpected = found
+            .Where(f => !UnfilteredNameReadsAllowed.TryGetValue(f.Key, out var allowed) || f.Value > allowed)
+            .Select(f => $"{f.Key} ({f.Value})")
+            .ToList();
+        Assert.True(unexpected.Count == 0,
+            "The name read model and the duplicate queue have no global query filter, so a read of them must apply "
+            + "WhereVisibleTo(access) or WhereNameAllows (roadmap 1.3, D15: a name that is only a juvenile subject is hidden "
+            + "from a user who may not see it). Apply it, or add the file to the allow-list with the reason it is safe: "
+            + string.Join(", ", unexpected));
+
+        var stale = UnfilteredNameReadsAllowed
+            .Where(a => !found.TryGetValue(a.Key, out var count) || count < a.Value)
+            .Select(a => $"{a.Key} (listed {a.Value}, found {(found.TryGetValue(a.Key, out var c) ? c : 0)})")
+            .ToList();
+        Assert.True(stale.Count == 0, "Lower or remove these allow-list entries: " + string.Join(", ", stale));
+    }
+
     [Fact]
     public void The_scan_finds_an_unfiltered_read_and_passes_a_filtered_one()
     {
+        Assert.Single(UnfilteredNameStatements("var rows = await db.NameReadModels.AsNoTracking().Where(x => x.Id == id).ToListAsync();"));
+        Assert.Empty(UnfilteredNameStatements("var rows = await db.NameReadModels.AsNoTracking().WhereVisibleTo(access).ToListAsync();"));
+        Assert.Empty(UnfilteredNameStatements("var pairs = db.NameDuplicateCandidates.WhereNameAllows(access, c => c.FirstNameId);"));
         // The test of the test: a rule that never fires proves nothing.
         Assert.Single(UnfilteredStatements("var rows = await db.IncidentReadModels.AsNoTracking().Where(x => x.Id == id).ToListAsync();"));
         Assert.Empty(UnfilteredStatements("var rows = await db.IncidentReadModels.AsNoTracking().WhereVisibleTo(access).ToListAsync();"));

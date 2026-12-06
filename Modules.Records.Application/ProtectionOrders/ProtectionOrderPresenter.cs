@@ -77,10 +77,13 @@ internal sealed class ProtectionOrderPresenter
                 .ToDictionaryAsync(p => p.Id, p => (p.Value, p.Label), cancellationToken);
 
         var nameIds = orders.SelectMany(o => o.Parties.Select(p => p.NameId)).Distinct().ToList();
+        // The order names its parties to every reader of orders who reads names, as it always has (Family Code 86.001), a
+        // party whose name record is hidden from the reader (only a juvenile subject, roadmap 1.3 D15) as any other, so the
+        // order does not tell which of its parties' records are hidden; the name record itself stays not found.
         var names = nameIds.Count == 0
             ? new Dictionary<Guid, NameSummary>()
             : await db.NameReadModels.AsNoTracking()
-                .WhereVisibleTo(db.Access)
+                .ReadAsNamedOnOrder(db.Access)
                 .Where(n => nameIds.Contains(n.Id))
                 .Select(n => new NameSummary(n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth))
                 .ToDictionaryAsync(n => n.Id, cancellationToken);

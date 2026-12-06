@@ -6,6 +6,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 
@@ -25,7 +26,12 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
     public async Task<NameDuplicatePageDto> Handle(GetNameDuplicateCandidatesQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var pairs = _db.NameDuplicateCandidates.AsNoTracking().Where(c => c.JurisdictionId == jurisdictionId);
+        // A pair either of whose names is only a juvenile subject the reviewer may not see is not on their queue, and not
+        // counted (roadmap 1.3, D15); a reviewer who may see it merges it.
+        var access = _db.Access;
+        var pairs = _db.NameDuplicateCandidates.AsNoTracking().Where(c => c.JurisdictionId == jurisdictionId)
+            .WhereNameAllows(access, c => c.FirstNameId)
+            .WhereNameAllows(access, c => c.SecondNameId);
 
         var openCount = await pairs.CountAsync(c => c.Status == NameDuplicateStatuses.Open, cancellationToken);
         var inStatus = pairs.Where(c => c.Status == request.Status);
@@ -43,8 +49,15 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
         var nameIds = page.SelectMany(p => new[] { p.FirstNameId, p.SecondNameId }).Distinct().ToList();
         var names = await _db.NameReadModels
             .AsNoTracking()
+            .WhereNameAllows(access, n => n.Id)
             .Where(n => n.JurisdictionId == jurisdictionId && nameIds.Contains(n.Id))
             .ToDictionaryAsync(n => n.Id, cancellationToken);
+
+        // The last scan's counts are of the whole index (the background scan has no reviewer): a reviewer from whom a name is
+        // hidden (D15) is given none, since a count beside a queue that leaves a pair out would say the pair exists.
+        var countsShown = access.SeesEveryName || (await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access,
+            await _db.JuvenileOnlyNameRecords.Where(j => j.JurisdictionId == jurisdictionId).Select(j => j.NameId).Distinct()
+                .ToListAsync(cancellationToken), cancellationToken)).Count == 0;
 
         var state = await _db.NameDuplicateScanStates
             .AsNoTracking()
@@ -70,9 +83,9 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             total,
             openCount,
             state?.LastScanCompletedAtUtc,
-            state?.LastNamesScanned ?? 0,
-            state?.LastPairsFound ?? 0,
-            state?.LastPairsClosed ?? 0);
+            countsShown ? state?.LastNamesScanned ?? 0 : 0,
+            countsShown ? state?.LastPairsFound ?? 0 : 0,
+            countsShown ? state?.LastPairsClosed ?? 0 : 0);
     }
 
     /// <summary>Evidence from its stored codes; a code no longer in the catalogue is left out.</summary>

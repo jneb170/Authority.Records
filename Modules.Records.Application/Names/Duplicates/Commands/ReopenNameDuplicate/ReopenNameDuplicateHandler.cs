@@ -6,6 +6,7 @@ using Modules.Records.Application.Names.Matching;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Common.Extensions;
 
 namespace Modules.Records.Application.Names.Duplicates.Commands.ReopenNameDuplicate;
 
@@ -24,8 +25,13 @@ public sealed class ReopenNameDuplicateHandler : IRequestHandler<ReopenNameDupli
     {
         var userId = _tenantProvider.GetUserId();
 
-        // The jurisdiction filter keeps another jurisdiction's pairs out of reach.
-        var pair = await _db.NameDuplicateCandidates.FirstOrDefaultAsync(c => c.Id == request.CandidateId, cancellationToken)
+        // The jurisdiction filter keeps another jurisdiction's pairs out of reach, and a pair with a name that is only a
+        // juvenile subject the reviewer may not see is not found either (roadmap 1.3, D15).
+        var access = _db.Access;
+        var pair = await _db.NameDuplicateCandidates
+                       .WhereNameAllows(access, c => c.FirstNameId)
+                       .WhereNameAllows(access, c => c.SecondNameId)
+                       .FirstOrDefaultAsync(c => c.Id == request.CandidateId, cancellationToken)
             ?? throw new DomainException("duplicate.not-found", "That possible duplicate was not found.");
 
         var nowUtc = DateTime.UtcNow;

@@ -113,6 +113,10 @@ public static class CourtOrderStoreCatalog
         // The restrictions people applied and the access lists (1.3 PR 4c): the same, and a ledger reason can name people.
         new("RecordRestrictionLedger", CourtOrderStoreClass.PartOf, null, "Reason", "LiftReason"),
         new("RecordAccessListEntries", CourtOrderStoreClass.PartOf),
+        // A name that is only a juvenile subject, beside each record it is on (1.3 PR 4c, fourth part, D15): a row joins one
+        // name record to one incident, arrest or citation, and goes when either goes, so none is left saying that a removed
+        // name or record was a juvenile's.
+        new("JuvenileOnlyNameRecords", CourtOrderStoreClass.Link),
         // The records each user changed (roadmap 2.2, the home page's "My recent work"): each row is one incident's,
         // arrest's, citation's or name record's, by RecordType and RecordId, and goes with it, for the same reason.
         new("UserRecordChanges", CourtOrderStoreClass.PartOf),
@@ -296,6 +300,8 @@ public static class CourtOrderStoreCatalog
         new("ReportCodeGroups", CourtOrderStoreClass.NoPersonData),
         // An issued statistics table's figures (1.21, D40, D43): row and column keys and counts, never a record.
         new("IssuedPublicOutputCells", CourtOrderStoreClass.NoPersonData),
+        // The one-time data steps the application has run at start-up (1.3 PR 4c, fourth part): a key and a time.
+        new("CompletedDataSteps", CourtOrderStoreClass.NoPersonData),
     ];
 
     private static readonly IReadOnlyDictionary<string, CourtOrderStore> ByTable =

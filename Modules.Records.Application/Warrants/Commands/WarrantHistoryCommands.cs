@@ -442,7 +442,8 @@ public sealed class WarrantHistoryHandlers :
         // D27, as for a restore: a warrant never becomes active again on a name that has since been deleted, where no
         // name surface would show it. Nothing is saved.
         if (!wasActive && warrant.IsActive()
-            && await ActiveNames.FindAsync(_db, warrant.SubjectNameId, warrant.JurisdictionId, cancellationToken) is null)
+            // The warrant's own subject: found even when its name record is hidden from the caller (roadmap 1.3, D15).
+            && await ActiveNames.FindAsync(_db, warrant.SubjectNameId, warrant.JurisdictionId, cancellationToken, keptOnRecord: true) is null)
             throw new DomainException("warrant.withdraw.subject-deleted",
                 "The warrant's subject has been deleted from the name index, so the warrant cannot be made active again. Restore the name first.");
         await _db.SaveChangesAsync(cancellationToken);

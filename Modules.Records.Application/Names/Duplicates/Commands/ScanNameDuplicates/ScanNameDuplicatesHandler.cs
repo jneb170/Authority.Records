@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -53,12 +54,55 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
 
         try
         {
-            return await ScanAsync(jurisdictionId, request.FullScan, cancellationToken);
+            // The queue is the jurisdiction's, kept for every reviewer: the scan matches the whole index, names hidden from
+            // whoever pressed "scan now" included (roadmap 1.3, D15), or it would take their pairs off as no longer
+            // matching. The queue shows each reviewer the pairs they may see, and the counts count only those.
+            NameDuplicateScanResult result;
+            using (SystemAccess.Begin())
+                result = await ScanAsync(jurisdictionId, request.FullScan, cancellationToken);
+            return await AsTheCallerMaySeeAsync(result, cancellationToken);
         }
         finally
         {
             gate.Release();
         }
+    }
+
+    // What the scan did, by name, so its counts can be told to its caller as they may see them (roadmap 1.3, D15).
+    private readonly List<Guid> _scannedNames = [];
+    private readonly List<(Guid First, Guid Second)> _foundPairs = [];
+    private readonly List<(Guid First, Guid Second)> _closedPairs = [];
+
+    /// <summary>
+    /// The scan's counts as its caller may see them (roadmap 1.3, D15): a name hidden from them, and a pair with one, is not
+    /// counted, so "scan now" cannot tell a reviewer that a name they cannot find matched the one they just entered. The
+    /// background scan, which has no user, logs its whole counts.
+    /// </summary>
+    private async Task<NameDuplicateScanResult> AsTheCallerMaySeeAsync(NameDuplicateScanResult result, CancellationToken cancellationToken)
+    {
+        RecordAccess access;
+        try
+        {
+            access = _db.Access;
+        }
+        catch (InvalidOperationException)
+        {
+            return result; // no user in scope: the background scan
+        }
+        if (access.SeesEveryName)
+            return result;
+        var hidden = await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access,
+            [.. _scannedNames, .. _foundPairs.SelectMany(p => new[] { p.First, p.Second }), .. _closedPairs.SelectMany(p => new[] { p.First, p.Second })],
+            cancellationToken);
+        if (hidden.Count == 0)
+            return result;
+        bool Seen((Guid First, Guid Second) pair) => !hidden.Contains(pair.First) && !hidden.Contains(pair.Second);
+        return result with
+        {
+            NamesScanned = _scannedNames.Count(id => !hidden.Contains(id)),
+            PairsFound = _foundPairs.Count(Seen),
+            PairsClosed = _closedPairs.Count(Seen),
+        };
     }
 
     private async Task<NameDuplicateScanResult> ScanAsync(Guid jurisdictionId, bool fullScan, CancellationToken cancellationToken)
@@ -102,7 +146,7 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
                 pair.Close(deleted.Contains(pair.FirstNameId) || deleted.Contains(pair.SecondNameId)
                     ? NameDuplicateClosedReasons.NameDeleted
                     : NameDuplicateClosedReasons.NameMerged);
-                closed++;
+                closed++; _closedPairs.Add((pair.FirstNameId, pair.SecondNameId));
             }
 
             await SaveAsync(cancellationToken);
@@ -118,7 +162,7 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
                 if (probe is null)
                     continue; // no read model yet; the next scan after the rebuild picks it up
 
-                scanned++;
+                scanned++; _scannedNames.Add(nameId);
                 var matches = (await finder.FindAsync(jurisdictionId, probe, nameId, cancellationToken))
                     .Where(m => Qualifies(m.Result))
                     .ToList();
@@ -132,14 +176,14 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
                         pair = NameDuplicateCandidate.Found(jurisdictionId, nameId, match.Candidate.Id, match.Result, startedAtUtc);
                         _db.NameDuplicateCandidates.Add(pair);
                         pairs.Add(pair);
-                        found++;
+                        found++; _foundPairs.Add((pair.FirstNameId, pair.SecondNameId));
                     }
                     else
                     {
                         var wasClosed = pair.Status == NameDuplicateStatuses.Closed;
                         pair.FoundAgain(match.Result, startedAtUtc);
                         if (wasClosed)
-                            found++;
+                            { found++; _foundPairs.Add((pair.FirstNameId, pair.SecondNameId)); }
                     }
 
                     touchedThisScan.Add(pair.Id);
@@ -160,7 +204,7 @@ public sealed class ScanNameDuplicatesHandler : IRequestHandler<ScanNameDuplicat
         foreach (var pair in noLongerMatching.Distinct().Where(p => !touchedThisScan.Contains(p.Id) && p.Status == NameDuplicateStatuses.Open))
         {
             pair.Close(NameDuplicateClosedReasons.NoLongerMatches);
-            closed++;
+            closed++; _closedPairs.Add((pair.FirstNameId, pair.SecondNameId));
         }
 
         state.Completed(startedAtUtc, DateTime.UtcNow, scanned, found, closed);

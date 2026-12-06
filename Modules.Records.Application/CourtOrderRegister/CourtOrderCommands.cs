@@ -352,7 +352,6 @@ internal static class CourtOrderRules
     private static Task<bool> RecordExistsAsync(
         IApplicationDbContext db, string recordType, Guid recordId, CancellationToken cancellationToken)
     {
-        string[] softDelete = [QueryFilterNames.SoftDelete];
         string[] hidden = [QueryFilterNames.SoftDelete, QueryFilterNames.Visibility];
         return recordType switch
         {
@@ -360,7 +359,8 @@ internal static class CourtOrderRules
             CourtOrders.CitationRecord => db.Citations.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
             CourtOrders.IncidentRecord => db.Incidents.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
             CourtOrders.CaseRecord => db.Cases.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
-            CourtOrders.NameRecord => db.Names.AsNoTracking().IgnoreQueryFilters(softDelete).AnyAsync(x => x.Id == recordId, cancellationToken),
+            // Names carry the Visibility filter too (roadmap 1.3, D15): a name hidden from the caller still exists.
+            CourtOrders.NameRecord => db.Names.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
             _ => Task.FromResult(false),
         };
     }

@@ -150,6 +150,13 @@ public interface IApplicationDbContext
     /// <summary>Restricted records' access lists (roadmap 1.3, PR 4c): users and units who see the record.</summary>
     DbSet<RecordAccessListEntry> RecordAccessListEntries => throw new NotSupportedException("This context has no access lists.");
 
+    /// <summary>
+    /// The names that are only a juvenile subject, with the records they are on (roadmap 1.3, D15). Written only by the
+    /// persistence layer, in the transaction of the save that changes them; read through <c>WhereVisibleTo</c> and the
+    /// Visibility filter on names, never to show. Empty for the application tests' contexts.
+    /// </summary>
+    IQueryable<JuvenileOnlyNameRecord> JuvenileOnlyNameRecords => Enumerable.Empty<JuvenileOnlyNameRecord>().AsQueryable();
+
     DbSet<PicklistItem> PicklistItems { get; }
     DbSet<PicklistSetting> PicklistSettings { get; }
 

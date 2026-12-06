@@ -64,6 +64,10 @@ public sealed class RestrictedRecordPartTests : MasterIndexHarness
         var arrestId = await ArrestOfAsync(juvenile);
         await using (var db = CreateDb())
             Assert.Equal(2, await db.RestrictedRecords.CountAsync(r => r.RecordId == incidentId || r.RecordId == arrestId));
+        // The juvenile is also a witness on an unrestricted report, so their name is not only a juvenile subject and stays in
+        // the index for the reviewer (D15); a name that is only one they could not find to merge.
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), juvenile,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
 
         // A reviewer who may merge names, does not qualify for juvenile records and took no part in either.
         ActAs(Reviewer, AgencyA);
@@ -73,8 +77,8 @@ public sealed class RestrictedRecordPartTests : MasterIndexHarness
 
         var merged = await Send(new MergeNamesCommand(duplicate, juvenile, [], "Same person: fingerprints match"));
 
-        // The reviewer is told of no link on a record they cannot see.
-        Assert.Equal(0, merged.ReportLinksMoved);
+        // The reviewer is told of no link on a record they cannot see: only the witness place on the report they can.
+        Assert.Equal(1, merged.ReportLinksMoved);
 
         // Every link moved all the same: a link left on the retired name would split the person's history.
         await using (var db = CreateDb())

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common;
@@ -46,10 +47,9 @@ internal static class AgencyRecordAccess
             NarrativeOwnerTypes.Citation => db.Citations
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .AnyAsync(x => x.Id == ownerId && (seeDeleted || !x.IsDeleted), cancellationToken),
-            // The shared index (D29): every agency's, but a deleted name or location only for those who may see one.
-            "Name" when !seeDeleted => NotDeletedAsync(db.Names
-                .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
-                .AnyAsync(x => x.Id == ownerId && x.IsDeleted, cancellationToken)),
+            // The shared index (D29): every agency's, but a deleted name or location only for those who may see one, and a
+            // name that is only a juvenile subject only for those who may see it (D15).
+            "Name" => NameOwnerAsync(db, access, ownerId, seeDeleted, cancellationToken),
             "Location" when !seeDeleted => NotDeletedAsync(db.Locations
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .AnyAsync(x => x.Id == ownerId && x.IsDeleted, cancellationToken)),
@@ -63,6 +63,21 @@ internal static class AgencyRecordAccess
     }
 
     private static async Task<bool> NotDeletedAsync(Task<bool> isDeleted) => !await isDeleted;
+
+    /// <summary>
+    /// A name as an owner (D29, D30, D15): asked whether it is hidden or deleted rather than whether it is found, as before, so
+    /// an id the index does not hold answers as it did; a name the Visibility filter hides is asked for by the D15 test
+    /// itself, since the filter would make it look not deleted.
+    /// </summary>
+    private static async Task<bool> NameOwnerAsync(
+        IApplicationDbContext db, RecordAccess access, Guid nameId, bool seeDeleted, CancellationToken cancellationToken)
+    {
+        if ((await AgencyScopeExtensions.HiddenNamesAsync(db.JuvenileOnlyNameRecords, access, [nameId], cancellationToken)).Count > 0)
+            return false;
+        return seeDeleted || await NotDeletedAsync(db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+            .AnyAsync(x => x.Id == nameId && x.IsDeleted, cancellationToken));
+    }
 
     public static async Task EnsureCanAccessOwnerAsync(
         IApplicationDbContext db,

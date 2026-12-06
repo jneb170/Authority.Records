@@ -246,7 +246,9 @@ internal static class CourtOrderCandidateSearch
         CancellationToken cancellationToken)
     {
         var matched = new HashSet<Guid>();
-        var finder = new NameMatchFinder(db);
+        // The whole index (roadmap 1.3, D15): a juvenile-only subject hidden from the clerk is still matched, so their
+        // reports are counted as candidates the clerk cannot open, and the scope cannot be declared without them.
+        var finder = new NameMatchFinder(db, wholeIndex: true);
         foreach (var probe in probes)
             foreach (var found in await finder.FindAsync(jurisdictionId, probe, null, cancellationToken))
                 matched.Add(found.Candidate.Id);

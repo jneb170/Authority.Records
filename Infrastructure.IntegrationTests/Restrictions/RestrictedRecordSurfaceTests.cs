@@ -196,9 +196,10 @@ public sealed partial class RestrictedRecordSurfaceTests : MasterIndexHarness
         ActWith(new HashSet<string>(held ?? Supervisor) { Permissions.NameMerge });
         try
         {
+            // The names are a shared index (D29), but the juvenile's is only a juvenile subject: a reader who may see none of
+            // its records does not find it, and the preview is not found (D15, PR 4c fourth part).
             var preview = await Send(new GetNameMergePreviewQuery(report.JuvenileNameNumber, report.DuplicateNameNumber));
-            Assert.NotNull(preview); // the names are a shared index (D29); only what their records say is withheld
-            return shows(preview.First);
+            return preview is not null && shows(preview.First);
         }
         finally
         {

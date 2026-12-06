@@ -325,6 +325,10 @@ public sealed class GetWarrantsForNameHandlers :
     public async Task<IReadOnlyList<WarrantOnNameDto>?> Handle(GetWarrantsForNameQuery request, CancellationToken cancellationToken)
     {
         WarrantRules.EnsurePermission(_user, Permissions.NameRead);
+        // A name record hidden from the caller (only a juvenile subject, roadmap 1.3 D15) is not found here either, as its
+        // page and its protection orders are not.
+        if ((await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, _db.Access, [request.NameId], cancellationToken)).Count > 0)
+            return null;
         var personOf = await MergedNamesAsync([request.NameId], cancellationToken);
         var nameIds = personOf.Keys.ToList();
 
