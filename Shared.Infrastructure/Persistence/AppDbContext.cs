@@ -861,8 +861,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     }
 
     /// <summary>
-    /// Stamps each change row added in this save with the current request's correlation id and origin (roadmap 1.4), and
-    /// says whether there were any. Access rows (<see cref="AuditLogReadModel.Category"/> other than <c>Change</c>) are
+    /// Stamps each change row added in this save with the current request's correlation id and origin (roadmap 1.4), masks
+    /// the typed text in its payload (PR 5b), and says whether there were any. Access rows (<see cref="AuditLogReadModel.Category"/> other than <c>Change</c>) are
     /// already stamped by their writer. Outside a request (background work) the rows stay <c>System</c>.
     /// </summary>
     private bool StampChangeRows()
@@ -879,6 +879,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             any = true;
             if (scope is not null)
                 entry.Entity.StampOrigin(scope.CorrelationId, scope.Source, scope.ClientAddress, scope.SessionId);
+
+            // A reason a handler wrote into its own row (a duplicate override's) is typed text, masked as an event's is.
+            entry.Entity.ScrubPayload(payload => AuditLogEntryFactory.ScrubTypedTextPayload(payload, _identifierTokenizer));
         }
         return any;
     }

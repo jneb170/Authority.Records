@@ -151,6 +151,43 @@ internal static partial class AuditLogEntryFactory
         .Select(p => p.Name)
         .ToArray());
 
+    /// <summary>
+    /// The payload of a change row a handler added itself (a duplicate override's reason, a VIN warning's), with each
+    /// top-level text property named as typed text (<see cref="TypedTextName"/>) scrubbed as an event's is, so a reason
+    /// typed past a duplicate check is masked like any other (roadmap 1.4 PR 5b). Scrubbing is idempotent (a token holds no
+    /// digit), so an event's row, already scrubbed, is unchanged. A payload that is not a JSON object is left as it is.
+    /// </summary>
+    public static string ScrubTypedTextPayload(string payload, IAuditIdentifierTokenizer? tokenizer)
+    {
+        tokenizer ??= NoKey;
+        System.Text.Json.Nodes.JsonObject? properties;
+        try
+        {
+            properties = System.Text.Json.Nodes.JsonNode.Parse(payload) as System.Text.Json.Nodes.JsonObject;
+        }
+        catch (JsonException)
+        {
+            return payload;
+        }
+        if (properties is null)
+            return payload;
+
+        var changed = false;
+        foreach (var (name, value) in properties.ToList())
+        {
+            if (TypedTextName().IsMatch(name) && value is System.Text.Json.Nodes.JsonValue text && text.TryGetValue<string>(out var typed))
+            {
+                var scrubbed = AuditCriteria.ScrubFreeText(typed, tokenizer);
+                if (scrubbed != typed)
+                {
+                    properties[name] = scrubbed;
+                    changed = true;
+                }
+            }
+        }
+        return changed ? properties.ToJsonString() : payload;
+    }
+
     /// <summary>Typed text as a change row's message carries it, scrubbed.</summary>
     private static string? Scrubbed(object? typed, IAuditIdentifierTokenizer tokenizer) =>
         typed is string text ? AuditCriteria.ScrubFreeText(text, tokenizer) : typed?.ToString();

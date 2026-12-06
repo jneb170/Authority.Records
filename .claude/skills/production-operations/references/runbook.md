@@ -403,12 +403,14 @@ result. That record is contingency-plan evidence in a CJIS audit.
 | Caddy certificate errors | DNS not pointing at the instance, or ports 80 and 443 blocked |
 | Circuit disconnects for one user | Their network; for everyone at once, an app restart or memory pressure |
 | `Audit integrity break in chain …` (critical) | The verifier or the sealer found an audit row altered, inserted outside the app, or missing, a deleted chain, or an altered head. Treat as a suspected security incident (below) until explained; each break is also an `Integrity` row. Roadmap 1.4, `Documents/specs/1.4-complete-audit.md`, "Integrity" |
-| `The audit integrity key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced: a new audit key and epoch began, and rows sealed with the old key can no longer be verified (`KeyUnavailable`). Restore the keys volume if it can be found |
+| `The audit integrity key … cannot be read` (critical) at startup | The Data Protection keys volume was lost or replaced, or `Audit__IntegrityKey` was changed or removed (a deliberate change logs this too): a new audit key and epoch began, and rows sealed with the old key can no longer be verified (`KeyUnavailable`). Restore the keys volume, or the earlier configured key, if that was not intended |
 | `The audit identifier key … cannot be read`, `The audit username key … cannot be read`, or `The audit … key … is unreadable` / `is missing` (critical) at startup | The Data Protection keys volume was lost or replaced, `Audit__IdentifierKey` changed or was removed, or (missing) the key's row was deleted from the accounts database: a new key was made, and a `KeyReplaced` `Integrity` row says so. Identifiers tokenized before it can no longer be matched by a search (nothing is disclosed: they were never stored). Restore the keys volume, the earlier configured key or the accounts database if one can be found; a missing key row is a suspected security incident |
 
-**Identifier tokens (roadmap 1.4 PR 5b).** An SSN, licence, plate, phone number, e-mail address, date of birth or other
-identifier in an audit row is written only as its token (`idt-…`), an HMAC under the installation's identifier key, and
-a user name under a user-name key of its own. Both keys are generated on the first start of the version that brings them
+**Identifier tokens (roadmap 1.4 PR 5b).** An identifier the audit trail records as such (an SSN, licence, plate, phone
+number, e-mail address, date of birth or other number in a search's criteria, an account's e-mail address and phone
+number) is written only as its token (`idt-…`), an HMAC under the installation's identifier key, and a user name under a
+user-name key of its own. In text a user typed (a search term, a reason), each SSN- or phone-shaped run is its token;
+other identifiers typed into a reason stay as typed, as the record keeps them. Both keys are generated on the first start of the version that brings them
 and kept in `auth.AuditKeys`, protected by the Data Protection keys like the integrity key, so the `app-keys` volume is
 also what lets a search match tokens written before a restart. `Audit__IdentifierKey` in `app.env` (base64, at least 32
 bytes, never in a tracked file, and never a key that is or was `Audit__IntegrityKey`) overrides the generated identifier

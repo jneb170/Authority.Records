@@ -186,13 +186,16 @@ public sealed class AuditIdentifierTokenizer(
             try
             {
                 using var json = JsonDocument.Parse(payload);
-                if (json.RootElement.TryGetProperty("purpose", out var p) && p.GetString() == purpose
-                    && json.RootElement.TryGetProperty("keyId", out var id) && id.TryGetGuid(out var keyId))
+                var root = json.RootElement;
+                if (root.ValueKind == JsonValueKind.Object
+                    && root.TryGetProperty("purpose", out var p) && p.ValueKind == JsonValueKind.String && p.GetString() == purpose
+                    && root.TryGetProperty("keyId", out var id) && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out var keyId))
                     return keyId;
             }
             catch (JsonException)
             {
-                // Not a row this step wrote; the verifier reports a row whose content was changed.
+                // Not a row this step wrote, or one changed since: passed over, never a reason not to start. The verifier
+                // reports a row whose content was changed.
             }
         }
         return null;

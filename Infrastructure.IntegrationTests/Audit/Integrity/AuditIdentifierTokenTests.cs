@@ -59,8 +59,11 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         Assert.Matches("^idt-[bcdfghjklmnpqrst]{8}-[bcdfghjklmnpqrst]{24}$", token);
         Assert.DoesNotMatch("[0-9aeiou]", token[4..]);
         Assert.Equal(AuditIdentifierTokens.KeyTag(_h.IdentifierKeys.Current().Id), AuditIdentifierTokens.KeyTagOf(token));
-        // The leak check knows the shape (as a whole value) and agrees with the application's.
+        // The leak check knows the shape (as a whole value) and agrees with the application's: looked for, a run of the
+        // token's own letters is not found in the whole token, which it leaves out, but is inside other text.
         IdentifierLeakAssert.NotInJson($$"""{ "SocialSecurityNumber": "{{token}}" }""", IdentifierLeakAssert.SsnFragments(Ssn));
+        IdentifierLeakAssert.NotInJson($$"""{ "SocialSecurityNumber": "{{token}}" }""", token[13..21]);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => IdentifierLeakAssert.NotInJson($$"""{ "Note": "[SSN:{{token}}]" }""", token[13..21]));
     }
 
     [Theory]
@@ -297,6 +300,23 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
             r => Purpose(r) == AuditKeyPurposes.Identifier && Previous(r) == "unreadable");
     }
 
+    [Fact]
+    public async Task An_integrity_key_that_was_the_identifier_key_is_refused()
+    {
+        var key = Enumerable.Range(120, 32).Select(i => (byte)i).ToArray();
+        _h.Settings[AuditIdentifierKeyRing.IdentifierKeySetting] = Convert.ToBase64String(key);
+        await _h.RestartAsync();
+        await _h.IdentifierKeys.EnsureLoadedAsync();
+
+        // The same key moved to the integrity setting, the identifier setting removed in the same restart.
+        _h.Settings.Remove(AuditIdentifierKeyRing.IdentifierKeySetting);
+        _h.Settings[AuditKeyRing.IntegrityKeySetting] = Convert.ToBase64String(key);
+        await _h.RestartAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _h.Keys.EnsureLoadedAsync());
+        Assert.DoesNotContain(Convert.ToBase64String(key), error.Message);
+    }
+
     [Theory]
     [InlineData(false)] // the configured integrity key with a zero byte added: HMAC takes it for the same key
     [InlineData(true)] // a key that was the configured integrity key before it was rotated out
@@ -321,6 +341,50 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _h.IdentifierKeys.EnsureLoadedAsync());
         Assert.Contains(AuditIdentifierKeyRing.IdentifierKeySetting, error.Message);
         Assert.DoesNotContain(Convert.ToBase64String(integrity), error.Message);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{\"purpose\":1,\"keyId\":2}")]
+    [InlineData("{\"purpose\":\"identifier\",\"keyId\":[]}")]
+    [InlineData("not json")]
+    public async Task A_key_row_with_an_unexpected_payload_is_passed_over_and_the_host_still_starts(string payload)
+    {
+        // Someone with the records database changes the payload of the row naming the identifier key.
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.ActionType == IntegrityActions.KeyRecorded)
+                .ExecuteUpdateAsync(set => set.SetProperty(r => r.Payload, payload));
+
+        await _h.RestartAsync();
+        await _h.StartAllAsync();
+
+        // The rows passed over name no key, so the keys in use are named again; the verifier reports the changed rows.
+        Assert.Equal(4, (await _h.IntegrityRowsAsync(IntegrityActions.KeyRecorded)).Count);
+    }
+
+    [Fact]
+    public async Task A_reason_a_handler_writes_into_its_own_change_row_is_masked_with_its_token()
+    {
+        // A duplicate override's reason, as CreateNameHandler adds its row, saved through the host's records context.
+        var row = Modules.Records.Application.ReadModels.AuditLogReadModel.Create(
+            Guid.NewGuid(), Guid.NewGuid(), "NameDuplicateOverride", "Information", DateTime.UtcNow, AuditIntegrityHarness.Jurisdiction,
+            Guid.NewGuid(), 1, "Name", "DuplicateOverridden", AuditIntegrityHarness.User, "Saved a name past possible duplicates.",
+            System.Text.Json.JsonSerializer.Serialize(new { Overridden = 2, Reason = $"Shares SSN {Ssn} with his father", Code = "212551234" }));
+        await using (var scope = _h.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Shared.Infrastructure.Persistence.AppDbContext>();
+            db.AuditLogReadModels.Add(row);
+            await db.SaveChangesAsync();
+        }
+
+        var saved = await _h.RowAsync(row.Id);
+        var token = _h.Tokenizer.Tokenize(AuditIdentifier.SocialSecurityNumber, Ssn);
+        Assert.Equal($"Shares SSN [SSN:{token}] with his father", Field(saved, "Reason"));
+        // Only typed text is scrubbed: a property not named as such keeps its value.
+        Assert.Equal("212551234", Field(saved, "Code"));
+
+        await _h.SealAllAsync();
+        Assert.Equal(0, (await _h.VerifyAsync(full: true)).Breaks);
     }
 
     private static string? Purpose(Modules.Records.Application.ReadModels.AuditLogReadModel row) => Field(row, "purpose");

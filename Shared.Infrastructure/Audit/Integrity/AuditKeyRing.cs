@@ -409,6 +409,19 @@ public sealed class AuditKeyRing(
     protected override string? ConfiguredSetting => IntegrityKeySetting;
     protected override string LostKeyConsequence => "rows MAC'd with the old one can no longer be verified.";
 
+    /// <summary>
+    /// Refuses a configured integrity key that is, or ever was, the identifier key (PR 5b), by check value, as the
+    /// identifier ring refuses an integrity key.
+    /// </summary>
+    protected override async Task CheckConfiguredKeyAsync(byte[] key, AuthDbContext db, CancellationToken cancellationToken)
+    {
+        var check = KeyCheck(key);
+        var identifier = ReadConfiguredKey(Configuration, AuditIdentifierKeyRing.IdentifierKeySetting);
+        if ((identifier is not null && KeyCheck(identifier) == check)
+            || await db.AuditKeys.AnyAsync(k => k.Purpose == AuditKeyPurposes.Identifier && k.KeyCheck == check, cancellationToken))
+            throw new InvalidOperationException($"{IntegrityKeySetting} must differ from {AuditIdentifierKeyRing.IdentifierKeySetting}, now and before.");
+    }
+
     /// <summary>The integrity key's protector is the ring's own purpose alone, as PR 5a stored it.</summary>
     protected override IDataProtector Protector(IDataProtectionProvider provider) => provider.CreateProtector(ProtectorPurpose);
 
