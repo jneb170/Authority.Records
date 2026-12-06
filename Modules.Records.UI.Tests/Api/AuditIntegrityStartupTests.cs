@@ -41,6 +41,12 @@ public sealed class AuditIntegrityStartupTests(ApiTestHost host) : IClassFixture
             Assert.Matches("^[0-9a-f]{64}$", r.RowMac!);
             Assert.Equal(key.Id, r.RowMacKeyId);
         });
-        Assert.DoesNotContain(rows, r => r.Category == AuditCategories.Integrity);
+        // No EpochStarted row for a new installation; only (1.4 PR 5b) the two rows naming the identifier and user-name
+        // keys its tokens are made with.
+        var integrity = rows.Where(r => r.Category == AuditCategories.Integrity).ToList();
+        Assert.Equal(2, integrity.Count);
+        Assert.All(integrity, r => Assert.Equal(IntegrityActions.KeyRecorded, r.ActionType));
+        Assert.Contains(integrity, r => r.Payload.Contains(keys.Single(k => k.Purpose == AuditKeyPurposes.Identifier).Id.ToString()));
+        Assert.Contains(integrity, r => r.Payload.Contains(keys.Single(k => k.Purpose == AuditKeyPurposes.UserName).Id.ToString()));
     }
 }
