@@ -1,7 +1,14 @@
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Cases.Commands.AssignCase;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
@@ -24,6 +31,20 @@ public sealed class RestrictionLockAndGrantAuditTests : MasterIndexHarness
     private static readonly Guid Officer = Guid.NewGuid();
     private static readonly Guid Supervisor = Guid.NewGuid();
     private static readonly Guid Listed = Guid.NewGuid();
+
+    private static readonly Guid Detective = Guid.NewGuid();
+
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AddSingleton<ICaseAssigneeDirectory>(new Detectives());
+
+    /// <summary>The detective may hold cases in agency A; nobody else does.</summary>
+    private sealed class Detectives : ICaseAssigneeDirectory
+    {
+        public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CaseAssigneeDto>>([]);
+        public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(userId == Detective);
+    }
 
     private void As(Guid user, string role)
     {
@@ -195,6 +216,76 @@ public sealed class RestrictionLockAndGrantAuditTests : MasterIndexHarness
         // The author, who wrote it, still sees it.
         As(UserA, RoleNames.Officer);
         Assert.NotNull(await Send(new GetIncidentByIdQuery(incidentId)));
+    }
+
+    [Theory]
+    [InlineData(RestrictableRecordTypes.Arrest)]
+    [InlineData(RestrictableRecordTypes.Citation)]
+    public async Task Marking_an_arrest_or_a_citation_releases_the_lock_of_a_holder_who_may_no_longer_see_it(string recordType)
+    {
+        UserRoles[Officer] = RoleNames.Officer;
+        As(UserA, RoleNames.Officer);
+        Guid recordId;
+        if (recordType == RestrictableRecordTypes.Arrest)
+        {
+            var name = await CreateNameAsync("HELD", "ARR" + Guid.NewGuid().ToString("N")[..6], DateTime.UtcNow.Date.AddYears(-30));
+            var number = await Send(new CreateArrestCommand(name, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [], "AR-" + Random.Shared.Next(100000, 999999)));
+            await using var db = CreateDb();
+            recordId = await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
+        }
+        else
+        {
+            var number = await Send(new CreateCitationCommand("Held citation", DateTime.UtcNow.Date.AddDays(-1), [], "CT-" + Random.Shared.Next(100000, 999999)));
+            await using var db = CreateDb();
+            recordId = await db.Citations.IgnoreQueryFilters().Where(c => c.RecordNumber == number).Select(c => c.Id).SingleAsync();
+        }
+        As(Officer, RoleNames.Officer);
+        if (recordType == RestrictableRecordTypes.Arrest)
+            await Send(new AcquireArrestLockCommand(recordId));
+        else
+            await Send(new AcquireCitationLockCommand(recordId));
+        Assert.Equal(Officer, await HolderOfAsync(recordType, recordId));
+
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(recordType, recordId, RestrictionCategories.Sensitive, "Officer-involved shooting."));
+
+        Assert.Null(await HolderOfAsync(recordType, recordId));
+        var row = Assert.Single(await RowsAsync(recordId, "RecordLockReleased"));
+        Assert.Equal(Supervisor, row.UserId);
+        Assert.Contains(Officer.ToString(), row.Payload);
+    }
+
+    private async Task<Guid?> HolderOfAsync(string recordType, Guid recordId)
+    {
+        await using var db = CreateDb();
+        return recordType == RestrictableRecordTypes.Arrest
+            ? await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == recordId).Select(a => a.LockedByUserId).SingleAsync()
+            : await db.Citations.IgnoreQueryFilters().Where(c => c.Id == recordId).Select(c => c.LockedByUserId).SingleAsync();
+    }
+
+    [Fact]
+    public async Task A_contributor_and_an_investigator_each_get_a_grant_row_of_their_own_when_the_record_is_restricted()
+    {
+        var contributor = Guid.NewGuid();
+        UserRoles[contributor] = RoleNames.Officer;
+        UserAgencies[contributor] = AgencyA;
+        UserRoles[Detective] = RoleNames.Officer;
+        UserAgencies[Detective] = AgencyA;
+        var incidentId = await IncidentAsync();
+
+        // Another officer took part before it was restricted: a narrative of theirs is on the report.
+        As(contributor, RoleNames.Officer);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Supplement", "Seen at the scene."));
+        // And a case is open with a detective assigned.
+        As(Supervisor, RoleNames.Supervisor);
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        await Send(new AssignCaseCommand(caseId, Detective, null, "Follow up."));
+
+        await RestrictAsync(incidentId, RestrictionCategories.Sensitive);
+
+        var granted = await RowsAsync(incidentId, "RecordAccessGranted");
+        Assert.Single(granted.Where(r => r.Payload!.Contains("\"Contributor\"") && r.Payload.Contains(contributor.ToString())));
+        Assert.Single(granted.Where(r => r.Payload!.Contains("\"Investigator\"") && r.Payload.Contains(Detective.ToString())));
     }
 
     [Fact]
