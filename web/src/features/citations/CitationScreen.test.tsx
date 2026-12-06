@@ -207,6 +207,22 @@ describe('the citation record', () => {
     expect(screen.queryByText('Ready to issue.')).not.toBeInTheDocument();
   });
 
+  it('links each item the screen knows to the field that supplies it, and shows one it does not know as text', async () => {
+    check = {
+      problems: [
+        { code: 'DefendantName', message: "Defendant's name" },
+        { code: 'SomethingNew', message: 'Something new' },
+      ],
+      warnings: [],
+    };
+    mount();
+    const link = await screen.findByRole('link', { name: "Defendant's name" });
+    // Not editing: the defendant card's heading is where the name is supplied.
+    expect(link).toHaveAttribute('href', '#citation-defendant-title');
+    expect(screen.queryByRole('link', { name: 'Something new' })).not.toBeInTheDocument();
+    expect(screen.getByText('Something new')).toBeInTheDocument();
+  });
+
   it('says plainly that an issued citation lacking an element prints as not valid', async () => {
     record = { ...pending, isIssued: true };
     check = {

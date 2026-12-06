@@ -22,6 +22,7 @@ Modules.Records.Application.Arrests.Commands.UpdateArrestDetails.UpdateArrestDet
 Modules.Records.Application.Arrests.Queries.GetArrestActions.GetArrestActionsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestById.GetArrestByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber.GetArrestByRecordNumberQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
+Modules.Records.Application.Arrests.Queries.GetArrestReadiness.GetArrestReadinessQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestsByIncident.GetArrestsByIncidentQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestsByJurisdiction.GetArrestsByJurisdictionQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
 Modules.Records.Application.Arrests.Queries.GetArrestsPage.GetArrestsPageQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	arrests
