@@ -200,6 +200,10 @@ The owner answered "All as recommended" on the seven open questions of spec 1.10
 
 - 1.9 follow-up (#549): a reason repeating another agency's removed plate is taken like any number the vehicle never had, not refused, since any refusal would confirm the plate; the cost (the number may appear in the jurisdiction-wide audit trail) is accepted.
 
+## Owner decisions (6 December, 22:20 UTC)
+
+- **1.15 (NIBRS submission, spec questions 1 to 8):** all as recommended. `nibrs.submit` is agency-wide only and held by Records only; `NibrsHoldReportsWithErrors` defaults to Yes; the manual channel only, with a DPS web service left to 1G.3; the open file readings are built as read and DPS is asked in one message with 1.10N's and 1.2's questions before 1G.3; Segments 8 and 9 follow the incident's action, and a change to a standalone Segment 9 is held until DPS says how; `NibrsSubmissionDueDay` defaults to the 15th (a target, not a deadline; confirm with DPS); 1.15 stays size L (seven build PRs); accepted reports of the current and previous year are re-evaluated live at each preparation. Recorded in the spec's "Owner decisions (6 December 2026)".
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
