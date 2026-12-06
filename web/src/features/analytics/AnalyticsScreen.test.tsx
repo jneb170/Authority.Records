@@ -8,7 +8,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
-import type { AnalyticsMap, AnalyticsSummary } from './api';
+import type { AnalyticsHotSpots, AnalyticsMap, AnalyticsSummary } from './api';
 import type { AnalyticsSearch } from './analyticsSearch';
 
 type Nav = { search: (prev: AnalyticsSearch) => AnalyticsSearch };
@@ -142,12 +142,42 @@ const map: AnalyticsMap = {
   ],
 };
 
+const hotSpots: AnalyticsHotSpots = {
+  cellMeters: 250,
+  windowDays: 28,
+  from: '2026-11-04',
+  to: '2026-12-01',
+  asOfUtc: '2026-12-01T12:00:00',
+  refreshing: false,
+  minimumCount: 5,
+  cellsSuppressed: 3,
+  recordsInCells: 17,
+  recordsWithoutCoordinates: 2,
+  unit: 'Records, one each',
+  dateField: "Each record's own date",
+  howCounted: 'Each square is about 250 metres on a side and counts the reportable records you may open.',
+  notIncluded: [],
+  cells: [
+    { south: 33.01, west: -96.71, north: 33.0122, east: -96.7077, count: 12 },
+    { south: 33.02, west: -96.7, north: 33.0222, east: -96.6977, count: 5 },
+  ],
+};
+
 const mapsAsked: string[] = [];
+let hotAsked = 0;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   analyticsSummaryQuery: (period: string) => ({
     queryKey: ['analytics', 'summary', period],
     queryFn: () => Promise.resolve(summary),
+  }),
+  analyticsHotSpotsQuery: (enabled: boolean) => ({
+    queryKey: ['analytics', 'hot-spots'],
+    queryFn: () => {
+      hotAsked += 1;
+      return Promise.resolve(hotSpots);
+    },
+    enabled,
   }),
   analyticsMapQuery: (window: string) => ({
     queryKey: ['analytics', 'map', window],
@@ -172,6 +202,7 @@ function mount(search: AnalyticsSearch = {}) {
 beforeEach(() => {
   permissions = ['reports.run', 'location.read'];
   mapsAsked.length = 0;
+  hotAsked = 0;
   navigate.mockClear();
 });
 
@@ -223,4 +254,29 @@ it('asks for no map without location.read, and says why', async () => {
   await screen.findByRole('listitem', { name: 'Arrests' });
   expect(screen.getByText(/The activity map needs permission to read locations/)).toBeInTheDocument();
   expect(mapsAsked).toEqual([]);
+});
+
+it('reads the heat map only when it is switched on, and says what it counts and what it leaves out', async () => {
+  const user = userEvent.setup();
+  const { container } = mount();
+  await screen.findByRole('grid', { name: /Records on the activity map/ });
+  expect(hotAsked).toBe(0);
+
+  await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  const squares = await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  expect(hotAsked).toBe(1);
+  // The squares, with their counts: the shading on the map is never the only way to read one.
+  expect(within(squares).getByText('12')).toBeInTheDocument();
+  expect(within(squares).getByText('33.01000, -96.71000 to 33.01220, -96.70770')).toBeInTheDocument();
+  expect(screen.getByText(/Records, one each\. Each square is about 250 metres/)).toBeInTheDocument();
+  expect(screen.getByText(/squares of about 250 m/)).toBeInTheDocument();
+  expect(screen.getByText(/17 records in 2 squares of at least 5/)).toBeInTheDocument();
+  expect(screen.getByText(/3 squares with fewer are not shown/)).toBeInTheDocument();
+  expect(screen.getByText(/2 records have no place on the map/)).toBeInTheDocument();
+  // The record list gives way to the squares.
+  expect(screen.queryByRole('grid', { name: /Records on the activity map/ })).toBeNull();
+  expect((await axe(container)).violations).toEqual([]);
+
+  await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  expect(await screen.findByRole('grid', { name: /Records on the activity map/ })).toBeInTheDocument();
 });

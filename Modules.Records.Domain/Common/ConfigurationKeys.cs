@@ -73,6 +73,37 @@ public static class ConfigurationKeys
     public const string DefaultMapStartCoordinates = "39.8283,-98.5795";
 
     /// <summary>
+    /// The side of one hot-spot grid cell, in metres (roadmap 2.8). The analytics heat map counts records per square of this
+    /// size. A whole number from <see cref="MinHotSpotCellMeters"/> to <see cref="MaxHotSpotCellMeters"/>; unset or unusable
+    /// falls back to <see cref="DefaultHotSpotCellMeters"/>.
+    /// </summary>
+    public const string HotSpotCellMeters = "HotSpotCellMeters";
+
+    public const int MinHotSpotCellMeters = 100;
+    public const int MaxHotSpotCellMeters = 2000;
+    public const int DefaultHotSpotCellMeters = 250;
+
+    /// <summary>
+    /// How many days, ending today, the analytics heat map counts (roadmap 2.8), by each record's own date. A whole number from
+    /// <see cref="MinHotSpotWindowDays"/> to <see cref="MaxHotSpotWindowDays"/>.
+    /// </summary>
+    public const string HotSpotWindowDays = "HotSpotWindowDays";
+
+    public const int MinHotSpotWindowDays = 7;
+    public const int MaxHotSpotWindowDays = 180;
+    public const int DefaultHotSpotWindowDays = 28;
+
+    /// <summary>
+    /// The fewest records a hot-spot cell must hold to be shown (roadmap 2.8): a cell below it is left out, so a cell cannot
+    /// point at one house or one person. Never below <see cref="MinHotSpotMinimumCount"/>: an agency may be stricter, never looser.
+    /// </summary>
+    public const string HotSpotMinimumCount = "HotSpotMinimumCount";
+
+    public const int MinHotSpotMinimumCount = 3;
+    public const int MaxHotSpotMinimumCount = 100;
+    public const int DefaultHotSpotMinimumCount = 5;
+
+    /// <summary>
     /// How long (in whole seconds) a pessimistic record lock is held before it is
     /// considered expired. Governs both lock acquisition (whether another user may
     /// take over a stale lock) and the background lock-cleanup sweep. Stored as a

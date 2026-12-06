@@ -10,6 +10,8 @@ export type AnalyticsSummary = components['schemas']['AnalyticsSummaryDto'];
 export type AnalyticsTile = components['schemas']['AnalyticsTile'];
 export type AnalyticsMap = components['schemas']['AnalyticsMapDto'];
 export type AnalyticsMapMarker = components['schemas']['AnalyticsMapMarker'];
+export type AnalyticsHotSpots = components['schemas']['AnalyticsHotSpotsDto'];
+export type HotSpotCell = components['schemas']['HotSpotCell'];
 export type AnalyticsMapWindow = components['schemas']['AnalyticsMapWindow'];
 export type AnalyticsPeriod = components['schemas']['ReportRelativePeriod'];
 
@@ -24,6 +26,7 @@ export const analyticsKeys = {
   all: ['analytics'] as const,
   summary: (period: AnalyticsPeriod) => ['analytics', 'summary', period] as const,
   map: (window: AnalyticsMapWindow) => ['analytics', 'map', window] as const,
+  hotSpots: ['analytics', 'hot-spots'] as const,
 };
 
 export const analyticsSummaryQuery = (period: AnalyticsPeriod) =>
@@ -42,4 +45,17 @@ export const analyticsMapQuery = (window: AnalyticsMapWindow) =>
     // The map and its list stay, marked busy, while another window's records are read, so an open map stays open
     // and refits to the new window once it comes.
     placeholderData: keepPreviousData,
+  });
+
+/**
+ * The map's hot-spot layer (roadmap 2.8): counts of the records the reader may open, in squares of the agency's size,
+ * with the squares under the agency's minimum left out by the server. Audited as a Report, so, like the others, it is read
+ * only when the heat map is switched on and again when the user asks.
+ */
+export const analyticsHotSpotsQuery = (enabled: boolean) =>
+  queryOptions({
+    queryKey: analyticsKeys.hotSpots,
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/analytics/hot-spots', { signal })),
+    enabled,
+    ...askedFor,
   });

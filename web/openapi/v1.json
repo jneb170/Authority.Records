@@ -649,6 +649,88 @@
       "AmbiguousTimeChoice": {
         "type": "integer"
       },
+      "AnalyticsHotSpotsDto": {
+        "properties": {
+          "asOfUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cellMeters": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/HotSpotCell"
+            },
+            "type": "array"
+          },
+          "cellsSuppressed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "dateField": {
+            "type": "string"
+          },
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "howCounted": {
+            "type": "string"
+          },
+          "minimumCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notIncluded": {
+            "items": {
+              "$ref": "#/components/schemas/ReportWithheld"
+            },
+            "type": "array"
+          },
+          "recordsInCells": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "recordsWithoutCoordinates": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "refreshing": {
+            "type": "boolean"
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "windowDays": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cellMeters",
+          "windowDays",
+          "from",
+          "to",
+          "asOfUtc",
+          "refreshing",
+          "minimumCount",
+          "cellsSuppressed",
+          "recordsInCells",
+          "recordsWithoutCoordinates",
+          "unit",
+          "dateField",
+          "howCounted",
+          "cells",
+          "notIncluded"
+        ],
+        "type": "object"
+      },
       "AnalyticsMapDto": {
         "properties": {
           "asOfUtc": {
@@ -8727,6 +8809,38 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "HotSpotCell": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "east": {
+            "format": "double",
+            "type": "number"
+          },
+          "north": {
+            "format": "double",
+            "type": "number"
+          },
+          "south": {
+            "format": "double",
+            "type": "number"
+          },
+          "west": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "south",
+          "west",
+          "north",
+          "east",
+          "count"
         ],
         "type": "object"
       },
@@ -31655,6 +31769,27 @@
         "summary": "The agency's settings a client needs: time zone and time entry, lock timeouts, required incident fields, shortcuts",
         "tags": [
           "Agency"
+        ]
+      }
+    },
+    "/api/v1/analytics/hot-spots": {
+      "get": {
+        "description": "Needs reports.run and location.read. Counts the reportable incidents, arrests and citations you may open (drafts and voided records never; a juvenile, sensitive, internal or sealed record you cannot open never adds to a square), by each record's own date, over the agency's window (setting HotSpotWindowDays, ending today), in squares of the agency's size (HotSpotCellMeters). A square holding fewer records than HotSpotMinimumCount (never below 3) is left out and counted in cellsSuppressed; no total of the records read is returned. cells hold each shown square's edges and its count; no record, identifier or coordinate of a record is returned. recordsWithoutCoordinates counts records in the window with no place on the map. refreshing is true while the figures are being refreshed. Audited as a Report (no record is named).",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsHotSpotsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The analytics map's hot-spot layer: counts of the records you may open, in the squares of a grid",
+        "tags": [
+          "Reports"
         ]
       }
     },

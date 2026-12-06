@@ -5,7 +5,7 @@
 // the list of those records, which is the map's data view. A tile or a layer of a type the reader cannot read is absent
 // and named (D11). Nothing refreshes on its own: each read is audited.
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link as AriaLink } from 'react-aria-components';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ArrowRight, RefreshCw } from 'lucide-react';
@@ -22,7 +22,15 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { mapSettingsQuery } from '../../maps/mapSettings';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { ActivityMap } from './ActivityMap';
-import { analyticsMapQuery, analyticsSummaryQuery, type AnalyticsMapMarker, type AnalyticsTile } from './api';
+import {
+  analyticsHotSpotsQuery,
+  type AnalyticsHotSpots,
+  analyticsMapQuery,
+  analyticsSummaryQuery,
+  type AnalyticsMapMarker,
+  type AnalyticsTile,
+  type HotSpotCell,
+} from './api';
 import { periodLabels, periods, windowLabels, windows, type AnalyticsSearch } from './analyticsSearch';
 import { markerTitle, recordPath, recordTypes, typeLabels, type MappedType } from './mapLabels';
 import { comparison, figure, reportSearchOf, unitText } from './tiles';
@@ -188,6 +196,9 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
   const shownWindow = map.data?.window ?? window;
   const { data: mapSettings, error: mapSettingsError } = useQuery(mapSettingsQuery);
   const [hidden, setHidden] = useState<MappedType[]>([]);
+  // The heat map (roadmap 2.8): read only once it is switched on, since each read is audited.
+  const [heat, setHeat] = useState(false);
+  const hot = useQuery(analyticsHotSpotsQuery(heat));
   // The records at the marker last chosen on the map, listed with their links.
   const [chosen, setChosen] = useState<AnalyticsMapMarker[]>([]);
   const all = useMemo(() => map.data?.markers ?? [], [map.data]);
@@ -285,6 +296,13 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               />
             ))}
           </fieldset>
+          <CheckboxField label="Heat map (hot spots)" isSelected={heat} onChange={setHeat} />
+          {heat && (
+            <p className={styles.note}>
+              The heat map counts every record type you may open, over the agency's own window, so the layers and the
+              window above do not apply to it.
+            </p>
+          )}
           <p className={styles.note}>
             {formatDate(map.data.from)} to {formatDate(map.data.to)} · {shown.length.toLocaleString()}{' '}
             {shown.length === 1 ? 'record' : 'records'} · as of{' '}
@@ -296,10 +314,15 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
             <ActivityMap
               apiKey={mapSettings.mapsApiKey}
               start={{ lat: mapSettings.startLatitude, lng: mapSettings.startLongitude }}
-              markers={shown}
-              label={`Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}`}
+              markers={heat ? [] : shown}
+              heat={heat ? (hot.data?.cells ?? []) : undefined}
+              label={
+                heat
+                  ? `Heat map of ${(hot.data?.cells.length ?? 0).toLocaleString()} squares`
+                  : `Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}`
+              }
               // The window the records shown are of: the map refits once the new window's records come.
-              fitKey={map.data.window}
+              fitKey={heat ? `heat:${hot.data?.asOfUtc ?? ''}` : map.data.window}
               onSelect={setChosen}
             />
           ) : mapSettingsError ? (
@@ -309,47 +332,133 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               <p className={styles.note}>This jurisdiction has no map key, so the records are listed without a map.</p>
             )
           )}
-          {chosenShown.length > 0 && (
-            <section className={styles.chosen} aria-labelledby="analytics-chosen">
-              <h3 id="analytics-chosen">
-                {chosenShown.length === 1
-                  ? 'The record chosen on the map'
-                  : `${chosenShown.length} records at the place chosen`}
-              </h3>
-              <ul>
-                {chosenShown.map((m) => (
-                  <li key={`${m.recordType}:${m.recordId}`}>
-                    <AriaLink href={`/app/${recordPath(m.recordType)}/${m.recordId}`}>{markerTitle(m)}</AriaLink> ·{' '}
-                    {when(m)}
-                  </li>
-                ))}
-              </ul>
-            </section>
+          {heat ? (
+            <HotSpotPanel hot={hot} settings={settings} search={search} />
+          ) : (
+            <>
+              {chosenShown.length > 0 && (
+                <section className={styles.chosen} aria-labelledby="analytics-chosen">
+                  <h3 id="analytics-chosen">
+                    {chosenShown.length === 1
+                      ? 'The record chosen on the map'
+                      : `${chosenShown.length} records at the place chosen`}
+                  </h3>
+                  <ul>
+                    {chosenShown.map((m) => (
+                      <li key={`${m.recordType}:${m.recordId}`}>
+                        <AriaLink href={`/app/${recordPath(m.recordType)}/${m.recordId}`}>{markerTitle(m)}</AriaLink> ·{' '}
+                        {when(m)}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              <div className={styles.listCard}>
+                <DataTable
+                  label={`Records on the activity map, ${windowLabels[shownWindow].toLowerCase()}`}
+                  columns={columns}
+                  rows={pageRows}
+                  rowKey={(m) => `${m.recordType}:${m.recordId}`}
+                  rowHref={(m) => `/app/${recordPath(m.recordType)}/${m.recordId}`}
+                  empty="No records to map in this window."
+                />
+                {shown.length > 0 && (
+                  <Pager
+                    label="Records on the activity map pages"
+                    page={page}
+                    pageSize={size}
+                    totalCount={shown.length}
+                    onPageChange={(p) => void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: p }) })}
+                    onPageSizeChange={(n) =>
+                      void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, size: n, page: undefined }) })
+                    }
+                  />
+                )}
+              </div>
+            </>
           )}
-          <div className={styles.listCard}>
-            <DataTable
-              label={`Records on the activity map, ${windowLabels[shownWindow].toLowerCase()}`}
-              columns={columns}
-              rows={pageRows}
-              rowKey={(m) => `${m.recordType}:${m.recordId}`}
-              rowHref={(m) => `/app/${recordPath(m.recordType)}/${m.recordId}`}
-              empty="No records to map in this window."
-            />
-            {shown.length > 0 && (
-              <Pager
-                label="Records on the activity map pages"
-                page={page}
-                pageSize={size}
-                totalCount={shown.length}
-                onPageChange={(p) => void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: p }) })}
-                onPageSizeChange={(n) =>
-                  void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, size: n, page: undefined }) })
-                }
-              />
-            )}
-          </div>
         </div>
       )}
+    </section>
+  );
+}
+
+function HotSpotPanel({
+  hot,
+  settings,
+  search,
+}: {
+  hot: UseQueryResult<AnalyticsHotSpots>;
+  settings: AgencySettings | undefined;
+  search: AnalyticsSearch;
+}) {
+  const navigate = useNavigate({ from: '/analytics' });
+  const page = search.page ?? 1;
+  const size = search.size ?? 50;
+  const cells = hot.data?.cells ?? [];
+  const columns: DataColumn<HotSpotCell>[] = [
+    { id: 'count', header: 'Records', isRowHeader: true, phone: 'title', cell: (c) => c.count.toLocaleString() },
+    {
+      id: 'where',
+      header: 'Square (south-west to north-east corner)',
+      cell: (c) => (
+        <span className={styles.mono}>
+          {c.south.toFixed(5)}, {c.west.toFixed(5)} to {c.north.toFixed(5)}, {c.east.toFixed(5)}
+        </span>
+      ),
+    },
+  ];
+  if (hot.error) return <ProblemMessage error={hot.error} action="Could not load the heat map" />;
+  if (!hot.data)
+    return (
+      <p role="status" className={styles.note}>
+        Loading the heat map…
+      </p>
+    );
+  const d = hot.data;
+  return (
+    <section className={styles.chosen} aria-labelledby="analytics-heat" aria-busy={hot.isFetching || undefined}>
+      <h3 id="analytics-heat">Hot spots</h3>
+      {d.refreshing && (
+        <StatusMessage kind="info" title="The figures are being refreshed">
+          Changes made in the last few minutes may not show yet.
+        </StatusMessage>
+      )}
+      <NotIncluded items={d.notIncluded} />
+      <p className={styles.note}>
+        {d.unit}. {d.howCounted}
+      </p>
+      <p className={styles.note}>
+        {formatDate(d.from)} to {formatDate(d.to)} · squares of about {d.cellMeters.toLocaleString()} m ·{' '}
+        {d.recordsInCells.toLocaleString()} {d.recordsInCells === 1 ? 'record' : 'records'} in{' '}
+        {cells.length.toLocaleString()} {cells.length === 1 ? 'square' : 'squares'} of at least{' '}
+        {d.minimumCount.toLocaleString()} · {d.cellsSuppressed.toLocaleString()}{' '}
+        {d.cellsSuppressed === 1 ? 'square' : 'squares'} with fewer are not shown ·{' '}
+        {d.recordsWithoutCoordinates.toLocaleString()}{' '}
+        {d.recordsWithoutCoordinates === 1 ? 'record has' : 'records have'} no place on the map · as of{' '}
+        {settings ? formatInstant(utcInstant(d.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat) : '…'}
+      </p>
+      <div className={styles.listCard}>
+        <DataTable
+          label="Hot-spot squares, most records first"
+          columns={columns}
+          rows={cells.slice((page - 1) * size, page * size)}
+          rowKey={(c) => `${c.south},${c.west}`}
+          empty="No square holds enough records to show."
+        />
+        {cells.length > 0 && (
+          <Pager
+            label="Hot-spot squares pages"
+            page={page}
+            pageSize={size}
+            totalCount={cells.length}
+            onPageChange={(p) => void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: p }) })}
+            onPageSizeChange={(n) =>
+              void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, size: n, page: undefined }) })
+            }
+          />
+        )}
+      </div>
     </section>
   );
 }

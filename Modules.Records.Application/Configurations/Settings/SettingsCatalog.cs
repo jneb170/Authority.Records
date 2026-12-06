@@ -1393,6 +1393,56 @@ public static class SettingsCatalog
             ResolveWith = (stored, _state) => MapCoordinates.TryParse(stored, out _, out _) ? MapCoordinates.Canonical(stored!) : ConfigurationKeys.DefaultMapStartCoordinates,
         },
 
+        // ---- Hot spots on the analytics map (roadmap 2.8) ----
+        new()
+        {
+            Key = ConfigurationKeys.HotSpotCellMeters,
+            Area = SettingAreas.Maps,
+            Title = "Hot-spot cell size (metres)",
+            Description = "The side, in metres, of each square of the hot-spot layer on the analytics map. A smaller square shows more detail and is more likely to hold fewer than the minimum count and be left out. From 100 to 2,000; a change takes effect on the next load of the map.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinHotSpotCellMeters,
+            Maximum = ConfigurationKeys.MaxHotSpotCellMeters,
+            DefaultFor = _ => ConfigurationKeys.DefaultHotSpotCellMeters.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinHotSpotCellMeters, ConfigurationKeys.MaxHotSpotCellMeters,
+                $"HotSpotCellMeters must be a whole number between {ConfigurationKeys.MinHotSpotCellMeters} and {ConfigurationKeys.MaxHotSpotCellMeters}."),
+            // HotSpotSettings.CellMeters: a whole number in range, otherwise the default.
+            ResolveWith = (stored, _state) => Modules.Records.Application.Reports.Queries.HotSpotSettings.CellMeters(stored).ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.HotSpotWindowDays,
+            Area = SettingAreas.Maps,
+            Title = "Hot-spot window (days)",
+            Description = "How many days, ending today, the hot-spot layer on the analytics map counts, each record by its own date. From 7 to 180; a change takes effect on the next load of the map.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinHotSpotWindowDays,
+            Maximum = ConfigurationKeys.MaxHotSpotWindowDays,
+            DefaultFor = _ => ConfigurationKeys.DefaultHotSpotWindowDays.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinHotSpotWindowDays, ConfigurationKeys.MaxHotSpotWindowDays,
+                $"HotSpotWindowDays must be a whole number between {ConfigurationKeys.MinHotSpotWindowDays} and {ConfigurationKeys.MaxHotSpotWindowDays}."),
+            // HotSpotSettings.WindowDays: a whole number in range, otherwise the default.
+            ResolveWith = (stored, _state) => Modules.Records.Application.Reports.Queries.HotSpotSettings.WindowDays(stored).ToString(),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.HotSpotMinimumCount,
+            Area = SettingAreas.Maps,
+            Title = "Hot-spot minimum count",
+            Description = "The fewest records a hot-spot square must hold to be shown. A square below it is left out, so no square can point at one house or one person. The agency may set it higher than 3 for sparser areas, never lower. From 3 to 100; a change takes effect on the next load of the map.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinHotSpotMinimumCount,
+            Maximum = ConfigurationKeys.MaxHotSpotMinimumCount,
+            DefaultFor = _ => ConfigurationKeys.DefaultHotSpotMinimumCount.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinHotSpotMinimumCount, ConfigurationKeys.MaxHotSpotMinimumCount,
+                $"HotSpotMinimumCount must be a whole number between {ConfigurationKeys.MinHotSpotMinimumCount} and {ConfigurationKeys.MaxHotSpotMinimumCount}."),
+            // HotSpotSettings.MinimumCount: a whole number in range, otherwise the default.
+            ResolveWith = (stored, _state) => Modules.Records.Application.Reports.Queries.HotSpotSettings.MinimumCount(stored).ToString(),
+        },
+
         // ---- System: written by the application, never by an administrator ----
         new()
         {

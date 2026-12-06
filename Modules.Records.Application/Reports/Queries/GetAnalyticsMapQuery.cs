@@ -116,70 +116,22 @@ public sealed class GetAnalyticsMapHandler(
             var hours = request.Window == AnalyticsMapWindow.Last24Hours;
             IReadOnlyList<ReportDateRange> ranges = [range];
 
-            // When orders the points; AtUtc is null where no time was entered (the facts' placeholder midnight, D3).
-            var points = new List<(string Type, Guid Id, long Number, Guid LocationId, DateTime When, DateOnly Date, DateTime? AtUtc, bool Estimated)>();
-            var notIncluded = new List<ReportWithheld>();
-            if (access.CanReadIncidents)
-            {
-                var incidents = db.IncidentFacts.AsNoTracking().WhereVisibleTo(db, access)
-                    .Where(f => f.LocationId != null)
-                    .Where(FactRows.InRanges<IncidentFact>(f => f.OccurredDay, ranges));
-                // A record with no time entered keeps a placeholder midnight instant with no hour (D3): left out of hours.
-                if (hours)
-                    incidents = incidents.Where(f => f.OccurredHour != null && f.OccurredAtUtc != null && f.OccurredAtUtc >= since);
-                foreach (var f in await FactRows.ReadAsync(incidents.Select(f => new { f.IncidentId, f.RecordNumber, f.LocationId, f.OccurredAtUtc, f.OccurredHour, f.OccurredDate, f.OccurredEstimated, f.EnteredAtUtc }), cancellationToken))
-                    points.Add((AuditSubjects.Incident, f.IncidentId, f.RecordNumber, f.LocationId!.Value, f.OccurredAtUtc ?? f.EnteredAtUtc,
-                        f.OccurredDate, f.OccurredHour != null ? f.OccurredAtUtc : null, f.OccurredEstimated));
-            }
-            else
-            {
-                notIncluded.Add(ReportLabels.Withheld("Incidents", Permissions.IncidentRead));
-            }
-            if (access.CanReadArrests)
-            {
-                var arrests = db.ArrestFacts.AsNoTracking().WhereArrestVisibleTo(db, access)
-                    .Where(f => f.LocationId != null)
-                    .Where(FactRows.InRanges<ArrestFact>(f => f.ArrestDay, ranges));
-                if (hours)
-                    arrests = arrests.Where(f => f.ArrestHour != null && f.ArrestedAtUtc != null && f.ArrestedAtUtc >= since);
-                foreach (var f in await FactRows.ReadAsync(arrests.Select(f => new { f.ArrestId, f.RecordNumber, f.LocationId, f.ArrestedAtUtc, f.ArrestHour, f.ArrestDate }), cancellationToken))
-                    points.Add((AuditSubjects.Arrest, f.ArrestId, f.RecordNumber, f.LocationId!.Value, f.ArrestedAtUtc ?? Midnight(f.ArrestDate, run),
-                        f.ArrestDate, f.ArrestHour != null ? f.ArrestedAtUtc : null, false));
-            }
-            else
-            {
-                notIncluded.Add(ReportLabels.Withheld("Arrests", Permissions.ArrestRead));
-            }
-            if (access.CanReadCitations)
-            {
-                var citations = db.CitationFacts.AsNoTracking().WhereCitationVisibleTo(db, access)
-                    .Where(f => f.LocationId != null)
-                    .Where(FactRows.InRanges<CitationFact>(f => f.IssueDay, ranges));
-                if (hours)
-                    citations = citations.Where(f => f.IssueHour != null && f.IssuedAtUtc != null && f.IssuedAtUtc >= since);
-                foreach (var f in await FactRows.ReadAsync(citations.Select(f => new { f.CitationId, f.RecordNumber, f.LocationId, f.IssuedAtUtc, f.IssueHour, f.IssueDate }), cancellationToken))
-                    points.Add((AuditSubjects.Citation, f.CitationId, f.RecordNumber, f.LocationId!.Value, f.IssuedAtUtc ?? Midnight(f.IssueDate, run),
-                        f.IssueDate, f.IssueHour != null ? f.IssuedAtUtc : null, false));
-            }
-            else
-            {
-                notIncluded.Add(ReportLabels.Withheld("Citations", Permissions.CitationRead));
-            }
+            var (points, notIncluded) = await AnalyticsMapPoints.ReadAsync(db, access, run, ranges, hours ? since : null, requireLocation: true, cancellationToken);
 
             // Only the coordinates of the locations of the records returned (D21), never every location of the jurisdiction.
-            var locationIds = points.Select(p => p.LocationId).Distinct().ToList();
+            var locationIds = points.Select(p => p.LocationId!.Value).Distinct().ToList();
             var coordinates = locationIds.Count == 0
                 ? []
                 : await db.Locations.AsNoTracking()
                     .Where(l => locationIds.Contains(l.Id) && l.Coordinates != null && l.Coordinates != string.Empty)
                     .Select(l => new { l.Id, l.Coordinates })
                     .ToDictionaryAsync(l => l.Id, l => l.Coordinates, cancellationToken);
-            var labels = await LabelsAsync(points.Where(p => coordinates.ContainsKey(p.LocationId)).Select(p => (p.Type, p.Id)).ToList(), cancellationToken);
+            var labels = await LabelsAsync(points.Where(p => coordinates.ContainsKey(p.LocationId!.Value)).Select(p => (p.Type, p.Id)).ToList(), cancellationToken);
 
             var markers = new List<AnalyticsMapMarker>();
             foreach (var p in points.OrderBy(p => p.When).ThenBy(p => p.Number))
             {
-                if (!coordinates.TryGetValue(p.LocationId, out var stored) || !MarkerCoordinates.TryParse(stored, out var lat, out var lng))
+                if (!coordinates.TryGetValue(p.LocationId!.Value, out var stored) || !MarkerCoordinates.TryParse(stored, out var lat, out var lng))
                     continue;
                 var label = labels.GetValueOrDefault((p.Type, p.Id)) is { Length: > 0 } number ? number : $"#{p.Number}";
                 markers.Add(new AnalyticsMapMarker(p.Type, p.Id, p.Number, label, lat, lng, p.Date, p.AtUtc, p.Estimated));
@@ -193,9 +145,6 @@ public sealed class GetAnalyticsMapHandler(
             return new AnalyticsMapDto(request.Window, shown.From, shown.To, now, run.Readiness == ReportFactsStatus.Refreshing, markers, notIncluded);
         });
     }
-
-    private static DateTime Midnight(DateOnly date, ReportRunContext run) =>
-        TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified), run.Settings.TimeZone);
 
     private async Task<Dictionary<(string, Guid), string>> LabelsAsync(IReadOnlyList<(string Type, Guid Id)> records, CancellationToken cancellationToken)
     {

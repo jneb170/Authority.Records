@@ -1,0 +1,153 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Queries.GetMapMarkers;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Reports.Facts;
+using Modules.Records.Application.Reports.Running;
+using Modules.Records.Application.Reports.Standard;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Reports.Queries;
+
+/// <summary>
+/// The analytics map's hot-spot layer (roadmap 2.8): the reportable incidents, arrests and citations the reader may open,
+/// counted in the squares of a grid, the squares holding too few left out. It counts the records of <see cref="AnalyticsMapPoints"/>
+/// (the map's own rule, so a juvenile, sensitive, internal or sealed record the reader cannot open never adds to a square)
+/// and shows a count, never a record: no record, identifier or coordinate of a record leaves the server, only each shown
+/// square's edges and its count. The square's size, the window's length and the fewest records a square may show are the
+/// agency's settings (<see cref="ConfigurationKeys.HotSpotCellMeters"/>, <see cref="ConfigurationKeys.HotSpotWindowDays"/>
+/// and <see cref="ConfigurationKeys.HotSpotMinimumCount"/>). Needs <see cref="Permissions.ReportsRun"/>, then
+/// <c>location.read</c>, checked in the handler. Audited as a Report: it tabulates records without showing them (D30).
+/// </summary>
+[RequiresPermission(Permissions.ReportsRun)]
+[Audited(AuditKind.Report)]
+public sealed record GetAnalyticsHotSpotsQuery : IRequest<AnalyticsHotSpotsDto>
+{
+    /// <summary>The key the layer's audit rows name.</summary>
+    public const string Key = "analytics-hot-spots";
+
+    public const int Version = 1;
+}
+
+/// <summary>One shown square of the grid: its edges in degrees and the records inside it, at least the minimum.</summary>
+public sealed record HotSpotCell(double South, double West, double North, double East, int Count);
+
+/// <summary>
+/// The squares and what they count. It holds no total of the records read: with the squares left out and a total, a
+/// reader could subtract to find how many a square held (complementary suppression, police-analytics skill).
+/// </summary>
+/// <param name="CellMeters">The side of a square, in metres.</param>
+/// <param name="WindowDays">The days counted, ending today.</param>
+/// <param name="MinimumCount">The fewest records a shown square holds.</param>
+/// <param name="CellsSuppressed">How many squares held records but fewer than the minimum, and are not in <see cref="Cells"/>.</param>
+/// <param name="RecordsInCells">The records inside the shown squares.</param>
+/// <param name="RecordsWithoutCoordinates">Records in the window with no place on the map (no location, or a location with no coordinates).</param>
+/// <param name="Unit">What one count is: "records, one each".</param>
+/// <param name="DateField">Which date places a record in the window.</param>
+/// <param name="HowCounted">What is counted and how to read it, as the screen states it.</param>
+public sealed record AnalyticsHotSpotsDto(
+    int CellMeters,
+    int WindowDays,
+    DateOnly From,
+    DateOnly To,
+    DateTime AsOfUtc,
+    bool Refreshing,
+    int MinimumCount,
+    int CellsSuppressed,
+    int RecordsInCells,
+    int RecordsWithoutCoordinates,
+    string Unit,
+    string DateField,
+    string HowCounted,
+    IReadOnlyList<HotSpotCell> Cells,
+    IReadOnlyList<ReportWithheld> NotIncluded) : IAuditReportSummary
+{
+    public AuditReportSummary GetAuditReportSummary() => new(
+        GetAnalyticsHotSpotsQuery.Key, null, GetAnalyticsHotSpotsQuery.Version, ReportAudience.Internal, From, To, AsOfUtc,
+        RecordsInCells, Cells.Count, CellsSuppressed);
+}
+
+public sealed class GetAnalyticsHotSpotsHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    ICurrentUserContext user,
+    IAgencyModules modules,
+    IUserLookupService users) : IRequestHandler<GetAnalyticsHotSpotsQuery, AnalyticsHotSpotsDto>
+{
+    public const string UnitText = "Records, one each";
+
+    public const string DateFieldText = "Each record's own date: when an incident occurred (else was entered), an arrest was made or a citation was issued";
+
+    public async Task<AnalyticsHotSpotsDto> Handle(GetAnalyticsHotSpotsQuery request, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        if (!access.CanReadLocations)
+            throw ReportRefusal.Needs(modules, tenant.GetAgencyId(), Permissions.LocationRead);
+
+        return await StandardReportRuns.Guarded(async () =>
+        {
+            var now = DateTime.UtcNow;
+            var settings = await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
+            var (cellMeters, days, minimum) = HotSpotSettings.Read(settings);
+            var referenceLatitude = MarkerCoordinates.TryParse(settings.Effective(ConfigurationKeys.MapStartCoordinates), out var startLat, out _)
+                ? startLat
+                : 0;
+
+            var run = await ReportRunContext.CreateAsync(db, tenant, user, modules, users,
+                new ReportParameters { Relative = ReportRelativePeriod.Last7Days }, now, cancellationToken);
+            var today = run.Period.Today;
+            var range = new ReportDateRange(today.AddDays(1 - days), today);
+            var (points, notIncluded) = await AnalyticsMapPoints.ReadAsync(db, access, run, [range], null, requireLocation: false, cancellationToken);
+
+            // Only the coordinates of the locations of the records counted, never every location of the jurisdiction.
+            var locationIds = points.Where(p => p.LocationId is not null).Select(p => p.LocationId!.Value).Distinct().ToList();
+            var coordinates = locationIds.Count == 0
+                ? []
+                : await db.Locations.AsNoTracking()
+                    .Where(l => locationIds.Contains(l.Id) && l.Coordinates != null && l.Coordinates != string.Empty)
+                    .Select(l => new { l.Id, l.Coordinates })
+                    .ToDictionaryAsync(l => l.Id, l => l.Coordinates, cancellationToken);
+
+            var counts = new Dictionary<(long Row, long Column), int>();
+            var withoutCoordinates = 0;
+            foreach (var p in points)
+            {
+                if (p.LocationId is not { } id
+                    || !coordinates.TryGetValue(id, out var stored)
+                    || !MarkerCoordinates.TryParse(stored, out var lat, out var lng)
+                    || !HotSpotGrid.IsPlaceable(lat, lng))
+                {
+                    withoutCoordinates++;
+                    continue;
+                }
+                var cell = HotSpotGrid.CellOf(lat, lng, cellMeters, referenceLatitude);
+                counts[cell] = counts.GetValueOrDefault(cell) + 1;
+            }
+
+            var shown = counts
+                .Where(c => c.Value >= minimum)
+                .Select(c =>
+                {
+                    var (south, west, north, east) = HotSpotGrid.Bounds(c.Key.Row, c.Key.Column, cellMeters, referenceLatitude);
+                    return new HotSpotCell(south, west, north, east, c.Value);
+                })
+                .OrderByDescending(c => c.Count).ThenBy(c => c.South).ThenBy(c => c.West)
+                .ToList();
+
+            return new AnalyticsHotSpotsDto(
+                cellMeters, days, range.From, range.To, now, run.Readiness == ReportFactsStatus.Refreshing,
+                minimum, counts.Count - shown.Count, shown.Sum(c => c.Count), withoutCoordinates,
+                UnitText, DateFieldText, HowCountedText(cellMeters, days, minimum), shown, notIncluded);
+        });
+    }
+
+    /// <summary>What the layer counts and how to read it (police-analytics skill: say the unit, the date and the window).</summary>
+    private static string HowCountedText(int cellMeters, int days, int minimum) =>
+        $"Each square is about {cellMeters:N0} metres on a side and counts the reportable incidents, arrests and citations you may open, " +
+        $"by each record's own date, over the last {days:N0} days. A square with fewer than {minimum:N0} records is left out. " +
+        "Arrests and citations show where officers acted as much as where harm occurred, so read a hot spot as where activity was " +
+        "recorded, not as a measure of risk. A location entered as a default point, such as a station, can look like a hot spot.";
+}

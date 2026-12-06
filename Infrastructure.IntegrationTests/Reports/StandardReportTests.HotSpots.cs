@@ -1,0 +1,179 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Queries;
+using Modules.Records.Application.Reports.Standard;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Reports;
+
+/// <summary>
+/// The analytics map's hot-spot layer (roadmap 2.8) through the real pipeline, over the same fixture agency: the squares
+/// count only what the reader may open, a square under the agency's minimum is left out, and the window, the size and the
+/// minimum are the agency's settings.
+/// </summary>
+public sealed partial class StandardReportTests
+{
+    private static DateOnly AgencyToday() =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(null)));
+
+    /// <summary>Places the incidents' fact rows at <paramref name="location"/> on <paramref name="date"/>, as the facts hold a date.</summary>
+    private async Task MoveIncidentsAsync(Guid location, DateOnly date, params Guid[] incidents)
+    {
+        await using var db = CreateDb();
+        await db.IncidentFacts.Where(x => incidents.Contains(x.IncidentId)).ExecuteUpdateAsync(set => set
+            .SetProperty(x => x.LocationId, (Guid?)location)
+            .SetProperty(x => x.OccurredDate, date).SetProperty(x => x.OccurredYear, date.Year)
+            .SetProperty(x => x.OccurredMonth, date.Month).SetProperty(x => x.OccurredDay, date.DayNumber));
+    }
+
+    private async Task SetAsync(string key, string value)
+    {
+        await using var db = CreateDb();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, key, value));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<Guid> MappedLocationAsync(Guid incident)
+    {
+        await using var db = CreateDb();
+        return (await db.IncidentFacts.Where(x => x.IncidentId == incident).Select(x => x.LocationId).SingleAsync())!.Value;
+    }
+
+    [Fact]
+    public async Task A_restricted_record_the_reader_cannot_open_never_adds_to_a_square_and_a_small_square_is_left_out()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        var today = AgencyToday();
+        // Five incidents at one place today; the fifth (I5) is juvenile-restricted.
+        await MoveIncidentsAsync(mapped, today, f.I1, f.I2, f.I4, f.I5);
+
+        // An officer may not open I5: four records, under the default minimum of five, so the square is left out whole.
+        ActWith(Officer);
+        var officer = await Send(new GetAnalyticsHotSpotsQuery());
+        Assert.Empty(officer.Cells);
+        Assert.Equal(1, officer.CellsSuppressed);
+        Assert.Equal(0, officer.RecordsInCells);
+        Assert.Equal(ConfigurationKeys.DefaultHotSpotMinimumCount, officer.MinimumCount);
+
+        // A holder of restricted.juvenile counts it: five records, and the square shows.
+        ActWith(Supervisor);
+        var supervisor = await Send(new GetAnalyticsHotSpotsQuery());
+        var cell = Assert.Single(supervisor.Cells);
+        Assert.Equal(5, cell.Count);
+        Assert.Equal(0, supervisor.CellsSuppressed);
+        Assert.Equal(5, supervisor.RecordsInCells);
+        // The square holds the place's coordinates, and no record leaves the server.
+        Assert.InRange(30.27, cell.South, cell.North);
+        Assert.InRange(-97.74, cell.West, cell.East);
+        Assert.Equal(ConfigurationKeys.DefaultHotSpotCellMeters, supervisor.CellMeters);
+        Assert.Equal(ConfigurationKeys.DefaultHotSpotWindowDays, supervisor.WindowDays);
+        Assert.Equal((today.AddDays(1 - supervisor.WindowDays), today), (supervisor.From, supervisor.To));
+        Assert.Contains("over the last 28 days", supervisor.HowCounted);
+        Assert.Contains("fewer than 5", supervisor.HowCounted);
+        Assert.Equal(GetAnalyticsHotSpotsHandler.UnitText, supervisor.Unit);
+
+        // The agency's minimum can be lower, never below 3: with 3 the officer's four records show.
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        ActWith(Officer);
+        Assert.Equal(4, Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells).Count);
+    }
+
+    [Fact]
+    public async Task A_stored_minimum_below_the_floor_is_not_used()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        await MoveIncidentsAsync(mapped, AgencyToday(), f.I1);
+        // iToday and I1: two records at one place. A row edited by hand to "1" or "2" must not make a square of two show.
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "2");
+        ActWith(Officer);
+        var result = await Send(new GetAnalyticsHotSpotsQuery());
+        Assert.Empty(result.Cells);
+        Assert.Equal(ConfigurationKeys.DefaultHotSpotMinimumCount, result.MinimumCount);
+        Assert.Equal(1, result.CellsSuppressed);
+    }
+
+    [Fact]
+    public async Task The_window_counts_each_records_own_date_and_a_record_with_no_coordinates_is_counted_apart()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        var today = AgencyToday();
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        // Today's incident, and I1, I2 and I4 at the same place 10, 20 and 40 days ago.
+        await MoveIncidentsAsync(mapped, today.AddDays(-10), f.I1);
+        await MoveIncidentsAsync(mapped, today.AddDays(-20), f.I2);
+        await MoveIncidentsAsync(mapped, today.AddDays(-40), f.I4);
+        // I3 is in the window with no location.
+        await using (var db = CreateDb())
+        {
+            await db.IncidentFacts.Where(x => x.IncidentId == f.I3).ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.OccurredDate, today).SetProperty(x => x.OccurredYear, today.Year)
+                .SetProperty(x => x.OccurredMonth, today.Month).SetProperty(x => x.OccurredDay, today.DayNumber));
+        }
+
+        ActWith(Officer);
+        // 28 days (the default): today's, 10 and 20 days ago; 40 days is outside.
+        var month = await Send(new GetAnalyticsHotSpotsQuery());
+        Assert.Equal(3, Assert.Single(month.Cells).Count);
+        Assert.Equal(1, month.RecordsWithoutCoordinates);
+
+        // A 7-day window holds today's only: under the minimum of 3.
+        await SetAsync(ConfigurationKeys.HotSpotWindowDays, "7");
+        var week = await Send(new GetAnalyticsHotSpotsQuery());
+        Assert.Empty(week.Cells);
+        Assert.Equal(7, week.WindowDays);
+
+        // A 90-day window holds all four.
+        await using (var db = CreateDb())
+        {
+            await db.AgencyConfigurations.Where(c => c.Key == ConfigurationKeys.HotSpotWindowDays).ExecuteUpdateAsync(set => set.SetProperty(c => c.Value, "90"));
+        }
+        Assert.Equal(4, Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells).Count);
+    }
+
+    [Fact]
+    public async Task A_record_type_the_reader_cannot_read_is_not_counted_and_is_named()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        var today = AgencyToday();
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        await MoveIncidentsAsync(mapped, today, f.I1, f.I2);
+
+        ActWith(Officer);
+        Assert.Equal(3, Assert.Single((await Send(new GetAnalyticsHotSpotsQuery())).Cells).Count);
+
+        // With no incident.read there is no incident to count, and the result says which type is left out (D11).
+        ActWith(Without(Officer, Permissions.IncidentRead));
+        var without = await Send(new GetAnalyticsHotSpotsQuery());
+        Assert.Empty(without.Cells);
+        Assert.Contains(without.NotIncluded, n => n.What == "Incidents");
+    }
+
+    [Fact]
+    public async Task The_layer_needs_location_read_and_its_audit_row_says_what_ran_and_names_no_record()
+    {
+        var f = await FixtureAsync();
+        var mapped = await MappedLocationAsync(f.Today);
+        await SetAsync(ConfigurationKeys.HotSpotMinimumCount, "3");
+        await MoveIncidentsAsync(mapped, AgencyToday(), f.I1, f.I2);
+
+        ActWith(Without(Officer, Permissions.LocationRead));
+        var refused = await Assert.ThrowsAsync<ReportNeedsPermissionException>(() => Send(new GetAnalyticsHotSpotsQuery()));
+        Assert.Equal(Permissions.LocationRead, refused.Permission);
+
+        ActWith(Officer);
+        var result = await Send(new GetAnalyticsHotSpotsQuery());
+        var summary = result.GetAuditReportSummary();
+        Assert.Equal(GetAnalyticsHotSpotsQuery.Key, summary.DefinitionKey);
+        Assert.Equal(1, summary.Cells);
+        Assert.Equal(3, summary.RecordsCounted);
+        Assert.Equal(ReportAudience.Internal, summary.Audience);
+        Assert.False(result.Refreshing);
+    }
+}

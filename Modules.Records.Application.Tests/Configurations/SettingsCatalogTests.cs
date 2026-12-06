@@ -500,6 +500,12 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.SealedWarrantNotice, " Hidden " }, { ConfigurationKeys.SealedWarrantNotice, "Shown" },
         { ConfigurationKeys.MapStartCoordinates, null }, { ConfigurationKeys.MapStartCoordinates, "30.1,-97.5" },
         { ConfigurationKeys.MapStartCoordinates, "130.1,-97.5" }, { ConfigurationKeys.MapStartCoordinates, "Austin" },
+        { ConfigurationKeys.HotSpotCellMeters, null }, { ConfigurationKeys.HotSpotCellMeters, " 500 " },
+        { ConfigurationKeys.HotSpotCellMeters, "99" }, { ConfigurationKeys.HotSpotCellMeters, "2001" }, { ConfigurationKeys.HotSpotCellMeters, "wide" },
+        { ConfigurationKeys.HotSpotWindowDays, null }, { ConfigurationKeys.HotSpotWindowDays, "90" },
+        { ConfigurationKeys.HotSpotWindowDays, "6" }, { ConfigurationKeys.HotSpotWindowDays, "181" },
+        { ConfigurationKeys.HotSpotMinimumCount, null }, { ConfigurationKeys.HotSpotMinimumCount, "10" },
+        { ConfigurationKeys.HotSpotMinimumCount, "2" }, { ConfigurationKeys.HotSpotMinimumCount, "1" }, { ConfigurationKeys.HotSpotMinimumCount, "101" },
         { ConfigurationKeys.CaseSolvabilityWeights, null }, { ConfigurationKeys.CaseSolvabilityWeights, "WitnessExists=3" }, { ConfigurationKeys.CaseSolvabilityWeights, "Luck=9" },
         { ConfigurationKeys.JuvenileRestrictionRoles, null }, { ConfigurationKeys.JuvenileRestrictionRoles, "Suspect,Arrestee" },
         { ConfigurationKeys.JuvenileRestrictionRoles, " Victim " }, { ConfigurationKeys.JuvenileRestrictionRoles, "Runaway,Suspect" },
@@ -532,6 +538,12 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.SealedWarrantNotice:
                 Assert.Equal(Modules.Records.Application.Warrants.WarrantSettings.SealedNotice(stored), resolved); break;
             case ConfigurationKeys.MapStartCoordinates: Assert.Equal(MapCoordinates.FromConfigValue(stored), MapCoordinates.FromConfigValue(resolved)); break;
+            case ConfigurationKeys.HotSpotCellMeters:
+                Assert.Equal(Modules.Records.Application.Reports.Queries.HotSpotSettings.CellMeters(stored).ToString(), resolved); break;
+            case ConfigurationKeys.HotSpotWindowDays:
+                Assert.Equal(Modules.Records.Application.Reports.Queries.HotSpotSettings.WindowDays(stored).ToString(), resolved); break;
+            case ConfigurationKeys.HotSpotMinimumCount:
+                Assert.Equal(Modules.Records.Application.Reports.Queries.HotSpotSettings.MinimumCount(stored).ToString(), resolved); break;
             // Read by the restriction stamper in the persistence layer (roadmap 1.3), which always keeps the floor.
             case ConfigurationKeys.JuvenileRestrictionRoles:
                 Assert.Equal(ConfigurationKeys.JuvenileRestrictionRolesFrom(stored).Order(StringComparer.Ordinal), resolved!.Split(','));
