@@ -1,0 +1,89 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Roles.Commands;
+
+/// <summary>
+/// Saves a change to one of the active agency's roles for every request that makes one: the Roles page's permission list
+/// (<c>SetAgencyRolePermissionsCommand</c>), the grants with their scopes (<c>SetAgencyRoleGrantsCommand</c>) and a reset to
+/// the default (<c>ResetAgencyRoleCommand</c>). One rule for all three (roadmap 1.3, D37 and PR 5): the editor may give a role
+/// only what they hold themselves, and at a scope no wider than they hold it; removing a permission or narrowing its scope
+/// is always allowed. The code's defaults set an agency up; Super holds no <c>admin.roles</c>.
+/// </summary>
+internal static class AgencyRoleWriter
+{
+    internal const string ChangedMeanwhile =
+        "Someone else changed this role at the same time. Reload the roles and try again.";
+
+    /// <summary>
+    /// Gives <paramref name="roleName"/> the grants <paramref name="choose"/> makes of what it holds now. Grants equal to the
+    /// default store no list, so the role follows the default from then on. Returns the role's new version (0 for a role
+    /// that was never changed and still follows the default).
+    /// </summary>
+    public static async Task<long> WriteAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenant,
+        IAgencyRolePermissions roles,
+        ICurrentUserContext currentUser,
+        string roleName,
+        Func<IReadOnlyDictionary<string, PermissionScope>, IReadOnlyDictionary<string, PermissionScope>> choose,
+        long expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        var jurisdictionId = tenant.GetJurisdictionId();
+        var agencyId = tenant.GetAgencyId();
+        if (agencyId == Guid.Empty)
+            throw new InvalidOperationException("Choose an agency before changing its roles.");
+
+        var row = await db.AgencyRoles
+            .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == roleName, cancellationToken);
+        if ((row?.Version ?? 0) != expectedVersion)
+            throw new InvalidOperationException(ChangedMeanwhile);
+
+        var current = RoleGrants.Held(roleName, row);
+        var chosen = choose(current);
+
+        // Nobody grants what they do not hold, nor wider than they hold it (D37, PR 5). "Holds" is by role, before module
+        // switches and unit limits: an administrator outside the unit a module is limited to, or of an agency that switched a
+        // module off, still holds its permissions by role and may prepare the roles that use it.
+        var refused = RoleGrants.NotHeldBy(RoleGrants.Widened(current, chosen), roles.ScopesGrantedBy(agencyId, currentUser.IsInRole));
+        if (refused.Count > 0)
+            throw new UnauthorizedAccessException(
+                $"You can only give a role permissions you hold yourself, at a scope no wider than yours. You don't hold: {string.Join(", ", refused)}.");
+
+        var defaults = RoleGrants.StoredDefaults(roleName).ToArray();
+        var grants = RoleGrants.Stored(chosen);
+        if (row is null)
+        {
+            row = AgencyRole.Create(jurisdictionId, agencyId, roleName);
+            row.SetPermissions(grants, defaults);
+
+            // Choosing the default for a role never changed changes nothing, and needs no row.
+            if (!row.IsCustomized)
+                return 0;
+            db.AgencyRoles.Add(row);
+        }
+        else
+        {
+            row.SetPermissions(grants, defaults);
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || expectedVersion == 0)
+        {
+            // Lost a race: another save changed the row, or created it (the unique index) first.
+            throw new InvalidOperationException(ChangedMeanwhile, ex);
+        }
+        finally
+        {
+            roles.Invalidate(agencyId);
+        }
+
+        return row.Version;
+    }
+}

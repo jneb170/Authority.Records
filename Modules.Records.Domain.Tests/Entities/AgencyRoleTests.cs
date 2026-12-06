@@ -87,6 +87,39 @@ public sealed class AgencyRoleTests
         Assert.Empty(role.EffectivePermissions(Defaults));
     }
 
+    [Fact]
+    public void A_grant_may_carry_a_scope_which_the_permissions_leave_out()
+    {
+        var role = NewRole();
+
+        role.SetPermissions(["incident.read@unit", "incident.write"], Defaults);
+
+        Assert.Equal("incident.read@unit incident.write", role.Permissions);
+        Assert.Equal(["incident.read@unit", "incident.write"], role.EffectiveGrants(Defaults).Order());
+        Assert.Equal(["incident.read", "incident.write"], role.EffectivePermissions(Defaults).Order());
+        // A scope changed is the old grant removed and the new one added, so the audit row says how far it reaches now.
+        var changed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(role.DomainEvents));
+        Assert.Equal(["incident.read@unit"], changed.Added);
+        Assert.Equal(["incident.read"], changed.Removed);
+    }
+
+    [Fact]
+    public void A_row_stored_before_scopes_reads_exactly_as_it_did()
+    {
+        var role = NewRole();
+        role.SetPermissions(["incident.read", "name.merge"], Defaults);
+
+        Assert.Equal(["incident.read", "name.merge"], role.EffectiveGrants(Defaults).Order());
+        Assert.Equal(["incident.read", "name.merge"], role.EffectivePermissions(Defaults).Order());
+    }
+
+    [Fact]
+    public void A_permission_is_granted_at_one_scope()
+    {
+        Assert.Throws<ArgumentException>(() => NewRole().SetPermissions(["incident.read", "incident.read@own"], Defaults));
+        Assert.Throws<ArgumentException>(() => NewRole().SetPermissions(["@unit"], Defaults));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" ")]

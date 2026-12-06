@@ -18,8 +18,27 @@ internal sealed class CurrentRecordAccess(IServiceProvider services) : IRecordAc
             var user = services.GetRequiredService<ICurrentUserContext>();
             var agencyId = AgencyId();
             var userId = UserId();
-            return RecordAccess.For(agencyId, userId, user.HasPermission, () => CoveringUnits(agencyId, userId));
+            return RecordAccess.For(agencyId, userId, user.HasPermission, () => CoveringUnits(agencyId, userId),
+                user.ScopeOf, () => UnitsForScopes(agencyId, userId));
         }
+    }
+
+    // What unit and division scope cover for the user (roadmap 1.3, PR 5): asked only when they read something at one of
+    // them. Unknown (no unit covered) without a user, an agency or the service, which fails closed.
+    private ScopeUnits UnitsForScopes(Guid agencyId, Guid userId)
+    {
+        if (agencyId == Guid.Empty || userId == Guid.Empty || services.GetService<IUserOrganization>() is not { } organization)
+            return ScopeUnits.Unknown;
+        return For(organization, agencyId, userId);
+    }
+
+    /// <summary>The agency's <c>OrganizationScope</c> and the user's unit and division subtrees today.</summary>
+    internal static ScopeUnits For(IUserOrganization organization, Guid agencyId, Guid userId)
+    {
+        if (!organization.ScopesByUnit(agencyId))
+            return new ScopeUnits(false, [], []);
+        var place = organization.For(agencyId, userId);
+        return new ScopeUnits(true, [.. place.UnitSubtree], [.. place.DivisionSubtree]);
     }
 
     // The units whose place on an access list covers the user (roadmap 1.3, PR 4c): theirs today and every unit above.

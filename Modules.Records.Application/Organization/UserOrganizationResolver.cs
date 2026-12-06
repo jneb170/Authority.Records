@@ -58,6 +58,8 @@ internal sealed class UserOrganizationResolver(
         return DateOnly.FromDateTime(AgencyTimeZone.ToAgencyTime(_time.GetUtcNow().UtcDateTime, zone));
     }
 
+    public bool ScopesByUnit(Guid agencyId) => agencyId != Guid.Empty && cache.Get(agencyId, Load).ScopesByUnit;
+
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
 
     private AgencyStructure Load(Guid agencyId)
@@ -82,7 +84,17 @@ internal sealed class UserOrganizationResolver(
                 p => p.UserId,
                 p => (IReadOnlyList<UnitAssignment>)p.Assignments.Where(a => !a.IsCancelled).ToList());
 
-        return new AgencyStructure(units.ToDictionary(u => u.Id), assignments, timeZones.GetTimeZone(agencyId));
+        // The OrganizationScope setting (D8), read as AgencySettings reads it: a reset row is soft-deleted, and anything but
+        // Units is the default, AgencyWide.
+        var settings = Configurations.Settings.AgencySettings.From(db.AgencyConfigurations
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && !c.IsDeleted)
+            .Select(c => new Configurations.Settings.StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt))
+            .ToList());
+        var scopesByUnit = settings.Effective(ConfigurationKeys.OrganizationScope) == OrganizationScopes.Units;
+
+        return new AgencyStructure(units.ToDictionary(u => u.Id), assignments, timeZones.GetTimeZone(agencyId), scopesByUnit);
     }
 }
 
@@ -92,8 +104,12 @@ internal sealed record UnitNode(Guid Id, Guid? ParentId, OrgUnitKind Kind, strin
 internal sealed class AgencyStructure(
     IReadOnlyDictionary<Guid, UnitNode> units,
     IReadOnlyDictionary<Guid, IReadOnlyList<UnitAssignment>> assignmentsByUser,
-    TimeZoneInfo timeZone)
+    TimeZoneInfo timeZone,
+    bool scopesByUnit = false)
 {
+    /// <summary>The agency's <c>OrganizationScope</c> is <c>Units</c> (roadmap 1.3, D8).</summary>
+    public bool ScopesByUnit { get; } = scopesByUnit;
+
     /// <summary>The agency's time zone, which decides what "today" is for its assignments.</summary>
     public TimeZoneInfo TimeZone { get; } = timeZone;
 

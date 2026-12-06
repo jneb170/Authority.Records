@@ -42,6 +42,45 @@ public interface IAgencyRolePermissions
     IReadOnlySet<string> GrantedBy(Guid agencyId, Func<string, bool> isInRole)
         => RoleNames.All.Where(isInRole).SelectMany(role => For(agencyId, role)).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The scope at which <paramref name="role"/> holds each of its permissions in <paramref name="agencyId"/> (roadmap 1.3,
+    /// PR 5): what <see cref="For"/> answers, each with its scope. A permission stored without one is held agency-wide (D24),
+    /// and the default roles hold every permission agency-wide. The default answers agency scope for each, which is what
+    /// every role stored before scopes holds.
+    /// </summary>
+    IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role)
+        => For(agencyId, role).ToDictionary(p => p, _ => PermissionScope.Agency, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The widest scope at which a role the user is in holds <paramref name="permission"/> in the agency (D23); null when
+    /// <see cref="IsGranted(Guid, Guid, string, Func{string, bool})"/> refuses it (no role holds it, its module is switched
+    /// off, or limited to units the user is not in).
+    /// </summary>
+    PermissionScope? ScopeOf(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
+    {
+        if (!IsGranted(agencyId, userId, permission, isInRole))
+            return null;
+        PermissionScope? widest = null;
+        foreach (var role in RoleNames.All.Where(isInRole))
+            if (GrantsFor(agencyId, role).TryGetValue(permission, out var scope) && (widest is null || scope > widest))
+                widest = scope;
+        return widest;
+    }
+
+    /// <summary>
+    /// <see cref="GrantedBy"/> with the widest scope each permission is held at: what D37 compares a grant's scope with
+    /// (nobody grants wider than they hold). As the roles are stored, before module switches and unit limits.
+    /// </summary>
+    IReadOnlyDictionary<string, PermissionScope> ScopesGrantedBy(Guid agencyId, Func<string, bool> isInRole)
+    {
+        var widest = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
+        foreach (var role in RoleNames.All.Where(isInRole))
+            foreach (var (permission, scope) in GrantsFor(agencyId, role))
+                if (!widest.TryGetValue(permission, out var held) || scope > held)
+                    widest[permission] = scope;
+        return widest;
+    }
+
     /// <summary>Forgets the cached roles of <paramref name="agencyId"/>, after one of them changed.</summary>
     void Invalidate(Guid agencyId);
 }
@@ -60,4 +99,15 @@ public static class AgencyRolePermissionsExtensions
         => Permissions.IsJurisdictionLevel(permission)
             ? RolePermissions.IsGrantedInJurisdiction(permission, homeAgencyId, isInRole)
             : roles.IsGranted(agencyId, userId, permission, isInRole);
+
+    /// <summary>
+    /// The scope at which the signed-in user holds <paramref name="permission"/> (roadmap 1.3, PR 5), as
+    /// <see cref="IsGrantedToUser"/> decides whether they hold it: a jurisdiction-level power is held agency-wide or not at
+    /// all; any other at the widest scope among the user's roles in <paramref name="agencyId"/>. Null when not held.
+    /// </summary>
+    public static PermissionScope? ScopeOfForUser(
+        this IAgencyRolePermissions roles, Guid agencyId, Guid homeAgencyId, Guid userId, string permission, Func<string, bool> isInRole)
+        => Permissions.IsJurisdictionLevel(permission)
+            ? RolePermissions.IsGrantedInJurisdiction(permission, homeAgencyId, isInRole) ? PermissionScope.Agency : null
+            : roles.ScopeOf(agencyId, userId, permission, isInRole);
 }

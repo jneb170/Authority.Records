@@ -62,10 +62,11 @@ public sealed class RecordVisibilityCoverageTests
         ["Common/Locks/RecordLockStateResolver.cs"] = 3,
         // An output-log row the request itself prepared, confirmed by its id with the access row that records it.
         ["Common/Audit/AuditWriters.cs"] = 1,
-        // The agency's roles, modules, units and assignments, read for the permission checks themselves.
+        // The agency's roles, modules, units and assignments, and its OrganizationScope setting (1.3 PR 5), read for the
+        // permission checks and scopes themselves.
         ["Roles/AgencyRolePermissions.cs"] = 1,
         ["ModuleAccess/AgencyModules.cs"] = 1,
-        ["Organization/UserOrganizationResolver.cs"] = 2,
+        ["Organization/UserOrganizationResolver.cs"] = 3,
         // Charge catalog labels for charges on records the caller already read (the catalog is not a restrictable record).
         ["Reports/Standard/StandardReportEvaluators.cs"] = 1,
         ["Reports/Queries/GetDailyActivityQuery.cs"] = 1,

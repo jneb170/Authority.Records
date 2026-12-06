@@ -117,8 +117,10 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
                                 || _db.ArrestReadModels.Any(a => a.Id == p.OwnerId))
                             && (p.OwnerType != InvolvementOwnerTypes.Citation || deletedCitations
                                 || _db.CitationReadModels.Any(c => c.Id == p.OwnerId)))
-                // An owner of property on a restricted report goes with the report (D17), as the people on it do.
+                // An owner of property on a restricted report goes with the report (D17), as the people on it do, and so does
+                // one on a report outside the reviewer's read scope (roadmap 1.3, PR 5).
                 .WhereRestrictionsAllow(access, p => p.OwnerId)
+                .WhereInReadScope(access, p => p.OwnerType, p => p.OwnerId)
                 .CountAsync(cancellationToken);
         }
         // The driver and owner a report records for a vehicle (roadmap 1.9, D12), as the property owners: with the vehicle
@@ -134,7 +136,8 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
                              || _db.IncidentReadModels.Any(i => i.Id == v.OwnerId && !i.IsDeleted))
                             && (v.OwnerType != InvolvementOwnerTypes.Arrest || deletedArrests
                                 || _db.ArrestReadModels.Any(a => a.Id == v.OwnerId)))
-                .WhereRestrictionsAllow(access, v => v.OwnerId);
+                .WhereRestrictionsAllow(access, v => v.OwnerId)
+                .WhereInReadScope(access, v => v.OwnerType, v => v.OwnerId);
             involvements += await onVisibleReports.CountAsync(v => v.DriverNameId == name.Id, cancellationToken)
                 + await onVisibleReports.CountAsync(v => v.OwnerNameId == name.Id, cancellationToken);
         }

@@ -335,6 +335,61 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             r => Assert.Equal(ImportRowKind.Unchanged, r.Kind));
     }
 
+    [Fact]
+    public async Task A_grant_travels_with_its_scope_and_an_import_gives_no_scope_the_importer_cannot()
+    {
+        // Roadmap 1.3, PR 5: a role's grant is a permission and its scope, written permission@scope in the file (D24).
+        _tenant.AgencyId = AgencyA;
+        await using (var db = CreateContext())
+        {
+            var officer = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Officer);
+            officer.SetPermissions(RolePermissions.For(RoleNames.Officer)
+                    .Select(p => p == Permissions.IncidentRead ? "incident.read@unit" : p).ToList(),
+                RolePermissions.For(RoleNames.Officer));
+            db.AgencyRoles.Add(officer);
+            await db.SaveChangesAsync();
+        }
+        var document = await ExportAsync(new AdminUser());
+        var exported = Assert.Single(document.Roles!, r => r.Role == RoleNames.Officer);
+        Assert.Contains("incident.read@unit", exported.Permissions!);
+        Assert.DoesNotContain(Permissions.IncidentRead, exported.Permissions!);
+
+        _tenant.AgencyId = AgencyB;
+        var preview = await PreviewAsync(document, false);
+        var row = preview.Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.Officer);
+        Assert.Equal(ImportRowKind.Change, row.Kind);
+        Assert.Contains("incident.read@unit", row.IncomingValue);
+        await ImportAsync(document, preview.BaseFingerprint, false);
+        await using (var read = CreateContext())
+        {
+            var stored = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);
+            Assert.Contains("incident.read@unit", stored.EffectiveGrants(RolePermissions.For(RoleNames.Officer)));
+        }
+
+        // A scope a permission does not take, or one that cannot be read, is refused by name.
+        foreach (var grant in new[] { "incident.write@unit", "incident.read@nearby" })
+        {
+            var bad = document with
+            {
+                Roles = [new ExportedRole(RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite && p != Permissions.IncidentRead), grant])],
+            };
+            var refused = (await PreviewAsync(bad, false)).Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.Officer);
+            Assert.Equal(ImportRowKind.Refused, refused.Kind);
+            Assert.Contains(grant[..grant.IndexOf('@')], refused.Reason);
+        }
+
+        // Widening the stored unit scope back to agency is a grant; an importer who reads incidents at unit scope cannot make it.
+        var widen = document with
+        {
+            Roles = [new ExportedRole(RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer)])],
+        };
+        var narrowImporter = new ScopedAdmin(new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Unit });
+        var widened = (await PreviewAsync(widen, false, narrowImporter)).Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.Officer);
+        Assert.Equal(ImportRowKind.Refused, widened.Kind);
+        Assert.Contains("incident.read at agency scope (you hold it at unit)", widened.Reason);
+        Assert.NotEqual(ImportRowKind.Refused, (await PreviewAsync(widen, false)).Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.Officer).Kind);
+    }
+
     private async Task SetAsync(string key, string value, ICurrentUserContext? user = null)
     {
         await using var db = CreateContext();
@@ -396,6 +451,15 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     private sealed class AdminUser : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => roleName == RoleNames.Admin;
+        public bool IsDemoUser => false;
+    }
+
+    /// <summary>An administrator who holds some permissions at a scope narrower than agency (roadmap 1.3, PR 5).</summary>
+    private sealed class ScopedAdmin(IReadOnlyDictionary<string, PermissionScope> scopes) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => roleName == RoleNames.Admin;
+        public PermissionScope? ScopeOf(string permission)
+            => !((ICurrentUserContext)this).HasPermission(permission) ? null : scopes.TryGetValue(permission, out var scope) ? scope : PermissionScope.Agency;
         public bool IsDemoUser => false;
     }
 

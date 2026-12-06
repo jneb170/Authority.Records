@@ -80,7 +80,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>() is { Permissions: { } held } actor
-            ? new PermissionSetUser(held, actor.Roles)
+            ? new PermissionSetUser(held, actor.Roles, actor.Scopes)
             : new TestCurrentUser());
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
@@ -319,14 +319,25 @@ public abstract class MasterIndexHarness : IDisposable
 
         /// <summary>The roles the actor is in, for a check that names roles (a setting that lists them); none unless set.</summary>
         public IReadOnlySet<string>? Roles { get; set; }
+
+        /// <summary>The scope of each permission held narrower than agency (roadmap 1.3, PR 5); every other is agency-wide.</summary>
+        public IReadOnlyDictionary<string, PermissionScope>? Scopes { get; set; }
     }
 
     /// <summary>Acts with exactly <paramref name="permissions"/>: <c>null</c> restores the default Admin.</summary>
     protected void ActWith(IReadOnlySet<string>? permissions)
     {
         _actor.Permissions = permissions;
+        _actor.Scopes = null;
         if (permissions is null)
             _actor.Roles = null;
+    }
+
+    /// <summary>Acts with exactly <paramref name="permissions"/>, those in <paramref name="scopes"/> held at that scope (PR 5).</summary>
+    protected void ActWith(IReadOnlySet<string> permissions, IReadOnlyDictionary<string, PermissionScope> scopes)
+    {
+        _actor.Permissions = permissions;
+        _actor.Scopes = scopes;
     }
 
     /// <summary>Acts in <paramref name="role"/>, holding its default permissions unless <paramref name="permissions"/> says otherwise.</summary>
@@ -376,10 +387,13 @@ public abstract class MasterIndexHarness : IDisposable
         }
     }
 
-    private sealed class PermissionSetUser(IReadOnlySet<string> held, IReadOnlySet<string>? roles = null) : ICurrentUserContext
+    private sealed class PermissionSetUser(
+        IReadOnlySet<string> held, IReadOnlySet<string>? roles = null, IReadOnlyDictionary<string, PermissionScope>? scopes = null) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => roles?.Contains(roleName) == true;
         public bool HasPermission(string permission) => held.Contains(permission);
+        public PermissionScope? ScopeOf(string permission)
+            => !held.Contains(permission) ? null : scopes?.TryGetValue(permission, out var scope) == true ? scope : PermissionScope.Agency;
         public bool IsDemoUser => false;
     }
 

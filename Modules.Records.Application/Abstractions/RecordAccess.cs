@@ -1,3 +1,4 @@
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -27,6 +28,14 @@ namespace Modules.Records.Application.Abstractions;
 /// found" (D17). The context supplies the tables the check reads (<see cref="WithRestrictionSources"/>); outside system
 /// mode a user with no id takes part in nothing.
 /// </para>
+/// <para>
+/// Scopes (roadmap 1.3, PR 5): the scope at which the user reads incidents, arrests, citations and cases
+/// (<see cref="ReadScopeOf"/>) narrows which of the type's records they see, record by record: their own (an author grant),
+/// those they are assigned to (an investigator or task assignee grant), or those owned by their units or division, or by no
+/// unit (D9). Unit and division scope reach as far as agency scope while the agency's <c>OrganizationScope</c> is
+/// <c>AgencyWide</c> (D8), and every grant stored before scopes is agency scope (D24), so nothing narrows until an agency
+/// gives a role a narrower scope.
+/// </para>
 /// </remarks>
 public sealed class RecordAccess
 {
@@ -52,7 +61,10 @@ public sealed class RecordAccess
         IQueryable<RecordAccessGrant>? grants = null,
         Lazy<IReadOnlyList<Guid>>? coveringUnits = null,
         IQueryable<RecordAccessListEntry>? accessLists = null,
-        IQueryable<JuvenileOnlyNameRecord>? juvenileOnlyNames = null)
+        IQueryable<JuvenileOnlyNameRecord>? juvenileOnlyNames = null,
+        Lazy<ReadScopes>? readScopes = null,
+        Lazy<ScopeUnits>? scopeUnits = null,
+        RecordUnitSources? recordUnits = null)
     {
         AgencyId = agencyId;
         UserId = userId;
@@ -76,9 +88,55 @@ public sealed class RecordAccess
         _coveringUnits = coveringUnits ?? NoUnits;
         AccessLists = accessLists;
         JuvenileOnlyNames = juvenileOnlyNames;
+        _readScopes = readScopes ?? AgencyWideScopes;
+        _scopeUnits = scopeUnits ?? NoScopeUnits;
+        RecordUnits = recordUnits;
     }
 
     private readonly DeletedRecordTypes _deleted;
+
+    // Worked out on first use, as the covering units are: whether unit and division scope reach agency-wide needs the agency's
+    // OrganizationScope, read with the structure through a context of its own, which a save's own steps must not wait on.
+    private readonly Lazy<ReadScopes> _readScopes;
+    private readonly Lazy<ScopeUnits> _scopeUnits;
+    private static readonly Lazy<ScopeUnits> NoScopeUnits = new(() => ScopeUnits.None);
+    private static readonly Lazy<ReadScopes> AgencyWideScopes = new(() => ReadScopes.AgencyWide);
+
+    /// <summary>
+    /// The scope at which the user reads records of <paramref name="recordType"/> (<c>Incident</c>, <c>Arrest</c>,
+    /// <c>Citation</c> or <c>Case</c>), as it applies in the agency (roadmap 1.3, PR 5): unit and division become agency
+    /// while the agency's <c>OrganizationScope</c> is <c>AgencyWide</c> (D8). Agency for a type the user does not read at
+    /// all (the type's read permission keeps them out of it) and for any other type.
+    /// </summary>
+    public PermissionScope ReadScopeOf(string recordType) => recordType switch
+    {
+        RestrictableRecordTypes.Incident => _readScopes.Value.Incident,
+        RestrictableRecordTypes.Arrest => _readScopes.Value.Arrest,
+        RestrictableRecordTypes.Citation => _readScopes.Value.Citation,
+        CaseRecordType => _readScopes.Value.Case,
+        _ => PermissionScope.Agency,
+    };
+
+    /// <summary>The record type <see cref="ReadScopeOf"/> takes for a case.</summary>
+    public const string CaseRecordType = "Case";
+
+    /// <summary>True when the user reads every type agency-wide: no scope narrows what they see (every user before PR 5).</summary>
+    public bool ReadsAgencyWide => _readScopes.Value == ReadScopes.AgencyWide;
+
+    /// <summary>
+    /// What unit scope covers for the user: their units today and every unit beneath them (<c>IUserOrganization</c>).
+    /// Worked out on first use, and only for a user who reads something at unit or division scope.
+    /// </summary>
+    public IReadOnlyList<Guid> UnitSubtree => _scopeUnits.Value.UnitSubtree;
+
+    /// <summary>What division scope covers for the user: each of their units' divisions and everything beneath them.</summary>
+    public IReadOnlyList<Guid> DivisionSubtree => _scopeUnits.Value.DivisionSubtree;
+
+    /// <summary>
+    /// The read models a scope looks a record's owning unit up in, where the row at hand does not carry it (a person on a
+    /// report, a NIBRS report, a case's incident); null for a context without them.
+    /// </summary>
+    public RecordUnitSources? RecordUnits { get; }
 
     private const RecordRestrictions AllRestrictions =
         RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal;
@@ -160,10 +218,12 @@ public sealed class RecordAccess
         IQueryable<RestrictedRecord> restrictedRecords,
         IQueryable<RecordAccessGrant> grants,
         IQueryable<RecordAccessListEntry>? accessLists = null,
-        IQueryable<JuvenileOnlyNameRecord>? juvenileOnlyNames = null) =>
+        IQueryable<JuvenileOnlyNameRecord>? juvenileOnlyNames = null,
+        RecordUnitSources? recordUnits = null) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
-            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames);
+            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames,
+            _readScopes, _scopeUnits, recordUnits);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
     public Guid AgencyId { get; }
@@ -222,8 +282,18 @@ public sealed class RecordAccess
 
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
     /// <param name="coveringUnits">See <see cref="CoveringUnitIds"/>, asked for on first use; none when null or when it answers null.</param>
+    /// <param name="scopeOf">
+    /// The scope at which the user holds a permission (<c>ICurrentUserContext.ScopeOf</c>); every permission agency-wide when
+    /// null, as before scopes.
+    /// </param>
+    /// <param name="scopeUnits">
+    /// The agency's <c>OrganizationScope</c> and the user's unit and division subtrees, asked for only when a read is held at
+    /// unit or division scope. When null, or when it answers null, such a read covers no unit: only unowned records and those
+    /// the user is assigned to (fails closed).
+    /// </param>
     public static RecordAccess For(
-        Guid agencyId, Guid userId, Func<string, bool> hasPermission, Func<IReadOnlyCollection<Guid>?>? coveringUnits = null)
+        Guid agencyId, Guid userId, Func<string, bool> hasPermission, Func<IReadOnlyCollection<Guid>?>? coveringUnits = null,
+        Func<string, PermissionScope?>? scopeOf = null, Func<ScopeUnits?>? scopeUnits = null)
     {
         var incidents = hasPermission(Permissions.IncidentRead);
         var arrests = hasPermission(Permissions.ArrestRead);
@@ -246,13 +316,32 @@ public sealed class RecordAccess
         if (hasPermission(Permissions.RestrictedSensitive)) qualifies |= RecordRestrictions.Sensitive;
         if (hasPermission(Permissions.RestrictedInternal)) qualifies |= RecordRestrictions.Internal;
 
+        // Read scopes (PR 5). A type the user does not read is left agency-wide here: its read permission keeps them out.
+        PermissionScope Held(string permission, bool isHeld)
+            => isHeld && scopeOf?.Invoke(permission) is { } scope ? scope : PermissionScope.Agency;
+        var cases = incidents && hasPermission(Permissions.CaseRead);
+        var heldScopes = new ReadScopes(
+            Held(Permissions.IncidentRead, incidents),
+            Held(Permissions.ArrestRead, arrests),
+            Held(Permissions.CitationRead, citations),
+            Held(Permissions.CaseRead, cases));
+        var units = new Lazy<ScopeUnits>(() => scopeUnits?.Invoke() ?? ScopeUnits.Unknown);
+        // Unit and division reach agency-wide until the agency organises access by unit (D8); the agency's setting is read
+        // only for a user who holds a read at one of them.
+        PermissionScope Effective(PermissionScope scope)
+            => scope is PermissionScope.Unit or PermissionScope.Division && !units.Value.ByUnit ? PermissionScope.Agency : scope;
+        var readScopes = heldScopes == ReadScopes.AgencyWide
+            ? AgencyWideScopes
+            : new Lazy<ReadScopes>(() => new ReadScopes(
+                Effective(heldScopes.Incident), Effective(heldScopes.Arrest), Effective(heldScopes.Citation), Effective(heldScopes.Case)));
+
         return new RecordAccess(
             agencyId,
             userId,
             incidents,
             arrests,
             citations,
-            incidents && hasPermission(Permissions.CaseRead),
+            cases,
             names,
             locations,
             hasPermission(Permissions.ProtectionOrderRead),
@@ -264,7 +353,9 @@ public sealed class RecordAccess
             hasPermission(Permissions.VehicleRead),
             deleted,
             qualifies,
-            coveringUnits: coveringUnits is null ? null : new Lazy<IReadOnlyList<Guid>>(() => coveringUnits() is { } units ? [.. units] : []));
+            coveringUnits: coveringUnits is null ? null : new Lazy<IReadOnlyList<Guid>>(() => coveringUnits() is { } covering ? [.. covering] : []),
+            readScopes: readScopes,
+            scopeUnits: units);
     }
 
     /// <summary>
@@ -335,6 +426,39 @@ public sealed class RecordAccess
         All = Incidents | Arrests | Citations | Narratives | Names | Locations | PropertyItems,
     }
 }
+
+/// <summary>
+/// The scope at which a user reads each record type (roadmap 1.3, PR 5), as it applies in the agency: unit and division only
+/// where the agency's <c>OrganizationScope</c> is <c>Units</c>.
+/// </summary>
+public sealed record ReadScopes(PermissionScope Incident, PermissionScope Arrest, PermissionScope Citation, PermissionScope Case)
+{
+    /// <summary>Every type read agency-wide: what every user had before scopes.</summary>
+    public static readonly ReadScopes AgencyWide =
+        new(PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency);
+}
+
+/// <summary>
+/// What unit and division scope cover for a user (roadmap 1.3, PR 5): whether the agency organises access by unit
+/// (<c>OrganizationScope</c> = <c>Units</c>, D8), and the user's unit subtree and division subtree today.
+/// </summary>
+public sealed record ScopeUnits(bool ByUnit, IReadOnlyList<Guid> UnitSubtree, IReadOnlyList<Guid> DivisionSubtree)
+{
+    /// <summary>No structure to read (no user, no agency): unit and division scope reach agency-wide, as by default.</summary>
+    public static readonly ScopeUnits None = new(false, [], []);
+
+    /// <summary>The structure could not be read: unit and division scope cover no unit (fails closed).</summary>
+    public static readonly ScopeUnits Unknown = new(true, [], []);
+}
+
+/// <summary>
+/// The read models of the context an access was taken from, in which a scope looks up the unit that owns an incident,
+/// arrest or citation when the row being filtered does not carry it (roadmap 1.3, PR 5).
+/// </summary>
+public sealed record RecordUnitSources(
+    IQueryable<IncidentReadModel> Incidents,
+    IQueryable<ArrestReadModel> Arrests,
+    IQueryable<CitationReadModel> Citations);
 
 /// <summary>Supplies the current user's <see cref="RecordAccess"/> to the database context.</summary>
 public interface IRecordAccessContext

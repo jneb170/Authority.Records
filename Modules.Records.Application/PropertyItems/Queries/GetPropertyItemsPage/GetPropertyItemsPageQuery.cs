@@ -118,6 +118,7 @@ public sealed class GetPropertyItemsPageHandler
             var owned = _dbContext.PropertyInvolvements.AsNoTracking()
                 .Where(x => x.OwnerNameId == owner && readable.Contains(x.OwnerType))
                 .WhereRestrictionsAllow(access, x => x.OwnerId)
+                .WhereInReadScope(access, x => x.OwnerType, x => x.OwnerId)
                 .WhereNameAllows(access, x => x.OwnerNameId!.Value)
                 .Select(x => x.PropertyItemId);
             query = query.Where(r => owned.Contains(r.Id));

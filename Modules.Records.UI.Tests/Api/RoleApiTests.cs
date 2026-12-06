@@ -1,0 +1,244 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// The agency's roles with the scope of each grant through the HTTP API (roadmap 1.3, PR 5): an administrator lists them,
+/// narrows a read to a scope, and resets a role; nobody grants what they do not hold or wider than they hold it (D37); a
+/// scope is accepted only where it is enforced; and a read narrowed to own scope holds over <c>/api/v1</c>. Each test puts
+/// the roles it changed back to their defaults, since the tests of this class share one database.
+/// </summary>
+public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    private static async Task<JsonElement> RoleAsync(ApiClient client, string role)
+    {
+        var roles = await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/roles"));
+        return roles.GetProperty("roles").EnumerateArray().Single(r => r.GetProperty("name").GetString() == role);
+    }
+
+    private static string ScopeOf(JsonElement role, string permission)
+        => role.GetProperty("grants").EnumerateArray().Single(g => g.GetProperty("permission").GetString() == permission)
+            .GetProperty("scope").GetString()!;
+
+    /// <summary>The role's grants as the API lists them, with <paramref name="changes"/> applied (a null scope removes it).</summary>
+    private static object[] GrantsWith(JsonElement role, params (string Permission, string? Scope)[] changes)
+    {
+        var grants = role.GetProperty("grants").EnumerateArray()
+            .ToDictionary(g => g.GetProperty("permission").GetString()!, g => g.GetProperty("scope").GetString());
+        foreach (var (permission, scope) in changes)
+        {
+            if (scope is null)
+                grants.Remove(permission);
+            else
+                grants[permission] = scope;
+        }
+        return grants.Select(g => (object)new { permission = g.Key, scope = g.Value }).ToArray();
+    }
+
+    private static async Task<HttpResponseMessage> PutGrantsAsync(ApiClient client, string role, object[] grants, long version)
+        => await client.PutAsync($"/api/v1/roles/{role}/grants", new { grants, expectedVersion = version });
+
+    private static async Task ResetAsync(ApiClient client, string role)
+    {
+        var version = (await RoleAsync(client, role)).GetProperty("version").GetInt64();
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/roles/{role}/reset", new { expectedVersion = version })).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_administrator_lists_the_roles_with_every_grant_agency_wide_and_the_scopes_each_permission_takes()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var client = await host.SignedInAsync(admin);
+
+        var roles = await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/roles"));
+
+        Assert.Equal(RoleNames.Agency, roles.GetProperty("roles").EnumerateArray().Select(r => r.GetProperty("name").GetString()));
+        // Every default grant, and every role an agency stored before scopes, is agency-wide (D24).
+        Assert.All(roles.GetProperty("roles").EnumerateArray().SelectMany(r => r.GetProperty("grants").EnumerateArray()),
+            g => Assert.Equal("agency", g.GetProperty("scope").GetString()));
+        var scopes = roles.GetProperty("scopes").EnumerateArray()
+            .ToDictionary(s => s.GetProperty("permission").GetString()!, s => s.GetProperty("scopes").EnumerateArray().Select(x => x.GetString()).ToList());
+        Assert.Equal(["own", "assigned", "unit", "division", "agency"], scopes[Permissions.IncidentRead]);
+        Assert.Equal(["agency"], scopes[Permissions.IncidentWrite]);
+        Assert.Equal(["agency"], scopes[Permissions.NameRead]);
+    }
+
+    [Fact]
+    public async Task Only_a_holder_of_admin_roles_lists_or_changes_roles()
+    {
+        var officer = await host.CreateUserAsync(RoleNames.Officer);
+        using var client = await host.SignedInAsync(officer);
+
+        await Problem.ReadAsync(await client.GetAsync("/api/v1/roles"), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await PutGrantsAsync(client, RoleNames.Officer, [], 0), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await client.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reset", new { expectedVersion = 0 }), HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_read_narrowed_to_a_scope_is_listed_kept_by_the_roles_page_and_reset_to_agency()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var client = await host.SignedInAsync(admin);
+        var officer = await RoleAsync(client, RoleNames.Officer);
+
+        try
+        {
+            var response = await PutGrantsAsync(client, RoleNames.Officer,
+                GrantsWith(officer, (Permissions.IncidentRead, "unit"), (Permissions.CaseRead, "assigned")),
+                officer.GetProperty("version").GetInt64());
+            var version = (await ApiRecords.JsonAsync(response)).GetProperty("version").GetInt64();
+            Assert.True(version > 0);
+
+            officer = await RoleAsync(client, RoleNames.Officer);
+            Assert.Equal("unit", ScopeOf(officer, Permissions.IncidentRead));
+            Assert.Equal("assigned", ScopeOf(officer, Permissions.CaseRead));
+            Assert.Equal("agency", ScopeOf(officer, Permissions.ArrestRead));
+            Assert.True(officer.GetProperty("isCustomized").GetBoolean());
+
+            // The Roles page chooses permissions without scopes: saving it keeps each scope a permission already has.
+            await host.SendAsAsync(admin, new Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand(
+                RoleNames.Officer,
+                officer.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()!).Where(p => p != Permissions.CitationWrite).ToList(),
+                version));
+            officer = await RoleAsync(client, RoleNames.Officer);
+            Assert.Equal("unit", ScopeOf(officer, Permissions.IncidentRead));
+            Assert.Equal("assigned", ScopeOf(officer, Permissions.CaseRead));
+            Assert.DoesNotContain(officer.GetProperty("permissions").EnumerateArray(), p => p.GetString() == Permissions.CitationWrite);
+
+            // Choosing exactly the default permissions there is "Use the Default": a reset, scopes included.
+            await host.SendAsAsync(admin, new Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand(
+                RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer)], officer.GetProperty("version").GetInt64()));
+            officer = await RoleAsync(client, RoleNames.Officer);
+            Assert.False(officer.GetProperty("isCustomized").GetBoolean());
+            Assert.Equal("agency", ScopeOf(officer, Permissions.IncidentRead));
+        }
+        finally
+        {
+            await ResetAsync(client, RoleNames.Officer);
+        }
+
+        officer = await RoleAsync(client, RoleNames.Officer);
+        Assert.False(officer.GetProperty("isCustomized").GetBoolean());
+        Assert.Equal("agency", ScopeOf(officer, Permissions.IncidentRead));
+    }
+
+    [Theory]
+    [InlineData(Permissions.IncidentWrite, "unit")]
+    [InlineData(Permissions.NameRead, "own")]
+    [InlineData(Permissions.IncidentRead, "nearby")]
+    public async Task A_scope_a_permission_does_not_take_is_refused(string permission, string scope)
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var client = await host.SignedInAsync(admin);
+        var officer = await RoleAsync(client, RoleNames.Officer);
+
+        var refused = await Problem.ReadAsync(
+            await PutGrantsAsync(client, RoleNames.Officer, GrantsWith(officer, (permission, scope)), officer.GetProperty("version").GetInt64()),
+            HttpStatusCode.BadRequest);
+
+        Assert.Contains(scope == "nearby" ? "is not a scope" : permission, refused.ToString());
+        Assert.False((await RoleAsync(client, RoleNames.Officer)).GetProperty("isCustomized").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Nobody_grants_a_permission_they_do_not_hold_nor_wider_than_they_hold_it()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var client = await host.SignedInAsync(admin);
+        var officer = await RoleAsync(client, RoleNames.Officer);
+
+        try
+        {
+            // The administrator holds no restricted-access permission (D27): they cannot give one.
+            var notHeld = await Problem.ReadAsync(
+                await PutGrantsAsync(client, RoleNames.Officer, GrantsWith(officer, (Permissions.RestrictedJuvenile, "agency")),
+                    officer.GetProperty("version").GetInt64()),
+                HttpStatusCode.Forbidden);
+            Assert.Contains(Permissions.RestrictedJuvenile, notHeld.GetProperty("detail").GetString());
+
+            // Narrowing is always allowed.
+            var narrowed = await ApiRecords.JsonAsync(await PutGrantsAsync(client, RoleNames.Officer,
+                GrantsWith(officer, (Permissions.IncidentRead, "own")), officer.GetProperty("version").GetInt64()));
+            var officerVersion = narrowed.GetProperty("version").GetInt64();
+
+            // The administrator narrows their own role's incident read to unit (allowed, and theirs to do: D27 lets an
+            // editor change a role they hold), and may then widen the officer's only as far as unit.
+            var adminRole = await RoleAsync(client, RoleNames.Admin);
+            await ApiRecords.JsonAsync(await PutGrantsAsync(client, RoleNames.Admin,
+                GrantsWith(adminRole, (Permissions.IncidentRead, "unit")), adminRole.GetProperty("version").GetInt64()));
+            officer = await RoleAsync(client, RoleNames.Officer);
+            var wider = await Problem.ReadAsync(
+                await PutGrantsAsync(client, RoleNames.Officer, GrantsWith(officer, (Permissions.IncidentRead, "agency")), officerVersion),
+                HttpStatusCode.Forbidden);
+            Assert.Contains("incident.read at agency scope (you hold it at unit)", wider.GetProperty("detail").GetString());
+            await ApiRecords.JsonAsync(await PutGrantsAsync(client, RoleNames.Officer,
+                GrantsWith(officer, (Permissions.IncidentRead, "unit")), officerVersion));
+
+            // A reset is a grant of what it widens: refused while the administrator holds incident.read at unit only.
+            officer = await RoleAsync(client, RoleNames.Officer);
+            var reset = await Problem.ReadAsync(
+                await client.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reset", new { expectedVersion = officer.GetProperty("version").GetInt64() }),
+                HttpStatusCode.Forbidden);
+            Assert.Contains("incident.read at agency scope", reset.GetProperty("detail").GetString());
+        }
+        finally
+        {
+            // The Admin role's own default comes back first (the code's defaults set an agency up), then the officer's.
+            await host.SetAgencyRolePermissionsAsync(ApiTestHost.AgencyA, RoleNames.Admin, [.. RolePermissions.For(RoleNames.Admin)]);
+            await ResetAsync(client, RoleNames.Officer);
+        }
+    }
+
+    [Fact]
+    public async Task A_read_at_own_scope_shows_the_officer_only_what_they_wrote_over_the_api()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var adminClient = await host.SignedInAsync(admin);
+        var writer = await host.CreateUserAsync(RoleNames.Officer);
+        using var writerClient = await host.SignedInAsync(writer);
+        var other = await host.CreateUserAsync(RoleNames.Officer);
+        using var otherClient = await host.SignedInAsync(other);
+        var mine = await ApiRecords.CreateIncidentAsync(writerClient, "Mine " + Guid.NewGuid().ToString("N")[..6]);
+        var theirs = await ApiRecords.CreateIncidentAsync(otherClient, "Theirs " + Guid.NewGuid().ToString("N")[..6]);
+        var officer = await RoleAsync(adminClient, RoleNames.Officer);
+
+        try
+        {
+            await ApiRecords.JsonAsync(await PutGrantsAsync(adminClient, RoleNames.Officer,
+                GrantsWith(officer, (Permissions.IncidentRead, "own")), officer.GetProperty("version").GetInt64()));
+
+            Assert.Equal(HttpStatusCode.OK, (await writerClient.GetAsync($"/api/v1/incidents/{mine}")).StatusCode);
+            var notFound = await Problem.ReadAsync(await writerClient.GetAsync($"/api/v1/incidents/{theirs}"), HttpStatusCode.NotFound);
+            Assert.DoesNotContain("Theirs", notFound.ToString());
+            var listed = await ApiRecords.JsonAsync(await writerClient.GetAsync("/api/v1/incidents?pageSize=100"));
+            var ids = listed.GetProperty("page").GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()).ToList();
+            Assert.Contains(mine, ids);
+            Assert.DoesNotContain(theirs, ids);
+
+            // The administrator still reads agency-wide.
+            Assert.Equal(HttpStatusCode.OK, (await adminClient.GetAsync($"/api/v1/incidents/{theirs}")).StatusCode);
+        }
+        finally
+        {
+            await ResetAsync(adminClient, RoleNames.Officer);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await writerClient.GetAsync($"/api/v1/incidents/{theirs}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_roles_routes_are_in_the_openapi_document()
+    {
+        var admin = await host.CreateUserAsync(RoleNames.Admin);
+        using var client = await host.SignedInAsync(admin);
+
+        var document = await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/openapi.json"));
+        var paths = document.GetProperty("paths");
+        Assert.True(paths.TryGetProperty("/api/v1/roles", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/roles/{role}/grants", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/roles/{role}/reset", out _));
+    }
+}

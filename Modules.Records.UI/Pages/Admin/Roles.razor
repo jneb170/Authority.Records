@@ -80,6 +80,11 @@ else if (_roles.Count > 0 && Selected is { } role)
                                     <label class="form-check-label" for="@id">
                                         @permission.Description
                                         <code class="small text-muted ms-1">@permission.Permission</code>
+                                        @if (isChecked && ScopeOf(role, permission.Permission) is { } scope)
+                                        {
+                                            @* A grant narrower than agency (roadmap 1.3, PR 5), set through the roles API; saving here keeps it. *@
+                                            <span class="badge text-bg-light border ms-1" title="Held for these records only. Saving this page keeps the scope.">@ScopeLabel(scope)</span>
+                                        }
                                         @if (locked)
                                         {
                                             <span class="badge text-bg-secondary ms-1">Always kept</span>
@@ -97,6 +102,13 @@ else if (_roles.Count > 0 && Selected is { } role)
                             }
                         </fieldset>
                     }
+                    @if (role.Grants.Any(g => g.Scope != "agency"))
+                    {
+                        <p class="small text-muted">
+                            A permission marked with a scope reaches only those records. Saving this page keeps each scope; choosing the
+                            default permissions puts every one back to the whole agency.
+                        </p>
+                    }
                     @if (role.LockedPermissions.Count > 0)
                     {
                         <p class="small text-muted mb-0">
@@ -106,7 +118,7 @@ else if (_roles.Count > 0 && Selected is { } role)
                 </div>
                 <div class="card-footer d-flex flex-wrap gap-2 justify-content-end">
                     <button class="btn btn-outline-secondary btn-sm" @onclick="() => UseDefault(role)"
-                            disabled="@(_saving || Pending(role).SetEquals(role.DefaultPermissions))"
+                            disabled="@(_saving || (Pending(role).SetEquals(role.DefaultPermissions) && (!role.IsCustomized || _reset.Contains(role.Name))))"
                             title="Choose the default permissions for this role. Save to apply them.">
                         <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>Use the Default
                     </button>
@@ -177,7 +189,24 @@ else if (_roles.Count > 0 && Selected is { } role)
         return set;
     }
 
-    private bool IsDirty(AgencyRoleDto role) => _pending.TryGetValue(role.Name, out var set) && !set.SetEquals(role.Permissions);
+    // Roles whose "Use the Default" was chosen while they hold the default permissions at a narrower scope: saving resets them.
+    private readonly HashSet<string> _reset = new(StringComparer.Ordinal);
+
+    private bool IsDirty(AgencyRoleDto role) => _pending.TryGetValue(role.Name, out var set)
+        && (!set.SetEquals(role.Permissions) || (_reset.Contains(role.Name) && role.IsCustomized && set.SetEquals(role.DefaultPermissions)));
+
+    /// <summary>The scope a role holds a permission at, when narrower than agency (roadmap 1.3, PR 5); null otherwise.</summary>
+    private static string? ScopeOf(AgencyRoleDto role, string permission)
+        => role.Grants.FirstOrDefault(g => g.Permission == permission)?.Scope is { } scope && scope != "agency" ? scope : null;
+
+    private static string ScopeLabel(string scope) => scope switch
+    {
+        "own" => "Own records",
+        "assigned" => "Assigned records",
+        "unit" => "Unit's records",
+        "division" => "Division's records",
+        _ => scope,
+    };
 
     private void Toggle(AgencyRoleDto role, string permission, bool on)
     {
@@ -186,9 +215,16 @@ else if (_roles.Count > 0 && Selected is { } role)
     }
 
     private void UseDefault(AgencyRoleDto role)
-        => _pending[role.Name] = new HashSet<string>(role.DefaultPermissions.Concat(role.LockedPermissions), StringComparer.Ordinal);
+    {
+        _pending[role.Name] = new HashSet<string>(role.DefaultPermissions.Concat(role.LockedPermissions), StringComparer.Ordinal);
+        _reset.Add(role.Name);
+    }
 
-    private void Discard(AgencyRoleDto role) => _pending.Remove(role.Name);
+    private void Discard(AgencyRoleDto role)
+    {
+        _pending.Remove(role.Name);
+        _reset.Remove(role.Name);
+    }
 
     private static string DefaultSummary(AgencyRoleDto role)
     {
@@ -197,7 +233,10 @@ else if (_roles.Count > 0 && Selected is { } role)
 
         var added = role.Permissions.Count(p => !role.DefaultPermissions.Contains(p));
         var removed = role.DefaultPermissions.Count(p => !role.Permissions.Contains(p));
-        return $"Changed from the default: {added} added, {removed} removed.";
+        var scoped = role.Grants.Count(g => g.Scope != "agency");
+        return scoped == 0
+            ? $"Changed from the default: {added} added, {removed} removed."
+            : $"Changed from the default: {added} added, {removed} removed, {scoped} limited in scope.";
     }
 
     private async Task SaveAsync(AgencyRoleDto role)
@@ -210,6 +249,7 @@ else if (_roles.Count > 0 && Selected is { } role)
             var chosen = Permissions.Agency.Where(Pending(role).Contains).ToList();
             await Mediator.Send(new SetAgencyRolePermissionsCommand(role.Name, chosen, role.Version));
             _pending.Remove(role.Name);
+            _reset.Remove(role.Name);
             _roles = await Mediator.Send(new GetAgencyRolesQuery());
             var saved = _roles.First(r => r.Name == role.Name);
             _success = saved.IsCustomized
@@ -234,6 +274,7 @@ else if (_roles.Count > 0 && Selected is { } role)
             {
                 _roles = await Mediator.Send(new GetAgencyRolesQuery());
                 _pending.Remove(role.Name);
+                _reset.Remove(role.Name);
             }
             catch { /* keep what is shown */ }
         }

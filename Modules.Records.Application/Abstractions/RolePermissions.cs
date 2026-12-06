@@ -143,6 +143,13 @@ public static class RolePermissions
     public static IReadOnlySet<string> For(string role)
         => ByRole.TryGetValue(role, out var permissions) ? permissions : EmptySet;
 
+    /// <summary>
+    /// The scope at which <paramref name="role"/> holds <paramref name="permission"/> by default (roadmap 1.3, PR 5): agency
+    /// for every default grant, so the default roles reach exactly as far as they did before scopes. The default role set
+    /// (PR 6) may narrow some; <c>RequestRolesBaseline.tsv</c> names a narrower one beside the role.
+    /// </summary>
+    public static PermissionScope ScopeFor(string role, string permission) => PermissionScope.Agency;
+
     /// <summary>The permissions an agency cannot take away from <paramref name="role"/>.</summary>
     public static IReadOnlySet<string> LockedFor(string role)
         => LockedByRole.TryGetValue(role, out var permissions) ? permissions : EmptySet;

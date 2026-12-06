@@ -17,14 +17,57 @@ internal sealed class AgencyRolePermissions(
     IAgencyModules modules) : IAgencyRolePermissions
 {
     private static readonly HashSet<string> AgencyRoles = new(RoleNames.Agency, StringComparer.Ordinal);
-    private static readonly HashSet<string> AgencyPermissions = new(Permissions.Agency, StringComparer.Ordinal);
 
     public IReadOnlySet<string> For(Guid agencyId, string role)
     {
         if (agencyId == Guid.Empty || !AgencyRoles.Contains(role))
             return RolePermissions.For(role);
 
-        return cache.Get(agencyId, Load).TryGetValue(role, out var stored) ? stored : RolePermissions.For(role);
+        return cache.Get(agencyId, Load).Permissions.TryGetValue(role, out var stored) ? stored : RolePermissions.For(role);
+    }
+
+    // A role the agency never changed holds its default grants; a stored one holds every permission agency-wide unless the
+    // row gives it a narrower scope.
+    public IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role)
+    {
+        if (agencyId == Guid.Empty || !AgencyRoles.Contains(role) || !cache.Get(agencyId, Load).Permissions.TryGetValue(role, out var permissions))
+            return RoleGrants.Defaults(role);
+        var narrower = cache.Get(agencyId, Load).Scopes.TryGetValue(role, out var scopes) ? scopes : NoScopes;
+        return permissions.ToDictionary(
+            p => p, p => narrower.TryGetValue(p, out var scope) ? scope : PermissionScope.Agency, StringComparer.Ordinal);
+    }
+
+    private static readonly IReadOnlyDictionary<string, PermissionScope> NoScopes = new Dictionary<string, PermissionScope>();
+
+    // Asked on every query the Visibility filter runs, so it looks the permission up role by role rather than building
+    // each role's grants.
+    public PermissionScope? ScopeOf(Guid agencyId, Guid userId, string permission, Func<string, bool> isInRole)
+    {
+        if (!IsGranted(agencyId, userId, permission, isInRole))
+            return null;
+        PermissionScope? widest = null;
+        foreach (var role in RoleNames.All)
+        {
+            if (!isInRole(role) || !For(agencyId, role).Contains(permission))
+                continue;
+            var scope = ScopeIn(agencyId, role, permission);
+            if (widest is null || scope > widest)
+                widest = scope;
+            if (widest == PermissionScope.Agency)
+                break;
+        }
+        return widest;
+    }
+
+    // The scope a role holds a permission it holds at: its row's, else its default's.
+    private PermissionScope ScopeIn(Guid agencyId, string role, string permission)
+    {
+        if (agencyId == Guid.Empty || !AgencyRoles.Contains(role))
+            return RolePermissions.ScopeFor(role, permission);
+        var stored = cache.Get(agencyId, Load);
+        if (!stored.Permissions.ContainsKey(role))
+            return RolePermissions.ScopeFor(role, permission);
+        return stored.Scopes.TryGetValue(role, out var scopes) && scopes.TryGetValue(permission, out var scope) ? scope : PermissionScope.Agency;
     }
 
     public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole)
@@ -38,7 +81,7 @@ internal sealed class AgencyRolePermissions(
 
     public void Invalidate(Guid agencyId) => cache.Invalidate(agencyId);
 
-    private IReadOnlyDictionary<string, IReadOnlySet<string>> Load(Guid agencyId)
+    private StoredRoles Load(Guid agencyId)
     {
         using var lease = contexts.Create();
 
@@ -51,16 +94,25 @@ internal sealed class AgencyRolePermissions(
             .ToList();
 
         var roles = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+        var scopes = new Dictionary<string, IReadOnlyDictionary<string, PermissionScope>>(StringComparer.Ordinal);
         foreach (var row in rows.Where(r => AgencyRoles.Contains(r.RoleName)))
         {
-            var held = row.EffectivePermissions(RolePermissions.For(row.RoleName).ToArray())
-                .Where(AgencyPermissions.Contains)
-                .Concat(RolePermissions.LockedFor(row.RoleName));
-            roles[row.RoleName] = new HashSet<string>(held, StringComparer.Ordinal);
+            var grants = RoleGrants.Held(row);
+            roles[row.RoleName] = new HashSet<string>(grants.Keys, StringComparer.Ordinal);
+            scopes[row.RoleName] = grants.Where(g => g.Value != PermissionScope.Agency)
+                .ToDictionary(g => g.Key, g => g.Value, StringComparer.Ordinal);
         }
-        return roles;
+        return new StoredRoles(roles, scopes);
     }
 }
+
+/// <summary>
+/// One agency's stored roles: the permissions each holds, and those it holds at a scope narrower than agency (roadmap 1.3,
+/// PR 5). A role with no row is absent from both and holds its default, agency-wide.
+/// </summary>
+internal sealed record StoredRoles(
+    IReadOnlyDictionary<string, IReadOnlySet<string>> Permissions,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, PermissionScope>> Scopes);
 
 /// <summary>
 /// Each agency's stored roles, shared by every circuit and request. An entry is replaced when the agency's roles
@@ -76,10 +128,9 @@ internal sealed class AgencyRoleCache(TimeProvider time)
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
     private readonly ConcurrentDictionary<Guid, long> _generations = new();
 
-    private sealed record Entry(IReadOnlyDictionary<string, IReadOnlySet<string>> Roles, long Generation, DateTimeOffset LoadedAt);
+    private sealed record Entry(StoredRoles Roles, long Generation, DateTimeOffset LoadedAt);
 
-    public IReadOnlyDictionary<string, IReadOnlySet<string>> Get(
-        Guid agencyId, Func<Guid, IReadOnlyDictionary<string, IReadOnlySet<string>>> load)
+    public StoredRoles Get(Guid agencyId, Func<Guid, StoredRoles> load)
     {
         var generation = _generations.GetValueOrDefault(agencyId);
         if (_entries.TryGetValue(agencyId, out var entry)
