@@ -170,6 +170,11 @@ export const navigation: NavSection[] = [
     ],
   },
   {
+    // The signed-in user's own settings (roadmap 5.3): every role holds config.read, so everyone sees it.
+    title: 'My settings',
+    entries: [{ label: 'My shortcuts', icon: icon(KeyRound), anyOf: [Permissions.configRead], to: '/settings/shortcuts' }],
+  },
+  {
     title: 'System',
     entries: [
       {
