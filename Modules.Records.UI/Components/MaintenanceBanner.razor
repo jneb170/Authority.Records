@@ -1,4 +1,4 @@
-@* The maintenance notice (roadmap 2.9) on the classic pages: shown to every signed-in user until the maintenance time.
+@* The maintenance notice (roadmap 2.9) on the classic pages: shown to every signed-in user until the maintenance time, in the agency's time zone (as the React banner shows it).
    Dismissed for the browser tab's session, in the same sessionStorage key and id the React app uses, so one dismissal
    covers both. Read again on every navigation, so a notice scheduled while a circuit was open still reaches it. *@
 @using MediatR
@@ -9,13 +9,15 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject TimeProvider Time
+@inject Modules.Records.UI.Services.IAgencyClock Clock
+@inject Modules.Records.UI.Services.IActiveAgencyContext AgencyContext
 
 @if (_notice is not null && _dismissalRead && !_dismissed && _notice.AtUtc > Time.GetUtcNow().UtcDateTime)
 {
     <div class="alert alert-warning maintenance-banner d-flex align-items-start gap-2" role="status">
         <span><i class="bi bi-tools me-1" aria-hidden="true"></i><strong>Maintenance.</strong>
             @_notice.Message
-            <span class="maintenance-banner-time">(@_notice.AtUtc.ToString("yyyy-MM-dd HH:mm") UTC)</span></span>
+            <time class="maintenance-banner-time" datetime="@_notice.AtUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture)">(@Clock.Format(_notice.AtUtc, Clock.DateTimePattern, withZone: true))</time></span>
         <button type="button" class="btn-close ms-auto" aria-label="Dismiss the maintenance notice" @onclick="DismissAsync"></button>
     </div>
 }
@@ -38,6 +40,10 @@
     protected override async Task OnInitializedAsync()
     {
         Nav.LocationChanged += OnLocationChanged;
+        // The layout renders this banner outside the body it holds back for the clock, so it loads the zone itself,
+        // after the active agency (the clock's read takes the tenant from it once loaded), as the layout does.
+        await AgencyContext.EnsureLoadedAsync();
+        await Clock.EnsureLoadedAsync();
         await LoadAsync();
     }
 

@@ -15,6 +15,7 @@ import { axe } from 'vitest-axe';
 import { vi } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
+import { maintenanceNoticeQuery, type MaintenanceNotice } from './maintenanceNotice';
 
 vi.mock('../theme/preferences', () => ({
   usePreferences: () => ({ theme: 'system', density: 'standard' }),
@@ -28,6 +29,7 @@ function mountAt(
   initialPath: string,
   permissions: string[] = ['records.read', 'name.read'],
   hotkeys?: Record<string, string>,
+  notice: MaintenanceNotice | null = null,
 ) {
   const root = createRootRoute({
     component: () => (
@@ -58,7 +60,13 @@ function mountAt(
     isDemoUser: false,
     switchedOffModules: [],
   } as unknown as CurrentUser);
-  client.setQueryData(agencySettingsQuery.queryKey, { agencyName: 'Demo PD', hotkeys } as never);
+  client.setQueryData(agencySettingsQuery.queryKey, {
+    agencyName: 'Demo PD',
+    hotkeys,
+    timeZoneId: 'America/Chicago',
+    timeDisplayFormat: '24h',
+  } as never);
+  client.setQueryData(maintenanceNoticeQuery.queryKey, notice);
   client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
   const view = render(
     <QueryClientProvider client={client}>
@@ -175,5 +183,25 @@ describe('command palette', () => {
     await user.keyboard('{Control>}k{/Control}');
     await screen.findByRole('combobox');
     expect((await axe(document.body)).violations).toEqual([]);
+  });
+});
+
+describe('AppShell maintenance banner', () => {
+  beforeEach(() => window.sessionStorage.clear());
+
+  it('mounts the banner under the header, in the agency time zone', async () => {
+    mountAt('/app/', undefined, undefined, {
+      message: 'The system restarts for an update.',
+      atUtc: '2099-12-07T09:07:00Z',
+    });
+    const banner = await screen.findByTestId('maintenance-banner');
+    expect(banner).toHaveTextContent('The system restarts for an update.');
+    expect(banner).toHaveTextContent('Dec 7, 2099, 03:07 CST');
+  });
+
+  it('mounts no banner when no notice is scheduled', async () => {
+    mountAt('/app/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    expect(screen.queryByTestId('maintenance-banner')).toBeNull();
   });
 });
