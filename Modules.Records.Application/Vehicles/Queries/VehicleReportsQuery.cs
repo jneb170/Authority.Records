@@ -17,9 +17,9 @@ namespace Modules.Records.Application.Vehicles.Queries;
 /// D20). Null when the vehicle is not visible to the caller. Each record type the caller cannot read is withheld, never
 /// shown as none (#515): the vehicle's entries are null when the caller can read none of the report types a vehicle is put
 /// on (incidents and arrests), the property entries of items naming the vehicle (D24) are null without
-/// <see cref="Permissions.PropertyRead"/> or a readable report type, and every report type the caller cannot read is named
-/// in <see cref="VehicleReportsDto.WithheldReportTypes"/>, so a list without its entries is not taken for none. Citation
-/// links come with PR 7.
+/// <see cref="Permissions.PropertyRead"/> or a readable report type, and each report type the lists could hold that the
+/// caller cannot read is named in <see cref="VehicleReportsDto.WithheldReportTypes"/>, so a list without its entries is not
+/// taken for none. Citation links come with PR 7.
 /// </summary>
 [RequiresPermission(Permissions.VehicleRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
