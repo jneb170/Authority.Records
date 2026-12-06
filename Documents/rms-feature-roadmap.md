@@ -216,7 +216,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.12 | Location index upgrade: intersections, coordinates, beats, premises | 1 | M | 4 | Planned, master indices phase 3 |
 | 1.13 | Organization index | 1 | M | 3 | Planned, master indices phase 6 |
 | 1.14 | Search across all indices | 1 | M | 4 | Planned, master indices phase 7 |
-| 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Not built |
+| 1.15 | Texas NIBRS submission file and submission tracking | 1 | L | 5 | Specified, not yet built (`Documents/specs/1.15-nibrs-submission.md`: a month's file in the FBI layout with DPS Segments 8 and 9, replacements and deletes, reports held back with their reasons, every file and response kept, the state's errors shown on the record and acceptance recorded from the response, in eight build PRs) |
 | 1.16 | Warrants (local file) | 1 | L | 4 | Built (`Documents/specs/1.16-warrants.md`): record, history, HTTP API, React screens, and where an officer meets the person (the name profile's section, the name list's marker, the arrest form's warning and service, the classic pages' line) |
 | 1.17 | Field interviews and field contacts | 1 | M | 3 | Not built |
 | 1.18 | Protection orders | 1 | M | 3 | Built (`Documents/specs/1.18-protection-orders.md`): order, parties, history, HTTP API and the React screens (#367) |
@@ -736,7 +736,7 @@ it (Mark43 markets this as Universal Search).
 
 ### 1.15 Texas NIBRS submission file and submission tracking
 
-Effort L · Value 5 · Status: not built · Depends on: builds on 1.2; before go-live, #134; later stage with 1.10N
+Effort L · Value 5 · Status: specified, not yet built (`Documents/specs/1.15-nibrs-submission.md`, eight build PRs; DPS's channel, response format and open file readings are questions for DPS before 1G.3) · Depends on: builds on 1.2; before go-live, #134; later stage with 1.10N
 
 **Scope.**
 - Build the submission from a projection, format it with a pure formatter, and store each
