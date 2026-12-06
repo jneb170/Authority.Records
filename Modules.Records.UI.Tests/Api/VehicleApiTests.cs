@@ -162,6 +162,14 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal("vehicle.possible-duplicate", Problem.Code(duplicate));
         Assert.Empty(duplicate.GetProperty("matches").EnumerateArray());
         Assert.DoesNotContain("No.", duplicate.GetProperty("detail").GetString());
+
+        // A save and a plate change the vehicle but answer none of the index: a 204, and the plate's id alone.
+        var own = await CreateVehicleAsync(officer, NewVin());
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.PutAsync($"/api/v1/vehicles/{own}", new { details = Details(NewVin()) })).StatusCode);
+        var plate = await JsonAsync(await writer.PostAsync($"/api/v1/vehicles/{own}/plates", new { number = NewPlate(), stateCode = "TX" }),
+            HttpStatusCode.Created);
+        Assert.NotEqual(Guid.Empty, plate.GetProperty("plateId").GetGuid());
+        Assert.False(plate.TryGetProperty("crossReferences", out _));
     }
 
     [Fact]
@@ -237,7 +245,14 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         using var clientA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
         using var clientB = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB));
         using var outside = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid()));
-        var id = await CreateVehicleAsync(clientA, NewVin());
+        var plate = NewPlate();
+        var id = await CreateVehicleAsync(clientA, NewVin(), plate);
+        var owner = await CreatePersonAsync(clientA);
+        await JsonAsync(await clientA.PostAsync($"/api/v1/vehicles/{id}/persons",
+            new { nameId = owner, role = VehiclePersonRoles.RegisteredOwner, basis = VehiclePersonBases.Registration }), HttpStatusCode.Created);
+        var wrongPlate = (await JsonAsync(await clientA.PostAsync($"/api/v1/vehicles/{id}/plates", new { number = NewPlate(), stateCode = "TX" }),
+            HttpStatusCode.Created)).GetProperty("plateId").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await clientA.DeleteAsync($"/api/v1/vehicles/{id}/plates/{wrongPlate}")).StatusCode);
 
         var incident = await CreateIncidentAsync(clientA);
         var role = await host.AddPicklistItemAsync(agency, PicklistTypes.VehicleInvolvementRole, "Involved", "Involved");
@@ -247,8 +262,21 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
             new { statusId = towed, effectiveDate = "2026-11-20", remarks = "Towed by Acme Wrecker" }), HttpStatusCode.Created);
         Assert.Single((await JsonAsync(await clientA.GetAsync($"/api/v1/vehicles/{id}/reports"))).GetProperty("involvements").EnumerateArray());
 
-        // Agency B sees the vehicle, never A's report or A's status entry.
-        Assert.Equal(HttpStatusCode.OK, (await clientB.GetAsync($"/api/v1/vehicles/{id}")).StatusCode);
+        // Agency B sees the vehicle, its plate and its owner, but not who entered or recorded them, nor A's removed plate.
+        var seenByB = await JsonAsync(await clientB.GetAsync($"/api/v1/vehicles/{id}"));
+        Assert.False(seenByB.GetProperty("enteredByYourAgency").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, seenByB.GetProperty("createdBy").ValueKind);
+        Assert.Equal(JsonValueKind.Null, seenByB.GetProperty("createdAtUtc").ValueKind);
+        var plateSeen = Assert.Single(seenByB.GetProperty("plates").EnumerateArray());
+        Assert.Equal(plate, plateSeen.GetProperty("number").GetString());
+        Assert.Equal(JsonValueKind.Null, plateSeen.GetProperty("recordedByUserId").ValueKind);
+        var ownerSeen = Assert.Single(seenByB.GetProperty("personLinks").EnumerateArray());
+        Assert.Equal(owner, ownerSeen.GetProperty("nameId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, ownerSeen.GetProperty("recordedByUserId").ValueKind);
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await clientB.DeleteAsync($"/api/v1/vehicles/{id}/plates/{wrongPlate}"), HttpStatusCode.NotFound)));
+
+        // Never A's report or A's status entry.
         var reportsB = await JsonAsync(await clientB.GetAsync($"/api/v1/vehicles/{id}/reports"));
         Assert.Empty(reportsB.GetProperty("involvements").EnumerateArray());
         var statusB = await JsonAsync(await clientB.GetAsync($"/api/v1/vehicles/{id}/status"));
@@ -457,6 +485,49 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{path}/{moved}")).StatusCode);
         Assert.Empty((await JsonAsync(await client.GetAsync(path))).GetProperty("vehicles").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task ABodyWithoutTheVinState_IsRefused_SoASaveNeverClearsTheVinSilently()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var vin = NewVin();
+        var id = await CreateVehicleAsync(client, vin);
+
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync($"/api/v1/vehicles/{id}", new { details = new { makeCode = "FORD" } }), HttpStatusCode.BadRequest)));
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(
+            await client.PostAsync("/api/v1/vehicles", new { details = new { makeCode = "FORD", model = "F-150" } }), HttpStatusCode.BadRequest)));
+
+        var read = await JsonAsync(await client.GetAsync($"/api/v1/vehicles/{id}"));
+        Assert.Equal(vin, read.GetProperty("vin").GetString());
+        Assert.Equal("HOND", read.GetProperty("makeCode").GetString());
+    }
+
+    [Fact]
+    public async Task ARepeatLink_IsStillTheCommand_SoARoleThatMayNotWriteRecordsIsRefused()
+    {
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.RecordsWrite).ToArray());
+        var involved = await host.AddPicklistItemAsync(agency, PicklistTypes.VehicleInvolvementRole, "Involved", "Involved");
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incident = await CreateIncidentAsync(officer);
+        var vehicle = await CreateVehicleAsync(officer, NewVin());
+        var other = await CreateVehicleAsync(officer, NewVin(), NewPlate());
+        var otherPlate = (await JsonAsync(await officer.GetAsync($"/api/v1/vehicles/{other}"))).GetProperty("plates")[0].GetProperty("id").GetGuid();
+        var path = $"/api/v1/incidents/{incident}/vehicles";
+
+        // A plate of another vehicle is not this vehicle's plate seen; a role that is not there is refused.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await officer.PostAsync(path, new { vehicleId = vehicle, roleId = involved, facts = new { plateId = otherPlate } })).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Created, (await officer.PostAsync(path, new { vehicleId = vehicle, roleId = Guid.NewGuid() })).StatusCode);
+
+        await JsonAsync(await officer.PostAsync(path, new { vehicleId = vehicle, roleId = involved }), HttpStatusCode.Created);
+        using var reader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        Assert.Single((await JsonAsync(await reader.GetAsync(path))).GetProperty("vehicles").EnumerateArray());
+        var repeat = await reader.PostAsync(path, new { vehicleId = vehicle, roleId = involved });
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(repeat, HttpStatusCode.Forbidden)));
     }
 
     [Fact]

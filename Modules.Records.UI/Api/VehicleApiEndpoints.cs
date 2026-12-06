@@ -84,7 +84,7 @@ public static class VehicleApiEndpoints
 
         vehicles.MapPost("/", CreateAsync).Produces<CreateVehicleResult>(StatusCodes.Status201Created)
             .WithSummary("Add a vehicle to the index, with its first plate if one is given (201 with its id, record number and cross-references)")
-            .WithDescription("A VIN that fails the standard checks is a 422 (vehicle.vin-warning) with the warning codes; send it "
+            .WithDescription("details.vinState (Known, Unknown or None) is required (400 bad-request). A VIN that fails the standard checks is a 422 (vehicle.vin-warning) with the warning codes; send it "
                 + "again with vinOverrideReason to keep it as entered. A strong match, or a VIN another vehicle already has, is a "
                 + "409 (vehicle.possible-duplicate) listing the candidates under the agency's VehicleDuplicateMatch and "
                 + "VehicleDuplicateVinMatch settings; send again naming every candidate in reviewedMatchVehicleIds, and with "
@@ -94,7 +94,7 @@ public static class VehicleApiEndpoints
                 + "read the index gets the record number only, and a 409 with no candidates.");
         vehicles.MapPut("/{id:guid}", SaveAsync).Produces<UpdateVehicleDetailsResult>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the vehicle's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references")
-            .WithDescription("Replaces every field in details; a field left out is cleared. expectedVersion is the vehicle's version "
+            .WithDescription("Replaces every field in details; a field left out is cleared, but details.vinState is required (400 bad-request). expectedVersion is the vehicle's version "
                 + "as read; a save over a newer one is a 409 (concurrency), checked before the VIN. A new VIN that fails the checks "
                 + "needs vinOverrideReason (422 vehicle.vin-warning). A save that sets or changes the VIN, or that makes the vehicle "
                 + "agree with another that has its VIN, meets the duplicate check as a create does (409 vehicle.possible-duplicate). "
@@ -115,11 +115,11 @@ public static class VehicleApiEndpoints
             .WithDescription("Under the vehicle's lock rules. A plate current on another vehicle is accepted; crossReferences lists "
                 + "the vehicles it matches. stateCode is an active state in your agency's list, or stateUnknown. sourceOwnerType "
                 + "and sourceOwnerId name your agency's report it was seen on, if any (out of reach: 422). A role that may edit "
-                + "vehicles but not read them gets the plate's id only.");
+                + "vehicles but not read them gets plateId only, with no crossReferences.");
         vehicles.MapPut("/{id:guid}/plates/{plateId:guid}/end", EndPlateAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record the day a plate came off the vehicle");
         vehicles.MapDelete("/{id:guid}/plates/{plateId:guid}", RemovePlateAsync).Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Take a plate entered in error off the vehicle (kept, shown as removed, to your agency only)");
+            .WithSummary("Take a plate entered in error off the vehicle (kept, shown as removed, only to the agency that recorded it)");
 
         vehicles.MapPost("/{id:guid}/persons", LinkPersonAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Link a person in the name index to the vehicle (registered owner, lessee, lienholder, known user ...); 201 with the link's id")
@@ -129,7 +129,7 @@ public static class VehicleApiEndpoints
         vehicles.MapPut("/{id:guid}/persons/{linkId:guid}/end", EndPersonLinkAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record the day a person stopped holding their role on the vehicle");
         vehicles.MapDelete("/{id:guid}/persons/{linkId:guid}", RemovePersonLinkAsync).Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Take a person link entered in error off the vehicle (kept, shown as removed, to your agency only)");
+            .WithSummary("Take a person link entered in error off the vehicle (kept, shown as removed, only to the agency that recorded it)");
 
         vehicles.MapPost("/{id:guid}/status", RecordStatusAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Record a status on your agency's history of the vehicle (stolen, towed, impounded ...); 201 with the entry's id")
@@ -299,7 +299,7 @@ public static class VehicleApiEndpoints
             // The cross-references are the index's: a role that may edit vehicles but not read them gets the plate's id only.
             return await ReadAsync(id, sender, ct) is not null
                 ? TypedResults.Created((string?)null, recorded)
-                : TypedResults.Created((string?)null, new CreatedItemResponse(recorded.PlateId));
+                : TypedResults.Created((string?)null, new RecordedPlateResponse(recorded.PlateId));
         }, RouteRecords.Vehicle);
 
     private static Task<IResult> EndPlateAsync(Guid id, Guid plateId, EndDateRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
@@ -553,7 +553,7 @@ public sealed record VehiclePlateRequest(
 /// checks, the report you were working on, and the candidates you reviewed with the reason they are different vehicles.
 /// </summary>
 public sealed record CreateVehicleRequest(
-    VehicleDetailsInput? Details,
+    VehicleDetailsRequest? Details,
     VehiclePlateRequest? Plate = null,
     string? VinOverrideReason = null,
     string? CreatedFromOwnerType = null,
@@ -563,7 +563,7 @@ public sealed record CreateVehicleRequest(
 {
     // Details left out: the command's validator answers it, keyed Details.
     public CreateVehicleCommand ToCommand() => new(
-        Details!, Plate?.ToInput(), VinOverrideReason, CreatedFromOwnerType, CreatedFromOwnerId, ReviewedMatchVehicleIds, NotDuplicateReason);
+        Details?.ToInput()!, Plate?.ToInput(), VinOverrideReason, CreatedFromOwnerType, CreatedFromOwnerId, ReviewedMatchVehicleIds, NotDuplicateReason);
 
     // The VIN, plate and owner-applied number stay out of logs.
     public override string ToString() => nameof(CreateVehicleRequest);
@@ -575,17 +575,65 @@ public sealed record CreateVehicleRequest(
 /// one is a 409 <c>concurrency</c>. Plates, people and statuses have their own routes.
 /// </summary>
 public sealed record UpdateVehicleRequest(
-    VehicleDetailsInput? Details,
+    VehicleDetailsRequest? Details,
     string? VinOverrideReason = null,
     Guid? ExpectedVersion = null,
     IReadOnlyList<Guid>? ReviewedMatchVehicleIds = null,
     string? NotDuplicateReason = null)
 {
     public UpdateVehicleDetailsCommand ToCommand(Guid vehicleId) =>
-        new(vehicleId, Details!, VinOverrideReason, ExpectedVersion, ReviewedMatchVehicleIds, NotDuplicateReason);
+        new(vehicleId, Details?.ToInput()!, VinOverrideReason, ExpectedVersion, ReviewedMatchVehicleIds, NotDuplicateReason);
 
     public override string ToString() => nameof(UpdateVehicleRequest);
 }
+
+/// <summary>
+/// What a vehicle is, as a create or save sends it: <see cref="VehicleDetailsInput"/> with <see cref="VinState"/>
+/// required. The VIN state decides whether the vehicle is identified, and so shared with the jurisdiction's agencies
+/// (D1): left out, it would bind as Unknown and clear the VIN, so a body without it is a 400 <c>bad-request</c> and
+/// nothing is saved. Every other field left out is cleared, as on every save.
+/// </summary>
+/// <param name="VinState">Known, Unknown or None.</param>
+/// <param name="Features">Free text: anything that tells the vehicle apart (dents, stickers, aftermarket parts).</param>
+public sealed record VehicleDetailsRequest(
+    [property: JsonRequired] string VinState,
+    string? Vin = null,
+    int? ModelYear = null,
+    string? MakeCode = null,
+    string? ModelCode = null,
+    string? Model = null,
+    string? StyleCode = null,
+    string? PrimaryColorCode = null,
+    string? SecondaryColorCode = null,
+    string? VehicleTypeCode = null,
+    string? OwnerAppliedNumber = null,
+    string? Features = null)
+{
+    public VehicleDetailsInput ToInput() => new()
+    {
+        VinState = VinState,
+        Vin = Vin,
+        ModelYear = ModelYear,
+        MakeCode = MakeCode,
+        ModelCode = ModelCode,
+        Model = Model,
+        StyleCode = StyleCode,
+        PrimaryColorCode = PrimaryColorCode,
+        SecondaryColorCode = SecondaryColorCode,
+        VehicleTypeCode = VehicleTypeCode,
+        OwnerAppliedNumber = OwnerAppliedNumber,
+        Features = Features,
+    };
+
+    // The VIN and owner-applied number stay out of logs.
+    public override string ToString() => nameof(VehicleDetailsRequest);
+}
+
+/// <summary>
+/// A plate recorded by a role that may edit vehicles but not read them: the plate's id, without the cross-references,
+/// which are the index's.
+/// </summary>
+public sealed record RecordedPlateResponse(Guid PlateId);
 
 /// <summary>A restore past the VIN rule: the candidates reviewed, and the reason where the agency asks for one.</summary>
 public sealed record RestoreVehicleRequest(IReadOnlyList<Guid>? ReviewedMatchVehicleIds = null, string? NotDuplicateReason = null);

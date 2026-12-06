@@ -6705,7 +6705,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/VehicleDetailsInput"
+                "$ref": "#/components/schemas/VehicleDetailsRequest"
               }
             ]
           },
@@ -27561,7 +27561,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/VehicleDetailsInput"
+                "$ref": "#/components/schemas/VehicleDetailsRequest"
               }
             ]
           },
@@ -27625,7 +27625,7 @@
         ],
         "type": "object"
       },
-      "VehicleDetailsInput": {
+      "VehicleDetailsRequest": {
         "properties": {
           "features": {
             "type": [
@@ -27698,6 +27698,9 @@
             "type": "string"
           }
         },
+        "required": [
+          "vinState"
+        ],
         "type": "object"
       },
       "VehicleDto": {
@@ -48102,7 +48105,7 @@
         ]
       },
       "post": {
-        "description": "A VIN that fails the standard checks is a 422 (vehicle.vin-warning) with the warning codes; send it again with vinOverrideReason to keep it as entered. A strong match, or a VIN another vehicle already has, is a 409 (vehicle.possible-duplicate) listing the candidates under the agency's VehicleDuplicateMatch and VehicleDuplicateVinMatch settings; send again naming every candidate in reviewedMatchVehicleIds, and with notDuplicateReason when reasonRequired. When blocked, no reason will do: use the vehicle offered. No reason may repeat a VIN, plate or owner-applied number. createdFromOwnerType and createdFromOwnerId name your agency's report you were working on, if any (a report out of reach is a 422). A role that may add vehicles but not read the index gets the record number only, and a 409 with no candidates.",
+        "description": "details.vinState (Known, Unknown or None) is required (400 bad-request). A VIN that fails the standard checks is a 422 (vehicle.vin-warning) with the warning codes; send it again with vinOverrideReason to keep it as entered. A strong match, or a VIN another vehicle already has, is a 409 (vehicle.possible-duplicate) listing the candidates under the agency's VehicleDuplicateMatch and VehicleDuplicateVinMatch settings; send again naming every candidate in reviewedMatchVehicleIds, and with notDuplicateReason when reasonRequired. When blocked, no reason will do: use the vehicle offered. No reason may repeat a VIN, plate or owner-applied number. createdFromOwnerType and createdFromOwnerId name your agency's report you were working on, if any (a report out of reach is a 422). A role that may add vehicles but not read the index gets the record number only, and a 409 with no candidates.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -48315,7 +48318,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field in details; a field left out is cleared. expectedVersion is the vehicle's version as read; a save over a newer one is a 409 (concurrency), checked before the VIN. A new VIN that fails the checks needs vinOverrideReason (422 vehicle.vin-warning). A save that sets or changes the VIN, or that makes the vehicle agree with another that has its VIN, meets the duplicate check as a create does (409 vehicle.possible-duplicate). Any other match never refuses a save and comes back as crossReferences. A save that would take away the last identifier of a vehicle other agencies' records use is refused (422 vehicle.identity). A role that may edit vehicles but not read them gets a 204.",
+        "description": "Replaces every field in details; a field left out is cleared, but details.vinState is required (400 bad-request). expectedVersion is the vehicle's version as read; a save over a newer one is a 409 (concurrency), checked before the VIN. A new VIN that fails the checks needs vinOverrideReason (422 vehicle.vin-warning). A save that sets or changes the VIN, or that makes the vehicle agree with another that has its VIN, meets the duplicate check as a create does (409 vehicle.possible-duplicate). Any other match never refuses a save and comes back as crossReferences. A save that would take away the last identifier of a vehicle other agencies' records use is refused (422 vehicle.identity). A role that may edit vehicles but not read them gets a 204.",
         "parameters": [
           {
             "in": "path",
@@ -48597,7 +48600,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Take a person link entered in error off the vehicle (kept, shown as removed, to your agency only)",
+        "summary": "Take a person link entered in error off the vehicle (kept, shown as removed, only to the agency that recorded it)",
         "tags": [
           "Vehicles"
         ]
@@ -48648,7 +48651,7 @@
     },
     "/api/v1/vehicles/{id}/plates": {
       "post": {
-        "description": "Under the vehicle's lock rules. A plate current on another vehicle is accepted; crossReferences lists the vehicles it matches. stateCode is an active state in your agency's list, or stateUnknown. sourceOwnerType and sourceOwnerId name your agency's report it was seen on, if any (out of reach: 422). A role that may edit vehicles but not read them gets the plate's id only.",
+        "description": "Under the vehicle's lock rules. A plate current on another vehicle is accepted; crossReferences lists the vehicles it matches. stateCode is an active state in your agency's list, or stateUnknown. sourceOwnerType and sourceOwnerId name your agency's report it was seen on, if any (out of reach: 422). A role that may edit vehicles but not read them gets plateId only, with no crossReferences.",
         "parameters": [
           {
             "in": "path",
@@ -48715,7 +48718,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Take a plate entered in error off the vehicle (kept, shown as removed, to your agency only)",
+        "summary": "Take a plate entered in error off the vehicle (kept, shown as removed, only to the agency that recorded it)",
         "tags": [
           "Vehicles"
         ]
