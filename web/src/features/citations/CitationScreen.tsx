@@ -1,20 +1,22 @@
 // One citation, every section the classic page shows, in the paper citation's order, with the issue checklist in the
 // server's words (Documents/specs/web-citations.md, "Record"). Its own details (number, issue date, description, court,
-// place) and the defendant with their snapshot are edited here under the lock, an issued one only through "Correct
-// issued citation…" (CitationEditing.tsx); the rest is still edited on the classic page. A record type the user cannot read is not rendered at all, never as an
-// empty section or "None": the snapshot, vehicle, violation and officer are the citation's own record.
+// place), the defendant with their snapshot, the vehicle, the violation and its flags, the court appearance, the
+// officer, the acknowledgement and the state's form fields are edited here under the lock, an issued one only through
+// "Correct issued citation…" (CitationEditing.tsx, CitationParts.tsx); charges and incidents are still changed on the
+// classic page. A record type the user cannot read is not rendered at all, never as an empty section or "None": the
+// snapshot, vehicle, violation and officer are the citation's own record. What only some states' law has (the docket
+// and page of a state's printed form, a demand for an earlier hearing) shows only where the server's StateProfile
+// answers say the agency's state has it.
 import { useEffect, useState, type ReactNode } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { ExternalLink, Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
-import { locationQuery } from '../../api/lookups';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { LockBadge } from '../../components/LockBadge';
-import { locationLine, locationSub } from '../../components/LocationPicker';
 import { NarrativesSection, type NarrativeOwner } from '../../components/NarrativesSection';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -34,10 +36,12 @@ import {
   displayNamesQuery,
   issueCheckQuery,
   picklistLabelsQuery,
+  violationFlagsQuery,
   snapshotName,
   type Citation,
 } from './api';
 import { citationFormId, useCitationEditing } from './CitationEditing';
+import { Facts, LocationFact, sections } from './CitationParts';
 import styles from './citations.module.css';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -204,6 +208,7 @@ function CitationRecord({
       </nav>
       <PageHeader
         eyebrow={`Citation · #${citation.recordNumber}`}
+        pin={{ recordType: 'Citation', recordId: citation.id }}
         title={title}
         meta={
           <>
@@ -317,50 +322,50 @@ function CitationRecord({
             )}
 
             <Card id="citation-vehicle" title="Vehicle">
-              <Facts
-                rows={[
-                  [
-                    'Plate',
-                    vehicle?.plateNumber
-                      ? [vehicle.plateNumber, label(vehicle.plateStateId), vehicle.plateYear].filter(Boolean).join(', ')
-                      : '—',
-                  ],
-                  ['Model year', vehicle?.modelYear ?? '—'],
-                  ['Make', vehicle?.make || '—'],
-                  ['Style', vehicle?.style || '—'],
-                  ['Colour', vehicle?.color || '—'],
-                  ['Commercial vehicle', vehicle?.isCommercial ? 'Yes' : 'No'],
-                  ['Hazardous material', vehicle?.carriesHazardousMaterial ? 'Yes' : 'No'],
-                ]}
-              />
+              {edit.showFields ? (
+                edit.parts.vehicle
+              ) : (
+                <Facts
+                  rows={[
+                    [
+                      'Plate',
+                      // The state or year is shown even without a number: each may be saved alone.
+                      [vehicle?.plateNumber, label(vehicle?.plateStateId), vehicle?.plateYear]
+                        .filter(Boolean)
+                        .join(', ') || '—',
+                    ],
+                    ['Model year', vehicle?.modelYear ?? '—'],
+                    ['Make', vehicle?.make || '—'],
+                    ['Style', vehicle?.style || '—'],
+                    ['Colour', vehicle?.color || '—'],
+                    ['Commercial vehicle', vehicle?.isCommercial ? 'Yes' : 'No'],
+                    ['Hazardous material', vehicle?.carriesHazardousMaterial ? 'Yes' : 'No'],
+                  ]}
+                />
+              )}
             </Card>
 
             <Card id="citation-violation" title="Violation">
-              <Facts
-                rows={[
-                  ['Violation source', label(offense?.violationSourceTypeId) ?? '—'],
-                  ['Section', offense?.violationSection || '—'],
-                  ['Violation group', label(offense?.violationGroupId) ?? '—'],
-                  ['Primary violation', offense?.primaryViolationDescription || '—'],
-                  ['Speed', offense?.speedMph != null ? `${offense.speedMph} mph` : '—'],
-                  ['Zone', offense?.zoneMph != null ? `${offense.zoneMph} mph` : '—'],
-                  ['Speed band', label(offense?.speedBandId) ?? '—'],
-                  ['Other violations', offense?.narrativeOtherViolations || '—'],
-                  ['Occurred at', offense?.occurredAtText || '—'],
-                ]}
-              />
-              <h3 className={styles.rowTitle}>Violation flags</h3>
-              {citation.violationFlags && citation.violationFlags.length > 0 ? (
-                // The keys as the server names them: their labels and groups are not served yet (spec, API gaps).
-                <ul className={styles.flags}>
-                  {citation.violationFlags.map((f) => (
-                    <li key={f.key} className={styles.flag}>
-                      {f.key}
-                    </li>
-                  ))}
-                </ul>
+              {edit.showFields ? (
+                edit.parts.violation
               ) : (
-                <p className={styles.muted}>No violation flags.</p>
+                <>
+                  <Facts
+                    rows={[
+                      ['Violation source', label(offense?.violationSourceTypeId) ?? '—'],
+                      ['Section', offense?.violationSection || '—'],
+                      ['Violation group', label(offense?.violationGroupId) ?? '—'],
+                      ['Primary violation', offense?.primaryViolationDescription || '—'],
+                      ['Speed', offense?.speedMph != null ? `${offense.speedMph} mph` : '—'],
+                      ['Zone', offense?.zoneMph != null ? `${offense.zoneMph} mph` : '—'],
+                      ['Speed band', label(offense?.speedBandId) ?? '—'],
+                      ['Other violations', offense?.narrativeOtherViolations || '—'],
+                      ['Occurred at', offense?.occurredAtText || '—'],
+                    ]}
+                  />
+                  <h3 className={styles.rowTitle}>Violation flags</h3>
+                  <FlagsView flags={citation.violationFlags} />
+                </>
               )}
             </Card>
 
@@ -375,57 +380,99 @@ function CitationRecord({
             )}
 
             <Card id="citation-court" title="Court appearance">
-              <Facts
-                rows={[
-                  [
-                    'Date and time',
-                    // A wall-clock time with its zone, the court's docket time, never resolved to an instant.
-                    offense?.courtAppearanceDateTime
-                      ? formatWallClock(offense.courtAppearanceDateTime, citation.courtAppearanceZone, clock)
-                      : '—',
-                  ],
-                  ['Defendant demanded an earlier hearing', offense?.defendantDemandedEarlierHearing ? 'Yes' : 'No'],
-                ]}
-              />
-              {canReadLocations && <LocationFact label="Appearance location" id={offense?.courtAppearanceLocationId} />}
+              {edit.showFields ? (
+                edit.parts.court
+              ) : (
+                <>
+                  <Facts
+                    rows={[
+                      [
+                        'Date and time',
+                        // A wall-clock time with its zone, the court's docket time, never resolved to an instant.
+                        offense?.courtAppearanceDateTime
+                          ? formatWallClock(offense.courtAppearanceDateTime, citation.courtAppearanceZone, clock)
+                          : '—',
+                      ],
+                      // Only where the state's law lets the demand lift the minimum days (StateProfile).
+                      ...(settings.citationMinimumWaivedOnEarlierHearingDemand
+                        ? ([
+                            [
+                              'Defendant demanded an earlier hearing',
+                              offense?.defendantDemandedEarlierHearing ? 'Yes' : 'No',
+                            ],
+                          ] as [string, ReactNode][])
+                        : []),
+                    ]}
+                  />
+                  {canReadLocations && (
+                    <LocationFact label="Appearance location" id={offense?.courtAppearanceLocationId} />
+                  )}
+                </>
+              )}
             </Card>
 
             <Card id="citation-officer" title="Officer or complainant">
-              <Facts
-                rows={[
-                  ['Officer name', officer?.officerName || '—'],
-                  ['Title', officer?.title || '—'],
-                  ['Badge or ID', officer?.badgeOrIdentifier || '—'],
-                  ['Unit', officer?.unitNumber || '—'],
-                ]}
-              />
+              {edit.showFields ? (
+                edit.parts.officer
+              ) : (
+                <Facts
+                  rows={[
+                    ['Officer name', officer?.officerName || '—'],
+                    ['Title', officer?.title || '—'],
+                    ['Badge or ID', officer?.badgeOrIdentifier || '—'],
+                    ['Unit', officer?.unitNumber || '—'],
+                    // The name record is another record type: shown only for name.read.
+                    ...(officer?.sourceNameId && canReadNames
+                      ? ([
+                          [
+                            'Taken from',
+                            <Link key="source" to="/names/$nameId" params={{ nameId: officer.sourceNameId }}>
+                              Name record
+                              {officer.sourceNameRecordNumber ? ` #${officer.sourceNameRecordNumber}` : ''}
+                            </Link>,
+                          ],
+                        ] as [string, ReactNode][])
+                      : []),
+                  ]}
+                />
+              )}
             </Card>
 
             <Card id="citation-acknowledgement" title="Acknowledgement and bond">
-              <Facts
-                rows={[
-                  [
-                    'Affidavit signed',
-                    offense?.affidavitSignedDate ? formatWallDate(offense.affidavitSignedDate) : '—',
-                  ],
-                  ['Complainant signature', offense?.complainantSignatureText || '—'],
-                  ['Defendant signature', offense?.defendantSignatureText || '—'],
-                  ['Receipt number', offense?.receiptNumber || '—'],
-                  ['Accepted bond notes', offense?.acceptedBondNotes || '—'],
-                ]}
-              />
-            </Card>
-
-            {/* The state's own form fields: shown where the record holds them, until the API says which states have
-              the form (spec, API gaps 1). */}
-            {(citation.texasDetails?.docketNumber || citation.texasDetails?.pageNumber) && (
-              <Card id="citation-state-form" title="State form fields">
+              {edit.showFields ? (
+                edit.parts.acknowledgement
+              ) : (
                 <Facts
                   rows={[
-                    ['Docket number', citation.texasDetails.docketNumber || '—'],
-                    ['Page number', citation.texasDetails.pageNumber || '—'],
+                    [
+                      'Affidavit signed',
+                      offense?.affidavitSignedDate ? formatWallDate(offense.affidavitSignedDate) : '—',
+                    ],
+                    ['Complainant signature', offense?.complainantSignatureText || '—'],
+                    ['Defendant signature', offense?.defendantSignatureText || '—'],
+                    ['Receipt number', offense?.receiptNumber || '—'],
+                    ['Accepted bond notes', offense?.acceptedBondNotes || '—'],
                   ]}
                 />
+              )}
+            </Card>
+
+            {/* The state's own form fields: where the agency's state has its own printed citation (the server's
+              StateProfile, hasStateCitationForm), or where the record already holds them, then read only. */}
+            {(settings.hasStateCitationForm ||
+              citation.texasDetails?.docketNumber ||
+              citation.texasDetails?.pageNumber) && (
+              <Card id="citation-state-form" title="State form fields">
+                {edit.showFields ? (
+                  edit.parts.stateForm
+                ) : (
+                  <Facts
+                    rows={[
+                      ['Docket number', citation.texasDetails?.docketNumber || '—'],
+                      ['Page number', citation.texasDetails?.pageNumber || '—'],
+                    ]}
+                  />
+                )}
               </Card>
             )}
           </Form>
@@ -471,14 +518,49 @@ function CitationRecord({
           </dl>
           {may(Permissions.citationWrite) && (
             <p className={styles.asideNote}>
-              The vehicle, violation, court appearance, officer, charges and incidents are changed, the defendant
-              removed, and the citation issued or printed, in <a href={classic}>the classic view</a> for now.
+              The charges and incidents are changed, the defendant removed, and the citation issued or printed, in{' '}
+              <a href={classic}>the classic view</a> for now.
             </p>
           )}
         </aside>
       </div>
       {edit.dialogs}
     </>
+  );
+}
+
+/**
+ * The flags ticked on the citation, by the catalogue's labels and in its sections (GET /citations/violation-flags); one a
+ * charge brought says so. Until the catalogue is read, the keys as the server names them.
+ */
+function FlagsView({ flags }: { flags: Citation['violationFlags'] }) {
+  const { data: catalogue } = useQuery(violationFlagsQuery());
+  if (!flags || flags.length === 0) return <p className={styles.muted}>No violation flags.</p>;
+  const source = new Map(flags.map((f) => [f.key as string, f.source]));
+  const named = (key: string, text: string) => (source.get(key) === 'Charge' ? `${text} (from a charge)` : text);
+  if (!catalogue)
+    return (
+      <ul className={styles.flags}>
+        {flags.map((f) => (
+          <li key={f.key} className={styles.flag}>
+            {named(f.key, f.key)}
+          </li>
+        ))}
+      </ul>
+    );
+  // A stored flag the catalogue does not name is still shown, by its key, never dropped.
+  const known = new Set(catalogue.map((f) => f.key as string));
+  const unknown = flags.filter((f) => !known.has(f.key)).map((f) => named(f.key, f.key));
+  return (
+    <Facts
+      rows={[
+        ...sections(catalogue)
+          .map(([title, items]) => [title, items.filter((f) => source.has(f.key))] as const)
+          .filter(([, items]) => items.length > 0)
+          .map(([title, items]): [string, ReactNode] => [title, items.map((f) => named(f.key, f.label)).join(', ')]),
+        ...(unknown.length > 0 ? ([['Other', unknown.join(', ')]] as [string, ReactNode][]) : []),
+      ]}
+    />
   );
 }
 
@@ -562,34 +644,6 @@ function Card({ id, title, intro, children }: { id: string; title: string; intro
       {children}
     </section>
   );
-}
-
-function Facts({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className={styles.facts}>
-      {rows.map(([term, value]) => (
-        <div key={term} style={{ display: 'contents' }}>
-          <dt>{term}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** A location the citation holds by id (location.read): its address, linked to its record. */
-function LocationFact({ label, id }: { label: string; id: string | null | undefined }) {
-  const { data, error } = useQuery({ ...locationQuery(id ?? ''), enabled: Boolean(id) });
-  let value: ReactNode = '—';
-  if (id && data)
-    value = (
-      <Link to="/locations/$locationId" params={{ locationId: id }}>
-        {[locationLine(data), locationSub(data)].filter(Boolean).join(', ')}
-      </Link>
-    );
-  else if (id && error) value = 'Could not be read';
-  else if (id) value = 'Loading…';
-  return <Facts rows={[[label, value]]} />;
 }
 
 /** Formats a UTC instant in the agency's zone and clock. */

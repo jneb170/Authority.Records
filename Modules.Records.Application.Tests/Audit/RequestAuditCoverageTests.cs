@@ -358,10 +358,40 @@ public sealed partial class RequestAuditCoverageTests
         if (instance is null)
             return;
 
-        var json = AuditCriteria.SerializeFull(instance, new NoAuditIdentifierTokenizer());
+        // With no key ("provided"), and with tokens as the host writes them (1.4 PR 5b).
+        foreach (IAuditIdentifierTokenizer tokenizer in new IAuditIdentifierTokenizer[] { new NoAuditIdentifierTokenizer(), new ShapedTokenizer() })
+        {
+            var json = AuditCriteria.SerializeFull(instance, tokenizer);
 
-        var leaked = markers.Forbidden.Where(m => json.Contains(m.Value, StringComparison.Ordinal)).Select(m => m.Path).ToList();
-        Assert.True(leaked.Count == 0, $"{request.Name}'s criteria wrote {string.Join(", ", leaked)} as given: {json}");
+            var leaked = markers.Forbidden.Where(m => json.Contains(m.Value, StringComparison.Ordinal)).Select(m => m.Path).ToList();
+            Assert.True(leaked.Count == 0, $"{request.Name}'s criteria wrote {string.Join(", ", leaked)} as given: {json}");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Requests))]
+    public void Tokens_never_push_criteria_past_the_rows_bound(Type request)
+    {
+        // A token (1.4 PR 5b) is longer than "provided": criteria the row kept whole before must still be kept whole, or
+        // the row would say only how long they were.
+        var instance = new CriteriaMarkers().Build(request);
+        if (instance is null)
+            return;
+
+        var withoutKey = AuditCriteria.Serialize(instance, new NoAuditIdentifierTokenizer());
+        var withTokens = AuditCriteria.Serialize(instance, new ShapedTokenizer());
+        Assert.False(withTokens.Contains("\"Truncated\":true", StringComparison.Ordinal) && !withoutKey.Contains("\"Truncated\":true", StringComparison.Ordinal),
+            $"{request.Name}'s criteria fit the row with no key but not with tokens: {AuditCriteria.SerializeFull(instance, new ShapedTokenizer()).Length} characters.");
+    }
+
+    /// <summary>A tokenizer that writes tokens of the host's shape and length, with no key: what the row holds in production.</summary>
+    private sealed class ShapedTokenizer : IAuditIdentifierTokenizer
+    {
+        private static readonly Guid KeyId = Guid.Parse("7f3c9a10-2b4d-4e6f-8a1b-3c5d7e9f0a2b");
+
+        public string? Tokenize(AuditIdentifier identifier, string value) => AuditIdentifierTokens.Format(KeyId,
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+                AuditIdentifierTokens.Code(identifier) + ":" + AuditIdentifierTokens.Normalize(identifier, value))));
     }
 
     private static Type? ResponseType(Type request) =>

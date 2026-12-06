@@ -292,6 +292,10 @@ Modules.Records.Application.Narratives.Commands.TakeOverNarrativeLock.TakeOverNa
 Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent.UpdateNarrativeContentCommand	Admin,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Narratives.Queries.GetNarrativeById.GetNarrativeByIdQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner.GetNarrativesByOwnerQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Narratives.Templates.GetNarrativeTemplatesForReportQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
+Modules.Records.Application.Narratives.Templates.GetNarrativeTemplatesQuery	Admin,Supervisor	administration
+Modules.Records.Application.Narratives.Templates.SaveNarrativeTemplateCommand	Admin,Supervisor	administration
+Modules.Records.Application.Narratives.Templates.SetNarrativeTemplateActiveCommand	Admin,Supervisor	administration
 Modules.Records.Application.Organization.Commands.AssignUserCommand	Admin	administration
 Modules.Records.Application.Organization.Commands.CancelAssignmentCommand	Admin	administration
 Modules.Records.Application.Organization.Commands.CreateOrgUnitCommand	Admin	administration
@@ -322,6 +326,10 @@ Modules.Records.Application.Picklists.Queries.GetPicklistItems.GetPicklistItemsQ
 Modules.Records.Application.Picklists.Queries.GetPicklistItemsByIds.GetPicklistItemsByIdsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Picklists.Queries.GetPicklistSetting.GetPicklistSettingQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Picklists.Queries.GetPicklistTypes.GetPicklistTypesQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
+Modules.Records.Application.Pins.GetMyPinsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Pins.IsRecordPinnedQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Pins.PinRecordCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Pins.UnpinRecordCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	records
 Modules.Records.Application.Printing.Commands.GetAgencyPrintLogoQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Printing.Commands.RemoveAgencyPrintLogoCommand	Admin	administration
 Modules.Records.Application.Printing.Commands.SetAgencyPrintLogoCommand	Admin	administration

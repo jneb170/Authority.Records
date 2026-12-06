@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import {
   Button as AriaButton,
   Checkbox as AriaCheckbox,
@@ -179,31 +179,58 @@ export function SelectField({
 
 export interface CheckboxFieldProps {
   label: ReactNode;
+  /** A hint beside the box, tied to it with `aria-describedby`. */
+  description?: ReactNode;
+  /** An error for this box: marks it invalid and is announced as its description. An error summary links here by `id`. */
+  error?: string;
   isSelected?: boolean;
   onChange?: (selected: boolean) => void;
   onBlur?: () => void;
   isReadOnly?: boolean;
   isDisabled?: boolean;
   isRequired?: boolean;
-  /** An error for this box: marks it invalid. Show the message beside it (an error summary links here by `id`). */
-  isInvalid?: boolean;
   id?: string;
   className?: string;
   inputRef?: React.Ref<HTMLLabelElement>;
 }
 
-/** A checkbox with its label as the hit area (at least the touch target), keyboard-operable with Space. */
-export function CheckboxField({ label, className, inputRef, ...props }: CheckboxFieldProps) {
+/**
+ * A checkbox with its label as the hit area (at least the touch target), keyboard-operable with Space. A plain React
+ * Aria Checkbox has no description slot, so the hint and the error are tied to the input here, as the text fields do.
+ */
+export function CheckboxField({ label, description, error, className, inputRef, ...props }: CheckboxFieldProps) {
+  const baseId = useId();
+  const descriptionId = description ? `${baseId}-description` : undefined;
+  const errorId = error ? `${baseId}-error` : undefined;
+  const describedBy = [descriptionId, errorId].filter(Boolean).join(' ') || undefined;
   return (
-    <AriaCheckbox ref={inputRef} {...props} className={[styles.checkbox, className].filter(Boolean).join(' ')}>
-      {({ isSelected }) => (
-        <>
-          <span className={styles.checkboxBox} aria-hidden="true">
-            {isSelected && <Check />}
-          </span>
-          <span>{label}</span>
-        </>
+    <div className={styles.checkboxField}>
+      <AriaCheckbox
+        ref={inputRef}
+        {...props}
+        isInvalid={Boolean(error)}
+        aria-describedby={describedBy}
+        className={[styles.checkbox, className].filter(Boolean).join(' ')}
+      >
+        {({ isSelected }) => (
+          <>
+            <span className={styles.checkboxBox} aria-hidden="true">
+              {isSelected && <Check />}
+            </span>
+            <span>{label}</span>
+          </>
+        )}
+      </AriaCheckbox>
+      {description && (
+        <p id={descriptionId} className={`${styles.description} ${styles.checkboxNote}`}>
+          {description}
+        </p>
       )}
-    </AriaCheckbox>
+      {error && (
+        <p id={errorId} role="alert" className={`${styles.error} ${styles.checkboxNote}`}>
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

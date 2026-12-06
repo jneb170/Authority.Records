@@ -101,3 +101,4 @@ user, agency and jurisdiction come from the session.
 - [x] PR 3. My recent work: `GET /api/v1/me/recent-work` and the home block (Brief U of the demo preparation, 30 November 2026).
 - [x] PR 4. "Recently changed" keeps what the user changed after a colleague's later change: the per-user store of recent
   changes (Brief Z of the demo preparation, 30 November 2026).
+- [x] Pinned records (roadmap 5.5): `GET /api/v1/me/pins` and the "Pinned records" block beside "My recent work", for `records.read`; each row links to the record's React page (a vehicle, which has none yet, is named, not linked). The block says only "Nothing pinned" when the list is empty, never why a pin is missing.

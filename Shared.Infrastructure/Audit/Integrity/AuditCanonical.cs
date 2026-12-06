@@ -27,6 +27,7 @@ internal static class AuditCanonical
     public const string VerificationLabel = "authority-records/audit/verification/v1";
     public const string BreakLabel = "authority-records/audit/break/v1";
     public const string KeyCheckLabel = "authority-records/audit/key-check/v1";
+    public const string IdentifierTokenLabel = "authority-records/audit/identifier-token/v1";
 
     /// <summary>The content fields: what 1.20 may later replace by a tombstone backed by a row in the records chain.</summary>
     public static byte[] Content(AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects)
@@ -93,6 +94,10 @@ internal static class AuditCanonical
         w.Id("HashKeyId", hashKeyId);
         return w.ToArray();
     }
+
+    /// <summary>An identifier as its token is made: its kind's fixed code and its normalized value (PR 5b).</summary>
+    public static byte[] IdentifierToken(string code, string normalized) =>
+        new Writer(IdentifierTokenLabel).Text("Identifier", code).Text("Value", normalized).ToArray();
 
     public static string Sha256(byte[] canonical) => Convert.ToHexStringLower(SHA256.HashData(canonical));
 

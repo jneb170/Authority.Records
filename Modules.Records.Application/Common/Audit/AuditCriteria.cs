@@ -80,10 +80,13 @@ public static partial class AuditCriteria
     /// <summary>The mask for an argument named like an e-mail address: its keyed token, as a request's would be.</summary>
     private static readonly AuditRedactAttribute EmailToken = new(AuditMask.Token, AuditIdentifier.Email);
 
+    /// <summary>The mask for an argument named like a phone number (an account's): its keyed token (1.4 PR 5b).</summary>
+    private static readonly AuditRedactAttribute PhoneToken = new(AuditMask.Token, AuditIdentifier.Phone);
+
     /// <summary>
     /// The arguments of a call made outside MediatR (an administration service, D15) as criteria, by name, under the
     /// same rules as a request's properties. An argument named like an identifier or a secret (a password, an e-mail
-    /// address) is masked. Text is scrubbed as typed text, since an argument carries no attribute to say otherwise. A
+    /// address) is masked: an e-mail address or a phone number as its token, anything else as "provided". Text is scrubbed as typed text, since an argument carries no attribute to say otherwise. A
     /// value of any type but text, a number, an id, a date, a flag, or a list of those is "not recorded".
     /// </summary>
     public static string SerializeArguments(IEnumerable<(string Name, object? Value)> arguments, IAuditIdentifierTokenizer tokenizer)
@@ -97,7 +100,9 @@ public static partial class AuditCriteria
             var key = char.ToUpperInvariant(name[0]) + name[1..];
             if (AuditIdentifierNames.LooksLikeIdentifier(key))
             {
-                var mask = key.Contains("Email", StringComparison.OrdinalIgnoreCase) ? EmailToken : UnmarkedIdentifier;
+                var mask = key.Contains("Email", StringComparison.OrdinalIgnoreCase) ? EmailToken
+                    : key.Contains("Phone", StringComparison.OrdinalIgnoreCase) ? PhoneToken
+                    : UnmarkedIdentifier;
                 result[key] = value is not string && value is IEnumerable<string?> many
                     ? RedactEach(mask, many, tokenizer)
                     : Redact(mask, value, tokenizer);
@@ -311,8 +316,29 @@ public static partial class AuditCriteria
 
         // Scrubbed whole, then cut: a cut first could leave most of a run that crossed it.
         var kept = ScrubFreeText(typed, tokenizer);
-        return kept.Length > MaxStringLength ? kept[..MaxStringLength] + "…" : kept;
+        return kept.Length > MaxStringLength ? CutBeforeToken(kept, MaxStringLength) + "…" : kept;
     }
+
+    /// <summary>
+    /// The first <paramref name="length"/> characters of scrubbed text, or fewer: a cut that would fall inside a run's
+    /// replacement (<c>[SSN:idt-…]</c>, <c>[PHONE]</c>) falls before it instead, so no token is ever kept in part, where no
+    /// search could match it (1.4 PR 5b).
+    /// </summary>
+    private static string CutBeforeToken(string scrubbed, int length)
+    {
+        if (scrubbed.Length <= length)
+            return scrubbed;
+
+        var open = scrubbed.LastIndexOf('[', length - 1);
+        if (open >= 0 && scrubbed.IndexOf(']', open) is var close && close >= length
+            && ReplacedRun().IsMatch(scrubbed.AsSpan(open, close - open + 1)))
+            return scrubbed[..open];
+        return scrubbed[..length];
+    }
+
+    /// <summary>What <see cref="ScrubFreeText"/> puts in place of a run: its label, and its token when there is a key.</summary>
+    [GeneratedRegex(@"^\[(?:SSN|PHONE)(?::idt-[bcdfghjklmnpqrst]{8}-[bcdfghjklmnpqrst]{24})?\]$", RegexOptions.CultureInvariant)]
+    private static partial Regex ReplacedRun();
 
     /// <summary>
     /// Typed search text with every SSN-shaped and phone-shaped run replaced by its token (<see cref="AuditMask.FreeText"/>).

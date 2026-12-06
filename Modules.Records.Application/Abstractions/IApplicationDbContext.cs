@@ -63,6 +63,8 @@ public interface IApplicationDbContext
     DbSet<ReleaseRequest> ReleaseRequests { get; }
     /// <summary>Custom reports' saved definitions (1.28, D25): never results. The default is for the application tests' contexts.</summary>
     DbSet<SavedReport> SavedReports => throw new NotSupportedException("This context has no saved reports.");
+    /// <summary>An agency's narrative templates (2.4).</summary>
+    DbSet<NarrativeTemplate> NarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
     /// <summary>Agency code groups for the custom report builder (1.28, D26).</summary>
     DbSet<ReportCodeGroup> ReportCodeGroups => throw new NotSupportedException("This context has no report code groups.");
     /// <summary>Media blotters and public statistics prepared for issue (1.21, D40). The default is for the application tests' contexts.</summary>
@@ -130,6 +132,9 @@ public interface IApplicationDbContext
     /// the persistence layer, in the save that changes the record.
     /// </summary>
     IQueryable<UserRecordChange> UserRecordChanges { get; }
+
+    /// <summary>The records each user pinned (roadmap 5.5), one row per user, agency and record. The records themselves are read only through <c>PinnableRecords</c>.</summary>
+    DbSet<PinnedRecord> PinnedRecords { get; }
 
     /// <summary>
     /// The restrictions each restricted record carries (roadmap 1.3). Written only by the persistence layer, in the

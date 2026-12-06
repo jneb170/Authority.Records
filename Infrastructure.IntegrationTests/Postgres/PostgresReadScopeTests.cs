@@ -6,6 +6,7 @@ using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -119,6 +120,63 @@ public sealed class PostgresReadScopeTests : IDisposable
             var nameShown = seen.Contains(juvenile);
             Assert.Equal(nameShown, await officer.Names.AnyAsync(n => n.Id == juvenileName));
             Assert.Equal(nameShown, await officer.NameReadModels.WhereVisibleTo(officer.Access).AnyAsync(n => n.Id == juvenileName));
+        }
+    }
+
+    /// <summary>An open incident owned by <paramref name="incidentUnit"/> with its read model and a case assigned to <paramref name="caseUnit"/>.</summary>
+    private async Task<Guid> CaseAsync(Guid? incidentUnit, Guid? caseUnit)
+    {
+        await using var app = Database.CreateAppContext();
+        var incident = new Modules.Records.Domain.Factories.IncidentFactory().Create(new Modules.Records.Domain.Factories.CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = Database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = "CS-" + Guid.NewGuid().ToString("N")[..8], LocalNum = "", Description = "Test", CFSNum = "" },
+        });
+        if (incidentUnit is { } owning)
+            ((IUnitOwned)incident).StampOwningUnit(owning);
+        app.Incidents.Add(incident);
+        app.Entry(incident).Property(i => i.Status).CurrentValue = RecordStatus.Open;
+        await app.SaveChangesAsync();
+        app.IncidentReadModels.Add(IncidentReadModel.From(incident, 0, 0));
+        await app.SaveChangesAsync();
+        var theCase = Modules.Records.Domain.Factories.CaseFactory.Open(incident, Officer, DateTime.UtcNow);
+        if (caseUnit is { } unit)
+            theCase.Assign(Guid.NewGuid(), unit, null, Officer, DateTime.UtcNow);
+        app.Cases.Add(theCase);
+        await app.SaveChangesAsync();
+        return theCase.Id;
+    }
+
+    [PostgresFact]
+    public async Task A_case_follows_its_assigned_unit_else_its_incidents_unit_at_unit_and_division_scope_on_postgres()
+    {
+        var byIncidentNorth = await CaseAsync(North, null);       // no assigned unit: its incident's unit (North)
+        var byIncidentSouth = await CaseAsync(South, null);       // its incident's unit is South
+        var assignedNorth = await CaseAsync(South, North);        // the assigned unit wins over the incident's
+        var assignedSouth = await CaseAsync(North, South);        // assigned to South although the incident is North's
+        var noUnit = await CaseAsync(null, null);                 // no unit anywhere: everyone in scope sees it (D9)
+        var all = new[] { byIncidentNorth, byIncidentSouth, assignedNorth, assignedSouth, noUnit };
+
+        var expected = new Dictionary<PermissionScope, Guid[]>
+        {
+            [PermissionScope.Agency] = all,
+            [PermissionScope.Division] = all,
+            [PermissionScope.Unit] = [byIncidentNorth, assignedNorth, noUnit],
+            [PermissionScope.Own] = [],
+        };
+        foreach (var (scope, seen) in expected)
+        {
+            await using var officer = new AppDbContext(
+                new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+                new TestTenantProvider(Database.TenantId, Database.AgencyId),
+                new TestDomainEventDispatcher(),
+                recordAccess: new FixedAccess(RecordAccess.For(
+                    Database.AgencyId, Officer, p => p is Permissions.CaseRead or Permissions.IncidentRead, null,
+                    p => p == Permissions.CaseRead ? scope : PermissionScope.Agency,
+                    () => new ScopeUnits(true, [North], [North, South]))));
+            var found = await officer.Cases.Where(c => all.Contains(c.Id)).Select(c => c.Id).ToListAsync();
+            Assert.Equal(seen.Order(), found.Order());
         }
     }
 
