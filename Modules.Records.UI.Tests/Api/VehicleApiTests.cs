@@ -785,7 +785,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     private static VehicleDetails Details(string vin, string? model = null) =>
         new(VehicleVinStates.Known, vin, 2003, "HOND", model ?? Unique("Accord"), "4D", "SIL");
 
-    private static async Task<Guid> CreateVehicleAsync(ApiClient client, string vin, string? plate = null)
+    internal static async Task<Guid> CreateVehicleAsync(ApiClient client, string vin, string? plate = null)
     {
         object body = plate is null
             ? new { details = Details(vin) }
@@ -799,7 +799,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
     private static string NewPlate() => ("P" + Guid.NewGuid().ToString("N")[..6]).ToUpperInvariant();
 
     /// <summary>A random 17-character VIN with a correct check digit, so it raises no warning.</summary>
-    private static string NewVin()
+    internal static string NewVin()
     {
         const string allowed = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789";
         var chars = new char[17];

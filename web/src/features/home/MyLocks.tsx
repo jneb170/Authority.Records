@@ -1,6 +1,6 @@
 // "My open locks" on the home page, beside the drafts and recent work (roadmap 2.2, the last part of "My work"): the
 // records the signed-in user is editing now (GET /api/v1/me/locks, their own locks in their agency only), each with when
-// the lock was last renewed (taken, or renewed by working on the record), a link to open the record and Release, which sends the record's own release route: the server
+// the lock was last renewed (taken, or renewed by working on the record), a link to open the record (where it has a React screen) and Release, which sends the record's own release route: the server
 // checks the lock is theirs. A lock someone took over or that lapsed is simply gone from the next read.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-aria-components';
@@ -8,7 +8,7 @@ import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { myLocksQuery, releaseMyLock, type MyLock } from './api';
-import { recordHref, recordTypeLabel } from './recentWork';
+import { hasRecordScreen, recordHref, recordTypeLabel } from './recentWork';
 import styles from './locks.module.css';
 import home from './home.module.css';
 
@@ -28,8 +28,7 @@ export function MyLocks({ timeZone, clock }: { timeZone: string | undefined; clo
       {locks.error && <ProblemMessage error={locks.error} action="Could not load your open locks" />}
       {locks.data && rows.length === 0 && (
         <p className={home.muted}>
-          No open locks on incidents, arrests, citations or names. A record you start to edit is listed here until you
-          save or release it.
+          No open locks on records. A record you start to edit is listed here until you save or release it.
         </p>
       )}
       {rows.length > 0 && (
@@ -56,7 +55,11 @@ function LockRow({ lock, when }: { lock: MyLock; when: (utc: string) => string }
   return (
     <li className={styles.item}>
       <span className={styles.type}>{recordTypeLabel(lock.recordType)}</span>
-      <Link href={recordHref(lock)}>{lock.identifier}</Link>
+      {hasRecordScreen(lock.recordType) ? (
+        <Link href={recordHref(lock)}>{lock.identifier}</Link>
+      ) : (
+        <span>{lock.identifier}</span>
+      )}
       <span className={styles.when}>
         {[taken && `Last active ${taken}`, lapses && `lapses ${lapses} unless you keep working`]
           .filter(Boolean)

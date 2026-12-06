@@ -112,6 +112,18 @@ export function releaseMyLock(lock: Pick<MyLock, 'recordType' | 'recordId'>): Pr
       return unwrap(() => api.DELETE('/api/v1/citations/{id}/lock', init));
     case 'Name':
       return unwrap(() => api.DELETE('/api/v1/names/{id}/lock', init));
+    case 'Location':
+      return unwrap(() => api.DELETE('/api/v1/locations/{id}/lock', init));
+    case 'Narrative':
+      return unwrap(() => api.DELETE('/api/v1/narratives/{id}/lock', init));
+    case 'PropertyItem':
+      return unwrap(() => api.DELETE('/api/v1/property/{id}/lock', init));
+    case 'Vehicle':
+      return unwrap(() => api.DELETE('/api/v1/vehicles/{id}/lock', init));
+    case 'ProtectionOrder':
+      return unwrap(() => api.DELETE('/api/v1/protection-orders/{id}/lock', init));
+    case 'Warrant':
+      return unwrap(() => api.DELETE('/api/v1/warrants/{id}/lock', init));
     default:
       return Promise.reject(new Error(`No release route for ${lock.recordType}`));
   }
