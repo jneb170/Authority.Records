@@ -16,7 +16,14 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseById;
 /// </summary>
 [RequiresPermission(Permissions.CaseRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId), OpensRecord = true)]
-public sealed record GetCaseByIdQuery(Guid CaseId) : IRequest<CaseDetailDto?>;
+public sealed record GetCaseByIdQuery(Guid CaseId) : IRequest<CaseDetailDto?>
+{
+    /// <summary>
+    /// The case as recorded, with no victim pseudonym honoured (roadmap 1.27): for the prints, which substitute
+    /// pseudonyms themselves. Set only from this assembly.
+    /// </summary>
+    internal bool AsRecorded { get; init; }
+}
 
 public sealed class GetCaseByIdHandler(
     IApplicationDbContext db,
@@ -31,6 +38,6 @@ public sealed class GetCaseByIdHandler(
             .WhereVisibleTo(db.Access)
             .FirstOrDefaultAsync(c => c.Id == request.CaseId, cancellationToken);
 
-        return row is null ? null : await CaseDetailReader.ReadAsync(db, users, currentUser, row, cancellationToken);
+        return row is null ? null : await CaseDetailReader.ReadAsync(db, users, currentUser, row, cancellationToken, request.AsRecorded);
     }
 }

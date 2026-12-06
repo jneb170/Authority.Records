@@ -28,14 +28,14 @@ public sealed record RecordNamePrintCommand(long RecordNumber) : IRequest<Record
 public sealed record RecordedPrint(string OutputNumber, string Marking, string PrintedBy)
 {
     /// <summary>
-    /// The name print of a victim with a pseudonym in force (roadmap 1.27): the pseudonym, printed beside the true name or,
-    /// where <see cref="NameWithheld"/>, in its place.
+    /// The name print of a victim with a pseudonym in force (roadmap 1.27), for a printer who may see the true name: the
+    /// pseudonym, printed beside it. Null where <see cref="NameWithheld"/>.
     /// </summary>
     public string? Pseudonym { get; init; }
 
     /// <summary>
-    /// The printer may not see the victim's true name: the print shows the pseudonym and withholds the name, date and place
-    /// of birth, identifiers, phones and the record number.
+    /// The printer may not see the victim's true name: the print withholds the name, date and place of birth, identifiers,
+    /// phones and the record number, and names no pseudonym.
     /// </summary>
     public bool NameWithheld { get; init; }
 }
@@ -85,7 +85,13 @@ public sealed class RecordNamePrintHandler(
         var printedBy = await users.GetDisplayNameAsync(reservation.UserId, cancellationToken) ?? "Unknown user";
         // Victim pseudonyms (roadmap 1.27): the name print uses the pseudonym (the owner's ruling of 6 December 2026).
         var shown = await ScreenPseudonyms.ForNameAsync(db, currentUser, nameId, cancellationToken);
-        return new RecordedPrint(reservation.DisplayNumber, marking, printedBy) { Pseudonym = shown?.Pseudonym, NameWithheld = shown?.Hide == true };
+        // One who may not see the name gets neither it nor the pseudonym: the pseudonym beside a record they opened by the
+        // true name would tie the two.
+        return new RecordedPrint(reservation.DisplayNumber, marking, printedBy)
+        {
+            Pseudonym = shown is { Hide: false } ? shown.Pseudonym : null,
+            NameWithheld = shown?.Hide == true,
+        };
     }
 }
 

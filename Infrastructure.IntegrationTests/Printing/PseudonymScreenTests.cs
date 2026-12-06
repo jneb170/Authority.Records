@@ -3,7 +3,15 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Cases.Commands.LogCaseActivity;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
+using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
+using Modules.Records.Application.Common.Queries.GetMyLocks;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
@@ -297,6 +305,8 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         var links = await Send(new GetNameLinksQuery(report.VictimNameId));
 
         var withheld = Assert.Single(links, l => l.Description == GetNameLinksHandler.WithheldLink);
+        // Neither the record, its type, the role nor the date: only that something is withheld.
+        Assert.Equal(GetNameLinksHandler.WithheldType, withheld.RecordType);
         Assert.Equal(Guid.Empty, withheld.RecordId);
         Assert.Equal(string.Empty, withheld.Url);
         Assert.Null(withheld.Date);
@@ -382,8 +392,9 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         _audit.Clear();
         var shown = await Send(new RecordNamePrintCommand(recordNumber));
 
+        // No pseudonym for one who may not see the name: beside a record opened by the true name, it would tie the two.
         Assert.True(hidden.NameWithheld);
-        Assert.Equal("A.B.", hidden.Pseudonym);
+        Assert.Null(hidden.Pseudonym);
         Assert.False(shown.NameWithheld);
         Assert.Equal("A.B.", shown.Pseudonym);
         Assert.Contains(Rows(nameof(RecordNamePrintCommand)), r => NamesPseudonym(r, report.PseudonymId));
@@ -411,6 +422,85 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         var row = Assert.Single(Rows(nameof(GetNarrativesByOwnerQuery)));
         Assert.True(NamesPseudonym(row, report.PseudonymId));
         Assert.False(NamesPseudonym(row, otherPseudonym));
+    }
+
+    [Fact]
+    public async Task The_case_screen_shows_its_free_text_and_narrative_titles_with_the_victims_details_replaced()
+    {
+        var report = await ReportAsync();
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.CaseActivityType));
+        var caseId = await Send(new OpenCaseCommand(report.IncidentId));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Statement of Pseudovictim", "Text."));
+        Guid narrativeId;
+        await using (var db = CreateDb())
+            narrativeId = await db.NarrativeLinks.Where(l => l.OwnerId == report.IncidentId).Select(l => l.NarrativeId).SingleAsync();
+        await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", TestAgencyTime.Now.AddHours(-1),
+            "Interviewed Alma Pseudovictim at 512-555-0147.", narrativeId));
+        await Send(new RebuildReadModelsCommand());
+        ActWith(NonHolder);
+
+        var detail = await Send(new GetCaseByIncidentQuery(report.RecordNumber));
+
+        var activity = Assert.Single(detail!.Activities);
+        Assert.Equal($"Interviewed [A.B.] at {PseudonymText.Withheld}.", activity.Summary);
+        Assert.Equal("Statement of [A.B.]", activity.NarrativeTitle);
+
+        // The case print reads the case as recorded and substitutes itself, so a holder's print names no reveal.
+        ActWith(Holder);
+        _audit.Clear();
+        var printed = await Send(new PrintCaseReportCommand(IncidentRecordNumber: report.RecordNumber));
+        Assert.DoesNotContain("Pseudovictim", string.Join("\n", RecordPrintFlowTests.AllText(printed)));
+        Assert.DoesNotContain(Rows(nameof(PrintCaseReportCommand)), r => NamesPseudonym(r, report.PseudonymId));
+    }
+
+    [Fact]
+    public async Task The_incidents_citations_and_relationships_show_a_citations_description_with_the_victim_replaced()
+    {
+        var report = await ReportAsync();
+        await Send(new CreateCitationCommand("Disorderly conduct toward Alma Pseudovictim", TestAgencyTime.Now.AddHours(-1), [report.RecordNumber]));
+        await Send(new RebuildReadModelsCommand());
+        ActWith(NonHolder);
+
+        var citation = Assert.Single(await Send(new GetCitationsByIncidentQuery(report.IncidentId)));
+        var relationships = await Send(new GetRecordRelationshipsQuery(RecordRelationshipRecordTypes.Incident, report.RecordNumber));
+
+        Assert.Equal("Disorderly conduct toward [A.B.]", citation.Description);
+        var linked = relationships!.Groups.Single(g => g.Title == "Linked Citations").Items.Single();
+        Assert.Equal("Disorderly conduct toward [A.B.]", linked.Subtitle);
+    }
+
+    [Fact]
+    public async Task A_household_members_copy_of_the_victims_address_and_phone_is_withheld()
+    {
+        var report = await ReportAsync();
+        var housemate = await CreateNameAsync("Housemate", "Hal", Adult, phone: "512-555-0147");
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, housemate,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        ActWith(NonHolder);
+
+        var row = (await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report.IncidentId))).People
+            .Single(p => p.InvolvementId == involvement);
+
+        Assert.False(row.NameWithheld);
+        Assert.StartsWith("Housemate, Hal", row.Snapshot!.DisplayName);
+        Assert.Null(row.Snapshot.Phone);
+    }
+
+    [Fact]
+    public async Task A_lock_on_a_narrative_names_it_by_its_title_with_the_victim_replaced()
+    {
+        var report = await ReportAsync();
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Statement of Pseudovictim", "Text."));
+        Guid narrativeId;
+        await using (var db = CreateDb())
+            narrativeId = await db.NarrativeLinks.Where(l => l.OwnerId == report.IncidentId).Select(l => l.NarrativeId).SingleAsync();
+        ActWith(NonHolder);
+        await Send(new AcquireNarrativeLockCommand(narrativeId));
+
+        var locks = await Send(new GetMyLocksQuery());
+
+        var narrative = Assert.Single(locks.Locks, l => l.RecordType == "Narrative");
+        Assert.DoesNotContain("Pseudovictim", narrative.Identifier + narrative.Description);
     }
 
     [Fact]

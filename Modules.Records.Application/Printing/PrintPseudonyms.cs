@@ -378,6 +378,12 @@ internal sealed class PrintPseudonyms
                         {
                             Terms = [.. earlier.Terms, .. victim.Terms],
                             PseudonymIds = [.. earlier.PseudonymIds, .. victim.PseudonymIds],
+                            LocationIds = earlier.LocationIds.Union(victim.LocationIds).ToHashSet(),
+                            Streets = earlier.Streets.Union(victim.Streets, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal),
+                            Phones = earlier.Phones.Union(victim.Phones, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal),
+                            FullNames = earlier.FullNames.Union(victim.FullNames, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal),
+                            Births = earlier.Births.Union(victim.Births).ToHashSet(),
+                            Kept = earlier.Kept.Union(victim.Kept, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase),
                         };
                     else
                         victims[person] = victim;
@@ -555,8 +561,18 @@ internal sealed class PseudonymSubstitution
                 && _victims.Values.Any(v => v.Streets.Contains(PrintPseudonyms.NormaliseStreet(street)))));
 
     /// <summary>The phone number is one recorded for a victim here (by its last seven digits).</summary>
-    public bool IsVictimPhone(string? phone) =>
-        _victims.Count > 0 && PrintPseudonyms.PhoneKey(phone) is { } key && _victims.Values.Any(v => v.Phones.Contains(key));
+    public bool IsVictimPhone(string? phone) => VictimsWithPhone(phone).Count > 0;
+
+    /// <summary>The victims here whose recorded phones <paramref name="phone"/> is.</summary>
+    public IReadOnlyList<PrintPseudonyms.Victim> VictimsWithPhone(string? phone) =>
+        _victims.Count == 0 || PrintPseudonyms.PhoneKey(phone) is not { } key ? [] : _victims.Values.Where(v => v.Phones.Contains(key)).ToList();
+
+    /// <summary>The victims here whose recorded address the location or street line is.</summary>
+    public IReadOnlyList<PrintPseudonyms.Victim> VictimsAtAddress(Guid? locationId, string? address) =>
+        _victims.Count == 0
+            ? []
+            : _victims.Values.Where(v => (locationId is { } id && v.LocationIds.Contains(id))
+                || (PrintPseudonyms.StreetPart(address) is { } street && v.Streets.Contains(PrintPseudonyms.NormaliseStreet(street)))).ToList();
 
     /// <summary>The text with the victims' names, phones, street lines and dates of birth replaced; null stays null.</summary>
     public string? Text(string? text) =>

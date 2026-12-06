@@ -21,8 +21,10 @@ internal static class CaseDetailReader
     /// <see cref="AgencyScopeExtensions.WhereVisibleTo(IQueryable{CaseReadModel}, RecordAccess)"/>; null when the case
     /// itself is gone.
     /// </summary>
+    /// <param name="asRecorded">For a print, which substitutes victim pseudonyms itself (roadmap 1.27): nothing screened.</param>
     public static async Task<CaseDetailDto?> ReadAsync(
-        IApplicationDbContext db, IUserLookupService users, ICurrentUserContext currentUser, CaseReadModel row, CancellationToken cancellationToken)
+        IApplicationDbContext db, IUserLookupService users, ICurrentUserContext currentUser, CaseReadModel row, CancellationToken cancellationToken,
+        bool asRecorded = false)
     {
         // History lives on the aggregate (append-only child tables); the agency filter applies here too. A case on a
         // deleted incident follows it (roadmap 1.3, D30).
@@ -157,9 +159,13 @@ internal static class CaseDetailReader
                 .Select(n => new { n.Id, n.RecordNumber, n.Title })
                 .ToListAsync(cancellationToken))
                 .ToDictionary(n => n.Id, n => (n.RecordNumber, n.Title));
-        // Victim pseudonyms (roadmap 1.27): a title naming one is shown with it replaced to a caller who may not see it.
-        var shownTitles = await ScreenPseudonyms.TitlesAsync(db, currentUser, narratives.ToDictionary(n => n.Key, n => n.Value.Title), cancellationToken);
-        narratives = narratives.ToDictionary(n => n.Key, n => (n.Value.RecordNumber, shownTitles.GetValueOrDefault(n.Key, n.Value.Title)));
+        // Victim pseudonyms (roadmap 1.27): a title naming one is shown with it replaced to a caller who may not see it, as
+        // is the case's own free text (below), as the case print does.
+        if (!asRecorded)
+        {
+            var shownTitles = await ScreenPseudonyms.TitlesAsync(db, currentUser, narratives.ToDictionary(n => n.Key, n => n.Value.Title), cancellationToken);
+            narratives = narratives.ToDictionary(n => n.Key, n => (n.Value.RecordNumber, shownTitles.GetValueOrDefault(n.Key, n.Value.Title)));
+        }
 
         var activityDtos = activities.Select(a =>
         {
@@ -223,7 +229,10 @@ internal static class CaseDetailReader
                 source.ScreenedByUserId is { } by ? names.GetValueOrDefault(by) : null)
             : null;
 
-        return new CaseDetailDto(
+        var screen = asRecorded
+            ? ScreenSubstitution.Nothing
+            : (await ScreenPseudonyms.LoadAsync(db, currentUser, [source.IncidentId], cancellationToken)).For(source.IncidentId);
+        return Screened(new CaseDetailDto(
             CaseListMapper.ForReader(
                 CaseListMapper.Map(row, names, units, clock, screening, offenses.GetValueOrDefault(source.IncidentId)), db.Access),
             source.DispositionReason,
@@ -242,7 +251,29 @@ internal static class CaseDetailReader
             // needs incident.read); the check keeps the field from outrunning that rule if it ever changes.
             access.CanReadIncidents && incidentFacts?.ExceptionalClearance is { } code
                 ? new CaseIncidentClearanceDto(code, incidentFacts.ExceptionalClearanceDate)
-                : null);
+                : null), screen);
+    }
+
+    /// <summary>
+    /// The case's free text as the screen shows it (roadmap 1.27): activity summaries and strike reasons, history details
+    /// and reasons, task instructions and cancel reasons, closure reasons and notes, and the disposition reason, with the
+    /// details of a victim with a pseudonym on its incident replaced for a caller who may not see them. None of these is
+    /// edited after it is written, so no save sends the replaced text back.
+    /// </summary>
+    private static CaseDetailDto Screened(CaseDetailDto dto, ScreenSubstitution screen)
+    {
+        if (screen.IsNothing)
+            return dto;
+        CaseClosureRequestDto? Request(CaseClosureRequestDto? r) =>
+            r is null ? null : r with { Reason = screen.Text(r.Reason), DecisionNote = screen.Text(r.DecisionNote) };
+        return dto with
+        {
+            DispositionReason = screen.Text(dto.DispositionReason),
+            History = dto.History.Select(h => h with { Detail = screen.Text(h.Detail), Reason = screen.Text(h.Reason) }).ToList(),
+            Activities = dto.Activities.Select(a => a with { Summary = screen.Text(a.Summary) ?? a.Summary, StrikeReason = screen.Text(a.StrikeReason) }).ToList(),
+            Tasks = dto.Tasks.Select(t => t with { Instructions = screen.Text(t.Instructions) ?? t.Instructions, CancelReason = screen.Text(t.CancelReason) }).ToList(),
+            Approval = dto.Approval with { Pending = Request(dto.Approval.Pending), Returned = Request(dto.Approval.Returned) },
+        };
     }
 
     /// <summary>

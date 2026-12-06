@@ -105,6 +105,8 @@ public sealed class GetRecordRelationshipsHandler(
 
         AddGroup(groups, "Linked Citations", citations
             .Select(x => CreateCitationItem(x, "Linked citation"))
+            // The citation's description, with a pseudonym victim's details replaced for a caller who may not see them.
+            .Select(item => item with { Subtitle = screen.Text(item.Subtitle) })
             .ToList());
 
         return new RecordRelationshipsDto(

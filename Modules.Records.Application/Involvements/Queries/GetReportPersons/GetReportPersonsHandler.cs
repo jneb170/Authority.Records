@@ -141,7 +141,18 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         };
         var s = p.Snapshot;
         if (screen.Person(p.NameId, s is null ? null : PrintedName(s.FirstName, s.MiddleName, s.LastOrBusinessName), s?.DateOfBirth) is not { } shown)
-            return screened;
+            // Someone else whose copy holds the victim's address or phone (a household member): withheld, as the print does.
+            return s is null || (!screen.HidesAddress(null, s.Address) && !screen.HidesPhone(s.Phone))
+                ? screened
+                : screened with
+                {
+                    Snapshot = s with
+                    {
+                        Address = screen.HidesAddress(null, s.Address) ? null : s.Address,
+                        Phone = screen.HidesPhone(s.Phone) ? null : s.Phone,
+                        PhoneExtension = screen.HidesPhone(s.Phone) ? null : s.PhoneExtension,
+                    },
+                };
         if (!shown.Hide)
             return screened with { Pseudonym = shown.Pseudonym };
         return screened with

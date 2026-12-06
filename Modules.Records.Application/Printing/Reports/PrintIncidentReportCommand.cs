@@ -315,7 +315,7 @@ public sealed class PrintIncidentReportHandler(
 
         if (sections.Contains(PrintSections.Case))
         {
-            var detail = await sender.Send(new GetCaseByIncidentQuery(incident.RecordNumber), cancellationToken);
+            var detail = await sender.Send(new GetCaseByIncidentQuery(incident.RecordNumber) { AsRecorded = true }, cancellationToken);
             built.Add(new ReportSection(PrintSections.Case, "Case", detail is null
                 ? [new ReportNote("No case has been opened on this incident.")]
                 : [new ReportFields([

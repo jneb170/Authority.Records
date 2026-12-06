@@ -54,11 +54,13 @@ else
             </div>
         </div>
 
-        @if (_print?.Pseudonym is { } pseudonym)
+        @if (_print?.NameWithheld == true)
         {
-            <p class="report-meta">@(_print.NameWithheld
-                ? $"Pseudonym on file: this person is printed as {pseudonym}. Their name, date of birth, identifiers and phones are withheld."
-                : $"Pseudonym on file: use {pseudonym} on anything that leaves. This print of the true name is recorded in the audit log.")</p>
+            <p class="report-meta">This person's name, date of birth, identifiers and phones are withheld from you.</p>
+        }
+        else if (_print?.Pseudonym is { } pseudonym)
+        {
+            <p class="report-meta">Pseudonym on file: use @pseudonym on anything that leaves. This print of the true name is recorded in the audit log.</p>
         }
 
         <!-- Identity -->
@@ -372,7 +374,7 @@ else
             if (_print.NameWithheld)
                 _name = _name with
                 {
-                    LastOrBusinessName = $"{_print.Pseudonym} (pseudonym)", FirstName = null, MiddleName = null, SuffixId = null,
+                    LastOrBusinessName = "Name withheld", FirstName = null, MiddleName = null, SuffixId = null,
                     DateOfBirth = null, PlaceOfBirth = null, DriversLicenseNumber = null, DriversLicenseStateId = null,
                     FbiNumber = null, LocalNumber = null, SocialSecurityNumber = null, PrimaryPhone = null, PrimaryPhoneExtension = null,
                     WorkPhone = null, WorkPhoneExtension = null, OtherPhone = null, OtherPhoneExtension = null, DeceasedDate = null,

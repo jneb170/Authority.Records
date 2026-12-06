@@ -62,7 +62,9 @@ public static class PseudonymScreens
 /// them is named on that request's audit row (<see cref="AuditScope.RecordProtectedShown"/>).
 /// </summary>
 /// <remarks>
-/// Enforced in the queries, so the Blazor pages, the React screens and the HTTP API show the same. Read to decide, as the
+/// Enforced in the queries, so the Blazor pages, the React screens and the HTTP API show the same. Unlike a print, a screen
+/// keeps the incident's own location even where it is the victim's home: it is the scene, which those working the incident
+/// need; another person's copy of the victim's address or phone is withheld as on the print. Read to decide, as the
 /// prints are: what decides is never shown, only the pseudonym. The citation form and the prosecutor's filing packet keep
 /// the true name (the owner's ruling of 6 December 2026): they do not use this.
 /// </remarks>
@@ -280,6 +282,9 @@ internal sealed class ScreenSubstitution
     /// <summary>The caller holds <see cref="Permissions.RecordsPseudonym"/>: true names are shown, and audited.</summary>
     public bool SeesTrueName { get; }
 
+    /// <summary>No victim with a pseudonym here: nothing to replace or audit.</summary>
+    public bool IsNothing => _substitution.IsNothing;
+
     /// <summary>
     /// The person a row names is a pseudonym victim here (by name record, resolved through merges, or by a printed full name
     /// whose date of birth does not show someone else): their pseudonym, and whether the row must hide them. A row shown
@@ -315,6 +320,23 @@ internal sealed class ScreenSubstitution
 
     /// <summary>The person <paramref name="nameId"/> names is a pseudonym victim here; nothing is recorded on the audit row.</summary>
     public bool Matches(Guid nameId) => _substitution.VictimOf(nameId) is not null;
+
+    /// <summary>The address is a victim's here (by its street line), and the caller may not see it; recorded when they may.</summary>
+    public bool HidesAddress(Guid? locationId, string? address) => Withholds(_substitution.VictimsAtAddress(locationId, address));
+
+    /// <summary>The phone is a victim's here (by its last seven digits), and the caller may not see it; recorded when they may.</summary>
+    public bool HidesPhone(string? phone) => Withholds(_substitution.VictimsWithPhone(phone));
+
+    private bool Withholds(IReadOnlyList<PrintPseudonyms.Victim> victims)
+    {
+        if (victims.Count == 0)
+            return false;
+        if (!SeesTrueName)
+            return true;
+        foreach (var victim in victims)
+            Record(victim);
+        return false;
+    }
 
 
     /// <summary>A person's name as matched against a victim's full names: first, middle and last, or null.</summary>

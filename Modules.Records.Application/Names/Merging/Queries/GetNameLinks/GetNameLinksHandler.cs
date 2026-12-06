@@ -219,8 +219,14 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             .OrderByDescending(l => l.Date).ThenBy(l => l.Description).ToList();
     }
 
-    /// <summary>What a link to a report says when the name is a victim with a pseudonym on it and the reader may not see it.</summary>
-    public const string WithheldLink = "Withheld: a record on which this person is a victim with a pseudonym";
+    /// <summary>
+    /// What a link to a report says when the name is a victim with a pseudonym on it and the reader may not see it: neither
+    /// the record, the role nor why, so it tells no more than that something is withheld.
+    /// </summary>
+    public const string WithheldLink = "Withheld: a record you may not see this person on";
+
+    /// <summary>The record type a withheld link carries in place of its own.</summary>
+    public const string WithheldType = "Withheld";
 
     /// <summary>
     /// Victim pseudonyms (roadmap 1.27): a link from this name to a report on which the person is a victim with a
@@ -241,7 +247,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         return links.Select(link =>
             onReport.TryGetValue(link.RecordId, out var owner)
             && screen.For(incidentsOf[owner]).Person(nameId) is { Hide: true }
-                ? new NameLinkDto(link.RecordType, Guid.Empty, WithheldLink, string.Empty, null)
+                ? new NameLinkDto(WithheldType, Guid.Empty, WithheldLink, string.Empty, null)
                 : link).ToList();
     }
 
