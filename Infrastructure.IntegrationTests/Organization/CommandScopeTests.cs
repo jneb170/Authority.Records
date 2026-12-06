@@ -10,6 +10,9 @@ using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Citations.Commands.LinkCitationToIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.CloseIncident;
+using Modules.Records.Application.Incidents.Commands.ReopenIncident;
+using Modules.Records.Application.Incidents.Queries.GetIncidentActions;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
@@ -330,6 +333,54 @@ public sealed class CommandScopeTests : OrganizationHarness
         var north = await Send(new GetIncidentReviewQuery(layout.ByA));
         Assert.True(north.Actions.CanApprove);
         await Send(new ApproveIncidentReportCommand(layout.ByA, north.PendingReviewId!.Value));
+    }
+
+    [Fact]
+    public async Task The_actions_a_screen_asks_for_follow_each_commands_scope()
+    {
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        await RoleHoldsAtAsync(RoleNames.Supervisor, PermissionScope.Unit, Permissions.IncidentDelete, Permissions.IncidentArchive);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+
+        var north = (await Send(new GetIncidentActionsQuery(layout.ByA)))!;
+        var vice = (await Send(new GetIncidentActionsQuery(layout.ByA3)))!;
+
+        Assert.True(north.Delete.Allowed);
+        Assert.False(vice.Delete.Allowed);
+        Assert.Equal("forbidden", vice.Delete.Code);
+        Assert.Contains(Permissions.IncidentDelete, vice.Delete.Reason);
+        // incident.write is still agency-wide: closing the Vice report is offered as before.
+        Assert.Equal(north.Close.Allowed, vice.Close.Allowed);
+    }
+
+    [Fact]
+    public async Task The_review_screen_offers_reopening_only_where_incident_reopen_reaches()
+    {
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        foreach (var id in new[] { layout.ByA, layout.ByA3 })
+        {
+            await Send(new OpenIncidentCommand(id));
+            await Send(new CloseIncidentCommand(id, Force: true));
+        }
+        // Each author asks for their report to be reopened.
+        foreach (var (author, id) in new[] { (OfficerA, layout.ByA), (OfficerA3, layout.ByA3) })
+        {
+            ActAs(author, AgencyA, RoleNames.Officer);
+            await Send(new RequestIncidentReopenCommand(id, "New evidence."));
+        }
+        await RoleHoldsAtAsync(RoleNames.Supervisor, PermissionScope.Unit, Permissions.IncidentReopen);
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+
+        // Deciding is offered on their own unit's report only, as the decision commands are refused on the other.
+        var north = (await Send(new GetIncidentReviewQuery(layout.ByA))).Actions;
+        var vice = (await Send(new GetIncidentReviewQuery(layout.ByA3))).Actions;
+        Assert.True(north.CanApproveReopenRequest);
+        Assert.False(vice.CanApproveReopenRequest);
+        Assert.False(vice.CanDeclineReopenRequest);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new ReopenIncidentCommand(layout.ByA3, "New evidence.")));
     }
 
     [Fact]

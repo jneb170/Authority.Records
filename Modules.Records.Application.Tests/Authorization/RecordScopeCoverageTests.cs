@@ -63,6 +63,61 @@ public sealed class RecordScopeCoverageTests
         Assert.All(targets, t => Assert.True(Enum.IsDefined(t.Kind)));
     }
 
+    /// <summary>The id properties that name a record or a part of one a request acts on.</summary>
+    private static readonly HashSet<string> RecordIdNames = new(StringComparer.Ordinal)
+    {
+        "IncidentId", "ArrestId", "CitationId", "CaseId", "NarrativeId", "InvolvementId", "TaskId", "FilingId", "ActivityId",
+        "OwnerId", "RecordId", "SourceId", "UnitId", "PrimaryIncidentId",
+    };
+
+    /// <summary>Id properties a request carries but does not name as a target, each with why that is safe.</summary>
+    private static readonly Dictionary<(string Request, string Property), string> NotTargets = new()
+    {
+        [("ApproveSupplementCommand", "NarrativeId")] = "a supplement is found through the incident it is on (SupplementReviewSupport.LoadAsync)",
+        [("ReturnSupplementCommand", "NarrativeId")] = "a supplement is found through the incident it is on",
+        [("CompleteCaseTaskCommand", "NarrativeId")] = "the narrative must be on the case's incident (EnsureNarrativeOnIncidentAsync)",
+        [("LogCaseActivityCommand", "NarrativeId")] = "the narrative must be on the case's incident (EnsureNarrativeOnIncidentAsync)",
+        [("StartCaseFilingCommand", "ArrestId")] = "a filing's arrest must be linked to the case's incident; the filing changes the case, not the arrest",
+        [("UpdateCaseFilingCommand", "ArrestId")] = "as for starting a filing",
+        [("SaveArrestPageCommand", "PrimaryIncidentId")] = "sent on every save; the handler checks one chosen in that save",
+        [("UpdateArrestDetailsCommand", "PrimaryIncidentId")] = "sent on every save; the handler checks one chosen in that save",
+    };
+
+    [Theory]
+    [MemberData(nameof(ScopedRequests))]
+    public void A_request_names_every_record_its_ids_point_at(Type request)
+    {
+        if (!typeof(ITargetsRecords).IsAssignableFrom(request))
+            return;
+
+        // Each id property set to its own value: the targets must carry it, unless it is listed with its reason.
+        var instance = RuntimeHelpers.GetUninitializedObject(request);
+        var ids = new Dictionary<string, Guid>();
+        foreach (var property in request.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                     .Where(p => p.CanWrite && RecordIdNames.Contains(p.Name) && (p.PropertyType == typeof(Guid) || p.PropertyType == typeof(Guid?))))
+        {
+            var value = Guid.NewGuid();
+            property.SetValue(instance, value);
+            ids[property.Name] = value;
+        }
+        var named = ((ITargetsRecords)instance).Targets.Select(t => t.Id).ToHashSet();
+
+        foreach (var (property, value) in ids)
+        {
+            if (NotTargets.ContainsKey((request.Name, property)))
+                continue;
+            Assert.True(named.Contains(value), $"{request.FullName}.{property} is not among its Targets. Name it, or list it in NotTargets with why.");
+        }
+    }
+
+    [Fact]
+    public void Every_listed_exception_is_still_a_property_of_its_request()
+    {
+        var requests = Scoped().ToDictionary(t => t.Name);
+        foreach (var (request, property) in NotTargets.Keys)
+            Assert.True(requests.TryGetValue(request, out var type) && type.GetProperty(property) is not null, $"{request}.{property} is listed but gone.");
+    }
+
     [Fact]
     public void Every_scopable_permission_takes_a_narrower_scope_or_says_why_it_is_held_agency_wide()
     {

@@ -210,8 +210,9 @@ public sealed class GetIncidentReviewHandler(
             : amending ? "You are already changing this report in an amendment."
             : null;
 
-        // Reopen on request (1.1 PR 8), as the commands decide it.
-        var canReopen = currentUser.HasPermission(Permissions.IncidentReopen);
+        // Reopen on request (1.1 PR 8), as the commands decide it: incident.reopen at a scope that covers the report (1.3 PR 5).
+        var canReopen = await RecordScopeCheck.HoldsForAsync(
+            db, currentUser, Permissions.IncidentReopen, RecordTarget.Incident(incident.Id), cancellationToken);
         var pendingReopen = incident.PendingReopenRequest;
         var closed = !incident.IsDeleted && incident.Status == RecordStatus.Closed;
         // Every writer of the report, read only where it can decide the answer: not on every review read.

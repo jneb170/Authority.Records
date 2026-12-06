@@ -450,7 +450,7 @@ New code reads settings through `AgencySettings` (`ReadAsync`, then `Effective(k
 
 ### Pipeline Behaviors (`Common/Behaviors/`)
 
-`AddApplication()` registers five open behaviors, outermost first: `AuditBehavior` (every request audited, refusals included; see Audit Trail), `AuthorizationBehavior` (the permission check, see Authorization), `RecordScopeBehavior` (the permission's scope against each record a request names, 1.3 PR 5), `DemoRateLimitBehavior` (demo abuse limits), `ValidationBehavior` and `LockExpiryBehavior`.
+`AddApplication()` registers seven open behaviors, outermost first: `AuditBehavior` (every request audited, refusals included; see Audit Trail), `AuthorizationBehavior` (the permission check, see Authorization), `RecordScopeBehavior` (the permission's scope against each record a request names, 1.3 PR 5), `DemoRateLimitBehavior` (demo abuse limits), `ValidationBehavior`, `LockExpiryBehavior` and `RecordVersionBehavior` (each record in an answer carries its content version).
 
 `ValidationBehavior<TRequest, TResponse>` — MediatR open pipeline behavior. Collects all registered `IValidator<TRequest>` implementations and throws `ValidationException` if any fail. Registered globally via `cfg.AddOpenBehavior(typeof(ValidationBehavior<,>))`.
 
