@@ -254,8 +254,15 @@ record covers already): held at unit or division scope, a category qualifies the
 unit or division subtree, or by none, in the `Visibility` filter, `WhereVisibleTo`, D15's names, the audit viewer, the access
 log, the stamper's contributor grant and the lock release (`RecordAccess.UnqualifiedOn`, `RestrictedScopeExtensions`), while
 whatever decides without a record (`RecordAccess.Qualifies`: a report's juvenile parts, the protection-order mask, a public
-output, marking, lifting and access lists, a unit's default restriction) still needs it agency-wide. Commands at a scope are
-the third part. A query that reads one of these records, or
+output) still needs it agency-wide. Since its third part every other scopable permission but `records.read` and
+`records.export` takes a scope too (`records.route` and `record.restrict` unit, division or agency only): a request on existing
+records implements `ITargetsRecords`, and `RecordScopeBehavior` refuses it unless the scope of its permission covers each
+record it names (a record the user cannot see is "not found" first); a queue applies its permission's scope itself
+(`[ScopeCheckedInHandler]`); a handler that asks a second permission on a record asks its scope too
+(`RecordScopeCheck.HoldsForAsync`); and `RecordScopeCoverageTests` fails for a request that does none of these. A new
+command on a record names its targets; a new queue filters with `WhereInScope(access, access.ScopeFor(permission), ...)`.
+Moving a record needs `records.route` (D38); setting `OrganizationScope` back to `AgencyWide` needs `admin.roles` as well.
+A query that reads one of these records, or
 what hangs off one, outside `WhereVisibleTo` and the aggregates applies `ReadScopeExtensions.WhereInReadScope` beside the
 restrictions. The roles are listed and changed with their scopes at `/api/v1/roles` (`SetAgencyRoleGrantsCommand`,
 `ResetAgencyRoleCommand`), and nobody gives a grant wider than they hold it (D37). When a new feature reads a record another record points at only to decide
@@ -334,7 +341,7 @@ take a database context. Tamper evidence, retention and audit search are later s
 | Gap | Consequence |
 |---|---|
 | Roles cannot be created, renamed or retired, and role assignments are not per agency or dated | An agency can retune the default roles but not add a "Reserve officer"; a multi-agency user has the same roles everywhere |
-| Scopes on reads and restricted access only (1.3 PR 5, first and second parts) | A role can read incidents, arrests, citations and cases at own, assigned, unit or division scope, and hold `restricted.*` at unit or division scope, but every command is still checked agency-wide against what the user can see (PR 5, third part) |
+| Scopes set through the API only (1.3 PR 5) | Reads, restricted access and every command on a record take a scope, but the pages and React screens still offer most commands by permission alone (the server refuses one outside the user's scope), and there is no screen for roles and scopes until 1.3R |
 | No organisation structure | No routing of approvals, no unit queues |
 | Separation of duties only where approval exists | Cases bar the investigator and the requester from approving a suspension or closure, and the case's own investigator from changing the incident's exceptional clearance directly (roadmap 1.2), each relaxed only by the agency's self-approval setting, which the audit trail marks. Report review (1.1) and other approvals have none yet |
 | Closed-record amendment is unreachable | A closed record can only be reopened, not corrected in place (lock takeover now exists, #127) |
@@ -438,7 +445,8 @@ and audit them.
   (Supervisor, Admin), authors are the creator, submitter and anyone who changed the report since
   its last approval, and `ReportApprovalMode` = `SelfApproval` is the agency setting; arrest reports the same with
   `arrest.approve` (Supervisor, Admin) where the agency reviews them (off by default). Scope is
-  agency-wide through `IReportReviewerScope` until units exist; 1.3 replaces that registration.
+  the record's unit since 1.3 PR 5: the approve permission's scope narrows the queues and is checked on each decision, while
+  `IReportReviewerScope` (the authors' rule) stays agency-wide.
 - Deactivated user and changed role take effect on a live circuit within the validation
   interval.
 - Demo account: can do what the demo script needs and is refused `admin.*`.

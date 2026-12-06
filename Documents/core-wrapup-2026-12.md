@@ -94,6 +94,7 @@ The owner accepted all the conductor's recommendations.
 - **Role defaults (#509):** `record.restrict` for Supervisor only, `restricted.internal` for Command. Kept.
 - **Stray contributor grants (#512, #513):** cleared in the next 1.3 PR, as a start-up data step through the application's context (runbook migration rule 7).
 - **`OrganizationScope` back to `AgencyWide` (#518):** needs `admin.roles` as well, in 1.3 PR 5 third part.
+- **A restricted case's unit (ruled at 15:41 UTC):** a restricted case stays covered by its incident's unit for now. Coverage by the case's assigned unit is a queued 1.3 follow-up, bundled with decision 6c (the juvenile duplicate checks: warrant and order checks on a new name that look past D15).
 - **Juvenile-only names (#516):** (a) orders and warrants show their people alike: kept. (b) "Not found" telling that a name is hidden: accepted. (c) Warrant and order checks on a new name look past D15: queued as a follow-up.
 - **Restricted-record timing probe (#505):** fix later by writing the refusal row after the response. Queued.
 - **3.3 (#514):** Q9 (candidates audited as a View of the order): kept. Q10 (a confirmer may confirm a deleted record): kept. Q11 (no default role can finish an order reaching another person's sensitive or internal record): settled in 1.3 PR 6 by giving the records role what it needs. `OtherPersonsRecordNote`: kept.
@@ -135,7 +136,8 @@ The owner accepted the conductor's recommendations on the five public-output poi
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
-- **Next 1.3 PR:** the start-up data step clearing the stray contributor grants.
+- **Next 1.3 PR:** the start-up data step clearing the stray contributor grants (it did not fit 1.3 PR 5's third part).
+- **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15.
 - **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514).
 - **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.
