@@ -212,7 +212,7 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
             label="I have checked these records and this is a different person or business"
             isSelected={checked}
             onChange={setChecked}
-            isInvalid={error === 'box' && !checked}
+            error={error === 'box' && !checked ? 'Tick the box to confirm you have checked these records.' : undefined}
           />
           <TextField
             label={problem.reasonRequired ? 'Why it is a different one' : 'Why it is a different one (optional)'}
@@ -228,9 +228,6 @@ export function DuplicateReviewPanel({ problem, mode, isSending, onOpen, onConfi
                 : undefined
             }
           />
-          <p role="alert" className={styles.reviewError}>
-            {error === 'box' && !checked ? 'Tick the box to confirm you have checked these records.' : ''}
-          </p>
           <div>
             <Button variant="primary" isDisabled={isSending} onPress={confirm}>
               {mode === 'save' ? 'Save anyway' : 'Create new record anyway'}

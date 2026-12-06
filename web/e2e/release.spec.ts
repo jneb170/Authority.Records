@@ -89,8 +89,24 @@ test('the seeded copy shows the victim only by her pseudonym and the duty still 
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   await page.goto('/app/release');
-  // The news outlet's request (the second: the insurer's is due first) holds the copy the seeded clerk prepared.
-  await page.locator('[role="row"][data-href]').nth(1).click();
+  // The news outlet's request holds the copy the seeded clerk prepared. The queue orders by deadline and a holiday can move a
+  // deadline, so the test opens each seeded request in turn and stays on the one that owes the pseudonym duties.
+  const duties = page.getByRole('heading', { level: 2, name: 'Pseudonym duties outstanding' });
+  const queueRows = page.locator('[role="row"][data-href]');
+  await expect(queueRows.first()).toBeVisible();
+  const rows = await queueRows.count();
+  for (let i = 0; i < rows; i++) {
+    await queueRows.nth(i).click();
+    const found = await expect(duties)
+      .toBeVisible({ timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (found) break;
+    await page.goto('/app/release');
+    await expect(queueRows.first()).toBeVisible();
+  }
   await expect(page.getByRole('heading', { level: 2, name: 'Pseudonym duties outstanding' })).toBeVisible();
   await expect(page.getByText(/Prosecutor notified of the pseudonym/)).toBeVisible();
   await page.getByRole('link', { name: 'Copy 1: Basic information' }).click();

@@ -251,10 +251,16 @@ public sealed class AuditEpochService(
     }
 }
 
-/// <summary>Startup's step for audit integrity: the key ring, then the epoch, before anything else writes.</summary>
+/// <summary>
+/// Startup's step for audit integrity: the integrity key and the epoch, then the identifier and user-name keys (PR 5b),
+/// before anything else writes.
+/// </summary>
 public static class AuditIntegrityStartup
 {
     /// <param name="recordsDatabaseEmpty">Whether the records database holds no row in any table, once migrated.</param>
-    public static async Task RunAsync(IServiceProvider services, bool recordsDatabaseEmpty, CancellationToken cancellationToken = default) =>
+    public static async Task RunAsync(IServiceProvider services, bool recordsDatabaseEmpty, CancellationToken cancellationToken = default)
+    {
         await services.GetRequiredService<AuditEpochService>().EnsureAsync(recordsDatabaseEmpty, cancellationToken);
+        await services.GetRequiredService<AuditIdentifierTokenizer>().EnsureLoadedAsync(cancellationToken);
+    }
 }
