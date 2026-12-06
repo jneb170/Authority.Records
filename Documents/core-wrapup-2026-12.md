@@ -196,6 +196,10 @@ The owner answered "All as recommended" on the seven open questions of spec 1.10
 - **Follow-ups, Opus `high`:** an Opus `high` session triages the 22 correctness and 14 test-gap review threads on #492 to #518 (cheap, real ones fixed in one PR, the rest resolved with a one-line reason); arrest amendments with a reason, React only (#501), and a returned report's reason shown to its author (#499).
 - **Follow-ups, unrated:** NIBRS DE 7 defaults to Completed (#497); a sharee sees officer names (#496). Take model and effort from the `next-steps` skill.
 
+## Owner decisions (6 December, #549)
+
+- 1.9 follow-up (#549): a reason repeating another agency's removed plate is taken like any number the vehicle never had, not refused, since any refusal would confirm the plate; the cost (the number may appear in the jurisdiction-wide audit trail) is accepted.
+
 ## Owner decisions waiting (from the PR notes of #506; the rest were decided on 6 December)
 
 - **#506 (1.21 file download audit):** a missing stored file answers not found, as 1.19's copy file does.
