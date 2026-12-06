@@ -284,6 +284,12 @@ Rules for writing a migration that is safe to deploy and to roll back:
 5. **Read models can be rebuilt; aggregates cannot.** A destructive change to a read-model table is recoverable
    through the rebuild. A destructive change to an aggregate table or the audit trail is not.
 6. **Never edit a migration that has shipped.** Add another.
+7. **No audit rows from a migration's SQL** (roadmap 1.4 PR 5a). Every audit row needs a MAC made with the installation's
+   integrity key, which a migration cannot reach: a row a migration inserts with SQL is sealed as an unauthenticated insert
+   and reported as a break on the next start. A data step that records its change does so as a start-up step through the
+   application's context (`CompletedDataStep`, as the juvenile-only names backfill does), which MACs the row. The five
+   earlier steps that did (`EditedRoleGrant`, `PrintSectionsAsExclusionsStep`, `RestrictedJuvenileGrant`,
+   `RetiredVehicleRolesOff`, `ArrestReviewData`) ran before integrity began, and their rows were MAC'd as legacy entries.
 
 Before deploying a migration to real data: take the backup below, restore it locally, start the new image against the
 copy, and time the startup.

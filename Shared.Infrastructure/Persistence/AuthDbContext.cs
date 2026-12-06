@@ -78,7 +78,9 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.HasKey(x => new { x.ChainId, x.Epoch });
             e.Property(x => x.ChainId).HasMaxLength(96);
             e.Property(x => x.Hash).IsRequired().HasMaxLength(64);
-            e.Property(x => x.Mac).IsRequired().HasMaxLength(64);
+            // The MAC changes with every move, so a writer that read an older head (two sealers, or the sealer catching a
+            // head up) is refused rather than moving it back.
+            e.Property(x => x.Mac).IsRequired().HasMaxLength(64).IsConcurrencyToken();
         });
 
         builder.Entity<AuditChainVerification>(e =>

@@ -38,9 +38,6 @@ public static class AuditOutcomes
 /// </summary>
 public static class IntegrityActions
 {
-    /// <summary>A summary: the sealer chained the rows written before integrity began.</summary>
-    public const string Sealed = "Sealed";
-
     /// <summary>The verifier checked the chains and found nothing new wrong.</summary>
     public const string VerificationPassed = "VerificationPassed";
 

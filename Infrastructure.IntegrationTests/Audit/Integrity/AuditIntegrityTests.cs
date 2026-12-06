@@ -88,7 +88,39 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
         { nameof(AuditLogReadModel.Hash), AuditBreakKinds.AlteredRow },
         { nameof(AuditLogReadModel.PreviousHash), AuditBreakKinds.AlteredRow },
         { nameof(AuditLogReadModel.SealFlag), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.RecordType), AuditBreakKinds.AlteredContent },
+        { nameof(AuditLogReadModel.RestrictedRecordId), AuditBreakKinds.AlteredContent },
+        { nameof(AuditLogReadModel.EventId), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.EventType), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.ActionType), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.Category), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.Source), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.SessionId), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.CorrelationId), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.RequestName), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.DurationMs), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.ResponseBytes), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.SubjectCount), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.JurisdictionId), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.AggregateVersion), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.RowMacKeyId), AuditBreakKinds.AlteredRow },
+        { nameof(AuditLogReadModel.HashKeyId), AuditBreakKinds.AlteredRow },
     };
+
+    // Every column of an audit row is covered by the canonical form (AuditCanonical, version 1), or is the chain's own.
+    // A column added later fails here until it is added to a version 2 of the form and to this list.
+    [Fact]
+    public async Task Every_column_of_an_audit_row_is_covered_by_the_canonical_form()
+    {
+        await using var db = _h.RawRecords();
+        var columns = db.Model.FindEntityType(typeof(AuditLogReadModel))!.GetProperties().Select(p => p.Name).Order().ToList();
+        string[] content = ["RecordType", "AggregateId", "RecordNumber", "RestrictedRecordId", "Message", "Payload"];
+        string[] row = ["Id", "EventId", "EventType", "Severity", "OccurredOnUtc", "JurisdictionId", "AgencyId", "AggregateVersion",
+            "ActionType", "Category", "Outcome", "Source", "UserId", "UserDisplayName", "ClientAddress", "SessionId", "CorrelationId",
+            "RequestName", "DurationMs", "ResponseBytes", "SubjectCount", "ContentDigest", "RowMacKeyId"];
+        string[] chain = ["ChainId", "ChainSequence", "PreviousHash", "RowMac", "SealFlag", "HashKeyId", "Hash"];
+        Assert.Equal(content.Concat(row).Concat(chain).Order().ToList(), columns);
+    }
 
     [Theory]
     [MemberData(nameof(Alterations))]
@@ -121,6 +153,23 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
                 nameof(AuditLogReadModel.Hash) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Hash, new string('0', 64))),
                 nameof(AuditLogReadModel.PreviousHash) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.PreviousHash, new string('0', 64))),
                 nameof(AuditLogReadModel.SealFlag) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.SealFlag, AuditSealFlags.Legacy)),
+                nameof(AuditLogReadModel.RecordType) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.RecordType, "Incident")),
+                nameof(AuditLogReadModel.RestrictedRecordId) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.RestrictedRecordId, Guid.NewGuid())),
+                nameof(AuditLogReadModel.EventId) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.EventId, Guid.NewGuid())),
+                nameof(AuditLogReadModel.EventType) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.EventType, "Other")),
+                nameof(AuditLogReadModel.ActionType) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.ActionType, "Search")),
+                nameof(AuditLogReadModel.Category) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Category, "Search")),
+                nameof(AuditLogReadModel.Source) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.Source, AuditSources.Api)),
+                nameof(AuditLogReadModel.SessionId) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.SessionId, "sid-2")),
+                nameof(AuditLogReadModel.CorrelationId) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.CorrelationId, Guid.NewGuid())),
+                nameof(AuditLogReadModel.RequestName) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.RequestName, "OtherQuery")),
+                nameof(AuditLogReadModel.DurationMs) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.DurationMs, 999)),
+                nameof(AuditLogReadModel.ResponseBytes) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.ResponseBytes, 1)),
+                nameof(AuditLogReadModel.SubjectCount) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.SubjectCount, 7)),
+                nameof(AuditLogReadModel.JurisdictionId) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.JurisdictionId, Guid.NewGuid())),
+                nameof(AuditLogReadModel.AggregateVersion) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.AggregateVersion, 9)),
+                nameof(AuditLogReadModel.RowMacKeyId) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.RowMacKeyId, Guid.NewGuid())),
+                nameof(AuditLogReadModel.HashKeyId) => rows.ExecuteUpdateAsync(s => s.SetProperty(r => r.HashKeyId, Guid.NewGuid())),
                 _ => throw new ArgumentOutOfRangeException(nameof(column)),
             });
         }
@@ -335,7 +384,7 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Rows_written_before_integrity_began_are_sealed_as_legacy_and_protected_from_then_on()
+    public async Task Rows_written_before_integrity_began_are_MACd_at_startup_and_a_row_with_no_MAC_is_never_legacy_after()
     {
         // A records database whose rows predate integrity, as the demo's did at this deploy.
         await using var h = await AuditIntegrityHarness.SqliteAsync();
@@ -345,27 +394,39 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
         var finer = await h.InsertWithoutMacAsync(before.AddTicks(9_999));
 
         var epoch = await h.StartAsync();
-        Assert.Equal((1, AuditEpochReasons.IntegrityStarted, true), (epoch!.Number, epoch.Reason, epoch.LegacyWindowOpen));
-        Assert.Single(await h.IntegrityRowsAsync(IntegrityActions.EpochStarted));
+        Assert.Equal((1, AuditEpochReasons.IntegrityStarted), (epoch!.Number, epoch.Reason));
 
+        // MAC'd by the start itself, before anything is served, and the window closed there: nobody can have a row slipped
+        // in later taken for one of them (from the integrity review).
+        foreach (var id in new[] { legacy, finer })
+        {
+            var row = await h.RowAsync(id);
+            Assert.Equal(AuditSealFlags.Legacy, row.SealFlag);
+            Assert.NotNull(row.RowMac);
+            Assert.Null(row.ChainSequence);
+        }
+        await using (var auth = h.RawAccounts())
+        {
+            var stored = await auth.AuditEpochs.SingleAsync();
+            Assert.NotNull(stored.LegacyBeforeUtc);
+            Assert.False(stored.LegacyWindowOpen);
+        }
+        Assert.Contains("2 entries", Assert.Single(await h.IntegrityRowsAsync(IntegrityActions.EpochStarted)).Message);
+
+        var late = await h.InsertWithoutMacAsync(before);
         await h.SealAllAsync();
         Assert.Equal(AuditSealFlags.Legacy, (await h.RowAsync(legacy)).SealFlag);
         Assert.Equal(AuditSealFlags.Legacy, (await h.RowAsync(finer)).SealFlag);
-        Assert.Empty(await h.BreaksAsync());
-
-        // Once every legacy row is sealed the window closes, with a row that says so, and a row with no MAC is then an
-        // unauthenticated insert, however old it claims to be.
-        var late = await h.InsertWithoutMacAsync(before);
-        await h.SealAllAsync();
-        Assert.Single(await h.IntegrityRowsAsync(IntegrityActions.Sealed));
         Assert.Equal(AuditSealFlags.Unauthenticated, (await h.RowAsync(late)).SealFlag);
+        var lateSequence = (await h.RowAsync(late)).ChainSequence;
+        Assert.All(await h.BreaksAsync(), b => Assert.Equal((AuditBreakKinds.UnauthenticatedInsert, lateSequence), (b.Kind, (long?)b.Sequence)));
 
-        // A legacy row is MAC'd when sealed: changing it afterwards is found.
+        // A legacy row cannot change unseen afterwards.
         await using (var db = h.RawRecords())
             await db.AuditLogReadModels.Where(r => r.Id == legacy).ExecuteUpdateAsync(s => s.SetProperty(r => r.Message, "Nothing happened."));
         await h.VerifyAsync(full: true);
-        Assert.Contains(await h.BreaksAsync(), b => b.Sequence == 1 && b.Kind == AuditBreakKinds.AlteredContent);
-        Assert.DoesNotContain(await h.BreaksAsync(), b => b.Sequence == 2);
+        var legacySequence = (await h.RowAsync(legacy)).ChainSequence;
+        Assert.Contains(await h.BreaksAsync(), b => b.Sequence == legacySequence && b.Kind == AuditBreakKinds.AlteredContent);
     }
 
     [Fact]
@@ -644,5 +705,187 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
         Assert.All(places, p => Assert.NotNull(p.ChainSequence));
         Assert.Equal(places.Count, places.Distinct().Count());
         Assert.Equal(0, (await _h.VerifyAsync()).Breaks);
+    }
+
+    // From the integrity review (round 1): attacks by someone who can write the records database alone.
+
+    [Fact]
+    public async Task A_row_sealed_in_this_epoch_relabelled_with_a_lost_key_is_an_altered_row()
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        var oldKey = (await _h.Keys.CurrentAsync()).Id;
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.StartAsync();
+        var target = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+
+        // Rewritten, with a digest that matches, and named as sealed by the key that can no longer be checked.
+        var row = await _h.RowAsync(target);
+        await using (var db = _h.RawRecords())
+        {
+            await db.AuditLogReadModels.Where(r => r.Id == target).ExecuteUpdateAsync(s => s.SetProperty(r => r.Message, "Viewed nothing."));
+            var altered = await db.AuditLogReadModels.AsNoTracking().SingleAsync(r => r.Id == target);
+            var digest = AuditCanonical.Sha256(AuditCanonical.Content(altered, []));
+            await db.AuditLogReadModels.Where(r => r.Id == target).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.ContentDigest, digest)
+                .SetProperty(r => r.RowMacKeyId, oldKey)
+                .SetProperty(r => r.HashKeyId, oldKey));
+        }
+
+        await _h.VerifyAsync(full: true);
+        Assert.Contains(await _h.BreaksAsync(), b => b.Sequence == row.ChainSequence && b.Kind == AuditBreakKinds.AlteredRow);
+    }
+
+    [Fact]
+    public async Task A_row_whose_time_cannot_be_read_stops_neither_the_sealer_nor_the_verifier()
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, message: "Sealed before.");
+        await _h.SealAllAsync();
+        var unsealed = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, message: "Spoiled unsealed.");
+        var after = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyB);
+        await using (var db = _h.RawRecords())
+        {
+            await db.Database.ExecuteSqlRawAsync("UPDATE \"AuditTrailEntries\" SET \"OccurredOnUtc\" = '50000-01-01 00:00:00' WHERE \"Message\" = 'Spoiled unsealed.'");
+            await db.Database.ExecuteSqlRawAsync("UPDATE \"AuditTrailEntries\" SET \"OccurredOnUtc\" = '50000-01-01 00:00:00' WHERE \"Message\" = 'Sealed before.'");
+        }
+
+        await _h.SealAllAsync();
+        Assert.NotNull((await _h.RowAsync(after)).ChainSequence);
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == AuditChainSealer.UnreadablePrefix + unsealed.ToString("D"));
+
+        var result = await _h.VerifyAsync(full: true);
+        Assert.True(result.Chains >= 2);
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA) && b.Sequence == 1 && b.Kind == AuditBreakKinds.AlteredRow);
+    }
+
+    [Fact]
+    public async Task A_row_given_the_largest_sequence_stops_nothing_and_is_found()
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        var planted = await _h.InsertWithoutMacAsync();
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == planted).ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.ChainId, AgencyChain(AuditIntegrityHarness.AgencyA))
+                .SetProperty(r => r.ChainSequence, long.MaxValue));
+
+        var next = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        Assert.Equal(2, (await _h.RowAsync(next)).ChainSequence);
+
+        await _h.VerifyAsync(full: true);
+        Assert.NotEmpty((await _h.BreaksAsync()).Where(b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA)));
+    }
+
+    [Fact]
+    public async Task Rows_deleted_past_a_head_left_behind_are_found_from_the_verifiers_own_progress()
+    {
+        var first = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        await _h.VerifyAsync();
+        await PutHeadBackAsync(AgencyChain(AuditIntegrityHarness.AgencyA), first);
+
+        // Entries 2 and 3 deleted, and the sealer, walking from the head, fills their places again.
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.ChainSequence > 1).ExecuteDeleteAsync();
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+
+        await _h.VerifyAsync();
+        Assert.Contains(await _h.BreaksAsync(), b => b.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA)
+            && b.Kind is AuditBreakKinds.DeletedTail or AuditBreakKinds.AlteredRow);
+    }
+
+    [Fact]
+    public async Task A_head_left_behind_is_caught_up_when_the_sealer_starts()
+    {
+        var first = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        await PutHeadBackAsync(AgencyChain(AuditIntegrityHarness.AgencyA), first);
+
+        await _h.Sealer.CatchUpHeadsAsync(CancellationToken.None);
+
+        await using var auth = _h.RawAccounts();
+        Assert.Equal(2, (await auth.AuditChainHeads.SingleAsync(h => h.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA))).Sequence);
+    }
+
+    [Fact]
+    public async Task A_tail_deleted_across_a_new_key_is_found_from_the_earlier_epochs_head()
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.StartAsync();
+
+        // Before the chain's next row is sealed under the new key, its last row is deleted.
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA) && r.ChainSequence == 2).ExecuteDeleteAsync();
+
+        await _h.VerifyAsync(full: true);
+        Assert.Contains(await _h.BreaksAsync(), b => b.Kind == AuditBreakKinds.DeletedTail && b.Sequence == 2);
+    }
+
+    [Fact]
+    public async Task Rows_left_unsealed_when_the_key_is_lost_are_MACd_again_and_reported_once()
+    {
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.RestartAsync(loseDataProtectionKeys: true);
+        await _h.StartAsync();
+        await _h.SealAllAsync();
+
+        var current = (await _h.Keys.CurrentAsync()).Id;
+        await using (var db = _h.RawRecords())
+        {
+            var rows = await db.AuditLogReadModels.AsNoTracking().Where(r => r.ChainId == AgencyChain(AuditIntegrityHarness.AgencyA)).ToListAsync();
+            Assert.Equal(2, rows.Count);
+            Assert.All(rows, r => Assert.Equal((AuditSealFlags.Unverified, (Guid?)current), (r.SealFlag, r.RowMacKeyId)));
+        }
+        Assert.Single(await _h.BreaksAsync(), b => b.Kind == AuditBreakKinds.KeyUnavailable);
+        // MAC'd again with the new key, so they verify from now on.
+        await _h.VerifyAsync(full: true);
+        Assert.Single(await _h.BreaksAsync());
+    }
+
+    [Fact]
+    public async Task A_break_record_planted_in_advance_does_not_silence_the_break()
+    {
+        var target = await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        var sequence = (await _h.RowAsync(target)).ChainSequence!.Value;
+        var key = await _h.Keys.CurrentAsync();
+        await using (var auth = _h.RawAccounts())
+        {
+            var planted = AuditChainBreak.Detected(AgencyChain(AuditIntegrityHarness.AgencyA), 1, sequence, AuditBreakKinds.AlteredContent, "planted", DateTime.UtcNow, key);
+            auth.AuditChainBreaks.Add(planted);
+            await auth.SaveChangesAsync();
+            await auth.AuditChainBreaks.ExecuteUpdateAsync(s => s.SetProperty(b => b.Mac, new string('0', 64)));
+        }
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == target).ExecuteUpdateAsync(s => s.SetProperty(r => r.Message, "Viewed nothing."));
+
+        var result = await _h.VerifyAsync(full: true);
+        Assert.Equal(1, result.NewBreaks);
+        Assert.Single(await _h.IntegrityRowsAsync(IntegrityActions.BreakDetected));
+    }
+
+    /// <summary>A head moved back to an earlier row and signed, as one left behind by a process that stopped mid-batch.</summary>
+    private async Task PutHeadBackAsync(string chainId, Guid toRow)
+    {
+        var row = await _h.RowAsync(toRow);
+        var key = await _h.Keys.CurrentAsync();
+        await using var auth = _h.RawAccounts();
+        var head = await auth.AuditChainHeads.AsNoTracking().SingleAsync(h => h.ChainId == chainId);
+        await auth.AuditChainHeads.Where(h => h.ChainId == chainId).ExecuteDeleteAsync();
+        var back = AuditChainHead.Create(chainId, head.Epoch, head.FirstSequence);
+        back.MoveTo(row.ChainSequence!.Value, row.Hash!, DateTime.UtcNow, key);
+        auth.AuditChainHeads.Add(back);
+        await auth.SaveChangesAsync();
     }
 }

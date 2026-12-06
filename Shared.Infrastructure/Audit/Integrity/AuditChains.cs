@@ -38,6 +38,53 @@ public static class AuditChains
 /// <summary>Reads shared by the sealer and the verifier.</summary>
 internal static class AuditIntegrityReads
 {
+    /// <summary>
+    /// Whether reading a row failed on one of its values rather than on the database: a time outside .NET's range (which
+    /// PostgreSQL holds), text where a time or a number belongs (which SQLite holds). Anything else, a lost connection
+    /// above all, is not this, so an outage is never reported as rows altered.
+    /// </summary>
+    public static bool IsUnreadableValue(Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            if (e is InvalidCastException or FormatException or OverflowException or ArgumentOutOfRangeException)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The rows with these ids. A row with a value the application cannot read fails the whole read, so the rows are then
+    /// read one at a time and the unreadable ones named.
+    /// </summary>
+    public static async Task<(List<Modules.Records.Application.ReadModels.AuditLogReadModel> Rows, List<Guid> Unreadable)> ReadRowsAsync(
+        AppDbContext db, List<Guid> ids, CancellationToken cancellationToken)
+    {
+        var rows = db.Set<Modules.Records.Application.ReadModels.AuditLogReadModel>().IgnoreQueryFilters().AsNoTracking();
+        try
+        {
+            return (await rows.Where(r => ids.Contains(r.Id)).ToListAsync(cancellationToken), []);
+        }
+        catch (Exception exception) when (IsUnreadableValue(exception))
+        {
+            var read = new List<Modules.Records.Application.ReadModels.AuditLogReadModel>();
+            var unreadable = new List<Guid>();
+            foreach (var id in ids)
+            {
+                try
+                {
+                    if (await rows.FirstOrDefaultAsync(r => r.Id == id, cancellationToken) is { } row)
+                        read.Add(row);
+                }
+                catch (Exception inner) when (IsUnreadableValue(inner))
+                {
+                    unreadable.Add(id);
+                }
+            }
+            return (read, unreadable);
+        }
+    }
+
     /// <summary>The listed subjects of each row, in order: what its content digest covers.</summary>
     public static async Task<Dictionary<Guid, IReadOnlyList<Modules.Records.Application.ReadModels.AuditEntrySubjectReadModel>>> SubjectsAsync(
         AppDbContext db, List<Guid> ids, CancellationToken cancellationToken) =>
@@ -104,10 +151,27 @@ public sealed class AuditBreakReporter(
             var sameKinds = kind is AuditBreakKinds.MissingRows or AuditBreakKinds.DeletedTail or AuditBreakKinds.DeletedChain
                 ? new[] { AuditBreakKinds.MissingRows, AuditBreakKinds.DeletedTail, AuditBreakKinds.DeletedChain }
                 : [kind];
-            if (await auth.AuditChainBreaks.AnyAsync(
-                    b => b.ChainId == chainId && b.Epoch == epoch && b.Sequence == sequence && sameKinds.Contains(b.Kind),
-                    cancellationToken))
+            // Known only when the record of it is genuine: one planted to stand in for this break, with no valid MAC, is
+            // replaced by a true one, and the break is reported.
+            var existing = await auth.AuditChainBreaks
+                .Where(b => b.ChainId == chainId && b.Epoch == epoch && b.Sequence == sequence && sameKinds.Contains(b.Kind))
+                .ToListAsync(cancellationToken);
+            var genuine = false;
+            foreach (var record in existing)
+            {
+                var (state, recordKey) = await keys.FindAsync(record.KeyId, cancellationToken);
+                genuine |= state == AuditKeyState.Available && recordKey!.Verifies(record.Canonical(record.KeyId), record.Mac);
+            }
+            if (genuine)
                 return false;
+            if (existing.Count > 0)
+            {
+                logger.LogCritical(
+                    "A record of the audit break in chain {ChainId} at entry {Sequence} ({Kind}) does not match its MAC: it was planted. It is replaced.",
+                    chainId, sequence, kind);
+                auth.AuditChainBreaks.RemoveRange(existing.Where(b => b.Kind == kind));
+                detail = "(Its earlier record did not match its MAC.) " + detail;
+            }
 
             auth.AuditChainBreaks.Add(AuditChainBreak.Detected(
                 chainId, epoch, sequence, kind, detail, time.GetUtcNow().UtcDateTime, key));

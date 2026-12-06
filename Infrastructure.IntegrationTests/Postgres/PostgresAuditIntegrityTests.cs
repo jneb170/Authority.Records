@@ -49,4 +49,46 @@ public sealed class PostgresAuditIntegrityTests
         Assert.Contains(found, b => b.Kind == AuditBreakKinds.AlteredRow
             && b.ChainId == $"records:{AuditIntegrityHarness.Jurisdiction:D}" && b.Sequence == changeSequence);
     }
+
+    [PostgresFact]
+    public async Task Two_sealers_on_PostgreSQL_never_give_one_entry_two_places()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await h.StartAsync(recordsDatabaseEmpty: true);
+        for (var i = 0; i < 300; i++)
+            await h.WriteAccessAsync(i % 2 == 0 ? AuditIntegrityHarness.AgencyA : AuditIntegrityHarness.AgencyB);
+
+        await using var other = await h.SecondProcessAsync();
+        await Task.WhenAll(Task.Run(h.SealAllAsync), Task.Run(other.SealAllAsync));
+        await h.SealAllAsync();
+
+        Assert.Equal("0", records.Query("SELECT count(*) FROM \"AuditTrailEntries\" WHERE \"ChainSequence\" IS NULL").Single());
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+    }
+
+    [PostgresFact]
+    public async Task A_time_PostgreSQL_holds_but_dotnet_cannot_read_stops_neither_the_sealer_nor_the_verifier()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await h.StartAsync(recordsDatabaseEmpty: true);
+        await h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, message: "Sealed before.");
+        await h.SealAllAsync();
+        var spoiled = await h.WriteAccessAsync(AuditIntegrityHarness.AgencyA, message: "Spoiled unsealed.");
+        var after = await h.WriteAccessAsync(AuditIntegrityHarness.AgencyB);
+        records.Query("UPDATE \"AuditTrailEntries\" SET \"OccurredOnUtc\" = '50000-01-01 00:00:00+00' WHERE \"Message\" IN ('Spoiled unsealed.', 'Sealed before.') RETURNING 1");
+
+        await h.SealAllAsync();
+        Assert.NotNull((await h.RowAsync(after)).ChainSequence);
+        Assert.Contains(await h.BreaksAsync(), b => b.ChainId == AuditChainSealer.UnreadablePrefix + spoiled.ToString("D"));
+
+        await h.VerifyAsync(full: true);
+        Assert.Contains(await h.BreaksAsync(), b => b.Sequence == 1 && b.Kind == AuditBreakKinds.AlteredRow
+            && b.ChainId == AuditChains.For(AuditCategories.Of(AuditKind.View), AuditIntegrityHarness.Jurisdiction, AuditIntegrityHarness.AgencyA));
+    }
 }

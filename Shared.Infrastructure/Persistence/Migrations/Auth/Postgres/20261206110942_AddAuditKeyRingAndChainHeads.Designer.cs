@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
 {
     [DbContext(typeof(AuthDbContext))]
-    [Migration("20261206092700_AddAuditKeyRingAndChainHeads")]
+    [Migration("20261206110942_AddAuditKeyRingAndChainHeads")]
     partial class AddAuditKeyRingAndChainHeads
     {
         /// <inheritdoc />
@@ -222,6 +222,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                     b.Property<int>("Epoch")
                         .HasColumnType("integer");
 
+                    b.Property<long>("FirstSequence")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Hash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -231,6 +234,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                         .HasColumnType("uuid");
 
                     b.Property<string>("Mac")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

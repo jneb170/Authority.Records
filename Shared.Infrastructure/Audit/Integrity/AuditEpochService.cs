@@ -9,10 +9,8 @@ namespace Shared.Infrastructure.Audit.Integrity;
 
 /// <summary>The current epoch as the sealer and the verifier read it.</summary>
 /// <param name="Number">The latest epoch's number; 0 when there is none yet.</param>
-/// <param name="MacValid">Whether its MAC checks out. One that does not is reported, and opens no legacy window.</param>
-/// <param name="LegacyBeforeUtc">While the legacy window is open (and the epoch's MAC checks out), the moment before
-/// which a row with no MAC is legacy; null otherwise.</param>
-public sealed record AuditEpochState(int Number, bool MacValid, DateTime? LegacyBeforeUtc);
+/// <param name="MacValid">Whether its MAC checks out. One that does not is reported.</param>
+public sealed record AuditEpochState(int Number, bool MacValid);
 
 /// <summary>
 /// The epochs of the chain heads (roadmap 1.4 PR 5, "Epochs"). The demo's nightly reset starts on an empty records
@@ -43,23 +41,9 @@ public sealed class AuditEpochService(
         var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         var latest = await auth.AuditEpochs.AsNoTracking().OrderByDescending(e => e.Number).FirstOrDefaultAsync(cancellationToken);
         if (latest is null)
-            return new AuditEpochState(0, false, null);
+            return new AuditEpochState(0, false);
 
-        var valid = await VerifiesAsync(latest, cancellationToken);
-        return new AuditEpochState(latest.Number, valid, valid && latest.LegacyWindowOpen ? latest.LegacyBeforeUtc : null);
-    }
-
-    /// <summary>Closes the legacy window: every row written before integrity began has been sealed.</summary>
-    public async Task CloseLegacyWindowAsync(int number, CancellationToken cancellationToken)
-    {
-        var key = await keys.CurrentAsync(cancellationToken);
-        await using var scope = scopes.CreateAsyncScope();
-        var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
-        var epoch = await auth.AuditEpochs.SingleAsync(e => e.Number == number, cancellationToken);
-        if (!await VerifiesAsync(epoch, cancellationToken))
-            return;
-        epoch.CloseLegacyWindow(time.GetUtcNow().UtcDateTime, key);
-        await auth.SaveChangesAsync(cancellationToken);
+        return new AuditEpochState(latest.Number, await VerifiesAsync(latest, cancellationToken));
     }
 
     /// <summary>
@@ -106,17 +90,21 @@ public sealed class AuditEpochService(
                     removedEpoch = recorded ?? 1;
             }
 
+            // The key the current epoch was MAC'd with cannot be read now: replaced by this start, or by one that stopped
+            // before it began the epoch (read from the database, not remembered, so that start is not forgotten).
+            var epochKeyLost = previous is not null
+                && (keys.ReplacedUnavailableKey || (await keys.FindAsync(previous.KeyId, cancellationToken)).State == AuditKeyState.Unavailable);
             string? reason = removedEpoch is not null ? AuditEpochReasons.EpochsMissing
                 : previous is null ? AuditEpochReasons.IntegrityStarted
                 : emptied ? AuditEpochReasons.RecordsDatabaseEmpty
-                : keys.ReplacedUnavailableKey ? AuditEpochReasons.KeyUnavailable
+                : epochKeyLost ? AuditEpochReasons.KeyUnavailable
                 : null;
             if (reason is null)
                 return null;
 
-            // Rows saved before integrity began have no MAC; they are sealed as legacy until the sealer has found them
-            // all. Only on a true first start: a first epoch over an empty records database has none, so its window is
-            // closed from the start, and so is one begun again after the epochs were removed.
+            // Rows saved before integrity began have no MAC: they are MAC'd as legacy entries below, before the host serves
+            // anything, and the window closes there. Only on a true first start: a first epoch over an empty records
+            // database has none, and one begun again after the epochs were removed opens no window at all.
             DateTime? legacyBefore = null;
             if (reason == AuditEpochReasons.IntegrityStarted && !recordsDatabaseEmpty
                 && await app.Set<AuditLogReadModel>().AnyAsync(r => r.RowMac == null && r.ChainSequence == null, cancellationToken))
@@ -124,6 +112,17 @@ public sealed class AuditEpochService(
 
             started = AuditEpoch.Start(removedEpoch ?? (previous?.Number ?? 0) + 1, now, reason, legacyBefore, key);
             auth.AuditEpochs.Add(started);
+            await auth.SaveChangesAsync(cancellationToken);
+        }
+
+        var legacy = 0;
+        if (started.LegacyWindowOpen)
+        {
+            legacy = await MacLegacyAsync(key, cancellationToken);
+            await using var scope = scopes.CreateAsyncScope();
+            var auth = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            var epoch = await auth.AuditEpochs.SingleAsync(e => e.Number == started.Number, cancellationToken);
+            epoch.CloseLegacyWindow(time.GetUtcNow().UtcDateTime, key);
             await auth.SaveChangesAsync(cancellationToken);
         }
 
@@ -151,14 +150,60 @@ public sealed class AuditEpochService(
                         $"Audit integrity epoch {started.Number} began: the integrity key could not be read, so a new one was made. Entries sealed with the old key can no longer be verified.",
                     _ => started.LegacyBeforeUtc is null
                         ? $"Audit integrity began (epoch {started.Number})."
-                        : $"Audit integrity began (epoch {started.Number}). Entries written before now have no MAC of their own; they are sealed as legacy entries.",
+                        : $"Audit integrity began (epoch {started.Number}). The {legacy:N0} entries written before it had no MAC of their own; each was MAC'd now as a legacy entry.",
                 },
-                new { epoch = started.Number, reason = started.Reason, previousEpoch = previous?.Number, legacy = started.LegacyBeforeUtc is not null },
+                new { epoch = started.Number, reason = started.Reason, previousEpoch = previous?.Number, legacyEntries = legacy },
                 cancellationToken);
         }
 
         return started;
     }
+
+    /// <summary>
+    /// MACs, as legacy entries, the rows already in the records database when integrity begins, in batches, before the host
+    /// serves anything: from then on a row with no MAC is an unauthenticated insert, however old it claims to be. A row a
+    /// value of which cannot be read is left as it is; the sealer reports it.
+    /// </summary>
+    private async Task<int> MacLegacyAsync(AuditIntegrityKey key, CancellationToken cancellationToken)
+    {
+        var done = 0;
+        var unreadable = new List<Guid>();
+        while (true)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var rows = db.Set<AuditLogReadModel>().IgnoreQueryFilters();
+            var ids = await rows.AsNoTracking()
+                .Where(r => r.RowMac == null && r.ChainSequence == null && !unreadable.Contains(r.Id))
+                .OrderBy(r => r.Id)
+                .Select(r => r.Id)
+                .Take(LegacyBatch)
+                .ToListAsync(cancellationToken);
+            if (ids.Count == 0)
+                break;
+
+            var (batch, cannotRead) = await AuditIntegrityReads.ReadRowsAsync(db, ids, cancellationToken);
+            unreadable.AddRange(cannotRead);
+            var subjects = await AuditIntegrityReads.SubjectsAsync(db, batch.Select(r => r.Id).ToList(), cancellationToken);
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            foreach (var row in batch)
+            {
+                var digest = AuditCanonical.Sha256(AuditCanonical.Content(row, subjects.GetValueOrDefault(row.Id, [])));
+                var mac = key.Mac(AuditCanonical.Row(row, digest, key.Id));
+                done += await rows.Where(r => r.Id == row.Id && r.RowMac == null).ExecuteUpdateAsync(set => set
+                    .SetProperty(r => r.ContentDigest, digest)
+                    .SetProperty(r => r.RowMac, mac)
+                    .SetProperty(r => r.RowMacKeyId, key.Id)
+                    .SetProperty(r => r.SealFlag, AuditSealFlags.Legacy), cancellationToken);
+            }
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        logger.LogInformation("MAC'd {Count} audit entries written before integrity began, as legacy entries.", done);
+        return done;
+    }
+
+    private const int LegacyBatch = 500;
 
     private async Task<bool> VerifiesAsync(AuditEpoch epoch, CancellationToken cancellationToken)
     {

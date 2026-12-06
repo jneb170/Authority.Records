@@ -65,6 +65,7 @@ public sealed class AuditChainVerifier(
         public int Full;
         public int Breaks;
         public int NewBreaks;
+        public int Failed;
     }
 
     private async Task<AuditVerificationResult> VerifyOnceAsync(bool forceFull, CancellationToken cancellationToken)
@@ -89,10 +90,21 @@ public sealed class AuditChainVerifier(
         }
 
         foreach (var chainId in chainIds)
-            await VerifyChainAsync(run, chainId, forceFull, cancellationToken);
+        {
+            // One chain that cannot be read to its end (the database went away mid-run) does not stop the others.
+            try
+            {
+                await VerifyChainAsync(run, chainId, forceFull, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                run.Failed++;
+                logger.LogError(exception, "Verifying audit chain {ChainId} failed; the other chains go on.", chainId);
+            }
+        }
 
         var result = new AuditVerificationResult(chainIds.Count, run.Entries, run.Full, run.Breaks, run.NewBreaks);
-        if (result.Breaks == 0 && result.Entries > 0)
+        if (result.Breaks == 0 && result.Entries > 0 && run.Failed == 0)
         {
             await AuditIntegrityRows.WriteAsync(scopes, logger, IntegrityActions.VerificationPassed, Writer, "Information", null, null,
                 $"Verified {result.Entries:N0} audit entries in {result.Chains:N0} chains ({result.FullChains:N0} in full): no break found.",
@@ -130,12 +142,23 @@ public sealed class AuditChainVerifier(
             && await VerifiesAsync(progress.KeyId, progress.Canonical(progress.KeyId), progress.Mac, cancellationToken);
         if (progress is not null && !progressTrusted)
             await FoundAsync(run, chainId, progress.VerifiedSequence, "The verifier's progress in the accounts database does not match its MAC.", AuditBreakKinds.AlteredHead, cancellationToken);
+        // What an earlier run checked, before this one records its own.
+        var (verifiedThrough, verifiedHash) = progressTrusted ? (progress!.VerifiedSequence, progress.VerifiedHash) : (0L, null);
+
+        // The heads of earlier epochs over this same records database (a new key's epoch keeps the table): the chain must
+        // still reach each. Their MACs may not verify now (their key is gone), but nobody without the accounts database can
+        // have changed them, so their values are compared.
+        var lineageStart = await AuditChainSealer.LineageStartAsync(auth, run.Epoch, cancellationToken);
+        var earlierHeads = await auth.AuditChainHeads.AsNoTracking()
+            .Where(h => h.ChainId == chainId && h.Epoch < run.Epoch && h.Epoch >= lineageStart)
+            .ToListAsync(cancellationToken);
 
         var count = await rows.LongCountAsync(cancellationToken);
         if (count == 0)
         {
-            if (head is not null && head.Sequence > 0)
-                await FoundAsync(run, chainId, 1, $"Its head is at entry {head.Sequence}, and none of its entries is left.", AuditBreakKinds.DeletedChain, cancellationToken);
+            var reached = Math.Max(head?.Sequence ?? 0, Math.Max(verifiedThrough, earlierHeads.Select(h => h.Sequence).DefaultIfEmpty(0).Max()));
+            if (reached > 0)
+                await FoundAsync(run, chainId, 1, $"The chain had reached entry {reached}, and none of its entries is left.", AuditBreakKinds.DeletedChain, cancellationToken);
             return;
         }
 
@@ -174,20 +197,29 @@ public sealed class AuditChainVerifier(
         var lastHash = full ? null : progress!.VerifiedHash;
         var unavailableRun = false;
         var unknownRun = false;
+        var unauthenticatedRun = false;
         while (true)
         {
             var from = expected;
-            var page = await rows.Where(r => r.ChainSequence >= from)
-                .OrderBy(r => r.ChainSequence)
-                .Take(PageSize)
-                .ToListAsync(cancellationToken);
+            var (page, _) = await ReadPageAsync(rows, from, cancellationToken);
             if (page.Count == 0)
                 break;
-            var subjects = await AuditIntegrityReads.SubjectsAsync(db, page.Select(r => r.Id).ToList(), cancellationToken);
+            var subjects = await AuditIntegrityReads.SubjectsAsync(db, page.Where(p => p.Row is not null).Select(p => p.Id).ToList(), cancellationToken);
 
-            foreach (var row in page)
+            foreach (var (id, sequence, row) in page)
             {
-                var sequence = row.ChainSequence!.Value;
+                if (row is null)
+                {
+                    // A value in it is one the application never stores (a time outside .NET's range): it was altered.
+                    await FoundAsync(run, chainId, sequence, $"Entry {id:D} cannot be read: a value in it is one the application never stores.", AuditBreakKinds.AlteredRow, cancellationToken);
+                    run.Entries++;
+                    expected = sequence + 1;
+                    previousKnown = false;
+                    lastSequence = sequence;
+                    lastHash = null;
+                    unauthenticatedRun = false;
+                    continue;
+                }
                 if (sequence > expected)
                 {
                     await FoundAsync(run, chainId, expected,
@@ -200,12 +232,18 @@ public sealed class AuditChainVerifier(
                     await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} does not continue from the entry before it.", AuditBreakKinds.AlteredRow, cancellationToken);
                 }
 
+                // From the first entry this epoch sealed, every entry names a key this epoch can read: the sealer MACs again
+                // what it cannot check. One naming another key had its key columns changed to escape the check.
+                var sealedThisEpoch = head is not null && sequence >= head.FirstSequence;
                 var (unavailable, unknown, hashChecks) = await CheckRowAsync(
-                    run, chainId, row, subjects.GetValueOrDefault(row.Id, []), unavailableRun, unknownRun, cancellationToken);
+                    run, chainId, row, subjects.GetValueOrDefault(row.Id, []), unavailableRun, unknownRun, unauthenticatedRun, sealedThisEpoch, cancellationToken);
                 unavailableRun = unavailable;
                 unknownRun = unknown;
+                unauthenticatedRun = row.SealFlag == AuditSealFlags.Unauthenticated;
                 if (head is not null && sequence == head.Sequence && !AuditCanonical.Same(row.Hash, head.Hash))
                     await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} differs from the chain's head in the accounts database.", AuditBreakKinds.AlteredRow, cancellationToken);
+                foreach (var earlier in earlierHeads.Where(h => h.Sequence == sequence && !AuditCanonical.Same(row.Hash, h.Hash)))
+                    await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} differs from the chain's head of epoch {earlier.Epoch}.", AuditBreakKinds.AlteredRow, cancellationToken);
 
                 run.Entries++;
                 expected = sequence + 1;
@@ -218,6 +256,27 @@ public sealed class AuditChainVerifier(
 
             if (page.Count < PageSize)
                 break;
+        }
+
+        // The chain must still reach what an earlier run checked, and that entry must be the one it checked: rows deleted
+        // past a head that had fallen behind, and filled again by the sealer, would otherwise leave no gap.
+        if (verifiedThrough > stats.Last)
+        {
+            await FoundAsync(run, chainId, stats.Last + 1,
+                $"The chain ends at entry {stats.Last}; it was checked through entry {verifiedThrough}.",
+                AuditBreakKinds.DeletedTail, cancellationToken);
+        }
+        else if (verifiedThrough > 0)
+        {
+            var at = await rows.Where(r => r.ChainSequence == verifiedThrough).Select(r => new { r.Id, r.Hash }).FirstOrDefaultAsync(cancellationToken);
+            if (at is not null && !AuditCanonical.Same(at.Hash, verifiedHash))
+                await FoundAsync(run, chainId, verifiedThrough, $"Entry {at.Id:D} is not the entry an earlier run checked there.", AuditBreakKinds.AlteredRow, cancellationToken);
+        }
+        foreach (var earlier in earlierHeads.Where(h => h.Sequence > stats.Last))
+        {
+            await FoundAsync(run, chainId, stats.Last + 1,
+                $"The chain ends at entry {stats.Last}; its head of epoch {earlier.Epoch} is at entry {earlier.Sequence}.",
+                AuditBreakKinds.DeletedTail, cancellationToken);
         }
 
         if (head is not null)
@@ -258,14 +317,18 @@ public sealed class AuditChainVerifier(
     /// </summary>
     private async Task<(bool Unavailable, bool Unknown, bool HashChecks)> CheckRowAsync(
         Run run, string chainId, AuditLogReadModel row, IReadOnlyList<AuditEntrySubjectReadModel> subjects, bool unavailableRun,
-        bool unknownRun, CancellationToken cancellationToken)
+        bool unknownRun, bool unauthenticatedRun, bool sealedThisEpoch, CancellationToken cancellationToken)
     {
         var sequence = row.ChainSequence!.Value;
         var unavailable = false;
         var unknown = false;
 
-        if (row.SealFlag == AuditSealFlags.Unauthenticated)
-            await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} reached the sealer without a valid MAC.", AuditBreakKinds.UnauthenticatedInsert, cancellationToken);
+        // One report per run of rows that reached the sealer without a valid MAC, at its first entry, as the sealer reports
+        // them; each is still checked below, since it was MAC'd as found when sealed.
+        if (row.SealFlag == AuditSealFlags.Unauthenticated && !unauthenticatedRun)
+            await FoundAsync(run, chainId, sequence, $"Entries from {sequence} reached the sealer without a valid MAC.", AuditBreakKinds.UnauthenticatedInsert, cancellationToken);
+        else if (row.SealFlag == AuditSealFlags.Unauthenticated)
+            run.Breaks++;
 
         if (!string.Equals(AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId), chainId, StringComparison.Ordinal))
             await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} is not in the chain its own columns name.", AuditBreakKinds.AlteredRow, cancellationToken);
@@ -299,6 +362,15 @@ public sealed class AuditChainVerifier(
             await FoundAsync(run, chainId, sequence, $"Entry {row.Id:D} does not match its chain hash.", AuditBreakKinds.AlteredRow, cancellationToken);
         }
 
+        // Sealed in this epoch, so sealed with keys this epoch can read: one that names another key cannot be from the sealer.
+        if (sealedThisEpoch && (unavailable || unknown))
+        {
+            await FoundAsync(run, chainId, sequence,
+                $"Entry {row.Id:D} names a key this epoch cannot read, though it was sealed in this epoch: its key columns were changed.",
+                AuditBreakKinds.AlteredRow, cancellationToken);
+            return (false, false, false);
+        }
+
         // One report per run of rows whose key is gone, at its first entry.
         if (unavailable && !unavailableRun)
             await FoundAsync(run, chainId, sequence, $"Entries from {sequence} were MAC'd with a key that cannot be read now.", AuditBreakKinds.KeyUnavailable, cancellationToken);
@@ -323,6 +395,45 @@ public sealed class AuditChainVerifier(
     }
 
     private static bool SameOrBothNull(string? a, string? b) => a is null ? b is null : AuditCanonical.Same(a, b);
+
+    /// <summary>
+    /// A page of a chain's rows from <paramref name="from"/>, in order: each row's id and sequence (always readable), and
+    /// the row itself unless a value in it is one the application cannot read, in which case it is null, so the run goes on.
+    /// </summary>
+    private static async Task<(List<(Guid Id, long Sequence, AuditLogReadModel? Row)> Page, int Unreadable)> ReadPageAsync(
+        IQueryable<AuditLogReadModel> rows, long from, CancellationToken cancellationToken)
+    {
+        var places = await rows.Where(r => r.ChainSequence >= from)
+            .OrderBy(r => r.ChainSequence)
+            .Take(PageSize)
+            .Select(r => new { r.Id, Sequence = r.ChainSequence!.Value })
+            .ToListAsync(cancellationToken);
+        var ids = places.Select(p => p.Id).ToList();
+        Dictionary<Guid, AuditLogReadModel> read;
+        try
+        {
+            read = await rows.Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, cancellationToken);
+        }
+        catch (Exception exception) when (AuditIntegrityReads.IsUnreadableValue(exception))
+        {
+            read = [];
+            foreach (var id in ids)
+            {
+                try
+                {
+                    if (await rows.FirstOrDefaultAsync(r => r.Id == id, cancellationToken) is { } row)
+                        read[id] = row;
+                }
+                catch (Exception inner) when (AuditIntegrityReads.IsUnreadableValue(inner))
+                {
+                    // Left out: named below with no row.
+                }
+            }
+        }
+
+        var page = places.Select(p => (p.Id, p.Sequence, read.GetValueOrDefault(p.Id))).ToList();
+        return (page, page.Count(p => p.Item3 is null));
+    }
 }
 
 /// <summary>

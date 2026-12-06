@@ -41,6 +41,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Auth.Postgres
                 {
                     ChainId = table.Column<string>(type: "character varying(96)", maxLength: 96, nullable: false),
                     Epoch = table.Column<int>(type: "integer", nullable: false),
+                    FirstSequence = table.Column<long>(type: "bigint", nullable: false),
                     Sequence = table.Column<long>(type: "bigint", nullable: false),
                     Hash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
                     UpdatedUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),

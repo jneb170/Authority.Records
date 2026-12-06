@@ -155,12 +155,17 @@ public sealed class AuditEpoch : IAuditIntegrityRecord
 /// <summary>
 /// How far one chain was sealed in one epoch (table <c>AuditChainHeads</c>): its last sequence and that row's hash, MAC'd.
 /// Kept in the other database, so deleting the newest rows of a chain, or a whole chain, from the records database is
-/// found: the head is then ahead of the table, or has no table at all.
+/// found: the head is then ahead of the table, or has no table at all. It also keeps the first sequence sealed in the
+/// epoch: every row from there on was sealed with a key this epoch can read, so one that names another is altered.
 /// </summary>
 public sealed class AuditChainHead : IAuditIntegrityRecord
 {
     public string ChainId { get; private set; } = string.Empty;
     public int Epoch { get; private set; }
+
+    /// <summary>The first sequence sealed in this epoch. Rows before it were sealed in an earlier one.</summary>
+    public long FirstSequence { get; private set; }
+
     public long Sequence { get; private set; }
     public string Hash { get; private set; } = string.Empty;
     public DateTime UpdatedUtc { get; private set; }
@@ -169,7 +174,8 @@ public sealed class AuditChainHead : IAuditIntegrityRecord
 
     private AuditChainHead() { }
 
-    public static AuditChainHead Create(string chainId, int epoch) => new() { ChainId = chainId, Epoch = epoch };
+    public static AuditChainHead Create(string chainId, int epoch, long firstSequence) =>
+        new() { ChainId = chainId, Epoch = epoch, FirstSequence = firstSequence };
 
     public void MoveTo(long sequence, string hash, DateTime nowUtc, AuditIntegrityKey key)
     {
@@ -183,6 +189,7 @@ public sealed class AuditChainHead : IAuditIntegrityRecord
     public byte[] Canonical(Guid keyId) => new AuditCanonical.Writer(AuditCanonical.HeadLabel)
         .Text("ChainId", ChainId)
         .Number("Epoch", Epoch)
+        .Number("FirstSequence", FirstSequence)
         .Number("Sequence", Sequence)
         .Text("Hash", Hash)
         .Id("KeyId", keyId)
