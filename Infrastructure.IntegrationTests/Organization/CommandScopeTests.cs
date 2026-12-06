@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Application.Cases.Queries.GetCaseload;
@@ -16,6 +17,11 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
+using Modules.Records.Application.Mugshots.Commands.SetPrimaryMugshot;
+using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
+using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
@@ -52,6 +58,7 @@ public sealed class CommandScopeTests : OrganizationHarness
         services.AddScoped<Modules.Records.Domain.Services.IncidentCloseDomainService>();
         // A lock holder's access, which marking a record asks after it saves: nobody here holds a lock, so none is needed.
         services.AddScoped<IUserRecordAccess>(_ => new NoOneElse());
+        services.AddSingleton<IMugshotStorageService, MemoryPhotos>();
     }
 
     /// <summary>
@@ -397,6 +404,45 @@ public sealed class CommandScopeTests : OrganizationHarness
         Assert.True((await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Incident, layout.ByA)))!.CanLift.Contains(RestrictionCategories.Sensitive));
     }
 
+    [Fact]
+    public async Task An_arrests_photos_need_arrest_write_covering_the_arrest_as_well_as_records_write()
+    {
+        // records.write agency-wide and arrest.write at own scope: the photo commands' own permission passes the pipeline, and
+        // the arrest's write permission, which they ask in the handler, must reach the arrest too (security review).
+        await LayoutAsync();
+        await UnitsOnAsync();
+        await RoleHoldsAtAsync(RoleNames.Officer, PermissionScope.Own, Permissions.ArrestWrite);
+        var mine = await ArrestByAsync(OfficerA);
+        var theirs = await ArrestByAsync(OfficerA2);
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0];
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new UploadMugshotCommand(MugshotOwnerTypes.Arrest, theirs, "booking.png", "image/png", png, MakePrimary: true)));
+        Assert.Contains(Permissions.ArrestWrite, refused.Message);
+        var photo = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Arrest, mine, "booking.png", "image/png", png, MakePrimary: true));
+
+        // Their own photo, put on the other officer's arrest by someone who may, is not theirs to make primary or remove there.
+        AsAdminA();
+        var linked = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Arrest, theirs, "booking.png", "image/png", png));
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new SetPrimaryMugshotCommand(linked, MugshotOwnerTypes.Arrest, theirs)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new UnlinkMugshotFromOwnerCommand(linked, MugshotOwnerTypes.Arrest, theirs)));
+        await Send(new UnlinkMugshotFromOwnerCommand(photo, MugshotOwnerTypes.Arrest, mine));
+    }
+
+    private async Task<Guid> ArrestByAsync(Guid author)
+    {
+        ActAs(author, AgencyA, RoleNames.Officer);
+        var nameId = (await Send(new GetNameByRecordNumberQuery((await Send(new CreateNameCommand(
+            "Person", "Smith" + Guid.NewGuid().ToString("N")[..6], "John", null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, false, null))).RecordNumber)))!.Id;
+        var record = await Send(new CreateArrestCommand(nameId, TestAgencyTime.Now.AddHours(-1), []));
+        AsAdminA();
+        await using var db = CreateDb();
+        return await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == record).Select(a => a.Id).SingleAsync();
+    }
+
     private async Task<Guid> OpenCaseAsync(Guid incidentId, Guid investigator)
     {
         _cases.Add(OfficerA, AgencyA);
@@ -416,6 +462,28 @@ public sealed class CommandScopeTests : OrganizationHarness
         await using var db = CreateDb();
         db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, incidentId, userId, reason, DateTime.UtcNow));
         await db.SaveChangesAsync();
+    }
+
+    private sealed class MemoryPhotos : IMugshotStorageService
+    {
+        private readonly Dictionary<string, byte[]> _files = [];
+
+        public Task<MugshotStorageSaveResult> SaveAsync(Guid jurisdictionId, Guid mugshotId, byte[] content, string fileName,
+            string contentType, CancellationToken cancellationToken)
+        {
+            var key = $"{jurisdictionId:N}/{mugshotId:N}{Path.GetExtension(fileName)}";
+            _files[key] = content;
+            return Task.FromResult(new MugshotStorageSaveResult(key, content.LongLength));
+        }
+
+        public Task<Stream?> OpenReadAsync(string storagePath, CancellationToken cancellationToken) =>
+            Task.FromResult<Stream?>(_files.TryGetValue(storagePath, out var bytes) ? new MemoryStream(bytes) : null);
+
+        public Task DeleteAsync(string storagePath, CancellationToken cancellationToken)
+        {
+            _files.Remove(storagePath);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class NoOneElse : IUserRecordAccess
