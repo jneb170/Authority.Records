@@ -88,12 +88,8 @@ internal static class CourtOrderCandidateSearch
             NameType = NameTypes.Person, LastOrBusinessName = r.Last, FirstName = r.First, DateOfBirth = dob,
         }).ToList();
 
-        // ---- The person: name records the index matches, and every name merged into one of them ----
-        var finder = new NameMatchFinder(db);
-        var matched = new HashSet<Guid>();
-        foreach (var probe in probes)
-            foreach (var found in await finder.FindAsync(jurisdictionId, probe, null, cancellationToken))
-                matched.Add(found.Candidate.Id);
+        // ---- The person: name records the index matches (deleted ones too), and every name merged into one of them ----
+        var matched = await MatchedNamesAsync(db, access, jurisdictionId, probes, cancellationToken);
         var personAndMerged = await WithMergedAsync(db, access, matched, cancellationToken);
 
         // Names with the subject's date of birth, as indexed (the primary date and any other the person gave).
@@ -233,15 +229,51 @@ internal static class CourtOrderCandidateSearch
         IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, CourtOrder order, CancellationToken cancellationToken)
     {
         var dob = order.SubjectDateOfBirth?.ToDateTime(TimeOnly.MinValue);
-        var finder = new NameMatchFinder(db);
+        var probes = Readings(order.SubjectName).Select(r => new NameMatchProfile
+        {
+            NameType = NameTypes.Person, LastOrBusinessName = r.Last, FirstName = r.First, DateOfBirth = dob,
+        }).ToList();
+        return await WithMergedAsync(db, access, await MatchedNamesAsync(db, access, jurisdictionId, probes, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>
+    /// The name records the name index's matcher matches to any of <paramref name="probes"/>, and the deleted ones it would:
+    /// the index drops a deleted name's keys, but its involvements stay on the reports, and an order reaches deleted records
+    /// (D8). Deleted names are narrowed in SQL by a word of the name or the date of birth and compared in memory.
+    /// </summary>
+    private static async Task<HashSet<Guid>> MatchedNamesAsync(
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, IReadOnlyList<NameMatchProfile> probes,
+        CancellationToken cancellationToken)
+    {
         var matched = new HashSet<Guid>();
-        foreach (var r in Readings(order.SubjectName))
-            foreach (var found in await finder.FindAsync(jurisdictionId, new NameMatchProfile
-                     {
-                         NameType = NameTypes.Person, LastOrBusinessName = r.Last, FirstName = r.First, DateOfBirth = dob,
-                     }, null, cancellationToken))
+        var finder = new NameMatchFinder(db);
+        foreach (var probe in probes)
+            foreach (var found in await finder.FindAsync(jurisdictionId, probe, null, cancellationToken))
                 matched.Add(found.Candidate.Id);
-        return await WithMergedAsync(db, access, matched, cancellationToken);
+
+        var deletedNames = db.Names.AsNoTracking().ReadToDecide(access)
+            .Where(n => n.IsDeleted && n.NameType == NameTypes.Person && n.MergedIntoNameId == null);
+        var words = probes.SelectMany(p => MatchWords(p.LastOrBusinessName).Concat(MatchWords(p.FirstName))).Distinct().ToList();
+        var deleted = new List<(Guid Id, string Last, string? First, DateTime? Birth)>();
+        foreach (var word in words)
+            deleted.AddRange((await deletedNames.Where(n => n.LastOrBusinessName.ToLower().Contains(word))
+                    .Select(n => new { n.Id, n.LastOrBusinessName, n.FirstName, n.DateOfBirth }).ToListAsync(cancellationToken))
+                .Select(n => (n.Id, n.LastOrBusinessName, n.FirstName, n.DateOfBirth)));
+        if (probes.FirstOrDefault()?.DateOfBirth is { } birth)
+            deleted.AddRange((await deletedNames.Where(n => n.DateOfBirth == birth)
+                    .Select(n => new { n.Id, n.LastOrBusinessName, n.FirstName, n.DateOfBirth }).ToListAsync(cancellationToken))
+                .Select(n => (n.Id, n.LastOrBusinessName, n.FirstName, n.DateOfBirth)));
+        if (deleted.Count > 0)
+        {
+            var nicknames = await NicknameLookup.LoadForAsync(db, jurisdictionId, probes.Select(p => p.FirstName), cancellationToken);
+            foreach (var n in deleted.DistinctBy(n => n.Id))
+            {
+                var profile = new NameMatchProfile { NameType = NameTypes.Person, LastOrBusinessName = n.Last, FirstName = n.First, DateOfBirth = n.Birth };
+                if (probes.Any(p => NameMatcher.Compare(p, profile, nicknames).IsCandidate))
+                    matched.Add(n.Id);
+            }
+        }
+        return matched;
     }
 
     private static readonly string[] TypeOrder =

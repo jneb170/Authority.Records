@@ -119,10 +119,11 @@ public static class CourtOrderApiEndpoints
                 + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
                 + "Undecided). A record you cannot open is counted in hiddenCount, never shown; a sealed record is neither shown "
                 + "nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be "
-                + "declared, nor the order closed as no records or cannot identify, while it is above nought. juvenile marks a "
-                + "record whose line needs the adviser's instruction under juvenileNote, and concernsOthers a report whose "
-                + "removal whole needs it under sharedReportNote. Audited as a view of the order; the records are not named in "
-                + "the trail.");
+                + "declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read "
+                + "every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record "
+                + "whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose "
+                + "removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it "
+                + "under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.");
 
         orders.MapPost("/{id:guid}/scope", AddScopeLineAsync).Produces<CreatedItemResponse>(StatusCodes.Status201Created)
             .WithSummary("Put a record in the order's scope with what is to happen to it; 201 with the line's id")
@@ -132,7 +133,8 @@ public static class CourtOrderApiEndpoints
                 + "personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is "
                 + "required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable), and on any line "
                 + "that needs the adviser's instruction (a known juvenile's record under a Texas expunction; removing whole a "
-                + "report that concerns someone else): 422 court-order.note says which. retainClosed says whether a retained "
+                + "report that concerns someone else; removing an arrest, a citation or a name record that is not the person's): "
+                + "422 court-order.note says which, and the scope is not declared or confirmed while a line lacks one it needs. retainClosed says whether a retained "
                 + "record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.");
 
         orders.MapPut("/{id:guid}/scope/{lineId:guid}", ChangeScopeLineAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
@@ -161,7 +163,8 @@ public static class CourtOrderApiEndpoints
         orders.MapPost("/{id:guid}/scope/complete", DeclareScopeCompleteAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Declare the scope complete; 200 with the order")
             .WithDescription("Needs court-order.write. The order is Received, has at least one line and one matter, and every "
-                + "candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided).");
+                + "candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), "
+                + "and no line lacks the adviser's instruction it needs now (422 court-order.note).");
 
         orders.MapPost("/{id:guid}/scope/reopen", ReopenScopeAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a scope that was declared complete or confirmed; 200 with the order");
@@ -207,7 +210,6 @@ public static class CourtOrderApiEndpoints
         [AsParameters] CourtOrderListParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetCourtOrdersQuery(
             parameters.Status is { Length: > 0 } statuses ? statuses : null,
-            null,
             parameters.Page ?? 1,
             parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
 

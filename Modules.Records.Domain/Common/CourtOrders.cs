@@ -173,10 +173,13 @@ public static class CourtOrders
     public const int DueBasisMaxLength = 200;
     public const int MaxMatters = 50;
     public const int MaxScopeLines = 500;
-    /// <summary>Candidates set aside on one order: a matter's date can match every arrest of that day (D8).</summary>
-    public const int MaxSetAsides = 2000;
+    /// <summary>
+    /// Candidates set aside on one order: a matter's date matches every arrest and citation of that day, with their
+    /// reports, so an order listing many conduct dates in a busy agency sets aside thousands (D8).
+    /// </summary>
+    public const int MaxSetAsides = 10000;
     /// <summary>Candidates one request may set aside together, with one reason.</summary>
-    public const int MaxSetAsidesPerRequest = 200;
+    public const int MaxSetAsidesPerRequest = 500;
 
     /// <summary>The label of a date no law sets (D9): never "deadline".</summary>
     public const string AgencyTargetBasis = "Agency target";

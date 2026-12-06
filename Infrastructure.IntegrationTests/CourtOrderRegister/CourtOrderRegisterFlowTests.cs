@@ -94,7 +94,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         Assert.Equal(logged.Id, listed.Id);
         Assert.False(listed.DueIsStatutory);
         // A list by kind names every order it showed, so its row must not keep the kind.
-        Assert.Single((await Send(new GetCourtOrdersQuery(KindCode: CourtOrderKinds.TexasExpunction))).Items);
+        Assert.Single((await Send(new GetCourtOrdersQuery())).Items, i => i.KindCode == CourtOrderKinds.TexasExpunction);
 
         // D25: the outbox and the audit trail outlive the order, so they never carry the subject, the court, the cause
         // number, a matter or the tracking number: only the order's number.
@@ -569,8 +569,9 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         var read = await GetAsync(logged.Id);
         ActAs(UserA, AgencyA);
         Assert.True((await GetAsync(logged.Id)).CanBeConfirmedByCaller);
+        // The person written as the order writes them (a middle initial): what the order says changed, the person did not.
         await Send(new UpdateCourtOrderCommand(
-            logged.Id, null, Court, CauseNumber, "Example", null, null, "Someone Else", new DateOnly(1990, 4, 12), null, false, null));
+            logged.Id, null, Court, CauseNumber, "Example", null, null, "Marlowe J. Quillfeather", new DateOnly(1990, 4, 12), null, false, null));
         var alone = await Assert.ThrowsAsync<DomainException>(() => Send(new ConfirmCourtOrderScopeCommand(logged.Id, Guid.Parse(read.ScopeVersion))));
         Assert.Equal("court-order.status", alone.Code);
         var opened = await GetAsync(logged.Id);
@@ -587,7 +588,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
         // After the confirmation the same kind of correction opens it again; the day it became final does not.
         ActAs(UserA, AgencyA);
         await Send(new UpdateCourtOrderCommand(
-            logged.Id, null, Court, CauseNumber, "Example", null, Today, "Someone Else", new DateOnly(1990, 4, 12), null, false, null));
+            logged.Id, null, Court, CauseNumber, "Example", null, Today, "Marlowe J. Quillfeather", new DateOnly(1990, 4, 12), null, false, null));
         Assert.Equal(CourtOrders.Confirmed, (await GetAsync(logged.Id)).Status);
         await Send(new UpdateCourtOrderCommand(
             logged.Id, null, Court, CauseNumber, "Example", null, Today, SubjectName, new DateOnly(1990, 4, 12), null, false, null));
@@ -792,7 +793,7 @@ public sealed class CourtOrderRegisterFlowTests : MasterIndexHarness
 
         Assert.Equal(new DateOnly(2026, 12, 28), logged.DueOn);
         Assert.Equal("Government Code sec. 411.075(d)", logged.DueBasis);
-        var listed = (await Send(new GetCourtOrdersQuery(KindCode: CourtOrderKinds.TexasNondisclosure))).Items.Single();
+        var listed = (await Send(new GetCourtOrdersQuery())).Items.Single(i => i.KindCode == CourtOrderKinds.TexasNondisclosure);
         Assert.True(listed.DueIsStatutory);
 
         // The agency's target does not move a statutory date; the clerk can only bring it forward.

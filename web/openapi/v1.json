@@ -33864,7 +33864,7 @@
     },
     "/api/v1/court-orders/{id}/candidates": {
       "get": {
-        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Each has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown; a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. juvenile marks a record whose line needs the adviser's instruction under juvenileNote, and concernsOthers a report whose removal whole needs it under sharedReportNote. Audited as a view of the order; the records are not named in the trail.",
+        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Each has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown; a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.",
         "parameters": [
           {
             "in": "path",
@@ -34360,7 +34360,7 @@
     },
     "/api/v1/court-orders/{id}/scope": {
       "post": {
-        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable), and on any line that needs the adviser's instruction (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else): 422 court-order.note says which. retainClosed says whether a retained record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.",
+        "description": "Needs court-order.write. recordType is one of Arrest, Citation, Incident, Case, Name; the record must be one you can read (deleted or not); another, or one that is not there, is a 422. disposition must be one the order's effect allows on the record (Remove, Obliterate, ReIdentify, Restrict, Seal, Retain, Exempt; the candidates list each record's). personNameId names the person for Obliterate, ReIdentify, and Restrict on an incident or case. note is required for Retain (the clause), Exempt (why) and Obliterate (why removal is impracticable), and on any line that needs the adviser's instruction (a known juvenile's record under a Texas expunction; removing whole a report that concerns someone else; removing an arrest, a citation or a name record that is not the person's): 422 court-order.note says which, and the scope is not declared or confirmed while a line lacks one it needs. retainClosed says whether a retained record is closed. A record set aside before is taken out of the set-asides. Read the order for its new version.",
         "parameters": [
           {
             "in": "path",
@@ -34402,7 +34402,7 @@
     },
     "/api/v1/court-orders/{id}/scope/complete": {
       "post": {
-        "description": "Needs court-order.write. The order is Received, has at least one line and one matter, and every candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided).",
+        "description": "Needs court-order.write. The order is Received, has at least one line and one matter, and every candidate is in the scope or set aside, those you cannot open included (422 court-order.candidates-undecided), and no line lacks the adviser's instruction it needs now (422 court-order.note).",
         "parameters": [
           {
             "in": "path",
@@ -34607,7 +34607,7 @@
     },
     "/api/v1/court-orders/{id}/set-aside": {
       "post": {
-        "description": "Needs court-order.write. records are up to 200 candidates (recordType Arrest, Citation, Incident or Case, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
+        "description": "Needs court-order.write. records are up to 500 candidates (recordType Arrest, Citation, Incident or Case, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
         "parameters": [
           {
             "in": "path",

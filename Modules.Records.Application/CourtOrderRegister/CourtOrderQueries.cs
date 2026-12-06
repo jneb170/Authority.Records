@@ -16,14 +16,14 @@ namespace Modules.Records.Application.CourtOrderRegister;
 /// still to do, by the date each is worked to. The subject is not in the list: a queue row is a number, a kind and a date.
 /// </summary>
 /// <remarks>
-/// The kind filter is left out of the audit row: the row names every order it listed, so a kept kind would tell the
-/// trail which orders are expunctions (D25: the trail says an order was worked, not what kind it is).
+/// There is no kind filter: the row names every order a page listed, so a filtered page would tell the trail which orders
+/// share a kind, even with the filter's value left out (D25: the trail says an order was worked, not what kind it is). Each
+/// item carries its kind for a screen to sort or group by.
 /// </remarks>
 [RequiresPermission(Permissions.CourtOrderRead)]
 [Audited(AuditKind.List)]
 public sealed record GetCourtOrdersQuery(
     [property: AuditKeep] IReadOnlyList<string>? Statuses = null,
-    [property: AuditRedact(AuditMask.Omit)] string? KindCode = null,
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize) : IRequest<PagedResult<CourtOrderListItemDto>>;
 
@@ -254,7 +254,6 @@ public sealed class GetCourtOrdersValidator : AbstractValidator<GetCourtOrdersQu
         this.AddPagingRules(x => x.PageNumber, x => x.PageSize);
         RuleForEach(x => x.Statuses).Must(s => CourtOrders.Statuses.Contains(s))
             .WithMessage($"Use one of: {string.Join(", ", CourtOrders.Statuses)}.");
-        RuleFor(x => x.KindCode).MaximumLength(CourtOrders.KindCodeMaxLength);
     }
 }
 
@@ -297,11 +296,6 @@ public sealed class GetCourtOrdersHandler(IApplicationDbContext db, ITenantProvi
         var statuses = request.Statuses is { Count: > 0 } asked ? asked : CourtOrders.OpenStatuses;
 
         var query = db.CourtOrders.AsNoTracking().WhereVisibleTo(db.Access).Where(o => statuses.Contains(o.Status));
-        if (!string.IsNullOrWhiteSpace(request.KindCode))
-        {
-            var kind = request.KindCode.Trim();
-            query = query.Where(o => o.KindCode == kind);
-        }
 
         var total = await query.CountAsync(cancellationToken);
         var lastPage = Math.Max(1, (int)Math.Ceiling(total / (double)request.PageSize));

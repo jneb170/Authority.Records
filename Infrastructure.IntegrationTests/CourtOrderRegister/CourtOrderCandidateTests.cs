@@ -719,4 +719,67 @@ public sealed class CourtOrderCandidateTests : MasterIndexHarness
         Assert.False(order.CanBeConfirmedByCaller);
         ActAs(UserA, AgencyA);
     }
+
+    [Fact]
+    public async Task A_person_whose_name_record_was_deleted_is_still_found_on_the_reports_they_are_on()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var incident = await CreateIncidentAsync();
+        await InvolveAsync(incident, person, "Suspect");
+        await Send(new Modules.Records.Application.Names.Commands.SoftDeleteName.SoftDeleteNameCommand(person));
+        await DeliverOutboxAsync();
+        await using (var db = CreateDb())
+            Assert.False(await db.NameMatchKeyReadModels.AnyAsync(k => k.NameId == person)); // the index forgot it
+
+        var logged = await LogAsync();
+        var candidate = Assert.Single((await CandidatesAsync(logged.Id)).Candidates, c => c.RecordId == incident);
+        Assert.Contains(CourtOrders.MatchedPersonInvolved, candidate.Reasons);
+        var noRecords = await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new ProposeCourtOrderCloseCommand(logged.Id, null, CourtOrders.NoRecords, "Searched.")));
+        Assert.Equal("court-order.candidates-undecided", noRecords.Code);
+    }
+
+    [Fact]
+    public async Task A_line_that_came_to_need_the_advisers_instruction_holds_the_declaration_and_the_confirmation()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var arrest = await ArrestOfAsync(person, DaysAgo(30));
+        var logged = await LogAsync();
+        await Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.ArrestRecord, arrest, CourtOrders.Remove));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+
+        // The subject is corrected to someone else: the line's arrest is no longer the person's, and its removal needs the
+        // adviser's instruction before the scope is confirmed or declared again.
+        var order = (await Send(new GetCourtOrderQuery(logged.Id)))!;
+        await Send(new UpdateCourtOrderCommand(logged.Id, null, order.Court, order.CauseNumber, order.County, order.SignedOn,
+            order.FinalOn, "Ottoline Brackenridge", new DateOnly(1971, 1, 1)));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null)));
+        Assert.Equal("court-order.note", refused.Code);
+
+        var lineId = (await Send(new GetCourtOrderQuery(logged.Id)))!.ScopeLines.Single().Id;
+        await Send(new ChangeCourtOrderScopeLineCommand(logged.Id, null, lineId, CourtOrders.Remove, null,
+            "Adviser: the order names him by the name he gave later."));
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        Assert.Equal(CourtOrders.Scoped, (await Send(new GetCourtOrderQuery(logged.Id)))!.Status);
+    }
+
+    [Fact]
+    public async Task A_set_aside_is_shown_only_to_a_reader_of_name_records()
+    {
+        var person = await CreateNameAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var arrest = await ArrestOfAsync(person, DaysAgo(30));
+        var logged = await LogAsync();
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.ArrestRecord, arrest)],
+            CourtOrders.OtherSetAside, "The booking photograph is of another man"));
+
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.NameRead])));
+        var hidden = Assert.Single((await Send(new GetCourtOrderQuery(logged.Id)))!.SetAsides);
+        Assert.False(hidden.Readable);
+        Assert.Null(hidden.Note);
+        Assert.Null(hidden.RecordId);
+        var takeBack = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RemoveCourtOrderSetAsideCommand(logged.Id, null, hidden.Id)));
+        Assert.Equal("Record not found.", takeBack.Message);
+        ActWith(Clerk);
+    }
 }
