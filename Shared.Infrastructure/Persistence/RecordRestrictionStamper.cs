@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
@@ -47,6 +48,20 @@ internal static class RecordRestrictionStamper
 
         /// <summary>Incidents, arrests and citations this save creates.</summary>
         public HashSet<Guid> Created { get; } = [];
+
+        /// <summary>
+        /// The owning unit each incident, arrest and citation this save moved had when the save began (roadmap 1.3, PR 5,
+        /// second part): a contributor grant asks whether its user could see the record then, which a unit or division grant
+        /// decides by where it was.
+        /// </summary>
+        public Dictionary<Guid, Guid?> UnitsBefore { get; } = [];
+
+        /// <summary>Notes the record's owning unit before this save when the save changes it.</summary>
+        public void NoteUnitBefore(EntityEntry entry, Guid recordId)
+        {
+            if (entry.State == EntityState.Modified && entry.Property(nameof(IUnitOwned.OwningUnitId)) is { IsModified: true } unit)
+                UnitsBefore.TryAdd(recordId, (Guid?)unit.OriginalValue);
+        }
 
         /// <summary>Records whose access list changed (PR 4c): their access-list grants are set to the list.</summary>
         public HashSet<Guid> AccessLists { get; } = [];
@@ -129,15 +144,18 @@ internal static class RecordRestrictionStamper
                 case Incident incident:
                     touched.Add(RestrictableRecordTypes.Incident, incident.Id, hasUser && !OnlyTakesTheLock(db, entry, incident));
                     if (entry.State == EntityState.Added) touched.Created.Add(incident.Id);
+                    touched.NoteUnitBefore(entry, incident.Id);
                     break;
                 case Arrest arrest:
                     touched.Add(RestrictableRecordTypes.Arrest, arrest.Id, hasUser && !OnlyTakesTheLock(db, entry, arrest));
                     if (entry.State == EntityState.Added) touched.Created.Add(arrest.Id);
+                    touched.NoteUnitBefore(entry, arrest.Id);
                     touched.AddNameIds(entry, nameof(Arrest.NameId));
                     break;
                 case Citation citation:
                     touched.Add(RestrictableRecordTypes.Citation, citation.Id, hasUser && !OnlyTakesTheLock(db, entry, citation));
                     if (entry.State == EntityState.Added) touched.Created.Add(citation.Id);
+                    touched.NoteUnitBefore(entry, citation.Id);
                     touched.AddNameIds(entry, nameof(Citation.DefendantNameId));
                     break;
                 case IncidentOffender offender:
@@ -1014,13 +1032,12 @@ internal static class RecordRestrictionStamper
                     continue;
 
                 // What they do not qualify for on it by permission: a category held at unit or division scope (roadmap 1.3, PR 5,
-                // second part) covers a record owned within their unit or division subtree, or by no unit. Its unit is read as
-                // stored now. A save changes it only by moving the record, which loads it through the Visibility filter: one
-                // moved out of the user's subtrees gives them no grant, as they no longer qualify for it, and one moved in they
-                // saw before on a basis that still stands (an agency-wide grant, a part in it, its list, or a wider subtree).
+                // second part) covers a record owned within their unit or division subtree, or by no unit, where it was when the
+                // save began: the unit a move in this save replaced (the save is written by now), else the unit as stored.
                 var lacking = restrictedBefore.TryGetValue(id, out var restrictions) ? restrictions & unqualified : 0;
                 if (lacking != 0 && (lacking & (int)actor.QualifiesInUnitSubtree) != 0)
-                    lacking = actor.UnqualifiedOn(restrictions, await OwningUnitAsync(type, id, cancellationToken));
+                    lacking = actor.UnqualifiedOn(restrictions,
+                        touched.UnitsBefore.TryGetValue(id, out var before) ? before : await OwningUnitAsync(type, id, cancellationToken));
                 if (lacking == 0 || _known.Any(g => g.RecordId == id && g.UserId == userId)
                     || await CoveredByListedUnitAsync(id, lacking, actor, cancellationToken))
                     seen.Add(id);

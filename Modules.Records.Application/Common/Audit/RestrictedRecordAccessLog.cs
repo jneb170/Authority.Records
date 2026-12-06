@@ -303,9 +303,10 @@ public sealed class RestrictedRecordAccessLog(
     }
 
     /// <summary>
-    /// The permissions that qualify a user for every category in <paramref name="flags"/>, each as the grant that did: the
-    /// permission alone when held agency-wide, <c>permission@unit</c> or <c>permission@division</c> when held at that scope
-    /// (roadmap 1.3, PR 5, second part), as a role stores it.
+    /// The permissions that qualify a user for every category in <paramref name="flags"/>, each as the grant that did, at the
+    /// reach it had (roadmap 1.3, PR 5, second part): the permission alone when it reached agency-wide (held at agency scope, or
+    /// at unit or division scope while the agency's <c>OrganizationScope</c> is <c>AgencyWide</c>), <c>permission@unit</c> or
+    /// <c>permission@division</c> when that reach qualified the user.
     /// </summary>
     private static IEnumerable<string> QualifyingPermissions(RecordRestrictions flags, RecordAccess access)
     {
