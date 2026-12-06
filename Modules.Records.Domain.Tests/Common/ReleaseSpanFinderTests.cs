@@ -178,7 +178,7 @@ public sealed class ReleaseSpanFinderTests
 }
 
 /// <summary>
-/// The client's <c>mergeSpans</c> (<c>web/src/features/release/copyText.ts</c>) mirrors <see cref="ReleaseSpans.Merge"/>. Both
+/// The client's <c>mergeSpans</c> (<c>web/src/features/release/copyText.ts</c>) mirrors <see cref="ReleaseSpanFinder.Merge"/>. Both
 /// test projects read the same cases, <c>web/src/features/release/spanMergeCases.json</c>, so the client's expectations are
 /// the server's output and not a second hand-written copy.
 /// </summary>
@@ -206,7 +206,7 @@ public sealed class ReleaseSpanMergeSharedCasesTests
         Assert.NotEmpty(cases);
         foreach (var c in cases)
         {
-            var merged = ReleaseSpans.Merge(c.Input.Select(r => new ReleaseSpan(r.Start, r.Length, r.ReasonCode, r.Replacement, r.Mandatory)))
+            var merged = ReleaseSpanFinder.Merge(c.Input.Select(r => new ReleaseSpan(r.Start, r.Length, r.ReasonCode, r.Replacement, r.Mandatory)))
                 .Select(m => new Row(m.Start, m.Length, m.ReasonCode, m.Replacement, m.Mandatory));
             Assert.True(c.Expected.SequenceEqual(merged), c.Name);
         }
