@@ -791,10 +791,9 @@ function Certification({ formId, control }: { formId: string; control: Control<A
         isSelected={field.value}
         onChange={field.onChange}
         isRequired
-        isInvalid={Boolean(fieldState.error)}
+        error={fieldState.error?.message}
         label={certificationText}
       />
-      {fieldState.error && <p className={styles.warn}>{fieldState.error.message}</p>}
     </div>
   );
 }
