@@ -22,7 +22,9 @@ namespace Shared.Infrastructure.Persistence;
 /// Which roles: an Admin role an agency edited (<see cref="AgencyRole.Permissions"/> not null), not deleted, that holds no
 /// grant of <c>audit.manage</c>. A role that never changed, or was reset, follows the default and holds it already; other
 /// roles do not hold it by default, so get nothing. A role the agency took it off is left without it: its change row names
-/// it among <c>Removed</c> (on the Roles page or by an imported configuration).
+/// it among <c>Removed</c> (on the Roles page or by an imported configuration). A role that holds no <c>audit.read</c> gets it
+/// all the same, as the owner ruled: the Admin role is the one that can pass it on (D37), so an agency that keeps the audit
+/// log apart from administration moves it to its audit role on the Roles page, which it could not do if nobody held it.
 /// </para>
 /// <para>
 /// Each role is changed as the Roles page changes one (<see cref="AgencyRole.SetPermissions"/>): its other grants are kept
@@ -64,7 +66,7 @@ public static class EditedAdminAuditManageGrant
                 cache?.Invalidate(agencyId);
             if (granted.Count > 0)
                 logger.LogWarning(
-                    "Gave audit.manage to the edited Admin role of {Count} agencies (roadmap 1.4, the PR 5c follow-up): {Agencies}.",
+                    "Gave audit.manage to {Count} edited Admin roles (roadmap 1.4, the PR 5c follow-up), of agencies {Agencies}.",
                     granted.Count, string.Join(", ", granted.Select(r => r.AgencyId)));
         }
         catch (Exception ex)
@@ -89,11 +91,15 @@ public static class EditedAdminAuditManageGrant
 
         var defaults = RoleGrants.StoredDefaults(RoleNames.Admin).ToArray();
         // Past every filter: no user is signed in, and the step covers every jurisdiction.
-        var lacking = (await db.AgencyRoles.IgnoreQueryFilters()
-                .Where(r => r.RoleName == RoleNames.Admin && !r.IsDeleted && r.Permissions != null)
-                .ToListAsync(cancellationToken))
-            .Where(r => !r.EffectiveGrants(defaults).Any(g => AgencyRole.PermissionOf(g) == Permission))
-            .ToList();
+        var edited = await db.AgencyRoles.IgnoreQueryFilters()
+            .Where(r => r.RoleName == RoleNames.Admin && !r.IsDeleted && r.Permissions != null)
+            .ToListAsync(cancellationToken);
+        var lacking = edited.Where(r => !r.EffectiveGrants(defaults).Any(g => AgencyRole.PermissionOf(g) == Permission)).ToList();
+        // A grant of it at a scope it cannot be held at (stored by hand) is not widened, and the application ignores it.
+        foreach (var role in edited.Where(r => !lacking.Contains(r) && !r.EffectiveGrants(defaults).Contains(Permission)))
+            logger.LogWarning(
+                "Did not give audit.manage to the edited Admin role {RoleId} of agency {AgencyId}: it holds a grant of it at a scope it cannot be held at.",
+                role.Id, role.AgencyId);
         var strippedOf = await StrippedOfPermissionAsync(db, lacking.Select(r => r.Id).ToList(), cancellationToken);
         foreach (var role in lacking.Where(r => strippedOf.Contains(r.Id)))
             logger.LogWarning(

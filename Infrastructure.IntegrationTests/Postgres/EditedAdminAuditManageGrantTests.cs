@@ -3,6 +3,7 @@ using Infrastructure.IntegrationTests.Audit.Integrity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Roles;
@@ -67,6 +68,49 @@ public sealed class EditedAdminAuditManageGrantTests
         Assert.False(await db.AuditLogReadModels.IgnoreQueryFilters().AnyAsync(a => a.Category == AuditCategories.Change));
     }
 
+    [Fact]
+    public async Task A_failure_part_way_keeps_nothing_and_the_next_start_completes_the_step()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await h.StartAllAsync();
+        var first = await EditAsync(h, AuditIntegrityHarness.Jurisdiction, Guid.NewGuid(), RoleNames.Admin,
+            AllButAuditManage.Where(p => p != Permissions.RecordsExport), defaults: AllButAuditManage);
+        var second = await EditAsync(h, OtherJurisdiction, Guid.NewGuid(), RoleNames.Admin,
+            ["admin.roles", "admin.users", "incident.read"], defaults: AllButAuditManage);
+        var before = await StoredAsync(h);
+        var rowsBefore = (await RoleChangeRowsAsync(h)).Count;
+        int outboxBefore;
+        await using (var db = h.RawRecords())
+            outboxBefore = await db.OutboxMessages.CountAsync();
+
+        // One jurisdiction's roles are saved, inside the step's transaction; the next jurisdiction's never are.
+        await using (var scope = h.Services.CreateAsyncScope())
+        {
+            var tenant = new FailsOnSecondJurisdiction(scope.ServiceProvider.GetRequiredService<ITenantProvider>());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => EditedAdminAuditManageGrant.GrantAsync(
+                scope.ServiceProvider.GetRequiredService<AppDbContext>(), tenant, NullLogger.Instance, CancellationToken.None));
+            Assert.Equal(2, tenant.Calls);
+        }
+
+        // Nothing of it is kept: no grant, no change row, no outbox row, and the step is not marked done.
+        Assert.Equal(before, await StoredAsync(h));
+        Assert.Equal(rowsBefore, (await RoleChangeRowsAsync(h)).Count);
+        await using (var db = h.RawRecords())
+        {
+            Assert.Equal(outboxBefore, await db.OutboxMessages.CountAsync());
+            Assert.False(await db.Set<CompletedDataStep>().AnyAsync(s => s.Key == EditedAdminAuditManageGrant.StepKey));
+        }
+
+        // The next start does the whole step.
+        await RunStepAsync(h);
+        var after = await StoredAsync(h);
+        Assert.Equal(WithAuditManage(before[first]), after[first]);
+        Assert.Equal("admin.roles admin.users audit.manage incident.read", after[second]);
+        Assert.Equal(rowsBefore + 2, (await RoleChangeRowsAsync(h)).Count);
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+    }
+
     [Theory]
     [InlineData("""{"RoleName":"Admin","Added":[],"Removed":["audit.manage"],"FollowsDefault":false}""", true)]
     [InlineData("""{"Added":[],"Removed":["admin.org","audit.manage@unit"]}""", true)]
@@ -129,7 +173,14 @@ public sealed class EditedAdminAuditManageGrantTests
         Assert.DoesNotContain("audit.manage", before[deleted]!.Split(' '));
         var rowsBefore = await RoleChangeRowsAsync(h);
 
-        await RunStepAsync(h);
+        var log = await RunStepAsync(h);
+
+        // Each role left without it for a reason of its own is named in a warning, for the runbook.
+        Assert.Single(log.Warnings, w => w.Contains(stripped.ToString()) && w.Contains("took it off"));
+        Assert.Single(log.Warnings, w => w.Contains(scoped.ToString()) && w.Contains("at a scope"));
+        Assert.Single(log.Warnings, w => w.Contains(full.ToString()) && w.Contains("cannot take it"));
+        foreach (var quiet in new[] { holding, command, reset, deleted })
+            Assert.DoesNotContain(log.Warnings, w => w.Contains(quiet.ToString()));
 
         var after = await StoredAsync(h);
         Assert.Equal(WithAuditManage(before[edited]), after[edited]);
@@ -198,16 +249,36 @@ public sealed class EditedAdminAuditManageGrantTests
     }
 
     /// <summary>Runs the step as start-up does; it logs a failure rather than throw, so a test fails on one.</summary>
-    private static async Task RunStepAsync(AuditIntegrityHarness h)
+    private static async Task<StepLogger> RunStepAsync(AuditIntegrityHarness h)
     {
-        var logger = new FailureLogger();
+        var logger = new StepLogger();
         await EditedAdminAuditManageGrant.RunAsync(h.Services, logger);
         Assert.Empty(logger.Failures);
+        return logger;
     }
 
-    private sealed class FailureLogger : ILogger
+    /// <summary>The scope's tenant provider, which fails the second time a jurisdiction is set: a fault between two saves.</summary>
+    private sealed class FailsOnSecondJurisdiction(ITenantProvider inner) : ITenantProvider
+    {
+        public int Calls { get; private set; }
+
+        public Guid GetJurisdictionId() => inner.GetJurisdictionId();
+        public Guid GetAgencyId() => inner.GetAgencyId();
+        public Guid GetUserId() => inner.GetUserId();
+
+        public void SetJurisdictionId(Guid jurisdictionId)
+        {
+            if (++Calls == 2)
+                throw new InvalidOperationException("The database went away.");
+            inner.SetJurisdictionId(jurisdictionId);
+        }
+    }
+
+    /// <summary>The step's log: failures, which fail the test, and warnings, which name each role it left alone.</summary>
+    private sealed class StepLogger : ILogger
     {
         public List<string> Failures { get; } = [];
+        public List<string> Warnings { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -217,6 +288,8 @@ public sealed class EditedAdminAuditManageGrantTests
         {
             if (logLevel >= LogLevel.Error)
                 Failures.Add($"{formatter(state, exception)} {exception}");
+            else if (logLevel == LogLevel.Warning)
+                Warnings.Add(formatter(state, exception));
         }
     }
 
