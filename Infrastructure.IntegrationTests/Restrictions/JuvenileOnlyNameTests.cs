@@ -7,6 +7,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Common.Queries.GetRecentActivity;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
 using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.PropertyItems;
@@ -41,6 +42,7 @@ using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ProtectionOrders;
+using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Restrictions;
@@ -309,6 +311,43 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, people.IncidentId, another,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
         Assert.Equal(2, await JuvenileRowsAsync()); // the incident and the arrest
+    }
+
+    [Fact]
+    public async Task Correcting_a_linked_incidents_date_works_out_its_arrests_arrestee_again()
+    {
+        // An arrestee who is seventeen on the arrest, on an arrest linked to a draft incident (review, round 3).
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        var incidentId = await CreateIncidentAsync(open: false);
+        var today = DateTime.UtcNow.Date;
+        var arrestee = await CreateNameAsync("NEARLY", "GROWN" + Suffix(), today.AddYears(-17).AddMonths(-2));
+        var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1);
+        await Send(new CreateArrestCommand(arrestee, arrestedAt, [], "AR-" + Random.Shared.Next(100000, 999999), incidentId));
+
+        async Task<bool> OutsiderFindsAsync()
+        {
+            var acting = Acting;
+            ActAsReader(Reader.Outsider);
+            var found = await Send(new GetNameByIdQuery(arrestee)) is not null;
+            ActAs(acting.UserId, acting.AgencyId);
+            ActWith(acting.Permissions);
+            return found;
+        }
+        async Task CorrectOccurredOnAsync(DateTime on) =>
+            await Send(new UpdateIncidentDetailsCommand(incidentId,
+                new IncidentDetails { IncidentNum = "26-" + Random.Shared.Next(100000, 999999), Description = "Corrected", LocalNum = string.Empty },
+                null, on, null));
+        Assert.True(await OutsiderFindsAsync());
+
+        // The incident happened six months ago, when the arrestee was sixteen: the arrest's conduct date is the incident's,
+        // so the arrestee is a juvenile subject of it, and only that.
+        await CorrectOccurredOnAsync(today.AddMonths(-6));
+        Assert.False(await OutsiderFindsAsync());
+
+        // Corrected back to the day of the arrest: an adult again, and found.
+        await CorrectOccurredOnAsync(today.AddDays(-1));
+        Assert.True(await OutsiderFindsAsync());
     }
 
     [Fact]

@@ -65,12 +65,13 @@ internal static class RecordRestrictionStamper
         public HashSet<Guid> NameIds { get; } = [];
 
         /// <summary>
-        /// The records whose names are worked out again (D15): those the save touched itself, and every record of an agency
-        /// whose rule changed; not the other records of a name the save changed, nor those linked to a touched record. Whether
-        /// a name is only a juvenile subject rests on its own places, its own part, date of birth and merges, and on each of its
-        /// records' date, deletion and agency rule, never on another name on the record, so a change to one person (their date
-        /// of birth, a merge) need not work out everyone they appear beside (review: a person with many reports beside many
-        /// others would otherwise lock and read a large part of the index on each save of their record).
+        /// The records whose names are worked out again (D15): those the save touched itself, every record of an agency whose
+        /// rule changed, and the incidents and arrests linked to them (an arrest's conduct date is its linked incident's date
+        /// when earlier); not the other records of a name the save changed. Whether a name is only a juvenile subject rests on
+        /// its own places, its own part, date of birth and merges, and on each of its records' facts (date, a linked incident's
+        /// date, deletion, agency rule), never on another name on the record, so a change to one person (their date of birth,
+        /// a merge) need not work out everyone they appear beside (review: a person with many reports beside many others would
+        /// otherwise lock and read a large part of the index on each save of their record).
         /// </summary>
         public HashSet<Guid> SeedRecords { get; } = [];
 
@@ -471,6 +472,10 @@ internal static class RecordRestrictionStamper
             touched.Arrests.UnionWith(everything.Arrests);
             touched.Citations.UnionWith(everything.Citations);
         }
+        // The incidents and arrests linked to what the save touched: an arrest's conduct date is its linked incident's date
+        // when earlier, so an incident's date, deletion or restoring changes whether its linked arrests' arrestees are juvenile
+        // subjects (review), and those arrests are seeds of D15 as the touched records are.
+        await AddLinkedAsync(db, touched, cancellationToken);
         touched.SeedRecords.UnionWith(touched.Incidents.Concat(touched.Arrests).Concat(touched.Citations));
 
         if (touched.Names.Count > 0)
@@ -491,8 +496,14 @@ internal static class RecordRestrictionStamper
                 .Where(o => o.NameId != null && names.Contains(o.NameId.Value))
                 .Select(o => o.IncidentId)
                 .Distinct().ToListAsync(cancellationToken));
+            // And the records linked to the person's records, for their flags only.
+            await AddLinkedAsync(db, touched, cancellationToken);
         }
+    }
 
+    /// <summary>Adds to <paramref name="touched"/> the incidents linked to its arrests, then the arrests linked to its incidents.</summary>
+    private static async Task AddLinkedAsync(DbContext db, Touched touched, CancellationToken cancellationToken)
+    {
         if (touched.Arrests.Count > 0)
         {
             var arrests = touched.Arrests.ToList();
