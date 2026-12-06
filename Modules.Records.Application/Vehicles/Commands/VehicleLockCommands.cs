@@ -97,6 +97,8 @@ public sealed class VehicleLockHandlers :
 
     public async Task Handle(TakeOverVehicleLockCommand request, CancellationToken cancellationToken)
     {
+        // Before the lookup, as every take-over handler asks it, so a role without records.read learns nothing of the vehicle.
+        LockTakeover.EnsureMayTakeOver(_currentUser);
         var item = await VehicleRules.FindAsync(_dbContext, _tenantProvider, request.VehicleId, cancellationToken);
 
         // The checks every takeover shares: records.read, the agency's takeover roles, the holder the caller was shown,

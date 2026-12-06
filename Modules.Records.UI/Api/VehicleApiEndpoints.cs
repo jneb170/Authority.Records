@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json.Serialization;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
@@ -486,7 +487,7 @@ public static class VehicleApiEndpoints
     }
 
     /// <summary>A calendar date as the commands take it; left out, the command's validator refuses it.</summary>
-    private static DateTime ToDateTime(DateOnly? date) => date?.ToDateTime(TimeOnly.MinValue) ?? default;
+    private static DateTime ToDateTime(DateTime? date) => date ?? default;
 
     private static IResult NotFound() => ApiProblems.NotFound("vehicle", "jurisdiction");
 
@@ -535,14 +536,13 @@ public sealed record VehiclePlateRequest(
     int? ExpiryYear = null,
     bool IsNonExpiring = false,
     string? PlateTypeCode = null,
-    DateOnly? FromDate = null,
-    DateOnly? ToDate = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? FromDate = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? ToDate = null,
     string? SourceOwnerType = null,
     Guid? SourceOwnerId = null)
 {
     public VehiclePlateInput ToInput() => new(
-        Number, StateCode, StateUnknown, ExpiryYear, IsNonExpiring, PlateTypeCode,
-        FromDate?.ToDateTime(TimeOnly.MinValue), ToDate?.ToDateTime(TimeOnly.MinValue), SourceOwnerType, SourceOwnerId);
+        Number, StateCode, StateUnknown, ExpiryYear, IsNonExpiring, PlateTypeCode, FromDate, ToDate, SourceOwnerType, SourceOwnerId);
 
     // The plate number stays out of logs.
     public override string ToString() => nameof(VehiclePlateRequest);
@@ -608,7 +608,7 @@ public sealed record VehicleVinSearchRequest(string? Vin, int? Page = null, int?
 }
 
 /// <summary>The day a plate came off, or a person stopped holding their role: a calendar date (<c>2026-11-20</c>).</summary>
-public sealed record EndDateRequest(DateOnly? ToDate);
+public sealed record EndDateRequest([property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? ToDate);
 
 /// <summary>
 /// A person linked to a vehicle. <see cref="Role"/> and <see cref="Basis"/> are fixed values; the dates are calendar
@@ -618,14 +618,13 @@ public sealed record LinkVehiclePersonRequest(
     Guid? NameId,
     string? Role,
     string? Basis,
-    DateOnly? FromDate = null,
-    DateOnly? ToDate = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? FromDate = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? ToDate = null,
     string? SourceOwnerType = null,
     Guid? SourceOwnerId = null)
 {
     public LinkVehiclePersonCommand ToCommand(Guid vehicleId) => new(
-        vehicleId, NameId ?? Guid.Empty, Role ?? string.Empty, Basis ?? string.Empty,
-        FromDate?.ToDateTime(TimeOnly.MinValue), ToDate?.ToDateTime(TimeOnly.MinValue), SourceOwnerType, SourceOwnerId);
+        vehicleId, NameId ?? Guid.Empty, Role ?? string.Empty, Basis ?? string.Empty, FromDate, ToDate, SourceOwnerType, SourceOwnerId);
 }
 
 /// <summary>
@@ -634,13 +633,13 @@ public sealed record LinkVehiclePersonRequest(
 /// </summary>
 public sealed record RecordVehicleStatusRequest(
     Guid? StatusId,
-    DateOnly? EffectiveDate,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? EffectiveDate,
     string? SourceOwnerType = null,
     Guid? SourceOwnerId = null,
     string? Remarks = null)
 {
     public RecordVehicleStatusCommand ToCommand(Guid vehicleId) => new(
-        vehicleId, StatusId ?? Guid.Empty, EffectiveDate?.ToDateTime(TimeOnly.MinValue) ?? default, SourceOwnerType, SourceOwnerId, Remarks);
+        vehicleId, StatusId ?? Guid.Empty, EffectiveDate ?? default, SourceOwnerType, SourceOwnerId, Remarks);
 
     // The remarks stay out of logs.
     public override string ToString() => $"{nameof(RecordVehicleStatusRequest)} {{ StatusId = {StatusId} }}";
@@ -653,11 +652,11 @@ public sealed record RecordVehicleStatusRequest(
 public sealed record LinkVehicleRequest(
     Guid? VehicleId,
     Guid? RoleId,
-    DateOnly? InvolvedOn = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? InvolvedOn = null,
     ReportVehicleFactsInput? Facts = null)
 {
     public LinkVehicleInvolvementCommand ToCommand(string ownerType, Guid ownerId) => new(
-        ownerType, ownerId, VehicleId ?? Guid.Empty, RoleId ?? Guid.Empty, InvolvedOn?.ToDateTime(TimeOnly.MinValue), Facts);
+        ownerType, ownerId, VehicleId ?? Guid.Empty, RoleId ?? Guid.Empty, InvolvedOn, Facts);
 
     // The damage and remarks stay out of logs.
     public override string ToString() => $"{nameof(LinkVehicleRequest)} {{ VehicleId = {VehicleId}, RoleId = {RoleId} }}";
