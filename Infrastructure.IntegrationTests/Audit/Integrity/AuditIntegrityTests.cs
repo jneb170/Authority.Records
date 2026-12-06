@@ -256,6 +256,51 @@ public sealed class AuditIntegrityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_row_given_a_sequence_but_no_chain_is_still_sealed_into_its_chain_and_reported()
+    {
+        // From the security review: a sequence with no chain once kept a row out of the sealer and the verifier alike.
+        await _h.WriteChangeAsync();
+        var inserted = await _h.InsertWithoutMacAsync();
+        await using (var db = _h.RawRecords())
+            await db.AuditLogReadModels.Where(r => r.Id == inserted).ExecuteUpdateAsync(s => s.SetProperty(r => r.ChainSequence, 1));
+
+        await _h.SealAllAsync();
+
+        var row = await _h.RowAsync(inserted);
+        Assert.Equal((RecordsChain, AuditSealFlags.Unauthenticated), (row.ChainId, row.SealFlag));
+        var found = await _h.BreaksAsync();
+        Assert.Contains(found, b => b.Sequence == row.ChainSequence && b.Kind == AuditBreakKinds.UnauthenticatedInsert);
+        Assert.Contains(found, b => b.Sequence == row.ChainSequence && b.Kind == AuditBreakKinds.AlteredRow);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Removing_the_epochs_never_opens_a_legacy_window_for_rows_inserted_since(bool restart)
+    {
+        // From the security review: with the epochs gone, a start (or the sealer itself) once took the installation for
+        // one where integrity was only beginning, and sealed backdated rows with no MAC as legacy, under the real key.
+        await _h.WriteAccessAsync(AuditIntegrityHarness.AgencyA);
+        await _h.SealAllAsync();
+        var forged = await _h.InsertWithoutMacAsync(DateTime.UtcNow.AddDays(-3));
+        await using (var auth = _h.RawAccounts())
+            await auth.AuditEpochs.ExecuteDeleteAsync();
+
+        if (restart)
+        {
+            await _h.RestartAsync();
+            var epoch = await _h.StartAsync();
+            Assert.Equal((1, AuditEpochReasons.EpochsMissing, false), (epoch!.Number, epoch.Reason, epoch.LegacyWindowOpen));
+        }
+        await _h.SealAllAsync();
+
+        Assert.Equal(AuditSealFlags.Unauthenticated, (await _h.RowAsync(forged)).SealFlag);
+        var found = await _h.BreaksAsync();
+        Assert.Contains(found, b => b.ChainId == AuditChainVerifier.EpochsChain && b.Kind == AuditBreakKinds.AlteredHead);
+        Assert.Contains(found, b => b.Kind == AuditBreakKinds.UnauthenticatedInsert);
+    }
+
+    [Fact]
     public async Task A_row_inserted_with_another_rows_MAC_is_an_unauthenticated_insert()
     {
         var genuine = await _h.WriteChangeAsync();

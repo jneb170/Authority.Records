@@ -25,9 +25,15 @@ public sealed record AuditEpochState(int Number, bool MacValid, DateTime? Legacy
 /// begins when the current key could not be read and a new one was made, and the first when integrity began.
 /// </summary>
 public sealed class AuditEpochService(
-    IServiceScopeFactory scopes, AuditKeyRing keys, TimeProvider time, ILogger<AuditEpochService> logger)
+    IServiceScopeFactory scopes, AuditKeyRing keys, AuditBreakReporter breaks, TimeProvider time, ILogger<AuditEpochService> logger)
 {
     public const string Writer = "AuditIntegrityStartup";
+
+    /// <summary>
+    /// How old a stored integrity key must be to show that integrity began before this start: older than a start that
+    /// made its first key and stopped before it began the first epoch.
+    /// </summary>
+    internal static readonly TimeSpan InterruptedFirstStart = TimeSpan.FromMinutes(10);
 
     /// <summary>The latest epoch. The newest row is current even when its MAC fails, which is reported, so a forged or
     /// damaged epoch cannot make the heads before it disappear.</summary>
@@ -77,7 +83,31 @@ public sealed class AuditEpochService(
             // An empty records database under an epoch that sealed nothing yet loses nothing: no new epoch for it.
             var emptied = recordsDatabaseEmpty && previous is not null
                 && await auth.AuditChainHeads.AnyAsync(h => h.Epoch == previous.Number, cancellationToken);
-            string? reason = previous is null ? AuditEpochReasons.IntegrityStarted
+            var app = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            // No epoch, yet integrity had begun here: heads, progress or breaks in this database, rows already MAC'd or
+            // sealed in the records database, or a key older than an interrupted first start. The epochs were removed.
+            // Never a legacy window then (the rows a legacy window would seal could be anyone's), and the epoch the
+            // remaining heads belong to is begun again, so they are still compared.
+            int? removedEpoch = null;
+            if (previous is null)
+            {
+                var recorded = new[]
+                {
+                    await auth.AuditChainHeads.MaxAsync(h => (int?)h.Epoch, cancellationToken),
+                    await auth.AuditChainVerifications.MaxAsync(v => (int?)v.Epoch, cancellationToken),
+                    await auth.AuditChainBreaks.MaxAsync(b => (int?)b.Epoch, cancellationToken),
+                }.Max();
+                var keysBefore = now - InterruptedFirstStart;
+                var began = recorded is not null
+                    || await app.Set<AuditLogReadModel>().AnyAsync(r => r.RowMac != null || r.ChainSequence != null || r.ChainId != null, cancellationToken)
+                    || await auth.AuditKeys.AnyAsync(k => k.Purpose == AuditKeyPurposes.Integrity && k.CreatedUtc < keysBefore, cancellationToken);
+                if (began)
+                    removedEpoch = recorded ?? 1;
+            }
+
+            string? reason = removedEpoch is not null ? AuditEpochReasons.EpochsMissing
+                : previous is null ? AuditEpochReasons.IntegrityStarted
                 : emptied ? AuditEpochReasons.RecordsDatabaseEmpty
                 : keys.ReplacedUnavailableKey ? AuditEpochReasons.KeyUnavailable
                 : null;
@@ -85,21 +115,26 @@ public sealed class AuditEpochService(
                 return null;
 
             // Rows saved before integrity began have no MAC; they are sealed as legacy until the sealer has found them
-            // all. A first epoch over an empty records database has none, so its window is closed from the start.
+            // all. Only on a true first start: a first epoch over an empty records database has none, so its window is
+            // closed from the start, and so is one begun again after the epochs were removed.
             DateTime? legacyBefore = null;
-            if (previous is null && !recordsDatabaseEmpty)
-            {
-                var app = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                if (await app.Set<AuditLogReadModel>().AnyAsync(r => r.RowMac == null && r.ChainSequence == null, cancellationToken))
-                    legacyBefore = now;
-            }
+            if (reason == AuditEpochReasons.IntegrityStarted && !recordsDatabaseEmpty
+                && await app.Set<AuditLogReadModel>().AnyAsync(r => r.RowMac == null && r.ChainSequence == null, cancellationToken))
+                legacyBefore = now;
 
-            started = AuditEpoch.Start((previous?.Number ?? 0) + 1, now, reason, legacyBefore, key);
+            started = AuditEpoch.Start(removedEpoch ?? (previous?.Number ?? 0) + 1, now, reason, legacyBefore, key);
             auth.AuditEpochs.Add(started);
             await auth.SaveChangesAsync(cancellationToken);
         }
 
         logger.LogWarning("Audit integrity epoch {Epoch} started: {Reason}.", started.Number, started.Reason);
+        if (started.Reason == AuditEpochReasons.EpochsMissing)
+        {
+            await breaks.ReportAsync(AuditChainVerifier.EpochsChain, started.Number, started.Number,
+                AuditBreakKinds.AlteredHead,
+                $"The audit epochs were missing from the accounts database while integrity records remained; epoch {started.Number} was begun again with no legacy window.",
+                cancellationToken);
+        }
 
         // A new installation's first epoch moved nothing; every other start of an epoch is written in the records
         // database too, in the system's chain, so the trail itself says when and why its heads moved.
@@ -110,6 +145,8 @@ public sealed class AuditEpochService(
                 {
                     AuditEpochReasons.RecordsDatabaseEmpty =>
                         $"Audit integrity epoch {started.Number} began: the records database was empty (created afresh). The chain heads of epoch {previous?.Number} are kept.",
+                    AuditEpochReasons.EpochsMissing =>
+                        $"Audit integrity epoch {started.Number} was begun again: the epochs were missing from the accounts database while integrity records remained.",
                     AuditEpochReasons.KeyUnavailable =>
                         $"Audit integrity epoch {started.Number} began: the integrity key could not be read, so a new one was made. Entries sealed with the old key can no longer be verified.",
                     _ => started.LegacyBeforeUtc is null

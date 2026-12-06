@@ -88,11 +88,19 @@ public sealed class AuditChainSealer(
                 new { epoch = epoch.Number, legacyEntries = legacy }, cancellationToken);
         }
 
-        var batch = await rows.AsNoTracking()
-            .Where(r => r.ChainSequence == null)
-            .OrderBy(r => r.OccurredOnUtc).ThenBy(r => r.Id)
+        // A row with a sequence but no chain was never sealed by this application: its chain columns were set from outside,
+        // which would otherwise keep it out of every chain, unsealed and never checked. It is sealed like any other row and
+        // reported. Read by the unique index on (ChainId, ChainSequence), the unsealed rows by their own.
+        var orphans = await rows.AsNoTracking()
+            .Where(r => r.ChainId == null && r.ChainSequence != null)
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
+        var unsealed = await rows.AsNoTracking()
+            .Where(r => r.ChainSequence == null)
+            .OrderBy(r => r.OccurredOnUtc).ThenBy(r => r.Id)
+            .Take(BatchSize - orphans.Count)
+            .ToListAsync(cancellationToken);
+        var batch = orphans.Concat(unsealed).OrderBy(r => r.OccurredOnUtc).ThenBy(r => r.Id).ToList();
         if (batch.Count == 0)
             return 0;
         var subjects = await AuditIntegrityReads.SubjectsAsync(db, batch.Select(r => r.Id).ToList(), cancellationToken);
@@ -111,7 +119,7 @@ public sealed class AuditChainSealer(
         var tails = new Dictionary<string, (long Sequence, string? Hash)>(StringComparer.Ordinal);
         var alteredHeads = new Dictionary<string, long>(StringComparer.Ordinal);
         var seals = new List<Seal>(batch.Count);
-        var found = new List<(string ChainId, long Sequence, string Detail)>();
+        var found = new List<(string ChainId, long Sequence, string Kind, string Detail)>();
         foreach (var row in batch)
         {
             var chainId = AuditChains.For(row.Category, row.JurisdictionId, row.AgencyId);
@@ -126,7 +134,10 @@ public sealed class AuditChainSealer(
                 recomputed ? digest : null, recomputed ? mac : null, recomputed ? macKeyId : null));
             tails[chainId] = (sequence, hash);
             if (problem is not null)
-                found.Add((chainId, sequence, problem));
+                found.Add((chainId, sequence, AuditBreakKinds.UnauthenticatedInsert, problem));
+            if (row.ChainSequence is { } preset)
+                found.Add((chainId, sequence, AuditBreakKinds.AlteredRow,
+                    $"Entry {row.Id:D} had sequence {preset} but no chain: its chain columns were set outside the application."));
         }
 
         if (!await ApplyAsync(db, seals, cancellationToken))
@@ -138,8 +149,8 @@ public sealed class AuditChainSealer(
         foreach (var (chainId, sequence) in alteredHeads)
             await breaks.ReportAsync(chainId, epoch.Number, sequence, AuditBreakKinds.AlteredHead,
                 "Its head in the accounts database does not match its MAC.", cancellationToken);
-        foreach (var (chainId, sequence, detail) in found)
-            await breaks.ReportAsync(chainId, epoch.Number, sequence, AuditBreakKinds.UnauthenticatedInsert, detail, cancellationToken);
+        foreach (var (chainId, sequence, kind, detail) in found)
+            await breaks.ReportAsync(chainId, epoch.Number, sequence, kind, detail, cancellationToken);
         return batch.Count;
     }
 
@@ -220,7 +231,8 @@ public sealed class AuditChainSealer(
         {
             foreach (var seal in seals)
             {
-                var rows = db.Set<AuditLogReadModel>().IgnoreQueryFilters().Where(r => r.Id == seal.Id && r.ChainSequence == null);
+                var rows = db.Set<AuditLogReadModel>().IgnoreQueryFilters()
+                    .Where(r => r.Id == seal.Id && (r.ChainSequence == null || r.ChainId == null));
                 var updated = seal.RowMac is null
                     ? await rows.ExecuteUpdateAsync(set => set
                         .SetProperty(r => r.ChainId, seal.ChainId)

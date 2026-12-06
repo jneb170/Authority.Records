@@ -76,6 +76,13 @@ public static class AuditEpochReasons
     /// </summary>
     public const string RecordsDatabaseEmpty = "RecordsDatabaseEmpty";
 
+    /// <summary>
+    /// No epoch was left in the accounts database although integrity had begun (heads, progress or breaks remained, rows
+    /// were MAC'd or sealed, or a key was older than an interrupted first start): reported as a break, and begun again with
+    /// no legacy window, under the number its remaining heads carry.
+    /// </summary>
+    public const string EpochsMissing = "EpochsMissing";
+
     /// <summary>The current integrity key could not be read (the Data Protection keys were lost), so a new one began.</summary>
     public const string KeyUnavailable = "KeyUnavailable";
 }

@@ -415,7 +415,9 @@ records database back while the accounts database keeps the reset's epoch: the v
 chains against the reset's heads (altered rows, deleted tails). That is what a records database restored on its own
 looks like, so it is expected after an undo; acknowledging breaks arrives with 1.4 PR 5e. Known limits: both databases sit in one PostgreSQL cluster under one role, so the heads
 protect against a copy or restore of one database, not against someone holding the role (1.6 and 1.6I); a row deleted in
-the seconds before the sealer reaches it leaves no trace.
+the seconds before the sealer reaches it leaves no trace. Someone holding the role still cannot MAC a row without the
+Data Protection keys: deleting the epochs is reported (`EpochsMissing`) and opens no legacy window, unless every other
+trace of integrity is wiped too, which the next start's "Audit integrity began" row then records.
 
 ## Background processing
 
