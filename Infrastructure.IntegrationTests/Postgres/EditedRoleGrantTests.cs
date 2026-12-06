@@ -44,9 +44,11 @@ public sealed class EditedRoleGrantTests
         Assert.Equal(EditedRoleGrant.AdminPermissions.Order(StringComparer.Ordinal), EditedRoleGrant.AdminPermissions);
         Assert.Equal(EditedRoleGrant.AdminPermissions.Count, EditedRoleGrant.AdminPermissions.Distinct().Count());
 
-        // Every permission the Admin default holds today is one it held then, one this step gives, or one a later step
-        // gives edited roles (arrest.approve, roadmap 1.1 PR 7: ArrestReviewData, to every edited role that deletes arrests).
-        Assert.Empty(admin.Except(AdminWhenEditable).Except(EditedRoleGrant.AdminPermissions).Except([ArrestReviewData.Permission]));
+        // Every permission the Admin default holds today is one it held then, one this step gives, one a later step gives
+        // edited roles (arrest.approve, roadmap 1.1 PR 7: ArrestReviewData, to every edited role that deletes arrests), or a
+        // new power no step gives an edited role (audit.manage, roadmap 1.4 PR 5c: it guards nothing a role could do before).
+        Assert.Empty(admin.Except(AdminWhenEditable).Except(EditedRoleGrant.AdminPermissions)
+            .Except([ArrestReviewData.Permission, Permissions.AuditManage]));
 
         Assert.Equal(Permissions.ReportsPublic, EditedRoleGrant.CommandPermission);
         Assert.Contains(Permissions.ReportsPublic, RolePermissions.For(RoleNames.Command));
