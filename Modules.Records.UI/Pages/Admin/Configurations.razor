@@ -360,12 +360,12 @@ else if (_view is not null)
         return false;
     }
 
-    /// <summary>A value as the page shows it: a choice's label, a list's labels, or the value itself.</summary>
     // The server offers only the values this user may move the setting to (OrganizationScope back to AgencyWide also needs
     // admin.roles, roadmap 1.3 PR 5); a reset moves it to its default, so it is offered only where the default is one of them.
     private static bool MayReset(AgencySettingDto s) =>
         s.Kind != SettingKind.Choice || s.DefaultValue is null || s.AllowedValues.Any(c => c.Code == s.DefaultValue);
 
+    /// <summary>A value as the page shows it: a choice's label, a list's labels, or the value itself.</summary>
     private static string Display(AgencySettingDto s, string? value)
     {
         if (value is null)
