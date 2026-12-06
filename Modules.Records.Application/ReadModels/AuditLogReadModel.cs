@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.ReadModels;
 
@@ -71,6 +72,27 @@ public sealed class AuditLogReadModel
     /// <summary>How many records a search or list returned, or an export contained.</summary>
     public int? SubjectCount { get; private set; }
 
+    /// <summary>
+    /// The restrictable record (an incident, arrest or citation) the row is about, stamped when the row is written (roadmap
+    /// 1.3, PR 4c): the row's subject, the owner its payload names, or the record a part it is about (a case, a filing, a
+    /// narrative, a person or item on a report, a photo) was on then. One record: a search or export that names several
+    /// is stamped with its first, as the row itself names it. Null for a row about no such record. The audit viewers
+    /// withhold the row's text from a reader who may not see that record, whatever its restrictions are when it is read, so
+    /// the row is withheld even after the part that led to it is unlinked or moved. Never changed once written.
+    /// </summary>
+    public Guid? RestrictedRecordId { get; private set; }
+
+    /// <summary>Stamps the record the row is about, once; a row already stamped keeps its record.</summary>
+    public void StampRestrictedRecord(Guid recordId)
+    {
+        if (RestrictedRecordId is null && recordId != Guid.Empty)
+            RestrictedRecordId = recordId;
+    }
+
+    /// <summary>An access row's first subject when it is an incident, arrest or citation named by id; null otherwise.</summary>
+    private static Guid? RestrictableSubject(string recordType, Guid aggregateId) =>
+        aggregateId != Guid.Empty && RestrictableRecordTypes.All.Contains(recordType) ? aggregateId : null;
+
     private readonly List<AuditEntrySubjectReadModel> _subjects = [];
 
     /// <summary>
@@ -122,6 +144,7 @@ public sealed class AuditLogReadModel
             ResponseBytes = entry.ResponseBytes,
             SubjectCount = entry.ResultCount ?? (entry.Subjects.Count > 1 ? entry.Subjects.Count : null),
         };
+        row.RestrictedRecordId = RestrictableSubject(row.RecordType, row.AggregateId);
 
         // One subject lives on the row; several are listed in full.
         if (includeSubjects && entry.Subjects.Count > 1)
@@ -178,7 +201,7 @@ public sealed class AuditLogReadModel
         string? userDisplayName = null,
         Guid? agencyId = null)
     {
-        return new AuditLogReadModel
+        var row = new AuditLogReadModel
         {
             Id = id,
             EventId = eventId,
@@ -198,5 +221,8 @@ public sealed class AuditLogReadModel
             Message = Truncate(message, 512),
             Payload = payload
         };
+        // Not stamped here: a domain event's row typed as a record may carry another aggregate's id (a link's, an output's),
+        // so the save works out the record from its payload too (AuditRecordStamp).
+        return row;
     }
 }

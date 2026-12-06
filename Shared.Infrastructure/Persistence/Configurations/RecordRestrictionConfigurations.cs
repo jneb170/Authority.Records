@@ -73,5 +73,7 @@ public sealed class RecordAccessListEntryConfiguration : IEntityTypeConfiguratio
         builder.HasIndex(x => new { x.RecordId, x.UnitId }).IsUnique().HasFilter("\"UnitId\" IS NOT NULL");
         builder.HasIndex(x => new { x.RecordId, x.UserId }).IsUnique().HasFilter("\"UserId\" IS NOT NULL");
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+        // Null (every category) for an entry a person set and for every entry before unit defaults (PR 4c, third part).
+        builder.Property(x => x.LimitedTo);
     }
 }

@@ -15625,6 +15625,12 @@
               "string"
             ]
           },
+          "defaultRestriction": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "depth": {
             "format": "int32",
             "type": "integer"
@@ -15669,7 +15675,8 @@
           "typeLabel",
           "isActive",
           "depth",
-          "version"
+          "version",
+          "defaultRestriction"
         ],
         "type": "object"
       },
@@ -19788,6 +19795,15 @@
             "format": "date-time",
             "type": "string"
           },
+          "limitedTo": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -19799,7 +19815,8 @@
         "required": [
           "unitId",
           "name",
-          "addedAtUtc"
+          "addedAtUtc",
+          "limitedTo"
         ],
         "type": "object"
       },
@@ -24372,6 +24389,27 @@
         },
         "required": [
           "override"
+        ],
+        "type": "object"
+      },
+      "SetUnitDefaultRestrictionRequest": {
+        "properties": {
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "reason"
         ],
         "type": "object"
       },
@@ -43507,7 +43545,7 @@
     },
     "/api/v1/records/{type}/{id}/access-list": {
       "put": {
-        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look.",
+        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry a unit's default restriction wrote lets its members past that category only (limitedTo in the read), and stays as it is while the unit stays on the list.",
         "parameters": [
           {
             "in": "path",
@@ -43542,7 +43580,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Replace a record's access list: the users and units who see it whatever its restrictions",
+        "summary": "Replace a record's access list: the users and units who see it past its restrictions",
         "tags": [
           "Restrictions"
         ]
@@ -45678,6 +45716,41 @@
         ]
       }
     },
+    "/api/v1/units/{unitId}/default-restriction": {
+      "put": {
+        "description": "category Sensitive or Internal restricts every incident, arrest and citation created afterwards with the unit as its owning unit, with the unit on its access list for that category only; a null or empty category clears it. A reason is required either way. Records already created keep what they carry. Needs record.restrict and, by role, the permission of the category set and of the one it replaces or clears (403 otherwise).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unitId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUnitDefaultRestrictionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Set or clear the restriction a unit's records carry from their creation",
+        "tags": [
+          "Restrictions"
+        ]
+      }
+    },
     "/api/v1/users/display-names": {
       "get": {
         "description": "Repeat ids for each user (?ids=...&ids=...), at most 100. Only users in your jurisdiction are named, by name only; anyone else, or a user with no name set, is left out.",
@@ -47066,6 +47139,9 @@
       "name": "Organization"
     },
     {
+      "name": "Restrictions"
+    },
+    {
       "name": "Prints and exports"
     },
     {
@@ -47094,9 +47170,6 @@
     },
     {
       "name": "Users"
-    },
-    {
-      "name": "Restrictions"
     },
     {
       "name": "Agency"

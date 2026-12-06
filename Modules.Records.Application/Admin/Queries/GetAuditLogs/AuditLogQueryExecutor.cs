@@ -253,7 +253,9 @@ internal static class AuditLogQueryExecutor
     /// not cover them, or a part of one (a case, a filing, a narrative, a person on it, a photo). Such a row keeps its
     /// time, user, record type, action and record number, so audit readers always see who did what to which record; its
     /// message, payload and link are withheld. Decided past the reader's own read permissions (D36), and closed when the
-    /// record cannot be worked out (a row naming a record of an agency that is not the reader's by number only).
+    /// record cannot be worked out (a row naming a record of an agency that is not the reader's by number only, written
+    /// before rows were stamped with their record). Every record the row names counts: the one stamped on it when it was
+    /// written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it names now.
     /// </summary>
     private static async Task<HashSet<Guid>> RestrictedRowsAsync(
         IApplicationDbContext db, IReadOnlyList<AuditLogReadModel> rows, RecordAccess access, CancellationToken cancellationToken)
@@ -278,6 +280,9 @@ internal static class AuditLogQueryExecutor
         foreach (var row in rows)
         {
             Candidate(row.Id, row.AggregateId);
+            // The record stamped on the row when it was written (PR 4c), whatever has been unlinked or moved since.
+            if (row.RestrictedRecordId is { } stamped)
+                Candidate(row.Id, stamped);
             if (!string.IsNullOrEmpty(row.Payload))
                 foreach (System.Text.RegularExpressions.Match m in PayloadId.Matches(row.Payload))
                     if (Guid.TryParse(m.Value, out var id))
@@ -289,7 +294,8 @@ internal static class AuditLogQueryExecutor
         {
             if (RestrictableTypes.Contains(row.RecordType))
             {
-                if (row.AggregateId == Guid.Empty && row.RecordNumber is not null)
+                // A row stamped with its record needs no lookup by number, and is decided in any agency's viewer.
+                if (row.AggregateId == Guid.Empty && row.RecordNumber is not null && row.RestrictedRecordId is null)
                     byNumber.Add(row);
             }
             else if (PartTypes.Contains(row.RecordType) && row.AggregateId != Guid.Empty)
@@ -369,10 +375,11 @@ internal static class AuditLogQueryExecutor
             return withheld;
 
         var unqualified = access.UnqualifiedRestrictions;
-        var hidden = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+        var flagsOf = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
             .Where(r => ids.Contains(r.RecordId) && (r.Restrictions & unqualified) != 0)
-            .Select(r => r.RecordId)
-            .ToListAsync(cancellationToken);
+            .Select(r => new { r.RecordId, r.Restrictions })
+            .ToDictionaryAsync(r => r.RecordId, r => r.Restrictions, cancellationToken);
+        var hidden = flagsOf.Keys.ToList();
         if (hidden.Count > 0)
         {
             var userId = access.UserId;
@@ -381,10 +388,14 @@ internal static class AuditLogQueryExecutor
                 .Select(g => g.RecordId)
                 .ToListAsync(cancellationToken);
             var units = access.CoveringUnitIds.ToList();
-            var listed = units.Count == 0 ? [] : await db.RecordAccessListEntries.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
-                .Where(l => hidden.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
+            // A unit's default lists the unit for its own category only: it covers the reader when nothing else stands.
+            var listed = units.Count == 0 ? [] : (await db.RecordAccessListEntries.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                    .Where(l => hidden.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
+                    .Select(l => new { l.RecordId, l.LimitedTo })
+                    .ToListAsync(cancellationToken))
+                .Where(l => l.LimitedTo is not { } only || (flagsOf[l.RecordId] & unqualified & ~only) == 0)
                 .Select(l => l.RecordId)
-                .ToListAsync(cancellationToken);
+                .ToList();
             var seen = granted.Concat(listed).ToHashSet();
             foreach (var (rowId, recordIds) in recordOf)
                 if (recordIds.Any(id => hidden.Contains(id) && !seen.Contains(id)))

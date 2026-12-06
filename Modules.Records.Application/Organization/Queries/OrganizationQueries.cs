@@ -9,7 +9,9 @@ namespace Modules.Records.Application.Organization.Queries;
 
 /// <summary>
 /// One unit of the agency's structure. <see cref="Depth"/> is 0 at the top. <see cref="Version"/> is what
-/// <c>UpdateOrgUnitCommand</c> expects back.
+/// <c>UpdateOrgUnitCommand</c> expects back. <see cref="DefaultRestriction"/> is <c>Sensitive</c> or <c>Internal</c> when the
+/// records it owns carry that restriction from their creation (roadmap 1.3, PR 4c), else null; its reason is in the audit
+/// trail and on each record's ledger, not here.
 /// </summary>
 public sealed record OrgUnitDto(
     Guid Id,
@@ -20,7 +22,8 @@ public sealed record OrgUnitDto(
     string? TypeLabel,
     bool IsActive,
     int Depth,
-    long Version);
+    long Version,
+    string? DefaultRestriction);
 
 /// <summary>One of the agency's shifts.</summary>
 public sealed record ShiftDto(Guid Id, string Name, TimeOnly StartsAt, TimeOnly EndsAt, bool CrossesMidnight, bool IsActive, long Version);
@@ -198,7 +201,8 @@ internal static class OrganizationDtos
             : UserWithoutName;
 
     public static OrgUnitDto ToDto(OrgUnit u) => new(
-        u.Id, u.ParentId, u.Name, u.Code, u.Kind, u.TypeLabel, u.IsActive, u.AncestorsAndSelf().Count - 1, u.Version);
+        u.Id, u.ParentId, u.Name, u.Code, u.Kind, u.TypeLabel, u.IsActive, u.AncestorsAndSelf().Count - 1, u.Version,
+        u.DefaultRestriction == Domain.Common.RecordRestrictions.None ? null : u.DefaultRestriction.ToString());
 
     /// <summary>Parents before children, siblings by name: a depth-first walk of the tree.</summary>
     public static IEnumerable<OrgUnit> InTreeOrder(IReadOnlyCollection<OrgUnit> units)

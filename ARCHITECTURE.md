@@ -532,7 +532,7 @@ Background service that periodically deletes processed outbox messages older tha
 
 ### Audit Trail (`Audit/`)
 
-Audit rows are `AuditLogReadModel` (`Modules.Records.Application/ReadModels`), mapped to the **`AuditTrailEntries`** table by `AuditLogReadModelConfiguration`. Each row carries the event id and type, severity, record type, action type, a message, the JSON payload, the jurisdiction and agency, the acting user's id and display name, and the aggregate id and version. It is both the audit log and a read model: the admin audit queries (`GetAuditLogs`) read it directly.
+Audit rows are `AuditLogReadModel` (`Modules.Records.Application/ReadModels`), mapped to the **`AuditTrailEntries`** table by `AuditLogReadModelConfiguration`. Each row carries the event id and type, severity, record type, action type, a message, the JSON payload, the jurisdiction and agency, the acting user's id and display name, the aggregate id and version, and the incident, arrest or citation it is about (`RestrictedRecordId`, stamped when written; roadmap 1.3, PR 4c). It is both the audit log and a read model: the admin audit queries (`GetAuditLogs`) read it directly.
 
 Rows are written in two places, both through `AuditLogEntryFactory`:
 
@@ -834,9 +834,10 @@ An incident, arrest or citation can carry restrictions (`RecordRestrictions`: Ju
 
 - **Applied by a person (4c):** the ledger (`RecordRestriction`, never deleted) and the access list (`RecordAccessListEntry`, users and units), written by the requests in `Modules.Records.Application/Restrictions` (`record.restrict`). The stamper sets a record's flags to Juvenile plus the ledger's active categories, keeping any other bit, and keeps an `AccessList` grant for each listed user; a listed unit covers its members and the units beneath through a third `EXISTS` in the rule, against `RecordAccess.CoveringUnitIds`. A unique-key race on any of these tables is a `DbUpdateConcurrencyException` (409).
 - **Audit viewers (4c):** `AuditLogQueryExecutor` withholds the message, payload and link of a row about a restricted record (or a part of one) the reader may not see, keeps its time, user, type, action and number, and does not search its text.
+- **Unit defaults and audit stamps (4c third part):** a unit may carry a default restriction (`OrgUnit.DefaultRestriction`, Sensitive or Internal, set with `SetUnitDefaultRestrictionCommand` by a holder of `record.restrict` and of the category); `UnitDefaultRestrictions`, in the creating save, applies it through the ledger to each new incident, arrest and citation the unit owns, with the unit on its access list for that category only (`RecordAccessListEntry.LimitedTo`, read by every check of the list: a juvenile's record stays hidden from members without `restricted.juvenile`). Each audit row is stamped when written with the restrictable record it is about (`RestrictedRecordId`, by `AuditRecordStamp` in every save), and the audit viewers count it among the records a row names.
 - **Grants and locks (4c second part):** the stamper writes a row for each grant written or ended (`RecordAccessGranted`, `RecordAccessGrantEnded`; one count row per agency in system mode), and a restriction applied or lifted, or a list changed, releases the record's lock when its holder may no longer see it (`IUserRecordAccess`, `RecordLockReleased`). Opening a record or one of its narratives for editing is not taking part in it.
 
-What is built and what is left is in "As built (PR 4b, first part)", "As built (PR 4b, second part)", "As built (PR 4c, first part)" and "As built (PR 4c, second part)" of `Documents/specs/1.3-permissions-remaining.md`.
+What is built and what is left is in "As built (PR 4b, first part)", "As built (PR 4b, second part)", "As built (PR 4c, first part)", "As built (PR 4c, second part)" and "As built (PR 4c, third part)" of `Documents/specs/1.3-permissions-remaining.md`.
 
 ### Optimistic Concurrency (`RowVersion`)
 

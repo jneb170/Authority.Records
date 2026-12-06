@@ -98,7 +98,7 @@ public sealed class RecordRestriction : IMultiTenant, IAgencyOwned
 /// <summary>
 /// A user or a unit named on a restricted record's access list (roadmap 1.3, PR 4c, D20). A user on the list sees the
 /// record whatever its restrictions; a unit covers the users assigned to it, or to a unit beneath it, on the day they
-/// look. The persistence layer keeps an <see cref="RecordAccessReason.AccessList"/> grant for each user entry, so the
+/// look, past every restriction, or past only <see cref="LimitedTo"/> for the entry a unit's default restriction wrote. The persistence layer keeps an <see cref="RecordAccessReason.AccessList"/> grant for each user entry, so the
 /// visibility rule reads users as it reads every other part in a record; units are read by the rule directly.
 /// Exactly one of <see cref="UserId"/> and <see cref="UnitId"/> is set.
 /// </summary>
@@ -117,6 +117,15 @@ public sealed class RecordAccessListEntry : IMultiTenant, IAgencyOwned
     public Guid AddedBy { get; private set; }
     public DateTime AddedAtUtc { get; private set; }
 
+    /// <summary>
+    /// The restriction categories (<see cref="RecordRestrictions"/> bits) the entry lets its unit's members past, when it
+    /// lets them past only those: a unit's default restriction (PR 4c, third part) lists the unit for its own category, so
+    /// a record that also carries another (a juvenile arrestee, a category a person adds later) stays hidden from members
+    /// who do not qualify for that one. Null for an entry a person put on the list, which lets its user or unit past every
+    /// category the record carries, as the person who set it held them all (D37).
+    /// </summary>
+    public int? LimitedTo { get; private set; }
+
     private RecordAccessListEntry() { } // EF
 
     public static RecordAccessListEntry ForUser(
@@ -130,6 +139,20 @@ public sealed class RecordAccessListEntry : IMultiTenant, IAgencyOwned
         unitId == Guid.Empty
             ? throw new ArgumentException("Name a unit.", nameof(unitId))
             : Create(jurisdictionId, agencyId, recordType, recordId, null, unitId, addedBy, nowUtc);
+
+    /// <summary>
+    /// The owning unit on a record its default restriction marks at creation: its members see the record past
+    /// <paramref name="category"/> only (<see cref="LimitedTo"/>), never past a category nobody chose to open to them.
+    /// </summary>
+    public static RecordAccessListEntry ForUnitDefault(
+        Guid jurisdictionId, Guid agencyId, string recordType, Guid recordId, Guid unitId, RecordRestrictions category, Guid addedBy, DateTime nowUtc)
+    {
+        if (!RecordRestriction.ByHand.Contains(category))
+            throw new ArgumentException("A unit's default is Sensitive or Internal.", nameof(category));
+        var entry = ForUnit(jurisdictionId, agencyId, recordType, recordId, unitId, addedBy, nowUtc);
+        entry.LimitedTo = (int)category;
+        return entry;
+    }
 
     private static RecordAccessListEntry Create(
         Guid jurisdictionId, Guid agencyId, string recordType, Guid recordId, Guid? userId, Guid? unitId, Guid addedBy, DateTime nowUtc)
