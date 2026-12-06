@@ -45,14 +45,28 @@ public sealed class PermissionScopeTests
     [InlineData(Permissions.CaseRead, true)]
     [InlineData(Permissions.IncidentWrite, false)]
     [InlineData(Permissions.RecordsRead, false)]
-    [InlineData(Permissions.RestrictedJuvenile, false)]
+    [InlineData(Permissions.RecordRestrict, false)]
     [InlineData(Permissions.NameRead, false)]
     [InlineData(Permissions.AdminRoles, false)]
-    public void Only_the_enforced_reads_take_a_scope_narrower_than_agency(string permission, bool narrower)
+    public void Only_the_enforced_reads_take_every_scope(string permission, bool narrower)
     {
         Assert.Equal(narrower ? PermissionScopes.All : new[] { PermissionScope.Agency }, PermissionScopes.AllowedFor(permission));
         Assert.Null(PermissionScopes.Refusal(permission, PermissionScope.Agency));
         Assert.Equal(narrower, PermissionScopes.Refusal(permission, PermissionScope.Unit) is null);
+    }
+
+    [Theory]
+    [InlineData(Permissions.RestrictedJuvenile)]
+    [InlineData(Permissions.RestrictedSensitive)]
+    [InlineData(Permissions.RestrictedInternal)]
+    public void Restricted_access_takes_unit_division_or_agency_scope_and_not_own_or_assigned(string permission)
+    {
+        // PR 5, second part: own and assigned would add nothing to the sight a user's part in a record gives them (D21).
+        Assert.Equal(new[] { PermissionScope.Unit, PermissionScope.Division, PermissionScope.Agency }, PermissionScopes.AllowedFor(permission));
+        Assert.Null(PermissionScopes.Refusal(permission, PermissionScope.Unit));
+        Assert.Null(PermissionScopes.Refusal(permission, PermissionScope.Division));
+        Assert.Contains("part in it", PermissionScopes.Refusal(permission, PermissionScope.Own));
+        Assert.NotNull(PermissionScopes.Refusal(permission, PermissionScope.Assigned));
     }
 
     [Theory]

@@ -384,11 +384,16 @@ internal static class AuditLogQueryExecutor
                     withheld.Add(rowId);
 
         var unqualified = access.UnqualifiedRestrictions;
-        var flagsOf = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+        var restricted = await db.RestrictedRecords.IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
             .Where(r => ids.Contains(r.RecordId) && (r.Restrictions & unqualified) != 0)
-            .Select(r => new { r.RecordId, r.Restrictions })
-            .ToDictionaryAsync(r => r.RecordId, r => r.Restrictions, cancellationToken);
-        var hidden = flagsOf.Keys.ToList();
+            .Select(r => new { r.RecordId, r.RecordType, r.Restrictions })
+            .ToListAsync(cancellationToken);
+        // What the reader lacks on each by permission (roadmap 1.3, PR 5, second part): a category they hold at unit or division
+        // scope covers a record of their agency owned within their unit or division subtree, or by no unit; another agency's
+        // record is decided by their agency-wide grants alone.
+        var lackingOn = await RestrictedScopeExtensions.UnqualifiedOnAsync(
+            db, access, restricted.Select(r => (r.RecordId, r.RecordType, r.Restrictions)), cancellationToken);
+        var hidden = lackingOn.Where(r => r.Value != 0).Select(r => r.Key).ToList();
         if (hidden.Count > 0)
         {
             var userId = access.UserId;
@@ -402,7 +407,7 @@ internal static class AuditLogQueryExecutor
                     .Where(l => hidden.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
                     .Select(l => new { l.RecordId, l.LimitedTo })
                     .ToListAsync(cancellationToken))
-                .Where(l => l.LimitedTo is not { } only || (flagsOf[l.RecordId] & unqualified & ~only) == 0)
+                .Where(l => l.LimitedTo is not { } only || (lackingOn[l.RecordId] & ~only) == 0)
                 .Select(l => l.RecordId)
                 .ToList();
             var seen = granted.Concat(listed).ToHashSet();
@@ -600,7 +605,7 @@ internal static class AuditLogQueryExecutor
         await AddLinksAsync(
             rows, "Incident",
             ids => Visible(db.IncidentReadModels, static (q, a) => a.CanReadIncidents && a.AgencyId != Guid.Empty
-                    ? q.Where(x => x.AgencyId == a.AgencyId).WhereRestrictionsAllow(a, x => x.Id)
+                    ? q.Where(x => x.AgencyId == a.AgencyId).WhereRestrictionsAllow(a, x => x.Id, x => x.OwningUnitId)
                         .WhereInReadScope(a, RestrictableRecordTypes.Incident, x => x.Id, x => x.OwningUnitId)
                     : q.Where(_ => false))
                 .Where(x => ids.Contains(x.Id))

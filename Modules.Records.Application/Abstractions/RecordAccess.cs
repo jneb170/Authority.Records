@@ -36,6 +36,15 @@ namespace Modules.Records.Application.Abstractions;
 /// <c>AgencyWide</c> (D8), and every grant stored before scopes is agency scope (D24), so nothing narrows until an agency
 /// gives a role a narrower scope.
 /// </para>
+/// <para>
+/// Restricted access at a scope (roadmap 1.3, PR 5, second part): <see cref="Permissions.RestrictedJuvenile"/>,
+/// <see cref="Permissions.RestrictedSensitive"/> and <see cref="Permissions.RestrictedInternal"/> held at agency scope qualify
+/// the user for the category on every record of the agency (<see cref="Qualifies"/>); held at unit or division scope, only on
+/// the records owned by a unit in their unit or division subtree, or by no unit (<see cref="QualifiesInUnitSubtree"/>,
+/// <see cref="QualifiesInDivisionSubtree"/>, <see cref="UnqualifiedOn"/>). As with reads, unit and division reach agency-wide
+/// while the agency's <c>OrganizationScope</c> is <c>AgencyWide</c> (D8), so nothing narrows until an agency both organises by
+/// unit and gives a role a narrower restricted grant.
+/// </para>
 /// </remarks>
 public sealed class RecordAccess
 {
@@ -56,7 +65,7 @@ public sealed class RecordAccess
         bool courtOrders,
         bool vehicles,
         DeletedRecordTypes deleted,
-        RecordRestrictions qualifies = AllRestrictions,
+        Lazy<RestrictedQualification>? qualifies = null,
         IQueryable<RestrictedRecord>? restrictedRecords = null,
         IQueryable<RecordAccessGrant>? grants = null,
         Lazy<IReadOnlyList<Guid>>? coveringUnits = null,
@@ -82,7 +91,7 @@ public sealed class RecordAccess
         CanReadCourtOrders = courtOrders;
         CanReadVehicles = vehicles;
         _deleted = deleted;
-        Qualifies = qualifies;
+        _qualifies = qualifies ?? QualifiesEverywhere;
         RestrictedRecords = restrictedRecords;
         Grants = grants;
         _coveringUnits = coveringUnits ?? NoUnits;
@@ -142,14 +151,63 @@ public sealed class RecordAccess
         RecordRestrictions.Juvenile | RecordRestrictions.Sealed | RecordRestrictions.Sensitive | RecordRestrictions.Internal;
 
     /// <summary>
-    /// The restriction categories the user sees without taking part in the record: <see cref="Permissions.RestrictedJuvenile"/>,
-    /// <see cref="Permissions.RestrictedSensitive"/> and <see cref="Permissions.RestrictedInternal"/>. Sealed is never
-    /// qualified for by a role (D11: inspection by court order, roadmap 1.20).
+    /// The restriction categories the user sees on every record of the agency without taking part in it:
+    /// <see cref="Permissions.RestrictedJuvenile"/>, <see cref="Permissions.RestrictedSensitive"/> and
+    /// <see cref="Permissions.RestrictedInternal"/> held at agency scope (or at unit or division scope while the agency's
+    /// <c>OrganizationScope</c> is <c>AgencyWide</c>, D8). Sealed is never qualified for by a role (D11: inspection by court
+    /// order, roadmap 1.20). What does not decide record by record (a report's juvenile split, the protection-order mask, a
+    /// public output) asks this, so a category held only for some units counts there as not held: it fails closed.
     /// </summary>
-    public RecordRestrictions Qualifies { get; }
+    public RecordRestrictions Qualifies => _qualifies.Value.Agency;
 
-    /// <summary>The categories the user does not qualify for, as the bits the visibility check tests.</summary>
+    /// <summary>
+    /// The categories the user qualifies for on a record owned by a unit in their unit subtree, or by no unit (D9), beyond
+    /// <see cref="Qualifies"/>: those held at unit or division scope (PR 5, second part), since the unit subtree lies inside
+    /// the division subtree (<see cref="IUserOrganization"/>). None while the agency's <c>OrganizationScope</c> is
+    /// <c>AgencyWide</c>, when they are in <see cref="Qualifies"/>.
+    /// </summary>
+    public RecordRestrictions QualifiesInUnitSubtree => _qualifies.Value.UnitSubtree;
+
+    /// <summary>
+    /// The categories the user qualifies for on a record owned by a unit in their division subtree, or by no unit, beyond
+    /// <see cref="Qualifies"/>: those held at division scope (PR 5, second part).
+    /// </summary>
+    public RecordRestrictions QualifiesInDivisionSubtree => _qualifies.Value.DivisionSubtree;
+
+    /// <summary>True when the user holds a restricted-access permission for some units only: a record's unit then decides.</summary>
+    public bool QualifiesByUnit => _qualifies.Value.UnitSubtree != RecordRestrictions.None;
+
+    /// <summary>
+    /// True when a scope of the user's needs their unit and division subtrees: a read, or a restricted-access permission, held
+    /// at a scope narrower than agency where the agency organises access by unit.
+    /// </summary>
+    public bool UsesUnitScopes => !ReadsAgencyWide || QualifiesByUnit;
+
+    private readonly Lazy<RestrictedQualification> _qualifies;
+    private static readonly Lazy<RestrictedQualification> QualifiesEverywhere =
+        new(() => new RestrictedQualification(AllRestrictions, RecordRestrictions.None, RecordRestrictions.None));
+
+    /// <summary>The categories the user does not qualify for on every record of the agency, as the bits the visibility check tests.</summary>
     public int UnqualifiedRestrictions => (int)(AllRestrictions & ~Qualifies);
+
+    /// <summary>
+    /// Of <paramref name="restrictions"/> (a record's flags), the categories the user does not qualify for by permission on a
+    /// record of their agency owned by <paramref name="owningUnit"/> (null: no unit): those not held agency-wide, less those a
+    /// unit or division grant covers there (PR 5, second part). Their part in the record (a grant, its access list) is the
+    /// caller's to add. For a record not of the user's agency, or whose owning unit cannot be read, use
+    /// <c>restrictions &amp; UnqualifiedRestrictions</c>: no unit grant covers it.
+    /// </summary>
+    public int UnqualifiedOn(int restrictions, Guid? owningUnit)
+    {
+        var lacking = restrictions & UnqualifiedRestrictions;
+        if (lacking == 0 || !QualifiesByUnit)
+            return lacking;
+        if (owningUnit is not { } unit || UnitSubtree.Contains(unit))
+            return lacking & ~(int)QualifiesInUnitSubtree;
+        if (DivisionSubtree.Contains(unit))
+            return lacking & ~(int)QualifiesInDivisionSubtree;
+        return lacking;
+    }
 
     /// <summary>
     /// True when no restricted record is hidden from the user: they qualify for every category a role can qualify for,
@@ -222,7 +280,7 @@ public sealed class RecordAccess
         RecordUnitSources? recordUnits = null) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
-            CanReadVehicles, _deleted, Qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames,
+            CanReadVehicles, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames,
             _readScopes, _scopeUnits, recordUnits);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
@@ -311,16 +369,24 @@ public sealed class RecordAccess
         if (locations && hasPermission(Permissions.LocationDelete)) deleted |= DeletedRecordTypes.Locations;
         if (hasPermission(Permissions.PropertyRead) && hasPermission(Permissions.PropertyDelete)) deleted |= DeletedRecordTypes.PropertyItems;
 
-        var qualifies = RecordRestrictions.None;
-        if (hasPermission(Permissions.RestrictedJuvenile)) qualifies |= RecordRestrictions.Juvenile;
-        if (hasPermission(Permissions.RestrictedSensitive)) qualifies |= RecordRestrictions.Sensitive;
-        if (hasPermission(Permissions.RestrictedInternal)) qualifies |= RecordRestrictions.Internal;
-
         // Read scopes (PR 5). A type the user does not read is left agency-wide here: its read permission keeps them out.
         // A permission held by the first answer but with no scope by the second (the roles changed between the two) is
         // held at own scope: the narrowest, so a change caught half-way never reaches further than either answer.
         PermissionScope Held(string permission, bool isHeld)
             => !isHeld || scopeOf is null ? PermissionScope.Agency : scopeOf(permission) ?? PermissionScope.Own;
+
+        // Restricted access (PR 5, second part): each category's permission at the scope it is held, or not held. Own and
+        // assigned (only a scope caught half-way, as no role may hold one) qualify for nothing beyond the user's part in a
+        // record, which their grants already let them see.
+        var restrictedHeld = new[]
+            {
+                (Permissions.RestrictedJuvenile, RecordRestrictions.Juvenile),
+                (Permissions.RestrictedSensitive, RecordRestrictions.Sensitive),
+                (Permissions.RestrictedInternal, RecordRestrictions.Internal),
+            }
+            .Where(c => hasPermission(c.Item1))
+            .Select(c => (Category: c.Item2, Scope: Held(c.Item1, true)))
+            .ToList();
         var cases = incidents && hasPermission(Permissions.CaseRead);
         var heldScopes = new ReadScopes(
             Held(Permissions.IncidentRead, incidents),
@@ -336,6 +402,35 @@ public sealed class RecordAccess
             ? AgencyWideScopes
             : new Lazy<ReadScopes>(() => new ReadScopes(
                 Effective(heldScopes.Incident), Effective(heldScopes.Arrest), Effective(heldScopes.Citation), Effective(heldScopes.Case)));
+
+        // Agency-wide restricted grants decide alone; the agency's setting is read only for a user who holds one at unit or
+        // division scope, as for reads.
+        RestrictedQualification Qualification(Func<PermissionScope, PermissionScope> effective)
+        {
+            var agency = RecordRestrictions.None;
+            var unitSubtree = RecordRestrictions.None;
+            var divisionSubtree = RecordRestrictions.None;
+            foreach (var (category, held) in restrictedHeld)
+            {
+                switch (effective(held))
+                {
+                    case PermissionScope.Agency:
+                        agency |= category;
+                        break;
+                    case PermissionScope.Division:
+                        divisionSubtree |= category;
+                        unitSubtree |= category; // the unit subtree lies inside the division subtree
+                        break;
+                    case PermissionScope.Unit:
+                        unitSubtree |= category;
+                        break;
+                }
+            }
+            return new RestrictedQualification(agency, unitSubtree, divisionSubtree);
+        }
+        var qualifies = restrictedHeld.All(c => c.Scope == PermissionScope.Agency)
+            ? new Lazy<RestrictedQualification>(Qualification(scope => scope))
+            : new Lazy<RestrictedQualification>(() => Qualification(Effective));
 
         return new RecordAccess(
             agencyId,
@@ -367,7 +462,10 @@ public sealed class RecordAccess
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
         new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
-            RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal);
+            AllQualified);
+
+    private static readonly Lazy<RestrictedQualification> AllQualified = new(() => new RestrictedQualification(
+        RecordRestrictions.Juvenile | RecordRestrictions.Sensitive | RecordRestrictions.Internal, RecordRestrictions.None, RecordRestrictions.None));
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,
@@ -439,6 +537,14 @@ public sealed record ReadScopes(PermissionScope Incident, PermissionScope Arrest
     public static readonly ReadScopes AgencyWide =
         new(PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency, PermissionScope.Agency);
 }
+
+/// <summary>
+/// The restriction categories a user qualifies for by permission (roadmap 1.3, PR 5, second part), as they apply in the
+/// agency: on every record (<paramref name="Agency"/>), and beyond those on the records owned by a unit in their unit subtree
+/// (<paramref name="UnitSubtree"/>: held at unit or division scope) or their division subtree (<paramref name="DivisionSubtree"/>:
+/// held at division scope), or by no unit.
+/// </summary>
+public sealed record RestrictedQualification(RecordRestrictions Agency, RecordRestrictions UnitSubtree, RecordRestrictions DivisionSubtree);
 
 /// <summary>
 /// What unit and division scope cover for a user (roadmap 1.3, PR 5): whether the agency organises access by unit

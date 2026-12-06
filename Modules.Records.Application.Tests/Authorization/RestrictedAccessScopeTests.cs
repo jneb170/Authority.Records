@@ -1,0 +1,145 @@
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Tests.Authorization;
+
+/// <summary>
+/// Roadmap 1.3, PR 5 (second part): the restricted-access permissions at a scope, as <see cref="RecordAccess"/> resolves them.
+/// Held at agency scope, a category qualifies on every record of the agency (<see cref="RecordAccess.Qualifies"/>); held at
+/// unit or division scope, only on the records owned within the user's unit or division subtree, or by no unit, and only once
+/// the agency organises access by unit (D8). Every default role, and every role stored before scopes, holds each restricted
+/// permission agency-wide: existing agencies and roles keep exactly the restricted access they have, and the agency's
+/// structure is not even read for them.
+/// </summary>
+public sealed class RestrictedAccessScopeTests
+{
+    private static readonly Guid Agency = Guid.NewGuid();
+    private static readonly Guid User = Guid.NewGuid();
+    private static readonly Guid North = Guid.NewGuid();
+    private static readonly Guid South = Guid.NewGuid();
+    private static readonly Guid Vice = Guid.NewGuid();
+
+    private const int Juvenile = (int)RecordRestrictions.Juvenile;
+    private const int Sensitive = (int)RecordRestrictions.Sensitive;
+    private const int Internal = (int)RecordRestrictions.Internal;
+
+    /// <summary>A user in North, whose division (Patrol) also holds South; Vice is in another division.</summary>
+    private static ScopeUnits InNorth(bool byUnit = true) => new(byUnit, [North], [North, South]);
+
+    private static RecordAccess Holding(IReadOnlyDictionary<string, PermissionScope> grants, Func<ScopeUnits?>? units = null)
+        => RecordAccess.For(Agency, User, grants.ContainsKey, scopeOf: p => grants.TryGetValue(p, out var s) ? s : null,
+            scopeUnits: units ?? (() => InNorth()));
+
+    private static RecordRestrictions Categories(IEnumerable<string> permissions)
+    {
+        var held = permissions.ToHashSet();
+        var categories = RecordRestrictions.None;
+        if (held.Contains(Permissions.RestrictedJuvenile)) categories |= RecordRestrictions.Juvenile;
+        if (held.Contains(Permissions.RestrictedSensitive)) categories |= RecordRestrictions.Sensitive;
+        if (held.Contains(Permissions.RestrictedInternal)) categories |= RecordRestrictions.Internal;
+        return categories;
+    }
+
+    [Fact]
+    public void Every_default_role_and_every_role_stored_before_scopes_qualifies_agency_wide_as_before()
+    {
+        foreach (var role in RoleNames.All)
+        {
+            // Its default, and as an agency saved it on the Roles page before PR 5 (bare permission names).
+            var asStored = new List<IReadOnlyDictionary<string, PermissionScope>> { RoleGrants.Defaults(role) };
+            if (RoleNames.Agency.Contains(role))
+            {
+                var row = AgencyRole.Create(Guid.NewGuid(), Agency, role);
+                row.SetPermissions([.. RolePermissions.For(role)], RolePermissions.For(role));
+                asStored.Add(RoleGrants.Held(row));
+            }
+            foreach (var grants in asStored)
+            {
+                var structureRead = false;
+                var access = Holding(grants, () => { structureRead = true; return InNorth(); });
+
+                // Exactly the categories it held before scopes, on every record of the agency, whatever the record's unit.
+                Assert.Equal(Categories(grants.Keys), access.Qualifies);
+                Assert.Equal(RecordRestrictions.None, access.QualifiesInUnitSubtree);
+                Assert.Equal(RecordRestrictions.None, access.QualifiesInDivisionSubtree);
+                Assert.False(access.QualifiesByUnit);
+                foreach (var unit in new Guid?[] { null, North, South, Vice, Guid.NewGuid() })
+                    Assert.Equal(Juvenile + Sensitive + Internal & access.UnqualifiedRestrictions,
+                        access.UnqualifiedOn(Juvenile + Sensitive + Internal, unit));
+                Assert.False(structureRead, $"{role}: the agency's structure was read for a role holding nothing narrower than agency.");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(PermissionScope.Unit)]
+    [InlineData(PermissionScope.Division)]
+    public void Unit_and_division_qualify_agency_wide_while_the_agency_does_not_organise_access_by_unit(PermissionScope scope)
+    {
+        var access = Holding(new Dictionary<string, PermissionScope> { [Permissions.RestrictedSensitive] = scope }, () => InNorth(byUnit: false));
+
+        Assert.Equal(RecordRestrictions.Sensitive, access.Qualifies);
+        Assert.False(access.QualifiesByUnit);
+        Assert.Equal(0, access.UnqualifiedOn(Sensitive, Vice));
+    }
+
+    [Fact]
+    public void A_unit_grant_qualifies_on_the_users_unit_subtree_and_unowned_records_only()
+    {
+        var access = Holding(new Dictionary<string, PermissionScope> { [Permissions.RestrictedSensitive] = PermissionScope.Unit });
+
+        Assert.Equal(RecordRestrictions.None, access.Qualifies);
+        Assert.Equal(RecordRestrictions.Sensitive, access.QualifiesInUnitSubtree);
+        Assert.Equal(RecordRestrictions.None, access.QualifiesInDivisionSubtree);
+        Assert.True(access.QualifiesByUnit && access.UsesUnitScopes);
+        Assert.Equal(0, access.UnqualifiedOn(Sensitive, North));
+        Assert.Equal(0, access.UnqualifiedOn(Sensitive, null)); // D9: owned by no unit
+        Assert.Equal(Sensitive, access.UnqualifiedOn(Sensitive, South));
+        Assert.Equal(Sensitive, access.UnqualifiedOn(Sensitive, Vice));
+        // A category it does not hold is lacking wherever the record is.
+        Assert.Equal(Juvenile, access.UnqualifiedOn(Sensitive | Juvenile, North));
+    }
+
+    [Fact]
+    public void A_division_grant_qualifies_on_the_users_division_subtree_and_covers_their_unit_subtree()
+    {
+        var access = Holding(new Dictionary<string, PermissionScope>
+        {
+            [Permissions.RestrictedJuvenile] = PermissionScope.Division,
+            [Permissions.RestrictedSensitive] = PermissionScope.Unit,
+            [Permissions.RestrictedInternal] = PermissionScope.Agency,
+        });
+
+        Assert.Equal(RecordRestrictions.Internal, access.Qualifies);
+        Assert.Equal(RecordRestrictions.Juvenile | RecordRestrictions.Sensitive, access.QualifiesInUnitSubtree);
+        Assert.Equal(RecordRestrictions.Juvenile, access.QualifiesInDivisionSubtree);
+        Assert.Equal(0, access.UnqualifiedOn(Juvenile | Sensitive | Internal, North));
+        Assert.Equal(Sensitive, access.UnqualifiedOn(Juvenile | Sensitive | Internal, South));
+        Assert.Equal(Juvenile | Sensitive, access.UnqualifiedOn(Juvenile | Sensitive | Internal, Vice));
+    }
+
+    [Fact]
+    public void A_structure_that_cannot_be_read_covers_only_unowned_records()
+    {
+        // No answer about the agency's structure: a unit grant covers no unit (fails closed), only records owned by none.
+        var access = Holding(new Dictionary<string, PermissionScope> { [Permissions.RestrictedJuvenile] = PermissionScope.Unit }, () => null);
+
+        Assert.Equal(RecordRestrictions.None, access.Qualifies);
+        Assert.Equal(Juvenile, access.UnqualifiedOn(Juvenile, North));
+        Assert.Equal(0, access.UnqualifiedOn(Juvenile, null));
+    }
+
+    [Fact]
+    public void A_scope_caught_half_way_qualifies_for_nothing_beyond_the_users_part_in_a_record()
+    {
+        // Held by the first answer and gone by the second (the roles changed between them): own, the narrowest, which a
+        // restricted permission is never held at, so it qualifies nowhere.
+        var access = RecordAccess.For(Agency, User, p => p == Permissions.RestrictedJuvenile, scopeOf: _ => null, scopeUnits: () => InNorth());
+
+        Assert.Equal(RecordRestrictions.None, access.Qualifies);
+        Assert.Equal(RecordRestrictions.None, access.QualifiesInUnitSubtree);
+        Assert.Equal(Juvenile, access.UnqualifiedOn(Juvenile, null));
+    }
+}

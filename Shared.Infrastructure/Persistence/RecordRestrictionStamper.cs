@@ -1013,9 +1013,16 @@ internal static class RecordRestrictionStamper
                     || await OwnerAsync(type, id, cancellationToken) is not { } owner || owner.AgencyId != actor.AgencyId)
                     continue;
 
-                var hidden = restrictedBefore.TryGetValue(id, out var restrictions) && (restrictions & unqualified) != 0;
-                if (!hidden || _known.Any(g => g.RecordId == id && g.UserId == userId)
-                    || await CoveredByListedUnitAsync(id, restrictions, unqualified, actor, cancellationToken))
+                // What they do not qualify for on it by permission: a category held at unit or division scope (roadmap 1.3, PR 5,
+                // second part) covers a record owned within their unit or division subtree, or by no unit. Its unit is read as
+                // stored now. A save changes it only by moving the record, which loads it through the Visibility filter: one
+                // moved out of the user's subtrees gives them no grant, as they no longer qualify for it, and one moved in they
+                // saw before on a basis that still stands (an agency-wide grant, a part in it, its list, or a wider subtree).
+                var lacking = restrictedBefore.TryGetValue(id, out var restrictions) ? restrictions & unqualified : 0;
+                if (lacking != 0 && (lacking & (int)actor.QualifiesInUnitSubtree) != 0)
+                    lacking = actor.UnqualifiedOn(restrictions, await OwningUnitAsync(type, id, cancellationToken));
+                if (lacking == 0 || _known.Any(g => g.RecordId == id && g.UserId == userId)
+                    || await CoveredByListedUnitAsync(id, lacking, actor, cancellationToken))
                     seen.Add(id);
             }
             return seen;
@@ -1024,11 +1031,10 @@ internal static class RecordRestrictionStamper
         /// <summary>
         /// True when a unit on the record's access list covers the user (PR 4c): they saw it through the list, as the
         /// visibility rule lets them. An entry a unit's default wrote covers them past its own category only (PR 4c, third
-        /// part), as the rule reads it. Asked only for a record hidden from them otherwise, so the agency's structure is read
-        /// only then.
+        /// part), as the rule reads it: <paramref name="lacking"/> is what they do not qualify for on the record by permission.
+        /// Asked only for a record hidden from them otherwise, so the agency's structure is read only then.
         /// </summary>
-        private async Task<bool> CoveredByListedUnitAsync(
-            Guid recordId, int restrictions, int unqualified, RecordAccess actor, CancellationToken cancellationToken)
+        private async Task<bool> CoveredByListedUnitAsync(Guid recordId, int lacking, RecordAccess actor, CancellationToken cancellationToken)
         {
             var units = actor.CoveringUnitIds.ToList();
             if (units.Count == 0)
@@ -1037,8 +1043,19 @@ internal static class RecordRestrictionStamper
                 .Where(l => l.RecordId == recordId && l.UnitId != null && units.Contains(l.UnitId.Value))
                 .Select(l => l.LimitedTo)
                 .ToListAsync(cancellationToken);
-            return listed.Any(only => only is not { } limited || (restrictions & unqualified & ~limited) == 0);
+            return listed.Any(only => only is not { } limited || (lacking & ~limited) == 0);
         }
+
+        /// <summary>The record's owning unit as stored (null: none, or no such record), past every filter.</summary>
+        private async Task<Guid?> OwningUnitAsync(string recordType, Guid recordId, CancellationToken cancellationToken) => recordType switch
+        {
+            RestrictableRecordTypes.Incident => await db.Set<Incident>().IgnoreQueryFilters().AsNoTracking()
+                .Where(x => x.Id == recordId).Select(x => x.OwningUnitId).FirstOrDefaultAsync(cancellationToken),
+            RestrictableRecordTypes.Arrest => await db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking()
+                .Where(x => x.Id == recordId).Select(x => x.OwningUnitId).FirstOrDefaultAsync(cancellationToken),
+            _ => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
+                .Where(x => x.Id == recordId).Select(x => x.OwningUnitId).FirstOrDefaultAsync(cancellationToken),
+        };
 
         public async Task AddAuthorsAsync(Touched touched, CancellationToken cancellationToken)
         {

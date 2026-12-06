@@ -1,0 +1,484 @@
+using System.Text.Json;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Cases.Queries.GetCaseById;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.OpenIncident;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
+using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Queries.GetNameById;
+using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
+using Modules.Records.Application.Restrictions;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Organization;
+
+namespace Infrastructure.IntegrationTests.Organization;
+
+/// <summary>
+/// Roadmap 1.3, PR 5 (second part): <c>restricted.juvenile</c>, <c>restricted.sensitive</c> and <c>restricted.internal</c> at
+/// unit or division scope. A holder at unit scope qualifies for the category on the records owned by their units and those
+/// beneath, or by no unit (D9); at division scope, on those of their division; at agency scope, on all, as every holder did
+/// before. Unit and division reach agency-wide until the agency sets <c>OrganizationScope</c> to <c>Units</c> (D8), and every
+/// role stored before scopes, and every default role, holds each restricted permission agency-wide, so no existing agency's
+/// access changes. Checked through every check that decides record by record: the aggregates' Visibility filter and the
+/// read models' <c>WhereVisibleTo</c> (which must agree), a case through its incident, the juvenile-only name (D15), the audit
+/// viewer's redaction, the access log, the stamper's contributor grant and releasing a lock.
+/// </summary>
+public sealed class RestrictedScopeTests : OrganizationHarness
+{
+    private readonly CaseDirectory _cases = new();
+    private readonly Dictionary<Guid, string> _roles = new();
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        services.AddSingleton<ICaseAssigneeDirectory>(_cases);
+        services.AddScoped<ILifecyclePolicy<Incident>>(_ => new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+        services.AddScoped<IJurisdictionRulesService, Modules.Records.Infrastructure.Services.JurisdictionRulesService>();
+        services.AddScoped<Modules.Records.Domain.Services.IncidentCloseDomainService>();
+        // Another user's access (a lock holder's), from their role in this agency, as Identity would give it.
+        services.AddScoped<IUserRecordAccess>(sp => new RoleRecordAccess(
+            _roles, sp.GetRequiredService<IAgencyRolePermissions>(), sp.GetRequiredService<IUserOrganization>()));
+    }
+
+    /// <summary>
+    /// Patrol (a division) holds North and South; Investigations (a division) holds Vice. Officer A works North, A2 South,
+    /// A3 Vice; the supervisor has no unit. One incident by each, the supervisor's owned by no unit.
+    /// </summary>
+    private sealed record Layout(Guid North, Guid South, Guid Vice, Guid ByA, Guid ByA2, Guid ByA3, Guid Unowned);
+
+    private async Task<Layout> LayoutAsync()
+    {
+        var patrol = await CreateUnitAsync("Patrol", kind: OrgUnitKind.Division);
+        var north = await CreateUnitAsync("North", patrol);
+        var south = await CreateUnitAsync("South", patrol);
+        var investigations = await CreateUnitAsync("Investigations", kind: OrgUnitKind.Division);
+        var vice = await CreateUnitAsync("Vice", investigations);
+        await AssignAsync(OfficerA, north, Today.AddDays(-30));
+        await AssignAsync(OfficerA2, south, Today.AddDays(-30));
+        await AssignAsync(OfficerA3, vice, Today.AddDays(-30));
+        _roles[OfficerA] = RoleNames.Officer;
+        _roles[OfficerA2] = RoleNames.Officer;
+        _roles[OfficerA3] = RoleNames.Officer;
+        _roles[SupervisorA] = RoleNames.Supervisor;
+
+        await using (var db = CreateDb())
+        {
+            TestReportApproval.OpenReportsWithoutReview(db, JurisdictionId, AgencyA);
+            if (!await db.AgencyConfigurations.AnyAsync(c => c.AgencyId == AgencyA && c.Key == ConfigurationKeys.IncidentRequiredFields))
+            {
+                db.AgencyConfigurations.Add(new AgencyConfiguration(
+                    JurisdictionId, AgencyA, ConfigurationKeys.IncidentRequiredFields, IncidentReportRequirements.None));
+                await db.SaveChangesAsync();
+            }
+        }
+
+        return new Layout(north, south, vice,
+            await IncidentByAsync(OfficerA), await IncidentByAsync(OfficerA2), await IncidentByAsync(OfficerA3),
+            await IncidentByAsync(SupervisorA, RoleNames.Supervisor));
+    }
+
+    private async Task<Guid> IncidentByAsync(Guid author, string role = RoleNames.Officer)
+    {
+        ActAs(author, AgencyA, role);
+        var id = (await CreateIncidentAsync()).Id;
+        AsAdminA();
+        return id;
+    }
+
+    private async Task UnitsOnAsync()
+    {
+        AsAdminA();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.OrganizationScope, OrganizationScopes.Units));
+    }
+
+    /// <summary>Marks each incident Sensitive, as the default Supervisor (who holds <c>record.restrict</c> and the category).</summary>
+    private async Task SensitiveAsync(params Guid[] incidents)
+    {
+        ActAs(SupervisorA, AgencyA, RoleNames.Supervisor);
+        foreach (var id in incidents)
+            await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, id, RestrictionCategories.Sensitive, "Officer-involved shooting."));
+        AsAdminA();
+    }
+
+    /// <summary>
+    /// The Officer role as stored: its defaults, <paramref name="extra"/> added agency-wide, and <paramref name="restricted"/>
+    /// at <paramref name="scope"/> (not held when null).
+    /// </summary>
+    private Task OfficerHoldsAsync(string restricted, PermissionScope? scope, params string[] extra)
+        => SetRolePermissionsAsync(AgencyA, RoleNames.Officer,
+            [.. RolePermissions.For(RoleNames.Officer), .. extra, .. scope is { } s ? [PermissionScopes.Grant(restricted, s)] : Array.Empty<string>()]);
+
+    /// <summary>
+    /// The incidents among <paramref name="ids"/> <paramref name="user"/> sees as an officer: by id and in the list (the read
+    /// model's <c>WhereVisibleTo</c>), and through the aggregate's Visibility filter (what every command, print and case loads
+    /// through), which must all agree.
+    /// </summary>
+    private async Task<HashSet<Guid>> IncidentsSeenAsync(Guid user, params Guid[] ids)
+    {
+        ActAs(user, AgencyA, RoleNames.Officer);
+        var byId = new HashSet<Guid>();
+        foreach (var id in ids)
+            if (await Send(new GetIncidentByIdQuery(id)) is not null)
+                byId.Add(id);
+        var listed = (await Send(new GetIncidentsPageQuery(PageSize: 100))).Page.Items.Select(i => i.Id).Where(ids.Contains).ToHashSet();
+        Assert.Equal(byId.Order(), listed.Order());
+        await using (var db = CreateDb())
+            Assert.Equal(byId.Order(), (await db.Incidents.Where(i => ids.Contains(i.Id)).Select(i => i.Id).ToListAsync()).Order());
+        AsAdminA();
+        return byId;
+    }
+
+    [Theory]
+    [InlineData(PermissionScope.Agency, true, true, true)]
+    [InlineData(PermissionScope.Division, true, false, true)]
+    [InlineData(PermissionScope.Unit, false, false, true)]
+    [InlineData(null, false, false, false)]
+    public async Task Each_scope_qualifies_for_what_the_spec_says_once_access_is_organised_by_unit(
+        PermissionScope? scope, bool sameDivision, bool otherDivision, bool unowned)
+    {
+        var layout = await LayoutAsync();
+        await SensitiveAsync(layout.ByA, layout.ByA2, layout.ByA3, layout.Unowned);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope);
+
+        var seen = await IncidentsSeenAsync(OfficerA, layout.ByA, layout.ByA2, layout.ByA3, layout.Unowned);
+
+        Assert.Contains(layout.ByA, seen); // the author, whatever they hold (D21)
+        Assert.Equal(sameDivision, seen.Contains(layout.ByA2));
+        Assert.Equal(otherDivision, seen.Contains(layout.ByA3));
+        Assert.Equal(unowned, seen.Contains(layout.Unowned));
+    }
+
+    [Theory]
+    [InlineData(PermissionScope.Unit)]
+    [InlineData(PermissionScope.Division)]
+    public async Task Unit_and_division_restricted_grants_reach_agency_wide_until_the_agency_organises_access_by_unit(PermissionScope scope)
+    {
+        var layout = await LayoutAsync();
+        await SensitiveAsync(layout.ByA2, layout.ByA3, layout.Unowned);
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope);
+
+        Assert.Equal(3, (await IncidentsSeenAsync(OfficerA, layout.ByA2, layout.ByA3, layout.Unowned)).Count);
+    }
+
+    [Fact]
+    public async Task A_unit_grant_follows_the_users_units_on_the_day()
+    {
+        var layout = await LayoutAsync();
+        await SensitiveAsync(layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit);
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
+
+        await AssignAsync(OfficerA, layout.Vice, Today, kind: AssignmentKind.Temporary);
+
+        Assert.Single(await IncidentsSeenAsync(OfficerA, layout.ByA3));
+    }
+
+    [Fact]
+    public async Task Each_category_is_decided_by_its_own_scope()
+    {
+        var layout = await LayoutAsync();
+        await SensitiveAsync(layout.ByA2);
+        await UnitsOnAsync();
+        // Sensitive at division covers South; Internal, which it does not carry, is not needed; but Sensitive at unit, with
+        // Juvenile at division, does not cover it: each category the record carries needs its own grant to cover it.
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Division, PermissionScopes.Grant(Permissions.RestrictedInternal, PermissionScope.Unit));
+        Assert.Single(await IncidentsSeenAsync(OfficerA, layout.ByA2));
+
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, PermissionScopes.Grant(Permissions.RestrictedJuvenile, PermissionScope.Division));
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA2));
+    }
+
+    [Fact]
+    public async Task A_juvenile_record_and_its_juvenile_only_name_follow_the_juvenile_grants_scope()
+    {
+        var layout = await LayoutAsync();
+        var (nameId, nameNumber) = await JuvenileSuspectOnAsync(layout.ByA2);
+        await UnitsOnAsync();
+
+        async Task<(bool Incident, bool NameById, bool NameByNumber, bool NameListed)> SeenAsync()
+        {
+            var incident = (await IncidentsSeenAsync(OfficerA, layout.ByA2)).Count == 1;
+            ActAs(OfficerA, AgencyA, RoleNames.Officer);
+            var byId = await Send(new GetNameByIdQuery(nameId)) is not null;
+            var byNumber = await Send(new GetNameByRecordNumberQuery(nameNumber)) is not null;
+            var listed = (await Send(new GetNamesPageQuery(PageSize: 200))).Items.Any(n => n.Id == nameId);
+            AsAdminA();
+            return (incident, byId, byNumber, listed);
+        }
+
+        await OfficerHoldsAsync(Permissions.RestrictedJuvenile, PermissionScope.Unit);
+        Assert.Equal((false, false, false, false), await SeenAsync());
+
+        await OfficerHoldsAsync(Permissions.RestrictedJuvenile, PermissionScope.Division);
+        Assert.Equal((true, true, true, true), await SeenAsync());
+    }
+
+    [Fact]
+    public async Task A_case_follows_its_incidents_restriction_and_the_incidents_unit()
+    {
+        var layout = await LayoutAsync();
+        var caseId = await OpenCaseAsync(layout.ByA2);
+        await SensitiveAsync(layout.ByA2);
+        await UnitsOnAsync();
+
+        async Task<bool> SeenAsync()
+        {
+            ActAs(OfficerA, AgencyA, RoleNames.Officer);
+            var seen = await Send(new GetCaseByIdQuery(caseId)) is not null;
+            AsAdminA();
+            return seen;
+        }
+
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit);
+        Assert.False(await SeenAsync());
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Division);
+        Assert.True(await SeenAsync());
+    }
+
+    [Fact]
+    public async Task The_audit_viewer_withholds_only_the_rows_about_records_outside_the_restricted_grants_scope()
+    {
+        var layout = await LayoutAsync();
+        await SensitiveAsync(layout.ByA2, layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Division, Permissions.AuditRead);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(ActionType: "RecordRestrictionApplied", PageSize: 200)))).Items;
+        AsAdminA();
+
+        var south = Assert.Single(rows, r => r.AggregateId == layout.ByA2);
+        Assert.False(south.RecordRestricted);
+        Assert.Contains("Sensitive", south.Message);
+        var vice = Assert.Single(rows, r => r.AggregateId == layout.ByA3);
+        Assert.True(vice.RecordRestricted);
+        Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, vice.Message);
+        Assert.Equal(string.Empty, vice.Payload);
+    }
+
+    [Fact]
+    public async Task The_access_log_names_the_scoped_grant_an_open_was_made_on_and_records_a_refusal_outside_it()
+    {
+        var layout = await LayoutAsync();
+        await SensitiveAsync(layout.ByA2, layout.ByA3);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Division);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.NotNull(await Send(new GetIncidentByIdQuery(layout.ByA2)));
+        Assert.Null(await Send(new GetIncidentByIdQuery(layout.ByA3)));
+        AsAdminA();
+
+        await using var db = CreateDb();
+        var opened = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .SingleAsync(a => a.EventType == IRestrictedRecordAccessLog.Opened && a.UserId == OfficerA);
+        Assert.Equal(layout.ByA2, opened.AggregateId);
+        var record = Assert.Single(JsonDocument.Parse(opened.Payload).RootElement.GetProperty("Records").EnumerateArray());
+        Assert.Equal(["restricted.sensitive@division"], record.GetProperty("QualifiedBy").EnumerateArray().Select(e => e.GetString()));
+        var refused = await db.AuditLogReadModels.IgnoreQueryFilters()
+            .SingleAsync(a => a.EventType == IRestrictedRecordAccessLog.Refused && a.UserId == OfficerA);
+        Assert.Equal(layout.ByA3, refused.AggregateId);
+    }
+
+    [Theory]
+    [InlineData(PermissionScope.Division, true)]
+    [InlineData(PermissionScope.Unit, false)]
+    public async Task A_contributor_grant_is_given_on_a_record_the_scoped_grant_let_its_user_see(PermissionScope scope, bool granted)
+    {
+        var layout = await LayoutAsync();
+        await SensitiveAsync(layout.ByA2);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope);
+        var nameId = await NewNameAsync();
+        var witness = await RoleAsync("Witness");
+
+        // Linking a person to the South report: one they see through their division grant, or one "not found" to them.
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Equal(granted, await LinkAsync(layout.ByA2, nameId, witness));
+
+        await using (var db = CreateDb())
+            Assert.Equal(granted, await db.RecordAccessGrants.IgnoreQueryFilters()
+                .AnyAsync(g => g.RecordId == layout.ByA2 && g.UserId == OfficerA && g.Reason == RecordAccessReason.Contributor));
+        // Their part in it stands when their grant narrows (D21), as it would for an agency-wide holder.
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit);
+        Assert.Equal(granted, (await IncidentsSeenAsync(OfficerA, layout.ByA2)).Count == 1);
+    }
+
+    [Theory]
+    [InlineData(PermissionScope.Division, true)]
+    [InlineData(PermissionScope.Unit, false)]
+    public async Task Marking_a_record_releases_the_lock_of_a_holder_whose_grant_does_not_reach_it(PermissionScope scope, bool kept)
+    {
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, scope);
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        await Send(new AcquireIncidentLockCommand(layout.ByA2));
+        AsAdminA();
+
+        await SensitiveAsync(layout.ByA2);
+
+        await using var db = CreateDb();
+        var holder = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA2).Select(i => i.LockedByUserId).SingleAsync();
+        Assert.Equal(kept ? OfficerA : null, holder);
+    }
+
+    [Fact]
+    public async Task The_default_roles_and_a_role_stored_before_scopes_keep_exactly_the_restricted_access_they_had()
+    {
+        // Existing agencies and roles keep exactly the access they have today: every default role, and every role an agency
+        // saved before scopes (bare permission names), holds each restricted permission agency-wide, so it qualifies on every
+        // record of the agency, even once the agency organises access by unit.
+        var layout = await LayoutAsync();
+        var (_, nameNumber) = await JuvenileSuspectOnAsync(layout.ByA3);
+        await SensitiveAsync(layout.ByA2, layout.ByA3, layout.Unowned);
+        await UnitsOnAsync();
+        // The Supervisor as an agency stored it before PR 5: its own list, bare names, one permission taken away.
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Supervisor,
+            [.. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.IncidentDelete)]);
+        var supervisor = Guid.NewGuid();
+        var records = Guid.NewGuid();
+        Directory.Add(supervisor, AgencyA, "Sue Supervisor", RoleNames.Supervisor);
+        Directory.Add(records, AgencyA, "Rae Records", RoleNames.Records);
+        await AssignAsync(supervisor, layout.North, Today.AddDays(-30));
+        await AssignAsync(records, layout.North, Today.AddDays(-30));
+
+        async Task<(int Incidents, bool Name)> SeenAsync(Guid user, string role)
+        {
+            ActAs(user, AgencyA, role);
+            var ids = new[] { layout.ByA2, layout.ByA3, layout.Unowned };
+            var seen = 0;
+            foreach (var id in ids)
+                if (await Send(new GetIncidentByIdQuery(id)) is not null)
+                    seen++;
+            var listed = (await Send(new GetIncidentsPageQuery(PageSize: 100))).Page.Items.Count(i => ids.Contains(i.Id));
+            Assert.Equal(seen, listed);
+            var name = await Send(new GetNameByRecordNumberQuery(nameNumber)) is not null;
+            AsAdminA();
+            return (seen, name);
+        }
+
+        // Supervisor: restricted.juvenile and restricted.sensitive agency-wide, as before: every record and the juvenile's name.
+        Assert.Equal((3, true), await SeenAsync(supervisor, RoleNames.Supervisor));
+        // Records: restricted.juvenile only: the juvenile record (also Sensitive) stays hidden, its name seen, as before.
+        Assert.Equal((0, true), await SeenAsync(records, RoleNames.Records));
+        // Officer: no restricted permission: neither, as before.
+        Assert.Equal((0, false), await SeenAsync(OfficerA, RoleNames.Officer));
+
+        ActAs(supervisor, AgencyA, RoleNames.Supervisor);
+        Assert.Equal(PermissionScope.Agency, CurrentUserScopeOf(Permissions.RestrictedJuvenile));
+        Assert.Equal(PermissionScope.Agency, CurrentUserScopeOf(Permissions.RestrictedSensitive));
+        AsAdminA();
+    }
+
+    // ---- arrangement ----
+
+    private async Task<Guid> NewNameAsync(DateTime? dateOfBirth = null)
+    {
+        AsAdminA();
+        var record = (await Send(new CreateNameCommand(
+            "Person", "Smith" + Guid.NewGuid().ToString("N")[..6], "John", null, null, null, dateOfBirth, null, null, null, null, null, null,
+            null, null, null, null, null, false, null))).RecordNumber;
+        return (await Send(new GetNameByRecordNumberQuery(record)))!.Id;
+    }
+
+    /// <summary>The agency's name involvement role <paramref name="value"/>, its picklist seeded as the administrator.</summary>
+    private async Task<Guid> RoleAsync(string value)
+    {
+        AsAdminA();
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.NameInvolvementRole));
+        await using var db = CreateDb();
+        return await db.PicklistItems
+            .Where(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.NameInvolvementRole && p.Value == value)
+            .Select(p => p.Id).SingleAsync();
+    }
+
+    /// <summary>Links the name to the incident as the acting officer; false when the incident is "not found" to them.</summary>
+    private async Task<bool> LinkAsync(Guid incidentId, Guid nameId, Guid roleId)
+    {
+        try
+        {
+            await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, roleId));
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
+        {
+            return false;
+        }
+        finally
+        {
+            AsAdminA();
+        }
+    }
+
+    /// <summary>A suspect aged 14 on the incident, which makes it Juvenile and the name juvenile-only (D12, D15).</summary>
+    private async Task<(Guid NameId, long NameNumber)> JuvenileSuspectOnAsync(Guid incidentId)
+    {
+        var nameId = await NewNameAsync(DateTime.UtcNow.Date.AddYears(-14).AddDays(-10));
+        var suspect = await RoleAsync("Suspect");
+        AsAdminA();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId, suspect));
+        await using var db = CreateDb();
+        Assert.True(await db.RestrictedRecords.IgnoreQueryFilters()
+            .AnyAsync(r => r.RecordId == incidentId && (r.Restrictions & (int)RecordRestrictions.Juvenile) != 0));
+        var number = await db.Names.IgnoreQueryFilters().Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
+        return (nameId, number);
+    }
+
+    private async Task<Guid> OpenCaseAsync(Guid incidentId)
+    {
+        _cases.Add(OfficerA, AgencyA);
+        AsAdminA();
+        await Send(new OpenIncidentCommand(incidentId));
+        await using var db = CreateDb();
+        return await db.Cases.IgnoreQueryFilters().Where(c => c.IncidentId == incidentId).Select(c => c.Id).SingleAsync();
+    }
+
+    /// <summary>A user's access from their role in the agency and their units, as <c>UserRecordAccess</c> gives it from Identity.</summary>
+    private sealed class RoleRecordAccess(Dictionary<Guid, string> roles, IAgencyRolePermissions agencyRoles, IUserOrganization organization)
+        : IUserRecordAccess
+    {
+        public Task<RecordAccess> ForAsync(Guid agencyId, Guid userId, CancellationToken cancellationToken = default)
+        {
+            if (!roles.TryGetValue(userId, out var role))
+                return Task.FromResult(RecordAccess.For(agencyId, userId, static _ => false));
+            bool IsInRole(string r) => r == role;
+            return Task.FromResult(RecordAccess.For(
+                agencyId, userId,
+                permission => agencyRoles.IsGranted(agencyId, userId, permission, IsInRole),
+                () => organization.For(agencyId, userId).UnitsAndAncestors,
+                permission => agencyRoles.ScopeOf(agencyId, userId, permission, IsInRole),
+                () => organization.ScopesByUnit(agencyId)
+                    ? new ScopeUnits(true, [.. organization.For(agencyId, userId).UnitSubtree], [.. organization.For(agencyId, userId).DivisionSubtree])
+                    : new ScopeUnits(false, [], [])));
+        }
+    }
+
+    private sealed class CaseDirectory : ICaseAssigneeDirectory
+    {
+        private readonly HashSet<(Guid, Guid)> _holders = [];
+
+        public void Add(Guid userId, Guid agencyId) => _holders.Add((userId, agencyId));
+
+        public Task<IReadOnlyList<CaseAssigneeDto>> GetAssigneesAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CaseAssigneeDto>>(_holders.Where(h => h.Item2 == agencyId)
+                .Select(h => new CaseAssigneeDto(h.Item1, h.Item1.ToString(), RoleNames.Investigator)).ToList());
+
+        public Task<bool> CanHoldCasesAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_holders.Contains((userId, agencyId)));
+    }
+}

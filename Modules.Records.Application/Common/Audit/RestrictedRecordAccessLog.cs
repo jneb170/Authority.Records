@@ -246,11 +246,17 @@ public sealed class RestrictedRecordAccessLog(
             return [];
 
         var recordIds = resolved.Select(r => r.RecordId).Distinct().ToList();
-        var restrictions = await db.RestrictedRecords
+        var restrictedRows = await db.RestrictedRecords
             .Where(r => r.AgencyId == agencyId && recordIds.Contains(r.RecordId) && r.Restrictions != 0)
-            .ToDictionaryAsync(r => r.RecordId, r => (RecordRestrictions)r.Restrictions, cancellationToken);
-        if (restrictions.Count == 0)
+            .Select(r => new { r.RecordId, r.RecordType, r.Restrictions })
+            .ToListAsync(cancellationToken);
+        if (restrictedRows.Count == 0)
             return [];
+        var restrictions = restrictedRows.ToDictionary(r => r.RecordId, r => (RecordRestrictions)r.Restrictions);
+        // The categories the user does not qualify for on each by permission, a unit or division grant covering a record their
+        // unit or division subtree owns, or no unit owns (roadmap 1.3, PR 5, second part).
+        var lackingOn = await RestrictedScopeExtensions.UnqualifiedOnAsync(
+            db, access, restrictedRows.Select(r => (r.RecordId, r.RecordType, r.Restrictions)), cancellationToken);
 
         var restrictedIds = restrictions.Keys.ToList();
         var userId = attempt.UserId!.Value;
@@ -265,13 +271,12 @@ public sealed class RestrictedRecordAccessLog(
         var units = access.CoveringUnitIds.ToList();
         if (units.Count > 0)
         {
-            var unqualified = access.UnqualifiedRestrictions;
             foreach (var listed in (await db.RecordAccessListEntries.AsNoTracking()
                          .Where(l => l.AgencyId == agencyId && restrictedIds.Contains(l.RecordId) && l.UnitId != null && units.Contains(l.UnitId.Value))
                          .Select(l => new { l.RecordId, l.LimitedTo })
                          .ToListAsync(cancellationToken))
                          // A unit's default lists the unit for its own category only (PR 4c, third part).
-                         .Where(l => l.LimitedTo is not { } only || ((int)restrictions[l.RecordId] & unqualified & ~only) == 0)
+                         .Where(l => l.LimitedTo is not { } only || (lackingOn[l.RecordId] & ~only) == 0)
                          .Select(l => l.RecordId)
                          .Distinct())
             {
@@ -288,8 +293,8 @@ public sealed class RestrictedRecordAccessLog(
             if (!restrictions.TryGetValue(recordId, out var flags))
                 continue;
             var basis = new List<string>();
-            if (((int)flags & access.UnqualifiedRestrictions) == 0)
-                basis.AddRange(QualifyingPermissions(flags));
+            if (lackingOn[recordId] == 0)
+                basis.AddRange(QualifyingPermissions(flags, access));
             if (grants.TryGetValue(recordId, out var reasons))
                 basis.AddRange(reasons.Select(r => r.ToString()));
             found.Add(new Found(subject, flags, basis));
@@ -297,12 +302,20 @@ public sealed class RestrictedRecordAccessLog(
         return found;
     }
 
-    /// <summary>The permissions that qualify a user for every category in <paramref name="flags"/>.</summary>
-    private static IEnumerable<string> QualifyingPermissions(RecordRestrictions flags)
+    /// <summary>
+    /// The permissions that qualify a user for every category in <paramref name="flags"/>, each as the grant that did: the
+    /// permission alone when held agency-wide, <c>permission@unit</c> or <c>permission@division</c> when held at that scope
+    /// (roadmap 1.3, PR 5, second part), as a role stores it.
+    /// </summary>
+    private static IEnumerable<string> QualifyingPermissions(RecordRestrictions flags, RecordAccess access)
     {
-        if (flags.HasFlag(RecordRestrictions.Juvenile)) yield return Abstractions.Permissions.RestrictedJuvenile;
-        if (flags.HasFlag(RecordRestrictions.Sensitive)) yield return Abstractions.Permissions.RestrictedSensitive;
-        if (flags.HasFlag(RecordRestrictions.Internal)) yield return Abstractions.Permissions.RestrictedInternal;
+        string Grant(string permission, RecordRestrictions category) =>
+            access.Qualifies.HasFlag(category) ? permission
+            : access.QualifiesInDivisionSubtree.HasFlag(category) ? PermissionScopes.Grant(permission, PermissionScope.Division)
+            : PermissionScopes.Grant(permission, PermissionScope.Unit);
+        if (flags.HasFlag(RecordRestrictions.Juvenile)) yield return Grant(Abstractions.Permissions.RestrictedJuvenile, RecordRestrictions.Juvenile);
+        if (flags.HasFlag(RecordRestrictions.Sensitive)) yield return Grant(Abstractions.Permissions.RestrictedSensitive, RecordRestrictions.Sensitive);
+        if (flags.HasFlag(RecordRestrictions.Internal)) yield return Grant(Abstractions.Permissions.RestrictedInternal, RecordRestrictions.Internal);
     }
 
     private static readonly RecordRestrictions[] Categories =
