@@ -130,6 +130,12 @@ Total of the applied items 2 to 7: roughly 1.2 to 1.6 M tokens entering across t
 most of the money is in the conductor's long context and in how reviewers read; the skill and `CLAUDE.md` trimming is
 real but small, and each trim risks a rule more than the reading rules do.
 
+### Owner decisions on the open items (6 December)
+
+- Items 8 (move): spec Progress and review logs move out of the specs later, queued as a Sonnet PR.
+- Items 9 and 10: skill descriptions and `CLAUDE.md` are not trimmed further.
+- Item 11: the security-review scope is unchanged.
+
 ## 5. What this PR changes
 
 Docs only; no code, workflow, test or risk rule.
