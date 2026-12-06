@@ -17,8 +17,10 @@ namespace Modules.Records.Application.Involvements.Commands.UpdatePropertyInvolv
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
-public sealed record UpdatePropertyInvolvementCommand(Guid InvolvementId, ReportPropertyFactsInput Facts) : IRequest
+public sealed record UpdatePropertyInvolvementCommand(Guid InvolvementId, ReportPropertyFactsInput Facts) : IRequest, ITargetsRecords
 {
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Involvement(InvolvementId)];
     // The remarks and value stay out of logs.
     public override string ToString() => $"{nameof(UpdatePropertyInvolvementCommand)} {{ InvolvementId = {InvolvementId} }}";
 }

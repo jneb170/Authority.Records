@@ -25,7 +25,11 @@ public sealed record UpdateCaseFilingCommand(
     Guid ProsecutorOfficeId,
     string CustodyStatus,
     IReadOnlyList<FilingChargeInput> Charges,
-    IReadOnlyList<FilingChecklistInput>? Checklist = null) : IRequest, IRateLimitedCommand;
+    IReadOnlyList<FilingChecklistInput>? Checklist = null) : IRequest, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseFiling(FilingId)];
+}
 
 public sealed class UpdateCaseFilingValidator : AbstractValidator<UpdateCaseFilingCommand>
 {
@@ -62,7 +66,7 @@ public sealed class UpdateCaseFilingHandler(
     {
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
-        CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "change a filing on");
+        await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "change a filing on", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
         var details = await CaseFilingSupport.ResolveDetailsAsync(

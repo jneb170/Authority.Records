@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.Application.Incidents.Commands.CreateIncident;
 
+[CreatesRecord]
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change)]
 public sealed record CreateIncidentCommand(IncidentDetails Details) : IRequest<long>, IRateLimitedCommand;

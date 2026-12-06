@@ -17,8 +17,11 @@ public sealed record CreateNarrativeCommand(
     Guid OwnerId,
     string Title,
     string Content,
-    bool AsSupplement = false) : IRequest<long>, IRateLimitedCommand, IAuditSubjectSource
+    bool AsSupplement = false) : IRequest<long>, IRateLimitedCommand, IAuditSubjectSource, ITargetsRecords
 {
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Owner(OwnerType, OwnerId)];
+
     /// <summary>The record the narrative is for, so a refused one names it (roadmap 1.4).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
 }

@@ -13,6 +13,8 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Incidents.Nibrs.Queries;
 
 /// <summary>
@@ -212,8 +214,9 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             incident.ExceptionalClearance,
             incident.ExceptionalClearanceDate,
             ClearedByArrest: offenses.Count > 0 && context.ArresteeList.Count > 0);
-        // Told only to a holder of incident.clear, who would hear the same refusal from the command.
-        if (reader.HasPermission(Permissions.IncidentClear))
+        // Told only to a holder of incident.clear whose scope covers the incident (roadmap 1.3, PR 5), who would hear the same
+        // refusal from the command.
+        if (await RecordScopeCheck.HoldsForAsync(db, reader, Permissions.IncidentClear, RecordTarget.Incident(incident.Id), cancellationToken))
         {
             var userId = tenant.GetUserId();
             var set = await CaseClearance.CheckDirectChangeAsync(db, incident, userId, removing: false, cancellationToken);
@@ -243,7 +246,9 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             .FirstOrDefaultAsync(s => s.JurisdictionId == incident.JurisdictionId && s.AgencyId == incident.AgencyId
                                       && s.SourceKind == NibrsReportSourceKind.Incident
                                       && s.SourceId == incident.Id && s.ReportType == NibrsReportType.GroupAIncident, cancellationToken);
-        var full = reader.HasPermission(Permissions.NibrsReport)
+        // nibrs.report at a scope that covers the incident (roadmap 1.3, PR 5): the fingerprint is for whoever records acceptance.
+        var full = await RecordScopeCheck.HoldsForAsync(db, reader, Permissions.NibrsReport,
+                       RecordTarget.NibrsSource(NibrsReportSourceKind.Incident, incident.Id), cancellationToken)
                    && context.ArresteeList.All(a => NibrsArresteeViews.CanOpen(a.Apprehension, reader));
         var reportStatus = NibrsReportStatusDto.From(NibrsReportSourceKind.Incident, incident.Id, NibrsReportType.GroupAIncident,
             NibrsReportSources.Assess(incident, context), state,

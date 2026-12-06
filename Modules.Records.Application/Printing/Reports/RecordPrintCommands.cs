@@ -17,7 +17,11 @@ namespace Modules.Records.Application.Printing.Reports;
 /// </summary>
 [RequiresPermission(Permissions.RecordsPrint)]
 [Audited(AuditKind.Print, Subject = AuditSubjects.Name, SubjectKey = nameof(RecordNumber))]
-public sealed record RecordNamePrintCommand(long RecordNumber) : IRequest<RecordedPrint>;
+public sealed record RecordNamePrintCommand(long RecordNumber) : IRequest<RecordedPrint>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.ByNumber("Name", RecordNumber)];
+}
 
 /// <summary>A print the browser draws: its output number, the handling line, and who printed it, to print with it.</summary>
 public sealed record RecordedPrint(string OutputNumber, string Marking, string PrintedBy);

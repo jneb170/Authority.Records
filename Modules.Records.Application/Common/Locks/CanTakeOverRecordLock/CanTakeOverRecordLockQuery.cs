@@ -18,6 +18,8 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
 
 /// <summary>
@@ -53,6 +55,16 @@ public sealed class CanTakeOverRecordLockHandler(
         LockableRecord.Warrant => typeof(TakeOverWarrantLockCommand),
         LockableRecord.Vehicle => typeof(TakeOverVehicleLockCommand),
         _ => throw new ArgumentOutOfRangeException(nameof(record), record, null),
+    };
+
+    /// <summary>The record a take-over command names (<see cref="ITargetsRecords"/>), for the records a scope narrows.</summary>
+    private static RecordTarget? Scoped(LockableRecord record, Guid id) => record switch
+    {
+        LockableRecord.Incident => RecordTarget.Incident(id),
+        LockableRecord.Arrest => RecordTarget.Arrest(id),
+        LockableRecord.Citation => RecordTarget.Citation(id),
+        LockableRecord.Narrative => RecordTarget.Narrative(id),
+        _ => null,
     };
 
     public async Task<bool> Handle(CanTakeOverRecordLockQuery request, CancellationToken cancellationToken)
@@ -102,6 +114,10 @@ public sealed class CanTakeOverRecordLockHandler(
         async Task<bool> AllowedAsync<T>(T? record) where T : LockableAggregateRoot<T>
         {
             if (record is null)
+                return false;
+            // The take-over command's permission at a scope that covers the record (roadmap 1.3, PR 5), as its pipeline checks.
+            if (permission is not null && Scoped(request.Record, record.Id) is { } target
+                && !await RecordScopeCheck.CoversAsync(db, permission, target, cancellationToken))
                 return false;
             await LockTakeover.EnsureAllowedAsync(record, services, expectedHolderUserId: null, cancellationToken);
             return true;

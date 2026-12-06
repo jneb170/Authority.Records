@@ -23,7 +23,11 @@ public sealed record LogCaseActivityCommand(
     string TypeCode,
     DateTime PerformedOnUtc,
     string Summary,
-    Guid? NarrativeId = null) : IRequest<Guid>, IRateLimitedCommand;
+    Guid? NarrativeId = null) : IRequest<Guid>, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId)];
+}
 
 public sealed class LogCaseActivityValidator : AbstractValidator<LogCaseActivityCommand>
 {
@@ -49,7 +53,7 @@ public sealed class LogCaseActivityHandler(
         var caseRecord = await CaseCommandSupport.LoadAsync(db, request.CaseId, cancellationToken);
         var userId = tenantProvider.GetUserId();
 
-        CaseCommandSupport.EnsureCanWork(caseRecord, userId, currentUser, "log activity on");
+        await CaseCommandSupport.EnsureCanWorkAsync(db, caseRecord, userId, currentUser, "log activity on", cancellationToken);
 
         var typeCode = request.TypeCode.Trim();
         await CaseCommandSupport.EnsureActivityTypeAsync(db, caseRecord.AgencyId, typeCode, "Choose one of the agency's activity types.", cancellationToken);

@@ -14,7 +14,11 @@ namespace Modules.Records.Application.Cases.Commands.CancelCaseTask;
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change)]
-public sealed record CancelCaseTaskCommand(Guid TaskId, string Reason) : IRequest;
+public sealed record CancelCaseTaskCommand(Guid TaskId, string Reason) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseTask(TaskId)];
+}
 
 public sealed class CancelCaseTaskValidator : AbstractValidator<CancelCaseTaskCommand>
 {
@@ -38,7 +42,7 @@ public sealed class CancelCaseTaskHandler(
         var caseRecord = await CaseCommandSupport.LoadAsync(db, task.CaseId, cancellationToken, "Task not found.");
         var userId = tenantProvider.GetUserId();
 
-        CaseCommandSupport.EnsureCanManageTask(caseRecord, task, userId, currentUser, "cancel");
+        await CaseCommandSupport.EnsureCanManageTaskAsync(db, caseRecord, task, userId, currentUser, "cancel", cancellationToken);
         task.Cancel(request.Reason, userId, DateTime.UtcNow);
 
         await CaseTaskSave.SaveAsync(db, cancellationToken);

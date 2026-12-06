@@ -32,8 +32,11 @@ public sealed record RecordNibrsAcceptanceCommand(
     Guid SourceId,
     string ExpectedFingerprint,
     DateOnly AcceptedOn,
-    string? Reference) : IRequest<NibrsReportStatusDto>, IAuditSubjectSource
+    string? Reference) : IRequest<NibrsReportStatusDto>, IAuditSubjectSource, ITargetsRecords
 {
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.NibrsSource(SourceKind, SourceId)];
+
     /// <summary>The source record, so a refused acceptance names it (roadmap 1.4).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(SourceKind.ToString()), SourceId)];
 
@@ -56,8 +59,11 @@ public sealed record RecordNibrsAcceptanceCommand(
 public sealed record RecordNibrsDeletionCommand(
     NibrsReportSourceKind SourceKind,
     Guid SourceId,
-    DateOnly DeletedOn) : IRequest<NibrsReportStatusDto>, IAuditSubjectSource
+    DateOnly DeletedOn) : IRequest<NibrsReportStatusDto>, IAuditSubjectSource, ITargetsRecords
 {
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.NibrsSource(SourceKind, SourceId)];
+
     /// <summary>The source record, so a refused deletion names it (roadmap 1.4).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.FromOwnerType(SourceKind.ToString()), SourceId)];
 }

@@ -25,8 +25,11 @@ public sealed record LinkPropertyInvolvementCommand(
     Guid PropertyItemId,
     Guid RoleId,
     DateTime? InvolvedOn,
-    ReportPropertyFactsInput? Facts = null) : IRequest<Guid>, IAuditSubjectSource
+    ReportPropertyFactsInput? Facts = null) : IRequest<Guid>, IAuditSubjectSource, ITargetsRecords
 {
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Owner(OwnerType, OwnerId)];
+
     /// <summary>The record and the property item being linked, so a refused link names both (roadmap 1.4).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() =>
         [AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId), AuditSubject.ById(AuditSubjects.PropertyItem, PropertyItemId)];

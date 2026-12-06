@@ -10,6 +10,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Common.Scopes;
 
 namespace Modules.Records.Application.Incidents.Review.Commands;
 
@@ -21,7 +22,11 @@ namespace Modules.Records.Application.Incidents.Review.Commands;
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record SubmitIncidentForReviewCommand(Guid IncidentId, bool ApproveNow = false) : IRequest<Guid>;
+public sealed record SubmitIncidentForReviewCommand(Guid IncidentId, bool ApproveNow = false) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class SubmitIncidentForReviewValidator : AbstractValidator<SubmitIncidentForReviewCommand>
 {
@@ -56,6 +61,9 @@ public sealed class SubmitIncidentForReviewHandler(
                 "incident.review.self-approval",
                 "This agency doesn't let authors approve their own reports. Submit it for someone else to review.");
         }
+        // Approving is incident.approve's, at a scope that covers the report (roadmap 1.3, PR 5); the pipeline checked incident.write's.
+        if (request.ApproveNow)
+            await RecordScopeCheck.EnsureCoversAsync(db, Permissions.IncidentApprove, [RecordTarget.Incident(incident.Id)], cancellationToken);
 
         // A draft that needs no review is opened instead; a report already in the flow can always finish it.
         if (incident.ReviewStatus == ReviewStatuses.NotSubmitted && !policy.ApprovalRequired)

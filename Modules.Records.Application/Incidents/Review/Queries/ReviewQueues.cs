@@ -39,11 +39,13 @@ public sealed record ReviewQueueItemDto(
 /// Incident reports waiting for review that the current user may decide, in their agency, oldest first: not
 /// one they wrote or changed (unless the agency allows self-approval), and not deleted or voided.
 /// </summary>
+[ScopeCheckedInHandler("Lists only the reports the approver's incident.approve scope covers.")]
 [RequiresPermission(Permissions.IncidentApprove)]
 [Audited(AuditKind.List)]
 public sealed record GetReportsAwaitingReviewQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ReviewQueueItemDto>>;
 
 /// <summary>Incident reports returned to the current user (as creator or last submitter), in their agency, newest return first.</summary>
+[ScopeCheckedInHandler("Lists only the reports the user's incident.write scope covers.")]
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.List)]
 public sealed record GetReportsReturnedToMeQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ReviewQueueItemDto>>;
@@ -99,6 +101,9 @@ public sealed class GetReportsAwaitingReviewHandler(
                                                   (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc)));
         }
 
+        // Only the reports the approver's incident.approve reaches (roadmap 1.3, PR 5): the queue offers nothing the
+        // approve command would refuse.
+        pending = pending.WhereInScope(db.Access, db.Access.ScopeFor(Permissions.IncidentApprove), i => i.Id, i => i.OwningUnitId);
         pending = reviewerScope.FilterReviewable(pending, me, agencyId);
 
         // The pending submission is a row of the incident's owned history, which EF can't page over in SQL. The
@@ -137,8 +142,10 @@ public sealed class GetReportsReturnedToMeHandler(
 {
     public async Task<PagedResult<ReviewQueueItemDto>> Handle(GetReportsReturnedToMeQuery request, CancellationToken cancellationToken)
     {
+        // Only the reports the user's incident.write reaches (roadmap 1.3, PR 5): one they could not resubmit is not theirs to fix.
         var returned = await ReturnedReports.ToUserAsync(
-            db, db.Access, tenantProvider.GetJurisdictionId(), tenantProvider.GetAgencyId(), modificationContext.UserId, cancellationToken);
+            db, db.Access, tenantProvider.GetJurisdictionId(), tenantProvider.GetAgencyId(), modificationContext.UserId, cancellationToken,
+            scopedBy: Permissions.IncidentWrite);
 
         var rows = returned
             .Select(x => ReviewQueueRow.From(x.Incident, x.Review, x.Review.Comments))
@@ -156,12 +163,18 @@ public sealed class GetReportsReturnedToMeHandler(
 /// </summary>
 internal static class ReturnedReports
 {
-    /// <summary>Each report with its returned submission, in no particular order.</summary>
+    /// <summary>
+    /// Each report with its returned submission, in no particular order; with <paramref name="scopedBy"/>, only those the
+    /// user's scope for that permission covers (roadmap 1.3, PR 5).
+    /// </summary>
     public static async Task<List<(Domain.Entities.Incident Incident, Domain.Entities.IncidentReview Review)>> ToUserAsync(
-        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+        IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken,
+        string? scopedBy = null)
     {
-        var returned = await db.Incidents.AsNoTracking()
-            .WhereVisibleTo(access)
+        var incidents = db.Incidents.AsNoTracking().WhereVisibleTo(access);
+        if (scopedBy is not null)
+            incidents = incidents.WhereInScope(access, access.ScopeFor(scopedBy), i => i.Id, i => i.OwningUnitId);
+        var returned = await incidents
             .Where(i => i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId)
             // Only reports that can still be resubmitted: one closed after approval was turned off cannot be.
             .Where(i => i.ReviewStatus == ReviewStatuses.Returned && (i.Status == RecordStatus.Draft || i.Status == RecordStatus.Open))

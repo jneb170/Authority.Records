@@ -13,6 +13,7 @@ namespace Modules.Records.Application.Cases.Queries.GetCaseload;
 /// Open caseload per person who can hold cases, including people with none, so a supervisor sees
 /// who has room. Counts, not a ranking: case mix differs too much between units for comparison.
 /// </summary>
+[ScopeCheckedInHandler("Counts only the cases the supervisor's case.supervise scope covers.")]
 [RequiresPermission(Permissions.CaseSupervise)]
 [Audited(AuditKind.List)]
 public sealed record GetCaseloadQuery : IRequest<IReadOnlyList<CaseloadRowDto>>;
@@ -34,6 +35,8 @@ public sealed class GetCaseloadHandler(
         var open = await db.CaseReadModels.AsNoTracking()
             .Where(c => c.JurisdictionId == tenantProvider.GetJurisdictionId())
             .WhereVisibleTo(db.Access)
+            // Only the cases the supervisor's case.supervise reaches (roadmap 1.3, PR 5).
+            .WhereCaseInScope(db.Access, db.Access.ScopeFor(Permissions.CaseSupervise), c => c.IncidentId, c => c.AssignedUnitId)
             .Listed()
             .Where(c => c.PrimaryInvestigatorUserId != null && c.Status != suspended && c.Status != closed)
             .ToListAsync(cancellationToken);

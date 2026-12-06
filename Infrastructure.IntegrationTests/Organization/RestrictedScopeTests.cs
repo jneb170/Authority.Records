@@ -417,7 +417,8 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         var layout = await LayoutAsync();
         await SensitiveAsync(layout.ByA2);
         await UnitsOnAsync();
-        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Division);
+        // records.route agency-wide (D38), so the move itself is not what a scope refuses.
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Division, Permissions.RecordsRoute);
 
         // Officer A saw the South report through their division grant when they moved it to Vice: the move is their part in
         // it (D21), decided by where it was when the save began (D44).

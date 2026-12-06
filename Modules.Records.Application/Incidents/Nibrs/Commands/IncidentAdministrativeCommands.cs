@@ -17,7 +17,11 @@ namespace Modules.Records.Application.Incidents.Nibrs.Commands;
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record SetIncidentCargoTheftCommand(Guid IncidentId, bool? CargoTheft) : IRequest;
+public sealed record SetIncidentCargoTheftCommand(Guid IncidentId, bool? CargoTheft) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class SetIncidentCargoTheftValidator : AbstractValidator<SetIncidentCargoTheftCommand>
 {
@@ -55,7 +59,11 @@ public sealed record SetExceptionalClearanceCommand(
     string Code,
     DateOnly Date,
     bool ConditionsConfirmed,
-    string Reason) : IRequest;
+    string Reason) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class SetExceptionalClearanceValidator : AbstractValidator<SetExceptionalClearanceCommand>
 {
@@ -95,7 +103,11 @@ public sealed class SetExceptionalClearanceHandler(
 /// <summary>Removes an incident's exceptional clearance (DE 4 back to N = Not Applicable), with a reason.</summary>
 [RequiresPermission(Permissions.IncidentClear)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record RemoveExceptionalClearanceCommand(Guid IncidentId, string Reason) : IRequest;
+public sealed record RemoveExceptionalClearanceCommand(Guid IncidentId, string Reason) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class RemoveExceptionalClearanceValidator : AbstractValidator<RemoveExceptionalClearanceCommand>
 {

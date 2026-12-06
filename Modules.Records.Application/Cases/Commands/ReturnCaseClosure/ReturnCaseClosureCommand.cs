@@ -15,7 +15,11 @@ namespace Modules.Records.Application.Cases.Commands.ReturnCaseClosure;
 /// since (409 <c>concurrency</c>) when another request is waiting now. The API requires it.</param>
 [RequiresPermission(Permissions.CaseSupervise)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record ReturnCaseClosureCommand(Guid CaseId, string Note, Guid? RequestId = null) : IRequest;
+public sealed record ReturnCaseClosureCommand(Guid CaseId, string Note, Guid? RequestId = null) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId)];
+}
 
 public sealed class ReturnCaseClosureValidator : AbstractValidator<ReturnCaseClosureCommand>
 {
