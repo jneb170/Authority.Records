@@ -22,8 +22,9 @@ public sealed class MaintenanceBannerTests : IDisposable
 
     private IRenderedComponent<MaintenanceBanner> Render(Func<MaintenanceNoticeDto?> answer, Dictionary<string, string>? settings = null)
     {
+        _context.Services.AddSingleton<IActiveAgencyContext>(new MainLayoutMaintenanceBannerTests.FakeAgencyContext());
         _context.Services.AddSingleton<IAgencyClock>(new AgencyClock(
-            new FakeAgencyConfigurationService(settings ?? new() { [ConfigurationKeys.TimeZoneId] = "America/Chicago" }),
+            new FakeAgencyConfigurationService(settings ?? new() { [ConfigurationKeys.TimeZoneId] = "America/Los_Angeles" }),
             NullLogger<AgencyClock>.Instance, new FixedTime(Now)));
         _context.Services.AddSingleton<ISender>(new FakeSender(answer));
         _context.Services.AddSingleton<TimeProvider>(new FixedTime(Now));
@@ -38,8 +39,8 @@ public sealed class MaintenanceBannerTests : IDisposable
         var alert = banner.Find(".maintenance-banner");
         Assert.Equal("status", alert.GetAttribute("role"));
         Assert.Contains("Restart for an update.", alert.TextContent);
-        // The agency's zone and clock, as the React banner shows it: 09:07 UTC is 03:07 CST in Chicago.
-        Assert.Contains("(12/07/2026 03:07 CST)", alert.TextContent);
+        // The agency's zone and clock, as the React banner shows it: 09:07 UTC is 01:07 PST in Chicago.
+        Assert.Contains("(12/07/2026 01:07 PST)", alert.TextContent);
         Assert.Equal("2026-12-07T09:07:00Z", banner.Find("time").GetAttribute("datetime"));
 
         banner.Find("button.btn-close").Click();
@@ -55,9 +56,9 @@ public sealed class MaintenanceBannerTests : IDisposable
     {
         var banner = Render(
             () => new MaintenanceNoticeDto("Restart for an update.", new DateTime(2026, 12, 7, 21, 7, 0, DateTimeKind.Utc)),
-            new() { [ConfigurationKeys.TimeZoneId] = "America/Chicago", [ConfigurationKeys.TimeDisplayFormat] = "12h" });
+            new() { [ConfigurationKeys.TimeZoneId] = "America/Los_Angeles", [ConfigurationKeys.TimeDisplayFormat] = "12h" });
 
-        Assert.Contains("(12/07/2026 3:07 PM CST)", banner.Find(".maintenance-banner").TextContent);
+        Assert.Contains("(12/07/2026 1:07 PM PST)", banner.Find(".maintenance-banner").TextContent);
     }
 
     [Fact]

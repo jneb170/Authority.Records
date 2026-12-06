@@ -10,6 +10,7 @@
 @inject NavigationManager Nav
 @inject TimeProvider Time
 @inject Modules.Records.UI.Services.IAgencyClock Clock
+@inject Modules.Records.UI.Services.IActiveAgencyContext AgencyContext
 
 @if (_notice is not null && _dismissalRead && !_dismissed && _notice.AtUtc > Time.GetUtcNow().UtcDateTime)
 {
@@ -39,7 +40,9 @@
     protected override async Task OnInitializedAsync()
     {
         Nav.LocationChanged += OnLocationChanged;
-        // The layout renders this banner outside the body it holds back for the clock, so it loads the zone itself.
+        // The layout renders this banner outside the body it holds back for the clock, so it loads the zone itself,
+        // after the active agency (the clock's read takes the tenant from it once loaded), as the layout does.
+        await AgencyContext.EnsureLoadedAsync();
         await Clock.EnsureLoadedAsync();
         await LoadAsync();
     }

@@ -35,7 +35,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         _context.Services.AddSingleton<TimeProvider>(new FixedTime(Now));
         _context.Services.AddSingleton<ISender>(new NoticeSender());
         _context.Services.AddSingleton<IAgencyClock>(new AgencyClock(
-            new FakeAgencyConfigurationService(new() { [ConfigurationKeys.TimeZoneId] = "America/Chicago" }),
+            new FakeAgencyConfigurationService(new() { [ConfigurationKeys.TimeZoneId] = "America/Los_Angeles", [ConfigurationKeys.TimeDisplayFormat] = "12h" }),
             NullLogger<AgencyClock>.Instance, new FixedTime(Now)));
     }
 
@@ -51,7 +51,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
 
         var layout = RenderLayout();
 
-        layout.WaitForAssertion(() => Assert.Contains("(12/07/2026 03:07 CST)", layout.Find(".maintenance-banner").TextContent));
+        layout.WaitForAssertion(() => Assert.Contains("(12/07/2026 1:07 AM PST)", layout.Find(".maintenance-banner").TextContent));
         Assert.Contains("page body", layout.Markup);
     }
 
@@ -93,7 +93,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         public void Reset() { }
     }
 
-    private sealed class FakeAgencyContext : IActiveAgencyContext
+    internal sealed class FakeAgencyContext : IActiveAgencyContext
     {
         public event Action? Changed { add { } remove { } }
         public IReadOnlyList<ActiveAgencyOption> AvailableAgencies { get; } = [];
