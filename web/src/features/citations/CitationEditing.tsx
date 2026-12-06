@@ -7,9 +7,10 @@
 // says so (the owner's decision of 30 November 2026), the server's refusal shown on the field, and each saved one listed
 // in the citation's corrections (CorrectionsSection.tsx). The defendant (PR 3b) is edited here too: another name chosen
 // or created, or a fresh copy from the name record, is staged and done by the server on save; the snapshot's own fields
-// are edited as the citation's record, never the name record's (DefendantSection.tsx). The vehicle, violation, court
-// appearance, officer, charges and incidents are edited in later slices; the save sends them back exactly as read
-// (citationForm.ts).
+// are edited as the citation's record, never the name record's (DefendantSection.tsx). The vehicle, the violation and
+// its flags, the court appearance, the officer, the acknowledgement and the state's form fields (PR 4) are edited here
+// too (CitationParts.tsx); a part not changed goes back exactly as read (citationForm.ts). Charges and incidents are
+// edited in a later slice and sent unchanged.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -51,6 +52,16 @@ import {
 } from './citationForm';
 import { useAnnouncement } from '../arrests/useAnnouncement';
 import { DefendantSection, defendantCopyId, defendantSearchId, keepRecordedId } from './DefendantSection';
+import {
+  AcknowledgementFields,
+  CourtAppearanceFields,
+  OfficerFields,
+  StateFormFields,
+  VehicleFields,
+  ViolationFields,
+  zoneLabels,
+  type PartsProps,
+} from './CitationParts';
 import styles from './citations.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
@@ -73,6 +84,15 @@ export interface CitationEditing {
   place: ReactNode;
   /** The defendant and their snapshot, while the fields are shown. */
   defendant: ReactNode;
+  /** The rest of the form's sections' fields, while the fields are shown (CitationParts.tsx). */
+  parts: {
+    vehicle: ReactNode;
+    violation: ReactNode;
+    court: ReactNode;
+    officer: ReactNode;
+    acknowledgement: ReactNode;
+    stateForm: ReactNode;
+  };
   /** The confirmations. */
   dialogs: ReactNode;
   submit: (e?: React.BaseSyntheticEvent) => Promise<void>;
@@ -593,6 +613,28 @@ export function useCitationEditing(
     />
   );
 
+  const partsProps: PartsProps = {
+    formId: citationFormId,
+    form,
+    editing,
+    loaded: defaults,
+    citation,
+    settings,
+    canReadNames,
+    canReadLocations: hasPermission(user, Permissions.locationRead),
+    canCreateLocations: hasPermission(user, Permissions.locationWrite),
+    canReadPicklists: hasPermission(user, Permissions.picklistRead),
+    onActivity: lock.noteActivity,
+  };
+  const parts = {
+    vehicle: <VehicleFields {...partsProps} />,
+    violation: <ViolationFields {...partsProps} />,
+    court: <CourtAppearanceFields {...partsProps} />,
+    officer: <OfficerFields {...partsProps} />,
+    acknowledgement: <AcknowledgementFields {...partsProps} />,
+    stateForm: <StateFormFields {...partsProps} />,
+  };
+
   const dialogs = (
     <>
       <ConfirmDialog
@@ -689,18 +731,7 @@ export function useCitationEditing(
     </>
   );
 
-  return { editing, showFields, locationId: location.value, top, details, place, defendant, dialogs, submit };
-}
-
-/** The zone's short labels (CST, CDT): a stored time labelled with neither was entered in another zone. */
-function zoneLabels(zone: string): string[] {
-  const year = new Date().getUTCFullYear();
-  return [Date.UTC(year, 0, 15), Date.UTC(year, 6, 15)].map(
-    (t) =>
-      new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })
-        .formatToParts(t)
-        .find((p) => p.type === 'timeZoneName')?.value ?? '',
-  );
+  return { editing, showFields, locationId: location.value, top, details, place, defendant, parts, dialogs, submit };
 }
 
 function ChoiceField({ control }: { control: Control<CitationFormValues> }) {

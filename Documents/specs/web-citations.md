@@ -35,8 +35,14 @@ listed under [Build on what exists](#build-on-what-exists).
       (`citationForm.ts`, `toUpdateCitationRequest`), because a part left out is deleted.
 - [x] **PR 3b. The defendant and the snapshot, under the lock** (#492). The defendant (name search; a new name through
       `DuplicateReview`), the snapshot ("Defendant at the time of the citation") with the SSN keep-or-replace.
-- [ ] **PR 4. The rest of the form, under the lock:** officer, vehicle, offense and court appearance, the
-      state's form fields, violation flags.
+- [x] **PR 4. The rest of the form, under the lock:** officer, vehicle, offense and court appearance, the
+      state's form fields, violation flags (`CitationParts.tsx`). Each part goes back exactly as the newest read has it
+      unless one of its fields changed; then the changed fields as typed over that read, and the part as null (deleted)
+      only when every field of it is blank (`toPartRequests`). The flags are the catalogue's boxes
+      (`GET /citations/violation-flags`), the hand-ticked ones sent once changed, a charge's shown and never sent. The
+      docket and page are edited only where `hasStateCitationForm`, the earlier-hearing demand shown only where
+      `citationMinimumWaivedOnEarlierHearingDemand`. The officer can be taken from a name record (`sourceNameId` and its
+      number). The citation's vehicle stays its own text: linking it to the vehicle index is 1.9 PR 7.
 - [ ] **PR 5. Charges and incidents, under the lock**, staged and sent in the one save.
 - [x] **PR 6. New citation**, `/app/citations/new` and `?incident=<id>`, in one press: since #382 one POST carries the
       defendant, place, court, incidents and charges, so there is no second step.
@@ -220,22 +226,25 @@ The sections, in the paper citation's order:
   vehicle, hazardous material.
 - **Violation:** violation source (ViolationSourceType), section (50), violation group (ViolationGroup), primary
   violation description (250), speed and zone (whole numbers, 0 or more), speed band (SpeedBand), other violations
-  (1000), occurred at (free text, 250), the violation flags (`violationFlags`). The flags become a checkbox grid in
-  the catalogue's groups once the API gives their labels and groups; until then they are listed read only and
-  edited on the classic page, and the save leaves them out, which keeps them (see [API gaps](#api-gaps)).
+  (1000), occurred at (free text, 250), the violation flags (`violationFlags`): a checkbox grid in the catalogue's
+  sections and order (`GET /citations/violation-flags`), with its labels. Only the flags ticked by hand are edited;
+  one a charge brought shows ticked, "(from a charge)", and cannot be changed here (the server owns it). The save
+  sends the hand-ticked list once it changed, and `null` (kept) otherwise.
 - **Place:** the location (shared `LocationPicker`; read mode shows the address, linked to its record).
 - **Court appearance:** date and time (wall clock, labelled with `courtAppearanceZone`; see [Times](#times)),
   appearance location
-  (`LocationPicker`), "Defendant demanded an earlier hearing" (only where the state's law lets the demand waive the
-  minimum days; see [API gaps](#api-gaps)).
+  (`LocationPicker`, labelled "Appearance location"), "Defendant demanded an earlier hearing" (only where the state's
+  law lets the demand waive the minimum days, `citationMinimumWaivedOnEarlierHearingDemand`; elsewhere not shown, and
+  the server keeps none).
 - **Officer or complainant:** officer name (required once any officer field is filled, 250), title (100), badge or
   ID (50), unit (50), optionally taken from a name record (`sourceNameId`).
 - **Acknowledgement and bond:** affidavit signed date, complainant signature (150), defendant signature (150),
   receipt number (50), accepted bond notes (500). The fields carry the server's labels and no hint of what to type:
   what a refusal to sign means is the law's (in Texas, Transportation Code 543.002(a) sends the person before a
   magistrate), not a value this form suggests.
-- **The state's form fields:** docket number (50) and page number (25), only where the state has its own printed
-  form (see [API gaps](#api-gaps)), or when the record already holds them.
+- **The state's form fields:** docket number (50) and page number (25), edited only where the state has its own
+  printed form (`hasStateCitationForm`); where it has not, shown read only when the record already holds them (the
+  server neither writes nor removes them there), and not at all otherwise.
 - **Charges** (`charge.read`): offense, the server's labels (`levelLabel`, `statuteLabel`, `nibrsLabel`, and the
   state code only where the server gives one, so an agency outside Texas never sees a DPS code), "Citation
   eligible", "Inactive" (dimmed, with the word), date linked. In Modify (PR 5): add with the charge picker,
@@ -423,8 +432,8 @@ switched off for this agency" when the agency has switched the module off.
 **Since #382 merged (2026-11-29):** 1 (`hasStateCitationForm`, `citationMinimumWaivedOnEarlierHearingDemand`), 2
 (`GET /citations/violation-flags`), 4 (the create takes the defendant, place, court and charges), 8 (the create applies
 `IncidentLinkRules`), 10 (`refreshAtTimeOfName`), 11 (`needsCorrection`, now shown on every list row and the record), 12,
-13 and 15 (`citationNumber` on the search) are on master. The screens use 4, 8, 10 and 11 so far; the rest are for the
-slices that edit those parts. 9 still waits on the owner, 6 and 7 as below.
+13 and 15 (`citationNumber` on the search) are on master. The screens use 1, 2, 4, 8, 10 and 11 so far; the rest are
+for the slices that edit those parts. 9 still waits on the owner, 6 and 7 as below.
 
 Sent to the citations session (session_01NCKqUjFmwigY47FNFP6sEE) as they were found; none is worked around on the
 client. Its answer (2026-11-27): 8 in its cases PR, straight after #296; 1, 2, 4 and 5 in its "citations to page
@@ -486,7 +495,10 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
   - the SSN mask goes back unchanged with the same defendant, is never sent with a new one, and Zod accepts
     `***-**-1234`;
   - `texasDetails` always goes back as read (leaving it out clears the docket and page);
-  - `violationFlags` is sent as `null` (keeps them) while the catalogue is not served;
+  - `violationFlags` is sent as `null` (keeps them) until a box is changed, then the hand-ticked list, never a
+    charge's;
+  - each part (officer, vehicle, offense, the state's fields) goes back as read unless one of its fields changed, a
+    changed field over the newest read, and null only when every field is blank;
   - the court is required when the picklist setting says so, on the record and on New before anything is sent;
   - an issue time in the repeated hour, and a citation whose zone differs from the agency's;
   - a create answered with only `{ recordNumber }` sends no save and says so;

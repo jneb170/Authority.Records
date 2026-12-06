@@ -30,20 +30,31 @@ export interface LocationPickerProps {
   /** The agency's state code (settings.state), the new location's default state. */
   agencyState: string;
   error?: string | undefined;
+  /** What the location is, when a screen has two ("Appearance location"); "Location" by default. */
+  label?: string | undefined;
 }
 
 export function LocationPicker(props: LocationPickerProps) {
   if (!props.canRead)
     return (
       <div>
-        <p className={styles.fakeLabel}>Location</p>
+        <p className={styles.fakeLabel}>{props.label ?? 'Location'}</p>
         <p className={styles.locationSub}>Your role cannot search or read locations, so one cannot be chosen here.</p>
       </div>
     );
   return <LocationSearch {...props} />;
 }
 
-function LocationSearch({ id, value, onChange, canCreate, canReadPicklists, agencyState, error }: LocationPickerProps) {
+function LocationSearch({
+  id,
+  value,
+  onChange,
+  canCreate,
+  canReadPicklists,
+  agencyState,
+  error,
+  label = 'Location',
+}: LocationPickerProps) {
   const [text, setText] = useState('');
   const [creating, setCreating] = useState(false);
   const term = useDebounced(text.trim());
@@ -54,10 +65,10 @@ function LocationSearch({ id, value, onChange, canCreate, canReadPicklists, agen
 
   return (
     <div className={styles.picker}>
-      <ChosenLocation id={value} onClear={() => onChange(null)} />
+      <ChosenLocation id={value} onClear={() => onChange(null)} label={label} />
       <SearchComboBox<Location>
         id={id}
-        label={value ? 'Change the location' : 'Location'}
+        label={value ? `Change the ${label.toLowerCase()}` : label}
         description={
           search.isError
             ? 'Could not search the locations. Try again.'
@@ -106,7 +117,7 @@ function LocationSearch({ id, value, onChange, canCreate, canReadPicklists, agen
   );
 }
 
-function ChosenLocation({ id, onClear }: { id: string | null; onClear: () => void }) {
+function ChosenLocation({ id, onClear, label }: { id: string | null; onClear: () => void; label: string }) {
   const { data, error } = useQuery({ ...locationQuery(id ?? ''), enabled: Boolean(id) });
   if (!id) return null;
   return (
@@ -118,7 +129,7 @@ function ChosenLocation({ id, onClear }: { id: string | null; onClear: () => voi
         </p>
         {data && <p className={styles.locationSub}>{locationSub(data)}</p>}
       </div>
-      <Button variant="quiet" onPress={onClear} aria-label="Clear the location">
+      <Button variant="quiet" onPress={onClear} aria-label={`Clear the ${label.toLowerCase()}`}>
         <X aria-hidden="true" />
       </Button>
     </div>

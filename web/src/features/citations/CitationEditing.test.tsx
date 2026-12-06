@@ -90,6 +90,15 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve([]),
   }),
   displayNamesQuery: () => ({ queryKey: ['users'], queryFn: () => Promise.resolve({}) }),
+  violationFlagsQuery: () => ({
+    queryKey: ['violation-flags'],
+    queryFn: () =>
+      Promise.resolve([
+        { key: 'UnableToStop', label: 'Unable to stop', section: 'Offense', sectionTitle: 'Offense' },
+        { key: 'Rain', label: 'Rain', section: 'Contributor', sectionTitle: 'Contributing conditions' },
+        { key: 'Night', label: 'Night', section: 'Contributor', sectionTitle: 'Contributing conditions' },
+      ]),
+  }),
   picklistLabelsQuery: () => ({ queryKey: ['labels'], queryFn: () => Promise.resolve({ court1: 'Municipal Court' }) }),
   citationLockRoutes: () => ({
     acquire: () => {
@@ -736,5 +745,180 @@ describe('editing a citation', () => {
     mount();
     expect(await screen.findByText('You can read this citation but not edit it.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Modify|Correct issued/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('the rest of the form: vehicle, violation, court appearance, officer and the state’s fields', () => {
+  beforeEach(() => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
+    record = base;
+    saved.length = 0;
+    saveAnswer = undefined;
+    acquired = 0;
+    settings.citationCorrectionReasonRequired = true;
+    settings.hasStateCitationForm = true;
+    settings.citationMinimumWaivedOnEarlierHearingDemand = false;
+  });
+  afterAll(() => {
+    settings.hasStateCitationForm = true;
+    settings.citationMinimumWaivedOnEarlierHearingDemand = false;
+  });
+
+  async function modify() {
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+  }
+
+  it('edits the vehicle, violation and flags under the lock and sends every other part as read', async () => {
+    record = {
+      ...base,
+      violationFlags: [{ key: 'Rain', source: 'Charge', sourceChargeLinkId: 'link1' }],
+    } as Citation;
+    const { container } = mount();
+    // Read: the flags by their labels, the charge's said to be the charge's.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('region', { name: 'Violation' })).getByText('Rain (from a charge)'),
+      ).toBeInTheDocument(),
+    );
+    await modify();
+    const plate = screen.getByRole('textbox', { name: 'Plate number' });
+    await userEvent.clear(plate);
+    await userEvent.type(plate, 'XYZ9876');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Speed (mph)' }), '62');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Night' }));
+    // A charge's flag is ticked and cannot be changed here.
+    const fromCharge = screen.getByRole('checkbox', { name: 'Rain (from a charge)' });
+    expect(fromCharge).toBeChecked();
+    expect(fromCharge).toHaveAttribute('aria-readonly', 'true');
+    expect((await axe(container)).violations).toEqual([]);
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      vehicle: { plateNumber: 'XYZ9876', isCommercial: false },
+      offenseDetails: { speedMph: 62, courtAppearanceDateTime: '2026-12-15T09:00:00', affidavitSignedDate: '2026-11-20' },
+      violationFlags: ['Night'],
+      officerProfile: { officerName: 'Ofc. Chen' },
+      texasDetails: { docketNumber: 'D-1', pageNumber: null },
+      description: 'Speeding',
+    });
+  });
+
+  it("puts the server's refusal on the part's field and keeps the edit", async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Zone (mph)' }), '35');
+    saveAnswer = new ApiProblem(400, {
+      status: 400,
+      code: 'validation',
+      title: 'Validation failed',
+      errors: { 'OffenseDetails.ZoneMph': ["'Zone Mph' must be greater than or equal to '0'."] },
+    });
+    await save();
+    const zone = screen.getByRole('textbox', { name: 'Zone (mph)' });
+    await waitFor(() => expect(zone).toHaveAccessibleDescription(/greater than or equal/));
+    expect(zone).toHaveValue('35');
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+  });
+
+  it('refuses an officer with no name before sending anything', async () => {
+    mount();
+    await modify();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Officer name' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Badge or ID' }), '412');
+    await save();
+    expect(await screen.findByRole('alert', { name: /needs attention/ })).toHaveTextContent(/Officer name: Enter the officer/);
+    expect(saved).toHaveLength(0);
+  });
+
+  it('takes the officer from a name record, sending its id and record number, and keeps the name typed', async () => {
+    user = { ...user, permissions: [...user.permissions, 'name.read'] };
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Take the officer from a name record' }), 'Diaz');
+    await screen.findByRole('option', { name: /Diaz, Marco/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(await screen.findByText('Name record #20002')).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      officerProfile: { sourceNameId: 'name2', sourceNameRecordNumber: 20002, officerName: 'Ofc. Chen' },
+    });
+  });
+
+  it('offers no name record search without name.read', async () => {
+    mount();
+    await modify();
+    expect(screen.queryByRole('combobox', { name: /Take the officer from/ })).toBeNull();
+  });
+
+  it('edits the docket and page only where the state has its own printed form', async () => {
+    settings.hasStateCitationForm = false;
+    mount();
+    // The record holds a docket number from before: shown, read only.
+    await screen.findByRole('region', { name: 'State form fields' });
+    await modify();
+    expect(screen.getByRole('textbox', { name: 'Docket number' })).toHaveAttribute('readonly');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ texasDetails: { docketNumber: 'D-1', pageNumber: null } });
+  });
+
+  it('shows no state form fields outside such a state when the record holds none', async () => {
+    settings.hasStateCitationForm = false;
+    record = { ...base, texasDetails: null } as Citation;
+    mount();
+    await screen.findByRole('region', { name: 'Vehicle' });
+    expect(screen.queryByRole('region', { name: 'State form fields' })).toBeNull();
+    expect(screen.queryByText('Docket number')).toBeNull();
+  });
+
+  it('asks about a demand for an earlier hearing only where the state’s law lets it lift the minimum days', async () => {
+    mount();
+    const court = await screen.findByRole('region', { name: 'Court appearance' });
+    expect(within(court).queryByText(/earlier hearing/)).toBeNull();
+    await modify();
+    expect(screen.queryByRole('checkbox', { name: /earlier hearing/ })).toBeNull();
+  });
+
+  it('records the demand for an earlier hearing where the state’s law lets it', async () => {
+    settings.citationMinimumWaivedOnEarlierHearingDemand = true;
+    mount();
+    await modify();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Defendant demanded an earlier hearing' }));
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ offenseDetails: { defendantDemandedEarlierHearing: true } });
+  });
+
+  it('names the zone a court appearance was recorded in only when it is not the agency’s', async () => {
+    record = { ...base, courtAppearanceZone: 'CST' } as Citation;
+    const { unmount } = mount();
+    await modify();
+    expect(screen.getByLabelText('Court appearance date and time')).toHaveAccessibleDescription(
+      /^On the clock in America\/Chicago/,
+    );
+    unmount();
+    record = { ...base, courtAppearanceZone: 'EST' } as Citation;
+    mount();
+    await modify();
+    expect(screen.getByLabelText('Court appearance date and time')).toHaveAccessibleDescription(
+      'Recorded on the clock in EST. A changed time is entered on the clock in America/Chicago.',
+    );
+  });
+
+  it('enters a changed court appearance as typed, on the agency’s clock', async () => {
+    mount();
+    await modify();
+    const appearance = screen.getByLabelText('Court appearance date and time');
+    expect(appearance).toHaveAccessibleDescription(/On the clock in America\/Chicago/);
+    fireEvent.change(appearance, { target: { value: '2027-01-05T08:30' } });
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      entryTimeZoneId: 'America/Chicago',
+      offenseDetails: { courtAppearanceDateTime: '2027-01-05T08:30:00' },
+    });
   });
 });

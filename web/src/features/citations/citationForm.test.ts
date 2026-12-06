@@ -8,6 +8,8 @@ import {
   citationValues,
   defendantMoved,
   loadedSnapshotOf,
+  manualFlags,
+  officerNameRequiredMessage,
   newCitationDefaults,
   newCitationSchema,
   toCreateCitationRequest,
@@ -359,6 +361,161 @@ describe('the defendant and the snapshot in the save body', () => {
   });
 });
 
+describe('the officer, vehicle, offense, state form fields and flags in the save body', () => {
+  const loaded = citationValues(stored, zone);
+  const body = (values: CitationFormValues, latest: Citation, ...fields: (keyof CitationFormValues)[]) =>
+    toUpdateCitationRequest(values, latest, only(...fields), { zone, modes }, 'v7');
+
+  it('sends a changed field as typed and every other field of its part as the newest read has it', () => {
+    // Another user changed the make and the zone meanwhile; this user changed the plate and the speed.
+    const latest = {
+      ...stored,
+      vehicle: { ...stored.vehicle, make: 'Chevrolet' },
+      offenseDetails: { ...stored.offenseDetails, zoneMph: 40 },
+    } as Citation;
+    const b = body({ ...loaded, vPlateNumber: 'XYZ9876', fSpeed: '62' }, latest, 'vPlateNumber', 'fSpeed');
+    expect(b.vehicle).toEqual({ ...latest.vehicle, plateNumber: 'XYZ9876' });
+    expect(b.offenseDetails).toMatchObject({
+      speedMph: 62,
+      zoneMph: 40,
+      // An untouched appearance goes back exactly as read, so it keeps its zone; the affidavit as the date the save takes.
+      courtAppearanceDateTime: '2026-12-15T09:00:00',
+      affidavitSignedDate: '2026-11-20',
+      receiptNumber: 'R-9',
+    });
+    // The parts not touched as read.
+    expect(b.officerProfile).toEqual({ ...stored.officerProfile });
+    expect(b.texasDetails).toEqual({ docketNumber: 'D-1', pageNumber: '3' });
+    expect(b.violationFlags).toBeNull();
+  });
+
+  it('clears one field to null and keeps the rest; deletes a part only when every field of it is blank', () => {
+    const one = body({ ...loaded, vColor: '' }, stored, 'vColor');
+    expect(one.vehicle).toEqual({ ...stored.vehicle, color: null });
+    const allBlank = {
+      ...loaded,
+      vPlateNumber: '',
+      vPlateStateId: '',
+      vPlateYear: '',
+      vModelYear: '',
+      vMake: '',
+      vStyle: '',
+      vColor: '',
+      vCommercial: false,
+      vHazmat: false,
+    };
+    expect(
+      body(allBlank, stored, 'vPlateNumber', 'vPlateStateId', 'vPlateYear', 'vModelYear', 'vMake', 'vStyle', 'vColor')
+        .vehicle,
+    ).toBeNull();
+    // Only the commercial box left ticked keeps the vehicle.
+    expect(body({ ...allBlank, vCommercial: true }, stored, 'vPlateNumber', 'vCommercial').vehicle).toMatchObject({
+      plateNumber: null,
+      isCommercial: true,
+    });
+    const noDocket = body({ ...loaded, tDocket: '', tPage: '' }, stored, 'tDocket', 'tPage');
+    expect(noDocket.texasDetails).toBeNull();
+  });
+
+  it('builds a part the record does not have yet from what is typed', () => {
+    const bare = { ...stored, vehicle: null, officerProfile: null, offenseDetails: null } as Citation;
+    const values = { ...citationValues(bare, zone), vMake: 'Ford', oName: 'Ofc. Lee', fAppearance: '2027-01-05T08:30' };
+    const b = body(values, bare, 'vMake', 'oName', 'fAppearance');
+    expect(b.vehicle).toEqual({
+      plateNumber: null,
+      plateStateId: null,
+      plateYear: null,
+      modelYear: null,
+      make: 'Ford',
+      style: null,
+      color: null,
+      isCommercial: false,
+      carriesHazardousMaterial: false,
+    });
+    expect(b.officerProfile).toEqual({
+      sourceNameId: null,
+      sourceNameRecordNumber: null,
+      officerName: 'Ofc. Lee',
+      title: null,
+      badgeOrIdentifier: null,
+      unitNumber: null,
+    });
+    // A changed appearance is the time on the clock as typed; the save's entry zone (the agency's) goes with it.
+    expect(b.offenseDetails).toMatchObject({ courtAppearanceDateTime: '2027-01-05T08:30:00', speedMph: null });
+    expect(b.entryTimeZoneId).toBe(zone);
+  });
+
+  it('sends a cleared court appearance as null, and a changed affidavit date as typed', () => {
+    const b = body({ ...loaded, fAppearance: '', fAffidavitDate: '2026-11-21' }, stored, 'fAppearance', 'fAffidavitDate');
+    expect(b.offenseDetails).toMatchObject({
+      courtAppearanceDateTime: null,
+      courtAppearanceLocationId: 'court-loc',
+      affidavitSignedDate: '2026-11-21',
+    });
+  });
+
+  it('sends the officer’s name record and its number together, and clears both', () => {
+    const chosen = body(
+      { ...loaded, oSourceNameId: 'name7', oSourceNameRecordNumber: '20007' },
+      stored,
+      'oSourceNameId',
+      'oSourceNameRecordNumber',
+    );
+    expect(chosen.officerProfile).toMatchObject({
+      sourceNameId: 'name7',
+      sourceNameRecordNumber: 20007,
+      officerName: 'Ofc. Chen',
+    });
+    const linked = {
+      ...stored,
+      officerProfile: { ...stored.officerProfile, sourceNameId: 'name7', sourceNameRecordNumber: 20007 },
+    } as Citation;
+    const cleared = body(
+      { ...citationValues(linked, zone), oSourceNameId: '', oSourceNameRecordNumber: '' },
+      linked,
+      'oSourceNameId',
+      'oSourceNameRecordNumber',
+    );
+    expect(cleared.officerProfile).toMatchObject({ sourceNameId: null, sourceNameRecordNumber: null });
+    // A title changed alone keeps the name record as the newest read has it.
+    expect(body({ ...loaded, oTitle: 'Sgt.' }, linked, 'oTitle').officerProfile).toMatchObject({
+      sourceNameId: 'name7',
+      sourceNameRecordNumber: 20007,
+      title: 'Sgt.',
+    });
+  });
+
+  it('sends the hand-ticked flags once changed, never a charge’s, and null (kept) otherwise', () => {
+    const withCharge = {
+      ...stored,
+      violationFlags: [
+        { key: 'UnableToStop', source: 'Manual', sourceChargeLinkId: null },
+        { key: 'Rain', source: 'Charge', sourceChargeLinkId: 'link1' },
+      ],
+    } as Citation;
+    expect(manualFlags(withCharge)).toEqual(['UnableToStop']);
+    expect(citationValues(withCharge, zone).violationFlags).toBe('UnableToStop');
+    const b = body(
+      { ...citationValues(withCharge, zone), violationFlags: 'Night,UnableToStop' },
+      withCharge,
+      'violationFlags',
+    );
+    expect(b.violationFlags).toEqual(['Night', 'UnableToStop']);
+    // Every box unticked: an empty list removes the hand-ticked ones (the charge's stay: the server's).
+    expect(body({ ...loaded, violationFlags: '' }, withCharge, 'violationFlags').violationFlags).toEqual([]);
+    expect(body(loaded, withCharge).violationFlags).toBeNull();
+  });
+
+  it('puts the server’s errors on the parts’ fields', () => {
+    expect(citationServerFields['officername']).toBe('oName');
+    expect(citationServerFields['speedmph']).toBe('fSpeed');
+    expect(citationServerFields['courtappearancedatetime']).toBe('fAppearance');
+    expect(citationServerFields['platestateid']).toBe('vPlateStateId');
+    expect(citationServerFields['docketnumber']).toBe('tDocket');
+    expect(citationServerFields['violationflags']).toBe('violationFlags');
+  });
+});
+
 describe('the citation form rules', () => {
   const ctx = (over: Partial<Parameters<typeof citationFormSchema>[0]> = {}) => ({
     zone,
@@ -405,6 +562,39 @@ describe('the citation form rules', () => {
     // Trimmed, as the server stores it.
     expect(errors(citationFormSchema(ctx({ isIssued: true })), typed(` ${'x'.repeat(500)} `))).toEqual({});
     expect(errors(citationFormSchema(ctx({ isIssued: false })), typed(''))).toEqual({});
+  });
+
+  it('checks the parts’ widths, whole-number speeds and years, and the officer’s name once any officer field is filled', () => {
+    expect(
+      errors(citationFormSchema(ctx()), {
+        ...base,
+        vPlateNumber: 'X'.repeat(21),
+        fSpeed: '-5',
+        fZone: '35.5',
+        vPlateYear: '26a',
+        tPage: 'P'.repeat(26),
+      }),
+    ).toEqual({
+      vPlateNumber: 'Must be 20 characters or fewer.',
+      tPage: 'Must be 25 characters or fewer.',
+      fSpeed: 'Enter the speed as a whole number, 0 or more.',
+      fZone: 'Enter the zone’s limit as a whole number, 0 or more.',
+      vPlateYear: 'Enter the year as a number, such as 2026.',
+    });
+    expect(errors(citationFormSchema(ctx()), { ...base, oName: ' ' })).toEqual({ oName: officerNameRequiredMessage });
+    // No officer at all is not a missing name.
+    expect(
+      errors(citationFormSchema(ctx()), {
+        ...base,
+        oName: '',
+        oTitle: '',
+        oBadge: '',
+        oUnit: '',
+        oSourceNameId: '',
+        oSourceNameRecordNumber: '',
+      }),
+    ).toEqual({});
+    expect(errors(citationFormSchema(ctx()), { ...base, fSpeed: '0', fZone: '' })).toEqual({});
   });
 
   it('refuses a typed time in the future, but not the untouched stored one', () => {
