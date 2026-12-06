@@ -72,7 +72,9 @@ where it keeps what they could already do. `records.export` was not added to edi
 `GrantNewPermissionsToEditedRoles` (`EditedRoleGrant`, approved by the owner on 1 December 2026) gave every edited Admin
 role the permissions its default gained since roles became editable (`reports.run`, `records.export` and 26 others), but
 none the agency's audit trail shows it removed from that role, so an edited Admin can still give every default role; and
-every edited Command role `reports.public`. From 1.7 PR 4 the
+every edited Command role `reports.public`. `audit.manage` (1.4 PR 5c) reaches edited Admin roles by a one-time start-up
+step instead, `EditedAdminAuditManageGrant` (the owner's ruling of 6 December 2026), on the same rule (not to a role the
+trail shows it removed from), writing each role's change row through the application so the row is MAC'd. From 1.7 PR 4 the
 name print page (`/names/{n}/print`) needs `records.print` as well as `name.read`; the citation form prints
 with `citation.read` alone (printing it is part of issuing it), and is logged all the same. A record print
 checks the record's read permission in its handler and each section's own permission, leaving out and naming a

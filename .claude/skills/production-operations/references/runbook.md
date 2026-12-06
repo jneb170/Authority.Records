@@ -287,7 +287,8 @@ Rules for writing a migration that is safe to deploy and to roll back:
 7. **No audit rows from a migration's SQL** (roadmap 1.4 PR 5a). Every audit row needs a MAC made with the installation's
    integrity key, which a migration cannot reach: a row a migration inserts with SQL is sealed as an unauthenticated insert
    and reported as a break on the next start. A data step that records its change does so as a start-up step through the
-   application's context (`CompletedDataStep`, as the juvenile-only names backfill does), which MACs the row. The five
+   application's context (`CompletedDataStep`, as the juvenile-only names backfill and `EditedAdminAuditManageGrant` do),
+   which MACs the row. The five
    earlier steps that did (`EditedRoleGrant`, `PrintSectionsAsExclusionsStep`, `RestrictedJuvenileGrant`,
    `RetiredVehicleRolesOff`, `ArrestReviewData`) ran before integrity began, and their rows were MAC'd as legacy entries.
 
@@ -478,12 +479,13 @@ do not hold, so if an agency takes a permission away from every role (an adminis
 unticks `audit.read` everywhere, by mistake or on purpose), nobody in the agency can give it
 back, and Super holds no `admin.roles`. Until 1.3 PR 7 adds a Super-only reset, an operator
 restores the role: take a snapshot, then delete that agency's row for the role from
-`AgencyRoles` in `app.db` (`DELETE FROM AgencyRoles WHERE AgencyId = '<agency id>' AND RoleName
-= '<role>';`), and restart the app so the cached roles are reloaded. The role then follows its
+`"AgencyRoles"` in the records database (`docker compose exec db psql -U postgres -d authority_app`, then
+`DELETE FROM "AgencyRoles" WHERE "AgencyId" = '<agency id>' AND "RoleName" = '<role>';`), and restart the app so the cached roles are reloaded. The role then follows its
 recommended default. Record who asked, why, and the row's `Permissions` value before deleting
-it; the audit trail keeps the role's earlier changes. The same applies to an agency whose Admin role was edited before
-roadmap 1.4 PR 5c: no data step gave it `audit.manage`, so nobody in the agency holds it or can give it (its audit
-settings and audit-read rows are out of its reach) until its Admin role is restored to the default this way.
+it; the audit trail keeps the role's earlier changes. An agency whose Admin role was edited before roadmap 1.4 PR 5c
+gets `audit.manage` from the start-up step `EditedAdminAuditManageGrant`, once; an Admin role it skipped (one the agency
+took it off, one holding it only at a scope it cannot be held at, or one whose list could not take it: a warning in the
+log names each) is restored this way if the agency asks.
 
 ## When something is wrong
 
