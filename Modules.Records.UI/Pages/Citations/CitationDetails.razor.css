@@ -32,8 +32,8 @@
     z-index: 1050;
     margin-top: 0.25rem;
     min-width: 15rem;
-    background: #fff;
-    border: 1px solid rgba(0, 0, 0, 0.15);
+    background: var(--ar-surface);
+    border: 1px solid var(--ar-line-strong);
     border-radius: 0.375rem;
     box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
     padding: 0.25rem 0;
@@ -43,7 +43,7 @@
     display: flex;
     align-items: center;
     padding: 0.4rem 0.9rem;
-    color: #212529;
+    color: var(--ar-ink);
     text-decoration: none;
     white-space: nowrap;
     font-size: 0.875rem;
@@ -51,12 +51,12 @@
 
 .print-dropdown-item:hover,
 .print-dropdown-item:focus {
-    background: #f1f3f5;
-    color: #212529;
+    background: var(--ar-tint);
+    color: var(--ar-ink);
 }
 
 .print-dropdown-note {
     margin-left: 0.4rem;
-    color: #5c636a;
+    color: var(--ar-muted);
     font-size: 0.78rem;
 }
