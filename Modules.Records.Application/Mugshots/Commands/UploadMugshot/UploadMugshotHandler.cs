@@ -62,8 +62,9 @@ public sealed class UploadMugshotHandler : IRequestHandler<UploadMugshotCommand,
                 MugshotUrls.For(mugshotId),
                 request.CapturedAtUtc ?? DateTime.UtcNow);
 
+            // The photo and its link are written in one save, so the photo's own audit row names the record it is on (roadmap
+            // 1.3, PR 4c: each row is stamped with its record when written, and kept withheld after the photo leaves it).
             _dbContext.Mugshots.Add(mugshot);
-            await _dbContext.SaveChangesAsync(cancellationToken);
 
             var existingLinks = await _dbContext.MugshotLinks
                 .Where(l => l.OwnerType == request.OwnerType && l.OwnerId == request.OwnerId)

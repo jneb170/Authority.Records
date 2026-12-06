@@ -33,10 +33,10 @@ public sealed class SetUnitDefaultRestrictionValidator : AbstractValidator<SetUn
         RuleFor(c => c.Category)
             .Must(c => string.IsNullOrWhiteSpace(c) || RestrictionCategories.Parse(c) is not null)
             .WithMessage("Choose Sensitive or Internal, or none. Juvenile is worked out from each record, and Sealed follows a court order.");
+        // Clearing opens the unit's new records as setting closes them: a reason either way.
         RuleFor(c => c.Reason)
             .NotEmpty().WithMessage("Give the reason.")
-            .MaximumLength(OrgUnit.DefaultRestrictionReasonMaxLength)
-            .When(c => !string.IsNullOrWhiteSpace(c.Category));
+            .MaximumLength(OrgUnit.DefaultRestrictionReasonMaxLength);
     }
 }
 
@@ -59,7 +59,10 @@ public sealed class SetUnitDefaultRestrictionHandler(IApplicationDbContext db, I
                 $"Only a holder of the permission for {string.Join(" and ", RestrictionCategories.Names(decides))} records can set or clear "
                 + "a unit's default restriction to or from it.");
 
-        unit.SetDefaultRestriction(category, category == RecordRestrictions.None ? null : request.Reason);
+        var userId = tenant.GetUserId();
+        if (userId == Guid.Empty)
+            throw new UnauthorizedAccessException("Sign in to change who may see a unit's records.");
+        unit.SetDefaultRestriction(category, request.Reason, userId);
         try
         {
             await db.SaveChangesAsync(cancellationToken);

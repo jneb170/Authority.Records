@@ -12,6 +12,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddColumn<int>(
+                name: "LimitedTo",
+                table: "RecordAccessListEntries",
+                type: "integer",
+                nullable: true);
+
+            migrationBuilder.AddColumn<int>(
                 name: "DefaultRestriction",
                 table: "OrgUnits",
                 type: "integer",
@@ -26,6 +32,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 nullable: true);
 
             migrationBuilder.AddColumn<Guid>(
+                name: "DefaultRestrictionSetBy",
+                table: "OrgUnits",
+                type: "uuid",
+                nullable: true);
+
+            migrationBuilder.AddColumn<Guid>(
                 name: "RestrictedRecordId",
                 table: "AuditTrailEntries",
                 type: "uuid",
@@ -36,11 +48,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropColumn(
+                name: "LimitedTo",
+                table: "RecordAccessListEntries");
+
+            migrationBuilder.DropColumn(
                 name: "DefaultRestriction",
                 table: "OrgUnits");
 
             migrationBuilder.DropColumn(
                 name: "DefaultRestrictionReason",
+                table: "OrgUnits");
+
+            migrationBuilder.DropColumn(
+                name: "DefaultRestrictionSetBy",
                 table: "OrgUnits");
 
             migrationBuilder.DropColumn(

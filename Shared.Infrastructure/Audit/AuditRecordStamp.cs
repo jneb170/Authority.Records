@@ -129,11 +129,14 @@ internal static class AuditRecordStamp
         var owners = new List<(Guid Part, Guid Record)>();
         string[] restrictable = [.. RestrictableRecordTypes.All];
 
-        // What this save adds is not stored yet: a narrative linked or a person put on a report in the same save.
+        // What this save adds is not stored yet: a narrative linked, a person put on a report or a photo uploaded to one in the
+        // same save.
         owners.AddRange(db.ChangeTracker.Entries<NarrativeLink>().Where(e => e.State == EntityState.Added && restrictable.Contains(e.Entity.OwnerType))
             .Select(e => (e.Entity.NarrativeId, e.Entity.OwnerId)));
         owners.AddRange(db.ChangeTracker.Entries<InvolvementLink>().Where(e => e.State == EntityState.Added && restrictable.Contains(e.Entity.OwnerType))
             .Select(e => (e.Entity.Id, e.Entity.OwnerId)));
+        owners.AddRange(db.ChangeTracker.Entries<MugshotLink>().Where(e => e.State == EntityState.Added && restrictable.Contains(e.Entity.OwnerType))
+            .SelectMany(e => new[] { (e.Entity.Id, e.Entity.OwnerId), (e.Entity.MugshotId, e.Entity.OwnerId) }));
 
         if (Ids(AuditSubjects.Case) is { Count: > 0 } cases)
             owners.AddRange((await db.Set<Case>().IgnoreQueryFilters().AsNoTracking().Where(c => cases.Contains(c.Id))

@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261206041500_AddUnitDefaultRestrictionAndAuditRecordStamp")]
+    [Migration("20261206044048_AddUnitDefaultRestrictionAndAuditRecordStamp")]
     partial class AddUnitDefaultRestrictionAndAuditRecordStamp
     {
         /// <inheritdoc />
@@ -7175,6 +7175,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<Guid?>("DefaultRestrictionSetBy")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -8108,6 +8111,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("LimitedTo")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("RecordId")
                         .HasColumnType("uuid");

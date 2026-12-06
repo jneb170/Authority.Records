@@ -1110,5 +1110,5 @@ public sealed record SetRecordAccessListRequest(IReadOnlyList<Guid>? UserIds, IR
 
 /// <summary>Body of <c>PUT /api/v1/units/{unitId}/default-restriction</c> (roadmap 1.3, PR 4c).</summary>
 /// <param name="Category"><c>Sensitive</c> or <c>Internal</c>; null or empty clears the unit's default.</param>
-/// <param name="Reason">Why the unit's records are restricted; required with a category.</param>
+/// <param name="Reason">Why the unit's records are restricted, or no longer are; required either way.</param>
 public sealed record SetUnitDefaultRestrictionRequest(string? Category, string? Reason);

@@ -55,6 +55,12 @@ public sealed class OrgUnit : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>Why the unit's records are restricted from their creation; each record's ledger entry carries it. Null with no default.</summary>
     public string? DefaultRestrictionReason { get; private set; }
 
+    /// <summary>
+    /// Who set the default: each record it restricts names them as the one who applied it, since the decision was theirs,
+    /// not that of the user whose save created the record. Null with no default.
+    /// </summary>
+    public Guid? DefaultRestrictionSetBy { get; private set; }
+
     /// <summary>The longest reason for a default restriction: the ledger's, less room for the unit's name.</summary>
     public const int DefaultRestrictionReasonMaxLength = 300;
 
@@ -187,32 +193,31 @@ public sealed class OrgUnit : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// Sets the restriction records created with this unit as their owning unit carry from their creation (roadmap 1.3,
-    /// PR 4c), with the reason, or clears it (<see cref="RecordRestrictions.None"/>, no reason). Only Sensitive and Internal:
-    /// Juvenile is worked out from each record, and Sealed follows a court order. Records already created keep what they
-    /// carry. A change that changes nothing records nothing.
+    /// PR 4c), or clears it (<see cref="RecordRestrictions.None"/>), with the reason either way: clearing opens the unit's
+    /// new records as setting closes them. Only Sensitive and Internal: Juvenile is worked out from each record, and Sealed
+    /// follows a court order. Records already created keep what they carry. A change that changes nothing records nothing.
     /// </summary>
-    public void SetDefaultRestriction(RecordRestrictions category, string? reason)
+    /// <param name="setBy">The user deciding; named as the one who applied it on each record it restricts.</param>
+    public void SetDefaultRestriction(RecordRestrictions category, string? reason, Guid setBy)
     {
         if (category is not (RecordRestrictions.None or RecordRestrictions.Sensitive or RecordRestrictions.Internal))
             throw new DomainException(DefaultRestrictionCategoryCode,
                 "A unit's records can be Sensitive or Internal from their creation. Juvenile is worked out from each record, and Sealed follows a court order.");
+        if (setBy == Guid.Empty)
+            throw new ArgumentException("A unit's default restriction is set by a user.", nameof(setBy));
 
-        string? trimmed = null;
-        if (category != RecordRestrictions.None)
-        {
-            trimmed = reason?.Trim();
-            if (string.IsNullOrEmpty(trimmed))
-                throw new DomainException(DefaultRestrictionReasonCode, "Give the reason.");
-            if (trimmed.Length > DefaultRestrictionReasonMaxLength)
-                throw new DomainException(DefaultRestrictionReasonCode, $"Keep the reason to {DefaultRestrictionReasonMaxLength} characters.");
-        }
-
-        if (category == DefaultRestriction && trimmed == DefaultRestrictionReason)
+        var trimmed = reason?.Trim();
+        if (category == DefaultRestriction && (category == RecordRestrictions.None || trimmed == DefaultRestrictionReason))
             return;
+        if (string.IsNullOrEmpty(trimmed))
+            throw new DomainException(DefaultRestrictionReasonCode, "Give the reason.");
+        if (trimmed.Length > DefaultRestrictionReasonMaxLength)
+            throw new DomainException(DefaultRestrictionReasonCode, $"Keep the reason to {DefaultRestrictionReasonMaxLength} characters.");
 
         var previous = DefaultRestriction;
         DefaultRestriction = category;
-        DefaultRestrictionReason = trimmed;
+        DefaultRestrictionReason = category == RecordRestrictions.None ? null : trimmed;
+        DefaultRestrictionSetBy = category == RecordRestrictions.None ? null : setBy;
         var description = category == RecordRestrictions.None
             ? $"{Name}'s records are no longer {previous} from their creation"
             : previous == RecordRestrictions.None || previous == category

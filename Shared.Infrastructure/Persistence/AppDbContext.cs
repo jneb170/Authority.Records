@@ -1158,23 +1158,32 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// </summary>
     private void ApplyVisibilityFilters(ModelBuilder modelBuilder)
     {
-        // A unit on the record's access list covers the user when it is one of their units or above one (PR 4c).
+        // A unit on the record's access list covers the user when it is one of their units or above one (PR 4c); an entry a
+        // unit's default wrote lets them past its own category only (LimitedTo), never past another the record carries.
         modelBuilder.Entity<Incident>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
             || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                && (l.LimitedTo == null
+                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
         modelBuilder.Entity<Arrest>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
             || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                && (l.LimitedTo == null
+                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
         modelBuilder.Entity<Citation>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified) != 0)
             || Set<RecordAccessGrant>().Any(g => g.RecordId == e.Id && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.Id && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                && (l.LimitedTo == null
+                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.Id && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
         modelBuilder.Entity<Case>().HasQueryFilter(QueryFilterNames.Visibility, e => VisibilityOff
             || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified) != 0)
             || Set<RecordAccessGrant>().Any(g => g.RecordId == e.IncidentId && g.UserId == VisibilityUserId)
-            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.IncidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)));
+            || Set<RecordAccessListEntry>().Any(l => l.RecordId == e.IncidentId && l.UnitId != null && VisibilityUnitIds.Contains(l.UnitId.Value)
+                && (l.LimitedTo == null
+                    || !Set<RestrictedRecord>().Any(r => r.RecordId == e.IncidentId && (r.Restrictions & VisibilityUnqualified & ~l.LimitedTo.Value) != 0))));
     }
 
     private void ApplyReportFactFilters<TFact>(ModelBuilder modelBuilder)

@@ -2,6 +2,12 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
+using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Restrictions;
@@ -111,5 +117,84 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
         As(Guid.NewGuid(), RoleNames.Command);
         Assert.Contains((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(SearchText: "Jones", PageSize: 200)))).Items,
             r => r.AggregateId == narrativeId && !r.RecordRestricted);
+    }
+
+    [Fact]
+    public async Task A_photos_upload_row_names_the_arrest_it_was_uploaded_to_and_stays_withheld_once_the_photo_leaves_it()
+    {
+        As(UserA, RoleNames.Officer);
+        var nameId = await CreateNameAsync("ADULT", "LEE" + Guid.NewGuid().ToString("N")[..5], DateTime.UtcNow.Date.AddYears(-40));
+        var today = DateTime.UtcNow.Date;
+        var number = await Send(new CreateArrestCommand(nameId, new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1),
+            [], "AR-" + Random.Shared.Next(100000, 999999)));
+        Guid arrestId;
+        await using (var db = CreateDb())
+            arrestId = await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, arrestId, RestrictionCategories.Sensitive, "Informant."));
+
+        // The photo and its link are one save, so the photo's own row (its file name) is stamped with the arrest.
+        As(UserA, RoleNames.Officer);
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0];
+        var mugshotId = await Send(new UploadMugshotCommand(MugshotOwnerTypes.Arrest, arrestId, "informant-jones.png", "image/png", png, MakePrimary: true));
+        await using (var db = CreateDb())
+            Assert.Equal(arrestId, (await db.AuditLogReadModels.IgnoreQueryFilters()
+                .SingleAsync(r => r.AggregateId == mugshotId && r.RecordType == "Mugshot" && r.ActionType == "Created")).RestrictedRecordId);
+
+        As(UserA, RoleNames.Officer);
+        await Send(new UnlinkMugshotFromOwnerCommand(mugshotId, MugshotOwnerTypes.Arrest, arrestId));
+
+        As(Guid.NewGuid(), RoleNames.Admin);
+        var created = Assert.Single((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items,
+            r => r.AggregateId == mugshotId && r.RecordType == "Mugshot" && r.ActionType == "Created");
+        Assert.True(created.RecordRestricted);
+        Assert.DoesNotContain("informant-jones", created.Payload);
+    }
+
+    [Fact]
+    public async Task A_row_about_a_case_a_person_or_a_narrative_or_naming_an_owner_in_its_payload_is_stamped_with_the_report()
+    {
+        var (incidentId, narrativeId) = await ReportWithNarrativeAsync("Canvass");
+        As(UserA, RoleNames.Officer);
+        var nameId = await CreateNameAsync("WITNESS", "PAT" + Guid.NewGuid().ToString("N")[..6], DateTime.UtcNow.Date.AddYears(-40));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, nameId,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness")));
+        ActWith(null);
+        await Send(new OpenCaseCommand(incidentId));
+        Guid caseId, involvementId;
+        await using (var db = CreateDb())
+        {
+            caseId = await db.Cases.IgnoreQueryFilters().Where(c => c.IncidentId == incidentId).Select(c => c.Id).SingleAsync();
+            involvementId = await db.NameInvolvements.IgnoreQueryFilters().Where(i => i.OwnerId == incidentId).Select(i => i.Id).SingleAsync();
+        }
+
+        // Rows that name only the part, and rows whose payload names the report in either letter case, past an owner that
+        // is not a report, or not at all.
+        AuditLogReadModel Row(string recordType, Guid aggregateId, string payload) => AuditLogReadModel.Create(
+            Guid.NewGuid(), Guid.NewGuid(), "Test", "Information", DateTime.UtcNow, JurisdictionId, aggregateId, 0, recordType, "Tested",
+            UserA, "A row.", payload, agencyId: AgencyA);
+        var rows = new Dictionary<string, (AuditLogReadModel Row, Guid? Expected)>
+        {
+            ["case"] = (Row("Case", caseId, "{}"), incidentId),
+            ["person"] = (Row("Involvement", involvementId, "{}"), incidentId),
+            ["narrative"] = (Row("Narrative", narrativeId, "{}"), incidentId),
+            ["owner"] = (Row("Name", nameId, $$"""{"ownerType":"Incident","ownerId":"{{incidentId}}"}"""), incidentId),
+            ["incidentId"] = (Row("Name", nameId, $$"""{"OwnerType":"Name","OwnerId":"{{nameId}}","IncidentId":"{{incidentId}}"}"""), incidentId),
+            ["no report"] = (Row("Name", nameId, $$"""{"OwnerType":"Name","OwnerId":"{{nameId}}"}"""), null),
+            ["not an object"] = (Row("Name", nameId, $$"""["{{incidentId}}"]"""), null),
+            ["not json"] = (Row("Name", nameId, "{ not json"), null),
+        };
+        await using (var db = CreateDb())
+        {
+            db.AuditLogReadModels.AddRange(rows.Values.Select(r => r.Row));
+            await db.SaveChangesAsync();
+        }
+
+        await using var after = CreateDb();
+        var ids = rows.Values.Select(r => r.Row.Id).ToList();
+        var stamped = await after.AuditLogReadModels.IgnoreQueryFilters().Where(r => ids.Contains(r.Id))
+            .ToDictionaryAsync(r => r.Id, r => r.RestrictedRecordId);
+        foreach (var (name, (row, expected)) in rows)
+            Assert.True(expected == stamped[row.Id], $"{name}: expected {expected}, stamped {stamped[row.Id]}");
     }
 }

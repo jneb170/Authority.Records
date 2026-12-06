@@ -12,7 +12,9 @@ namespace Shared.Infrastructure.Persistence;
 /// <summary>
 /// Applies an owning unit's default restriction to each incident, arrest and citation a save creates (roadmap 1.3, PR 4c):
 /// a unit whose <see cref="OrgUnit.DefaultRestriction"/> is Sensitive or Internal restricts every record created with it as
-/// the owning unit, through the ledger, with the unit on the record's access list, so the unit's members keep sight of it.
+/// the owning unit, through the ledger, with the unit on the record's access list for that category only
+/// (<see cref="RecordAccessListEntry.LimitedTo"/>), so the unit's members keep sight of it unless it also carries a
+/// restriction they do not qualify for (a juvenile subject).
 /// It adds the ledger entry, the list entry and their change rows to the creating save, before it is written: the
 /// restriction stamper then sets the record's flags in the same transaction, so the record is never committed unrestricted.
 /// </summary>
@@ -43,7 +45,7 @@ internal static class UnitDefaultRestrictions
         var unitIds = created.Select(r => r.Owned.OwningUnitId!.Value).Distinct().ToList();
         var units = await db.Set<OrgUnit>().IgnoreQueryFilters().AsNoTracking()
             .Where(u => unitIds.Contains(u.Id) && u.DefaultRestriction != RecordRestrictions.None)
-            .Select(u => new { u.Id, u.JurisdictionId, u.AgencyId, u.Name, u.DefaultRestriction, u.DefaultRestrictionReason })
+            .Select(u => new { u.Id, u.JurisdictionId, u.AgencyId, u.Name, u.DefaultRestriction, u.DefaultRestrictionReason, u.DefaultRestrictionSetBy })
             .ToDictionaryAsync(u => u.Id, cancellationToken);
         if (units.Count == 0)
             return;
@@ -51,32 +53,39 @@ internal static class UnitDefaultRestrictions
         var now = DateTime.UtcNow;
         foreach (var (record, type, owned) in created)
         {
-            if (!units.TryGetValue(owned.OwningUnitId!.Value, out var unit) || unit.AgencyId != owned.AgencyId)
+            if (!units.TryGetValue(owned.OwningUnitId!.Value, out var unit))
                 continue;
+            // Never reached (the owning unit is stamped from the saving user's own agency); refused rather than left open.
+            if (unit.AgencyId != owned.AgencyId)
+                throw new InvalidOperationException($"A {type.ToLowerInvariant()} was given another agency's unit as its owning unit.");
 
-            // The user whose save creates the record applies the unit's default; a save with none (never seen: the owning
-            // unit is stamped from the saving user) falls back to the record's author, and fails rather than leave it open.
-            var appliedBy = userId is { } user && user != Guid.Empty ? user
-                : record.CreatedBy != Guid.Empty ? record.CreatedBy
+            // Whoever set the unit's default applied it, since the decision was theirs (the command always records them); the
+            // rows are by the user whose save creates the record, none for a save without one. Neither known: refused rather
+            // than leave the record open (never reached: a default is always set by a user).
+            var appliedBy = unit.DefaultRestrictionSetBy is { } setBy && setBy != Guid.Empty ? setBy
+                : userId is { } user && user != Guid.Empty ? user
                 : throw new InvalidOperationException(
                     $"A {type.ToLowerInvariant()} of a unit whose records are {unit.DefaultRestriction} from their creation was created with no user.");
+            var savedBy = userId is { } saver && saver != Guid.Empty ? saver : (Guid?)null;
 
+            // The unit's name (100) and reason (300) always fit the ledger's 500 characters.
             var reason = $"Default of unit {unit.Name}: {unit.DefaultRestrictionReason}";
-            if (reason.Length > RecordRestriction.ReasonMaxLength)
-                reason = reason[..(RecordRestriction.ReasonMaxLength - 1)] + "…";
 
             var entry = RecordRestriction.Apply(unit.JurisdictionId, unit.AgencyId, type, record.Id, unit.DefaultRestriction, reason, appliedBy, now);
             db.Set<RecordRestriction>().Add(entry);
-            db.Set<RecordAccessListEntry>().Add(
-                RecordAccessListEntry.ForUnit(unit.JurisdictionId, unit.AgencyId, type, record.Id, unit.Id, appliedBy, now));
+            // Past the default's own category only: a juvenile arrestee, or a category a person adds later, still keeps the
+            // record from members who do not qualify for it (security review: an entry for every category would have shown
+            // the unit's members its juvenile arrests).
+            db.Set<RecordAccessListEntry>().Add(RecordAccessListEntry.ForUnitDefault(
+                unit.JurisdictionId, unit.AgencyId, type, record.Id, unit.Id, unit.DefaultRestriction, appliedBy, now));
 
             // The reason stays in the ledger, as for a restriction a person applies; the rows name the category and the unit.
             var noun = type.ToLowerInvariant();
-            db.Set<AuditLogReadModel>().Add(ChangeRow(unit.JurisdictionId, unit.AgencyId, type, record.Id, appliedBy, now,
+            db.Set<AuditLogReadModel>().Add(ChangeRow(unit.JurisdictionId, unit.AgencyId, type, record.Id, savedBy, now,
                 "RecordRestrictionApplied",
                 $"The {noun} was marked {unit.DefaultRestriction} at its creation: its owning unit's records are {unit.DefaultRestriction} from their creation.",
-                new { restriction = unit.DefaultRestriction.ToString(), computed = false, ledgerEntryId = entry.Id, unitDefault = true, unitId = unit.Id }));
-            db.Set<AuditLogReadModel>().Add(ChangeRow(unit.JurisdictionId, unit.AgencyId, type, record.Id, appliedBy, now,
+                new { restriction = unit.DefaultRestriction.ToString(), computed = false, ledgerEntryId = entry.Id, unitDefault = true, unitId = unit.Id, defaultSetBy = appliedBy }));
+            db.Set<AuditLogReadModel>().Add(ChangeRow(unit.JurisdictionId, unit.AgencyId, type, record.Id, savedBy, now,
                 "RecordAccessListChanged",
                 $"The {noun}'s access list changed: its owning unit was added with the unit's default restriction.",
                 new { usersAdded = Array.Empty<Guid>(), usersRemoved = Array.Empty<Guid>(), unitsAdded = new[] { unit.Id }, unitsRemoved = Array.Empty<Guid>() }));
@@ -84,7 +93,7 @@ internal static class UnitDefaultRestrictions
     }
 
     private static AuditLogReadModel ChangeRow(
-        Guid jurisdictionId, Guid agencyId, string recordType, Guid recordId, Guid userId, DateTime now, string action, string message, object payload) =>
+        Guid jurisdictionId, Guid agencyId, string recordType, Guid recordId, Guid? userId, DateTime now, string action, string message, object payload) =>
         AuditLogReadModel.CreateAccess(new AuditAccessEntry
         {
             Category = AuditCategories.Change,

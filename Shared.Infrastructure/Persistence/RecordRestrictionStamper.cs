@@ -904,7 +904,8 @@ internal static class RecordRestrictionStamper
                     continue;
 
                 var hidden = restrictedBefore.TryGetValue(id, out var restrictions) && (restrictions & unqualified) != 0;
-                if (!hidden || _known.Any(g => g.RecordId == id && g.UserId == userId) || await CoveredByListedUnitAsync(id, actor, cancellationToken))
+                if (!hidden || _known.Any(g => g.RecordId == id && g.UserId == userId)
+                    || await CoveredByListedUnitAsync(id, restrictions, unqualified, actor, cancellationToken))
                     seen.Add(id);
             }
             return seen;
@@ -912,14 +913,21 @@ internal static class RecordRestrictionStamper
 
         /// <summary>
         /// True when a unit on the record's access list covers the user (PR 4c): they saw it through the list, as the
-        /// visibility rule lets them. Asked only for a record hidden from them otherwise, so the agency's structure is read
+        /// visibility rule lets them. An entry a unit's default wrote covers them past its own category only (PR 4c, third
+        /// part), as the rule reads it. Asked only for a record hidden from them otherwise, so the agency's structure is read
         /// only then.
         /// </summary>
-        private async Task<bool> CoveredByListedUnitAsync(Guid recordId, RecordAccess actor, CancellationToken cancellationToken)
+        private async Task<bool> CoveredByListedUnitAsync(
+            Guid recordId, int restrictions, int unqualified, RecordAccess actor, CancellationToken cancellationToken)
         {
             var units = actor.CoveringUnitIds.ToList();
-            return units.Count > 0 && await db.Set<RecordAccessListEntry>().AsNoTracking()
-                .AnyAsync(l => l.RecordId == recordId && l.UnitId != null && units.Contains(l.UnitId.Value), cancellationToken);
+            if (units.Count == 0)
+                return false;
+            var listed = await db.Set<RecordAccessListEntry>().AsNoTracking()
+                .Where(l => l.RecordId == recordId && l.UnitId != null && units.Contains(l.UnitId.Value))
+                .Select(l => l.LimitedTo)
+                .ToListAsync(cancellationToken);
+            return listed.Any(only => only is not { } limited || (restrictions & unqualified & ~limited) == 0);
         }
 
         public async Task AddAuthorsAsync(Touched touched, CancellationToken cancellationToken)

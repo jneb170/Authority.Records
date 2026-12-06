@@ -103,7 +103,9 @@ public sealed class RecordRestrictionApiTests(ApiTestHost host) : IClassFixture<
         Assert.Equal(unitId, view.GetProperty("units")[0].GetProperty("unitId").GetGuid());
 
         // Cleared, the next report is open to all; another agency's supervisor is told the unit does not exist.
-        Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PutAsync(route, new { category = (string?)null })).StatusCode);
+        await Problem.ReadAsync(await supervisor.PutAsync(route, new { category = (string?)null }), HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await supervisor.PutAsync(route, new { category = (string?)null, reason = "No longer handles informants." })).StatusCode);
         var later = await CreateIncidentAsync(detective);
         Assert.Equal(HttpStatusCode.OK, (await patrol.GetAsync($"/api/v1/incidents/{later}")).StatusCode);
         using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));

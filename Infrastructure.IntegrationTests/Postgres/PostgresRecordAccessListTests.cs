@@ -12,7 +12,8 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// <summary>
 /// Roadmap 1.3, PR 4c, on PostgreSQL, which production runs and the pipeline tests do not: the Visibility filter's third
 /// <c>EXISTS</c> (a unit on the record's access list, against the user's covering units as an array parameter), the same
-/// test in <c>WhereRestrictionsAllow</c>, and the access list's unique keys and check constraint.
+/// test in <c>WhereRestrictionsAllow</c>, an entry a unit's default wrote covering its own category only (PR 4c, third
+/// part), and the access list's unique keys and check constraint.
 /// </summary>
 public sealed class PostgresRecordAccessListTests : IDisposable
 {
@@ -111,6 +112,39 @@ public sealed class PostgresRecordAccessListTests : IDisposable
                 "VALUES ({0}, {1}, {2}, 'Incident', {3}, NULL, NULL, {4}, now())",
                 Guid.NewGuid(), Database.TenantId, Database.AgencyId, incidentId, Guid.NewGuid()));
         }
+    }
+
+    /// <summary>An incident marked with <paramref name="categories"/>, with the unit on its list for <paramref name="limitedTo"/> only, as a unit's default writes it.</summary>
+    private async Task<Guid> IncidentWithLimitedUnitAsync(RecordRestrictions[] categories, RecordRestrictions limitedTo)
+    {
+        await using var app = Database.CreateAppContext();
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = Database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = "26-" + Random.Shared.Next(100000, 999999), Description = "Unit default", LocalNum = string.Empty },
+        });
+        app.Incidents.Add(incident);
+        await app.SaveChangesAsync();
+        foreach (var category in categories)
+            app.Set<RecordRestriction>().Add(RecordRestriction.Apply(Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident,
+                incident.Id, category, "Unit default.", Guid.NewGuid(), DateTime.UtcNow));
+        app.Set<RecordAccessListEntry>().Add(RecordAccessListEntry.ForUnitDefault(
+            Database.TenantId, Database.AgencyId, RestrictableRecordTypes.Incident, incident.Id, Unit, limitedTo, Guid.NewGuid(), DateTime.UtcNow));
+        await app.SaveChangesAsync();
+        return incident.Id;
+    }
+
+    [PostgresFact]
+    public async Task A_units_place_written_by_its_default_covers_its_members_past_that_category_only_on_postgres()
+    {
+        // PR 4c, third part: the filter's nested EXISTS and its bitwise NOT, on PostgreSQL.
+        var sensitiveOnly = await IncidentWithLimitedUnitAsync([RecordRestrictions.Sensitive], RecordRestrictions.Sensitive);
+        var alsoInternal = await IncidentWithLimitedUnitAsync([RecordRestrictions.Sensitive, RecordRestrictions.Internal], RecordRestrictions.Sensitive);
+
+        await using var covered = ContextFor(Unit);
+        Assert.Equal([sensitiveOnly],
+            await covered.Incidents.Where(i => i.Id == sensitiveOnly || i.Id == alsoInternal).Select(i => i.Id).ToListAsync());
     }
 
     private sealed class FixedAccess(RecordAccess access) : IRecordAccessContext

@@ -69,7 +69,12 @@ public sealed record RecordRestrictionEntryDto(
 
 public sealed record RecordAccessListUserDto(Guid UserId, string Name, DateTime AddedAtUtc);
 
-public sealed record RecordAccessListUnitDto(Guid UnitId, string Name, DateTime AddedAtUtc);
+/// <param name="LimitedTo">
+/// The categories the unit's members are let past when only those (the unit's default restriction put it on the list, PR 4c,
+/// third part), as <see cref="RestrictionCategories.Names"/> gives them; null for a unit a person listed, which lets them past
+/// every category. Setting the list keeps such an entry as it is while the unit stays on it.
+/// </param>
+public sealed record RecordAccessListUnitDto(Guid UnitId, string Name, DateTime AddedAtUtc, IReadOnlyList<string>? LimitedTo);
 
 /// <summary>
 /// A record's restrictions, ledger and access list. Needs the record's read permission (checked in the handler, as one
@@ -354,7 +359,8 @@ public sealed class GetRecordRestrictionsHandler(
             listed.Where(e => e.UserId is not null)
                 .Select(e => new RecordAccessListUserDto(e.UserId!.Value, Name(e.UserId!.Value), e.AddedAtUtc)).ToList(),
             listed.Where(e => e.UnitId is not null)
-                .Select(e => new RecordAccessListUnitDto(e.UnitId!.Value, units.GetValueOrDefault(e.UnitId!.Value, "Unknown unit"), e.AddedAtUtc)).ToList(),
+                .Select(e => new RecordAccessListUnitDto(e.UnitId!.Value, units.GetValueOrDefault(e.UnitId!.Value, "Unknown unit"), e.AddedAtUtc,
+                    e.LimitedTo is { } only ? RestrictionCategories.Names((RecordRestrictions)only) : null)).ToList(),
             // The requests' own checks, so a screen offers nothing the server refuses.
             restricts && ((int)flags & access.UnqualifiedRestrictions) == 0,
             restricts

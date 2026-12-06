@@ -3,6 +3,8 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
@@ -103,7 +105,8 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
         await using var db = CreateDb();
         Assert.Equal(RecordRestrictions.Sensitive, (await db.RestrictedRecords.SingleAsync(r => r.RecordId == incidentId)).Flags);
         var entry = await db.RecordRestrictionLedger.SingleAsync(r => r.RecordId == incidentId);
-        Assert.Equal((RecordRestrictions.Sensitive, Detective, "Default of unit Vice: Informants are named in these reports."),
+        // Applied by whoever set the unit's default: the decision was theirs, not the detective's.
+        Assert.Equal((RecordRestrictions.Sensitive, Supervisor, "Default of unit Vice: Informants are named in these reports."),
             (entry.Flag, entry.AppliedBy, entry.Reason));
         var listed = await db.RecordAccessListEntries.SingleAsync(e => e.RecordId == incidentId);
         Assert.Equal((vice, (Guid?)null), (listed.UnitId!.Value, listed.UserId));
@@ -172,7 +175,7 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
         await SetDefaultAsync(vice, RestrictionCategories.Sensitive, "Informants.", Supervisor, RolePermissions.For(RoleNames.Supervisor));
         var before = await IncidentByAsync(Detective);
 
-        await SetDefaultAsync(vice, null, null, Supervisor, RolePermissions.For(RoleNames.Supervisor));
+        await SetDefaultAsync(vice, null, "The unit no longer handles informants.", Supervisor, RolePermissions.For(RoleNames.Supervisor));
         var after = await IncidentByAsync(Detective);
 
         Assert.False(await SeesAsync(before, Patrol, RoleNames.Officer));
@@ -204,7 +207,7 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
         // since either lets new records reach those Internal keeps out.
         await SetDefaultAsync(vice, RestrictionCategories.Internal, "Complaints.", Guid.NewGuid(), InternalAffairs);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetDefaultAsync(
-            vice, null, null, Supervisor, RolePermissions.For(RoleNames.Supervisor)));
+            vice, null, "No longer needed.", Supervisor, RolePermissions.For(RoleNames.Supervisor)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SetDefaultAsync(
             vice, RestrictionCategories.Sensitive, "Informants.", Supervisor, RolePermissions.For(RoleNames.Supervisor)));
 
@@ -213,7 +216,7 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_default_needs_a_reason_and_another_agencys_unit_is_not_found()
+    public async Task Setting_or_clearing_a_default_needs_a_reason_and_another_agencys_unit_is_not_found()
     {
         var (vice, _) = await UnitsAsync();
 
@@ -221,6 +224,8 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
             vice, RestrictionCategories.Sensitive, " ", Supervisor, RolePermissions.For(RoleNames.Supervisor)));
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SetDefaultAsync(
             vice, "Juvenile", "Because.", Supervisor, RolePermissions.For(RoleNames.Supervisor)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SetDefaultAsync(
+            vice, null, null, Supervisor, RolePermissions.For(RoleNames.Supervisor)));
 
         ActAs(Supervisor, AgencyB);
         ActWith(RolePermissions.For(RoleNames.Supervisor));
@@ -243,6 +248,55 @@ public sealed class UnitDefaultRestrictionTests : MasterIndexHarness
         await using var db = CreateDb();
         Assert.False(await db.RecordAccessListEntries.AnyAsync(e => e.RecordId == incidentId));
         Assert.False(await db.RestrictedRecords.AnyAsync(r => r.RecordId == incidentId));
+    }
+
+    [Fact]
+    public async Task The_units_place_on_the_list_lets_its_members_past_its_own_category_only_never_past_a_juveniles()
+    {
+        var (vice, _) = await UnitsAsync();
+        await SetDefaultAsync(vice, RestrictionCategories.Sensitive, "Informants.", Supervisor, RolePermissions.For(RoleNames.Supervisor));
+        var clerk = Guid.NewGuid(); // a records clerk in the unit: restricted.juvenile, not restricted.sensitive
+        _organization.Assign(clerk, vice);
+
+        // The detective arrests a fifteen-year-old: the arrest is Juvenile and Sensitive from the save that creates it.
+        As(Detective, RoleNames.Officer);
+        var nameId = await CreateNameAsync("RIVERA", "JO" + Guid.NewGuid().ToString("N")[..6], DateTime.UtcNow.Date.AddYears(-15).AddDays(-10));
+        var today = DateTime.UtcNow.Date;
+        var number = await Send(new CreateArrestCommand(nameId, new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1),
+            [], "AR-" + Random.Shared.Next(100000, 999999)));
+        Guid arrestId;
+        await using (var db = CreateDb())
+        {
+            arrestId = await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
+            Assert.Equal(RecordRestrictions.Juvenile | RecordRestrictions.Sensitive, (await db.RestrictedRecords.SingleAsync(r => r.RecordId == arrestId)).Flags);
+            Assert.Equal((int)RecordRestrictions.Sensitive, (await db.RecordAccessListEntries.SingleAsync(e => e.RecordId == arrestId)).LimitedTo);
+        }
+
+        async Task<bool> SeesArrestAsync(Guid user, string role)
+        {
+            As(user, role);
+            return await Send(new GetArrestByIdQuery(arrestId)) is not null;
+        }
+
+        // The unit's place lifts Sensitive, not Juvenile: an officer colleague does not see it, a clerk colleague who holds
+        // restricted.juvenile does, and so do the arrest's author and holders of both categories.
+        Assert.False(await SeesArrestAsync(Partner, RoleNames.Officer));
+        Assert.True(await SeesArrestAsync(clerk, RoleNames.Records));
+        Assert.False(await SeesArrestAsync(Guid.NewGuid(), RoleNames.Records)); // a clerk outside the unit lacks Sensitive
+        Assert.True(await SeesArrestAsync(Detective, RoleNames.Officer));
+        Assert.True(await SeesArrestAsync(Commander, RoleNames.Command));
+
+        // The colleague's look is refused and recorded as one, not counted as qualified by the unit.
+        As(Partner, RoleNames.Officer);
+        Assert.Null(await Send(new GetArrestByIdQuery(arrestId)));
+        await using var after = CreateDb();
+        Assert.True(await after.AuditLogReadModels.IgnoreQueryFilters()
+            .AnyAsync(a => a.EventType == "RestrictedRecordRefused" && a.UserId == Partner && a.AggregateId == arrestId));
+
+        // The restrictions view says what the unit's place lifts.
+        As(Commander, RoleNames.Command);
+        var view = await Send(new GetRecordRestrictionsQuery(RestrictableRecordTypes.Arrest, arrestId));
+        Assert.Equal(["Sensitive"], Assert.Single(view!.Units).LimitedTo);
     }
 
     /// <summary>Who is assigned where today: a primary unit, which new records are stamped with, and the units it covers.</summary>
