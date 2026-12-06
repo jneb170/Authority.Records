@@ -191,14 +191,17 @@ function NotIncluded({ items }: { items: { what: string; reason: string }[] }) {
 function ActivitySection({ search, settings }: { search: AnalyticsSearch; settings: AgencySettings | undefined }) {
   const navigate = useNavigate({ from: '/analytics' });
   const window = search.window ?? 'Last7Days';
-  const map = useQuery(analyticsMapQuery(window));
+  // The heat map (roadmap 2.8): its own read, made only once it is switched on, since each read is audited. It needs
+  // none of the points, so while it is on they are not read, and a points map too large to show does not hide it.
+  const [heat, setHeat] = useState(false);
+  const hot = useQuery(analyticsHotSpotsQuery(heat));
+  const map = useQuery({ ...analyticsMapQuery(window), enabled: !heat });
   // The window of the records on screen: the previous one's stay, marked busy, while another's are read.
   const shownWindow = map.data?.window ?? window;
   const { data: mapSettings, error: mapSettingsError } = useQuery(mapSettingsQuery);
   const [hidden, setHidden] = useState<MappedType[]>([]);
-  // The heat map (roadmap 2.8): read only once it is switched on, since each read is audited.
-  const [heat, setHeat] = useState(false);
-  const hot = useQuery(analyticsHotSpotsQuery(heat));
+  // What the points map shows; none while the heat map is on.
+  const points = heat ? undefined : map.data;
   // The records at the marker last chosen on the map, listed with their links.
   const [chosen, setChosen] = useState<AnalyticsMapMarker[]>([]);
   const all = useMemo(() => map.data?.markers ?? [], [map.data]);
@@ -255,68 +258,76 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
               })
             }
           />
-          <Button variant="quiet" onPress={() => void map.refetch()} isPending={map.isFetching}>
+          <Button
+            variant="quiet"
+            onPress={() => void (heat ? hot.refetch() : map.refetch())}
+            isPending={heat ? hot.isFetching : map.isFetching}
+          >
             <RefreshCw aria-hidden="true" />
             Refresh
           </Button>
         </div>
       </div>
-      <p className={styles.note}>
-        Reportable incidents, arrests and citations you may open, at their locations. Drafts and voided records are
-        never mapped, nor a record whose location has no coordinates.
-        {shownWindow === 'Last24Hours'
-          ? ' The last 24 hours place each record by its time; one with no time entered is left out.'
-          : ' Each record is placed by its own date.'}
-      </p>
-      {map.error ? (
+      {!heat && (
+        <p className={styles.note}>
+          Reportable incidents, arrests and citations you may open, at their locations. Drafts and voided records are
+          never mapped, nor a record whose location has no coordinates.
+          {shownWindow === 'Last24Hours'
+            ? ' The last 24 hours place each record by its time; one with no time entered is left out.'
+            : ' Each record is placed by its own date.'}
+        </p>
+      )}
+      <CheckboxField
+        label="Heat map (hot spots)"
+        isSelected={heat}
+        onChange={(on) => {
+          setHeat(on);
+          // The squares and the records are paged apart: a page left over from one may be past the end of the other.
+          void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
+        }}
+      />
+      {heat && (
+        <p className={styles.note}>
+          The heat map counts every record type you may open, over the agency's own window, so the layers and the window
+          do not apply to it.
+        </p>
+      )}
+      {!heat && map.error ? (
         <ProblemMessage error={map.error} action="Could not load the activity map" />
-      ) : !map.data ? (
+      ) : !heat && !points ? (
         <p role="status" className={styles.note}>
           Loading the map's records…
         </p>
       ) : (
-        <div aria-busy={map.isFetching || undefined}>
-          {map.data.refreshing && (
+        <div aria-busy={(heat ? hot.isFetching : map.isFetching) || undefined}>
+          {points?.refreshing && (
             <StatusMessage kind="info" title="The figures are being refreshed">
               Changes made in the last few minutes may not show yet.
             </StatusMessage>
           )}
-          <NotIncluded items={map.data.notIncluded} />
-          <fieldset className={styles.layers}>
-            <legend>Show</legend>
-            {layers.map((t) => (
-              <CheckboxField
-                key={t}
-                label={`${typeLabels[t]} (${all.filter((m) => m.recordType === t).length.toLocaleString()})`}
-                isSelected={!hidden.includes(t)}
-                onChange={(on) => {
-                  setHidden((h) => (on ? h.filter((x) => x !== t) : [...h, t]));
-                  void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
-                }}
-              />
-            ))}
-          </fieldset>
-          <CheckboxField
-            label="Heat map (hot spots)"
-            isSelected={heat}
-            onChange={(on) => {
-              setHeat(on);
-              // The squares and the records are paged apart: a page left over from one may be past the end of the other.
-              void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
-            }}
-          />
-          {heat && (
-            <p className={styles.note}>
-              The heat map counts every record type you may open, over the agency's own window, so the layers and the
-              window above do not apply to it.
-            </p>
+          {points && <NotIncluded items={points.notIncluded} />}
+          {points && (
+            <fieldset className={styles.layers}>
+              <legend>Show</legend>
+              {layers.map((t) => (
+                <CheckboxField
+                  key={t}
+                  label={`${typeLabels[t]} (${all.filter((m) => m.recordType === t).length.toLocaleString()})`}
+                  isSelected={!hidden.includes(t)}
+                  onChange={(on) => {
+                    setHidden((h) => (on ? h.filter((x) => x !== t) : [...h, t]));
+                    void navigate({ search: (prev: AnalyticsSearch) => ({ ...prev, page: undefined }) });
+                  }}
+                />
+              ))}
+            </fieldset>
           )}
-          {!heat && (
+          {points && (
             <p className={styles.note}>
-              {formatDate(map.data.from)} to {formatDate(map.data.to)} · {shown.length.toLocaleString()}{' '}
+              {formatDate(points.from)} to {formatDate(points.to)} · {shown.length.toLocaleString()}{' '}
               {shown.length === 1 ? 'record' : 'records'} · as of{' '}
               {settings
-                ? formatInstant(utcInstant(map.data.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat)
+                ? formatInstant(utcInstant(points.asOfUtc), settings.timeZoneId, settings.timeDisplayFormat)
                 : '…'}
             </p>
           )}
@@ -332,7 +343,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
                   : `Map of ${shown.length.toLocaleString()} ${shown.length === 1 ? 'record' : 'records'}, ${windowLabels[shownWindow].toLowerCase()}`
               }
               // The window the records shown are of: the map refits once the new window's records come.
-              fitKey={heat ? `heat:${hot.data?.asOfUtc ?? ''}` : map.data.window}
+              fitKey={heat ? `heat:${hot.data?.asOfUtc ?? ''}` : (points?.window ?? window)}
               onSelect={setChosen}
             />
           ) : mapSettingsError ? (
@@ -436,7 +447,7 @@ function HotSpotPanel({
       )}
       <NotIncluded items={d.notIncluded} />
       <p className={styles.note}>
-        {d.unit}. {d.howCounted}
+        {d.unit}. {d.dateField}. {d.howCounted}
       </p>
       <p className={styles.note}>
         {formatDate(d.from)} to {formatDate(d.to)} · squares of about {d.cellMeters.toLocaleString()} m ·{' '}

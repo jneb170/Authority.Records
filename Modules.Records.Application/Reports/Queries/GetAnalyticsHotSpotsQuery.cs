@@ -92,17 +92,23 @@ public sealed class GetAnalyticsHotSpotsHandler(
             var now = DateTime.UtcNow;
             var settings = await AgencySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
             var (cellMeters, days, minimum) = HotSpotSettings.Read(settings);
-            // The grid's columns are as wide as a row is tall at this latitude: the map's starting point to the whole degree, so
-            // a small move of the starting point does not move the squares.
-            var referenceLatitude = MarkerCoordinates.TryParse(settings.Effective(ConfigurationKeys.MapStartCoordinates), out var startLat, out _)
-                ? Math.Round(startLat)
-                : 0;
-
             var run = await ReportRunContext.CreateAsync(db, tenant, user, modules, users,
                 new ReportParameters { Relative = ReportRelativePeriod.Last7Days }, now, cancellationToken);
             var today = run.Period.Today;
             var range = new ReportDateRange(today.AddDays(1 - days), today);
-            var (points, notIncluded) = await AnalyticsMapPoints.ReadAsync(db, access, run, [range], null, requireLocation: false, cancellationToken);
+            List<AnalyticsMapPoint> points;
+            List<ReportWithheld> notIncluded;
+            try
+            {
+                (points, notIncluded) = await AnalyticsMapPoints.ReadAsync(db, access, run, [range], null, requireLocation: false, cancellationToken);
+            }
+            catch (ReportTooLargeException)
+            {
+                // The layer has no period or filters of its own to narrow: the window is the agency's setting.
+                throw new ReportTooLargeException(
+                    $"The last {days:N0} days hold more records than the heat map can count. An administrator can shorten the window " +
+                    $"(the {ConfigurationKeys.HotSpotWindowDays} setting, under Maps).");
+            }
 
             // Only the coordinates of the locations of the records counted, never every location of the jurisdiction.
             var locationIds = points.Where(p => p.LocationId is not null).Select(p => p.LocationId!.Value).Distinct().ToList();
@@ -113,7 +119,7 @@ public sealed class GetAnalyticsHotSpotsHandler(
                     .Select(l => new { l.Id, l.Coordinates })
                     .ToDictionaryAsync(l => l.Id, l => l.Coordinates, cancellationToken);
 
-            var counts = new Dictionary<(long Row, long Column), int>();
+            var placed = new List<(double Lat, double Lng)>();
             var withoutCoordinates = 0;
             foreach (var p in points)
             {
@@ -125,6 +131,21 @@ public sealed class GetAnalyticsHotSpotsHandler(
                     withoutCoordinates++;
                     continue;
                 }
+                placed.Add((lat, lng));
+            }
+
+            // The grid's columns are as wide as a row is tall at one latitude, to the whole degree so a small move of it does
+            // not move the squares: the agency's map starting point, or, where it has not set one (the default is the middle
+            // of the United States, which would size a Houston square wrongly), the middle of the records counted.
+            var referenceLatitude =
+                MarkerCoordinates.TryParse(settings.StoredValue(ConfigurationKeys.MapStartCoordinates), out var startLat, out var startLng)
+                && HotSpotGrid.IsPlaceable(startLat, startLng)
+                    ? Math.Round(startLat)
+                    : placed.Count > 0 ? Math.Round(placed.Average(p => p.Lat)) : 0;
+
+            var counts = new Dictionary<(long Row, long Column), int>();
+            foreach (var (lat, lng) in placed)
+            {
                 var cell = HotSpotGrid.CellOf(lat, lng, cellMeters, referenceLatitude);
                 counts[cell] = counts.GetValueOrDefault(cell) + 1;
             }

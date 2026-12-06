@@ -174,7 +174,7 @@ it('draws the hot-spot squares, shaded by count, in place of the points, and fit
     <ActivityMap
       apiKey="k"
       start={{ lat: 33, lng: -96.7 }}
-      markers={[]}
+      markers={near}
       heat={[cell(33.01, -96.71, 20), cell(33.02, -96.7, 5)]}
       label="Heat map"
       fitKey="heat:1"
@@ -186,6 +186,7 @@ it('draws the hot-spot squares, shaded by count, in place of the points, and fit
     await Promise.resolve();
   });
   act(() => idle?.());
+  // The points handed in alongside are not drawn: the squares replace them.
   expect(drawn).toEqual([]);
   expect(squaresDrawn.map((s) => s.options.bounds)).toEqual([
     { north: 33.0122, south: 33.01, east: -96.7074, west: -96.71 },

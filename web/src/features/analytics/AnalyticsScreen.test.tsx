@@ -154,7 +154,7 @@ const hotSpots: AnalyticsHotSpots = {
   recordsInCells: 17,
   recordsWithoutCoordinates: 2,
   unit: 'Records, one each',
-  dateField: "Each record's own date",
+  dateField: "Each record's own date: when an incident occurred, an arrest was made or a citation was issued",
   howCounted: 'Each square is about 250 metres on a side and counts the reportable records you may open.',
   notIncluded: [],
   cells: [
@@ -165,6 +165,7 @@ const hotSpots: AnalyticsHotSpots = {
 
 const mapsAsked: string[] = [];
 let hotAsked = 0;
+let mapFails = false;
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   analyticsSummaryQuery: (period: string) => ({
@@ -183,7 +184,7 @@ vi.mock('./api', async (original) => ({
     queryKey: ['analytics', 'map', window],
     queryFn: () => {
       mapsAsked.push(window);
-      return Promise.resolve(map);
+      return mapFails ? Promise.reject(new Error('too large')) : Promise.resolve(map);
     },
   }),
 }));
@@ -203,6 +204,7 @@ beforeEach(() => {
   permissions = ['reports.run', 'location.read'];
   mapsAsked.length = 0;
   hotAsked = 0;
+  mapFails = false;
   navigate.mockClear();
 });
 
@@ -268,7 +270,8 @@ it('reads the heat map only when it is switched on, and says what it counts and 
   // The squares, with their counts: the shading on the map is never the only way to read one.
   expect(within(squares).getByText('12')).toBeInTheDocument();
   expect(within(squares).getByText('33.01000, -96.71000 to 33.01220, -96.70770')).toBeInTheDocument();
-  expect(screen.getByText(/Records, one each\. Each square is about 250 metres/)).toBeInTheDocument();
+  expect(screen.getByText(/Records, one each\. Each record's own date: when an incident occurred/)).toBeInTheDocument();
+  expect(screen.getByText(/Each square is about 250 metres/)).toBeInTheDocument();
   expect(screen.getByText(/squares of about 250 m/)).toBeInTheDocument();
   expect(screen.getByText(/17 records in 2 squares of at least 5/)).toBeInTheDocument();
   expect(screen.getByText(/3 squares with fewer are not shown/)).toBeInTheDocument();
@@ -279,4 +282,20 @@ it('reads the heat map only when it is switched on, and says what it counts and 
 
   await user.click(screen.getByRole('checkbox', { name: 'Heat map (hot spots)' }));
   expect(await screen.findByRole('grid', { name: /Records on the activity map/ })).toBeInTheDocument();
+});
+
+it('keeps the heat map available when the points map cannot load, and Refresh then reads the squares', async () => {
+  const user = userEvent.setup();
+  mapFails = true;
+  mount();
+  // The points map failed (for example, too many records to list), yet the heat map is offered and works.
+  await user.click(await screen.findByRole('checkbox', { name: 'Heat map (hot spots)' }));
+  await screen.findByRole('grid', { name: 'Hot-spot squares, most records first' });
+  expect(hotAsked).toBe(1);
+
+  // Refresh in heat mode reads the squares again, not the points.
+  const pointsAsked = mapsAsked.length;
+  await user.click(screen.getAllByRole('button', { name: 'Refresh' }).at(-1) as HTMLElement);
+  await vi.waitFor(() => expect(hotAsked).toBe(2));
+  expect(mapsAsked.length).toBe(pointsAsked);
 });

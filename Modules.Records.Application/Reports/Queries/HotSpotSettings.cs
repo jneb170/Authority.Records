@@ -16,8 +16,14 @@ public static class HotSpotSettings
     public static int WindowDays(string? stored) =>
         Whole(stored, ConfigurationKeys.MinHotSpotWindowDays, ConfigurationKeys.MaxHotSpotWindowDays, ConfigurationKeys.DefaultHotSpotWindowDays);
 
+    /// <summary>
+    /// A value above the range is the largest allowed, never the default: a disclosure floor is not made looser by a stored
+    /// value that asks for more than the range holds. A value below the floor, or no number, is the default.
+    /// </summary>
     public static int MinimumCount(string? stored) =>
-        Whole(stored, ConfigurationKeys.MinHotSpotMinimumCount, ConfigurationKeys.MaxHotSpotMinimumCount, ConfigurationKeys.DefaultHotSpotMinimumCount);
+        int.TryParse(stored?.Trim(), out var value) && value > ConfigurationKeys.MaxHotSpotMinimumCount
+            ? ConfigurationKeys.MaxHotSpotMinimumCount
+            : Whole(stored, ConfigurationKeys.MinHotSpotMinimumCount, ConfigurationKeys.MaxHotSpotMinimumCount, ConfigurationKeys.DefaultHotSpotMinimumCount);
 
     public static (int CellMeters, int WindowDays, int MinimumCount) Read(AgencySettings settings) => (
         CellMeters(settings.StoredValue(ConfigurationKeys.HotSpotCellMeters)),
