@@ -167,6 +167,11 @@ public sealed class ExportReportResultHandler(
     {
         if (!currentUser.HasPermission(permission))
             throw ReportRefusal.Needs(modules, tenant.GetAgencyId(), permission);
+        // A report's file holds records of every unit its reader may read, so records.print, which may be held for some
+        // records only (roadmap 1.3, PR 5), prints one only when held agency-wide; records.export is agency-wide only.
+        if (db.Access.ScopeFor(permission) is not PermissionScope.Agency)
+            throw new UnauthorizedAccessException(
+                $"Printing a report needs {permission} for the whole agency: your {permission} reaches only some records.");
     }
 
     private async Task<ReportPrinter> PrinterAsync(CancellationToken cancellationToken)

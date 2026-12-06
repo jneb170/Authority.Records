@@ -1,0 +1,57 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(0 0 0 / 0.5);
+}
+
+.modal {
+  width: 100%;
+  max-width: 34rem;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: 80vh;
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+  outline: none;
+}
+
+.title {
+  margin-bottom: var(--space-3);
+  font-size: var(--font-size-500);
+}
+
+.body {
+  overflow-y: auto;
+  font-size: var(--font-size-300);
+}
+
+.release + .release {
+  margin-top: var(--space-4);
+}
+
+.releaseTitle {
+  margin: 0;
+  font-size: var(--font-size-400);
+}
+
+.date {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-5);
+}

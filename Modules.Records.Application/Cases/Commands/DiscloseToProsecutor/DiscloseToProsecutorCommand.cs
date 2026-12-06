@@ -18,7 +18,11 @@ namespace Modules.Records.Application.Cases.Commands.DiscloseToProsecutor;
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CaseFiling, SubjectKey = nameof(FilingId))]
-public sealed record DiscloseToProsecutorCommand(Guid FilingId, bool Certified) : IRequest<int>, IRateLimitedCommand;
+public sealed record DiscloseToProsecutorCommand(Guid FilingId, bool Certified) : IRequest<int>, IRateLimitedCommand, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseFiling(FilingId)];
+}
 
 public sealed class DiscloseToProsecutorValidator : AbstractValidator<DiscloseToProsecutorCommand>
 {
@@ -41,7 +45,7 @@ public sealed class DiscloseToProsecutorHandler(
     {
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
-        CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "disclose on");
+        await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "disclose on", cancellationToken);
         await CaseFilingSupport.EnsureArrestReadableAsync(db, filing, cancellationToken);
 
         var undisclosed = (await CaseDisclosableItems.ReadAsync(db, caseRecord, cancellationToken)).NotYetDisclosedTo(filing);

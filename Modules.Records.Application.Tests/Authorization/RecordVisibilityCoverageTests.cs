@@ -176,6 +176,9 @@ public sealed class RecordVisibilityCoverageTests
         // D22's access log resolves a filing an export asked for to its incident, to record the open or the refusal; what it
         // reads goes to the audit trail only.
         ["Common/Audit/RestrictedRecordAccessLog.cs"] = 1,
+        // A command's scope check (roadmap 1.3, PR 5) reads the case id of a task, activity or filing it names, then reads the
+        // case through the Visibility filter: a case the user cannot see is "not found", whatever the part.
+        ["Common/Scopes/RecordScopeCheck.cs"] = 3,
     };
 
     /// <summary>The statement around each use of a restrictable set: back to the previous <c>;</c> and on to the next, at its depth.</summary>

@@ -139,6 +139,7 @@ Modules.Records.Application.Configurations.Queries.GetAgencyConfigurations.GetAg
 Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Configurations.Queries.GetAgencyStateSettings.GetAgencyStateSettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Configurations.Queries.GetClientSettings.GetClientSettingsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
+Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice.GetMaintenanceNoticeQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Configurations.Queries.GetNameIndexSettings.GetNameIndexSettingsQuery	Admin	administration
 Modules.Records.Application.Configurations.Setup.ApplyAgencyDefaultsCommand	Admin	-
 Modules.Records.Application.Configurations.Setup.GetAgencySetupDefaultsQuery	Admin	-
@@ -146,6 +147,8 @@ Modules.Records.Application.Configurations.Setup.SetUpAgencyCommand	Admin	-
 Modules.Records.Application.Configurations.Transfer.ExportAgencyConfigurationQuery	Admin	administration
 Modules.Records.Application.Configurations.Transfer.ImportAgencyConfigurationCommand	Admin	administration
 Modules.Records.Application.Configurations.Transfer.PreviewAgencyConfigurationImportQuery	Admin	administration
+Modules.Records.Application.Hotkeys.GetMyHotkeysQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
+Modules.Records.Application.Hotkeys.SetMyHotkeysCommand	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference
 Modules.Records.Application.Incidents.Commands.AcquireIncidentLock.AcquireIncidentLockCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
 Modules.Records.Application.Incidents.Commands.ArchiveIncident.ArchiveIncidentCommand	Admin,Supervisor	incidents
 Modules.Records.Application.Incidents.Commands.CloseIncident.CloseIncidentCommand	Admin,Investigator,Officer,Records,Supervisor	incidents
@@ -308,7 +311,7 @@ Modules.Records.Application.Organization.Commands.EndAssignmentCommand	Admin	adm
 Modules.Records.Application.Organization.Commands.ReactivateOrgUnitCommand	Admin	administration
 Modules.Records.Application.Organization.Commands.ReactivateShiftCommand	Admin	administration
 Modules.Records.Application.Organization.Commands.SeedDefaultOrgUnitsCommand	Admin	administration
-Modules.Records.Application.Organization.Commands.SetRecordOwningUnitCommand	Admin,Investigator,Officer,Records,Supervisor	records
+Modules.Records.Application.Organization.Commands.SetRecordOwningUnitCommand	Admin,Records,Supervisor	records
 Modules.Records.Application.Organization.Commands.UpdateOrgUnitCommand	Admin	administration
 Modules.Records.Application.Organization.Commands.UpdateShiftCommand	Admin	administration
 Modules.Records.Application.Organization.Queries.GetOrgUnitsQuery	Admin,Analyst,Command,Dispatcher,Investigator,Officer,Records,Supervisor	reference

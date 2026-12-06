@@ -30,6 +30,8 @@ public static class RolePermissions
         Permissions.ArrestDelete, Permissions.ArrestApprove, Permissions.CitationDelete, Permissions.NameDelete, Permissions.LocationDelete,
         Permissions.PropertyDelete, Permissions.VehicleDelete, Permissions.VehicleSupervise, Permissions.ProtectionOrderDelete, Permissions.WarrantDelete, Permissions.RecordsDelete, Permissions.CaseSupervise, Permissions.ChargeSeed, Permissions.AdminPicklists,
         Permissions.DemoTestData,
+        // Moving a record to another unit (1.3, D38): supervisory once scopes apply, so not an officer's.
+        Permissions.RecordsRoute,
     ];
 
     /// <summary>The warrants desk (roadmap 1.16, D23): entering, closing, recalling and validating warrants.</summary>
@@ -85,6 +87,7 @@ public static class RolePermissions
             [RoleNames.Investigator] = Set([.. Reads, .. Writes, Permissions.CaseWork, Permissions.RecordsPseudonym, .. ReportRunning]),
             // Records processes vehicle releases (roadmap 1.9, D8) and records releases (roadmap 1.19).
             [RoleNames.Records] = Set([.. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
+                Permissions.RecordsRoute,
                 Permissions.VehicleSupervise, Permissions.ProtectionOrderWrite, Permissions.ProtectionOrderConfidential,
                 .. WarrantDesk, Permissions.WarrantConfidential,
                 Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite, Permissions.ReleasePrepare, Permissions.ReleaseIssue,

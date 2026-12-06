@@ -62,6 +62,7 @@ public static class PermissionCatalog
         new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records, the dashboard and map"),
         new(Permissions.RecordsWrite, "On every record", "Add and edit narratives, people on reports, mugshots and related records"),
         new(Permissions.RecordsDelete, "On every record", "Delete and restore narratives"),
+        new(Permissions.RecordsRoute, "On every record", "Move an incident, arrest or citation to another unit, which changes who sees and supervises it"),
         new(Permissions.RecordsPrint, "On every record", "Print incident, arrest and case reports and the name record; each print is logged"),
         new(Permissions.RecordsExport, "On every record", "Export records lists to CSV; each export is logged"),
         new(Permissions.RecordsPseudonym, "On every record", "Record or withdraw a victim's pseudonym on an incident, which replaces the name on every copy that leaves"),

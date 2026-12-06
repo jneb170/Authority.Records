@@ -11,7 +11,11 @@ namespace Modules.Records.Application.Cases.Commands.SetFilingCaseNumber;
 /// <summary>Records or corrects the prosecutor's case or cause number on a filing that has gone to them.</summary>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change)]
-public sealed record SetFilingCaseNumberCommand(Guid FilingId, string? ProsecutorCaseNumber) : IRequest;
+public sealed record SetFilingCaseNumberCommand(Guid FilingId, string? ProsecutorCaseNumber) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseFiling(FilingId)];
+}
 
 public sealed class SetFilingCaseNumberValidator : AbstractValidator<SetFilingCaseNumberCommand>
 {
@@ -32,7 +36,7 @@ public sealed class SetFilingCaseNumberHandler(
     {
         var (caseRecord, filing) = await CaseFilingSupport.LoadAsync(db, request.FilingId, cancellationToken);
         var userId = tenantProvider.GetUserId();
-        CaseFilingSupport.EnsureCanFile(caseRecord, userId, currentUser, "change a filing on");
+        await CaseFilingSupport.EnsureCanFileAsync(db, caseRecord, userId, currentUser, "change a filing on", cancellationToken);
 
         filing.SetProsecutorCaseNumber(request.ProsecutorCaseNumber, userId, DateTime.UtcNow);
         await CaseFilingSupport.SaveAsync(db, cancellationToken);

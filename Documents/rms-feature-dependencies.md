@@ -345,7 +345,7 @@ sequence that does not wait on the others except where the graph says so.
 
 | Track | Items in order (effort, units) |
 |---|---|
-| 1 | 1.10N NIBRS property segment (second part of 1.10) (M, 20.5–22.5) → 1.21 Standard reports and statistics (M, 22.5–24.5) → 1.23 Field-usable layout (M, 24.5–26.5) → 1.8 Attachments on any record (M, 26.5–28.5) → 1.11 Property and evidence custody (L, 28.5–32.5) |
+| 1 | 1.10N NIBRS property segment (second part of 1.10) (M, 20.5–22.5) → 1.21 Standard reports and statistics (M, 22.5–24.5) → 1.23 Field-usable layout (M, 24.5–26.5) → 1.8 Attachments on any record (M, 26.5–28.5) → 1.11 Property and evidence custody (XL, 28.5–32.5) |
 | 2 | 1.20 Sealing, nondisclosure, expunction (L, 23.5–27.5) → 1.17 Field interviews and contacts (M, 27.5–29.5) → 1.18 Protection orders (M, 29.5–31.5) → 1.16 Warrants (L, 31.5–35.5) |
 | 3 | 1.13 Organization index (M, 21–23) → 1.9 Vehicle index (L, 23–27) → 1.14 Search across all indices (M, 27–29) → 1.15 Texas NIBRS submission file (L, 29–33) |
 
@@ -501,7 +501,7 @@ dependency on this one.
 | 1.9 | Vehicle index | 1 | 5 | L | Indices | P180 |  |  | 1.14 |
 | 1.10 | Property index | 1 | 5 | L | Indices | P180 |  |  | 1.10N, 1.11, 1.14, 5.8 |
 | 1.10N | NIBRS property segment (second part of 1.10) | 1 | 5 | M | NIBRS | 1.10, 1.2 |  |  |  |
-| 1.11 | Property and evidence custody | 1 | 5 | L | Evidence | 1.10 | 1.3 |  |  |
+| 1.11 | Property and evidence custody | 1 | 5 | XL | Evidence | 1.10 | 1.3 |  |  |
 | 1.12 | Location index upgrade | 1 | 4 | M | Indices |  |  |  | 1.21 |
 | 1.13 | Organization index | 1 | 3 | M | Indices |  |  |  | 1.14 |
 | 1.14 | Search across all indices | 1 | 4 | M | Indices | 1.9, 1.10, 1.13 | 1.3 |  |  |

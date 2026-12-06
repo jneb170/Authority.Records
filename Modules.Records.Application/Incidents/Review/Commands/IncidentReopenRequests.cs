@@ -8,6 +8,7 @@ using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Application.Common.Scopes;
 
 namespace Modules.Records.Application.Incidents.Review.Commands;
 
@@ -26,12 +27,20 @@ public sealed record RequestIncidentReopenCommand(
     Guid IncidentId,
     // Typed by the user. A refused request's audit entry keeps it with SSN- and phone-shaped runs tokenized; once made,
     // the request's own audit entry carries the reason, as a reopen's carries its own.
-    [property: AuditRedact(AuditMask.FreeText)] string Reason) : IRequest<Guid>;
+    [property: AuditRedact(AuditMask.FreeText)] string Reason) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 /// <summary>Takes back the pending request <paramref name="RequestId"/> (1.1 PR 8). Only the person who asked; the aggregate enforces that.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record WithdrawIncidentReopenRequestCommand(Guid IncidentId, Guid RequestId) : IRequest;
+public sealed record WithdrawIncidentReopenRequestCommand(Guid IncidentId, Guid RequestId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 /// <summary>
 /// Approves the pending request <paramref name="RequestId"/> (1.1 PR 8): the report is reopened by the approver with the
@@ -39,7 +48,11 @@ public sealed record WithdrawIncidentReopenRequestCommand(Guid IncidentId, Guid 
 /// </summary>
 [RequiresPermission(Permissions.IncidentReopen)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record ApproveIncidentReopenRequestCommand(Guid IncidentId, Guid RequestId) : IRequest;
+public sealed record ApproveIncidentReopenRequestCommand(Guid IncidentId, Guid RequestId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 /// <summary>Declines the pending request <paramref name="RequestId"/> with a reason for the requester (1.1 PR 8). Not by the requester.</summary>
 [RequiresPermission(Permissions.IncidentReopen)]
@@ -48,7 +61,11 @@ public sealed record DeclineIncidentReopenRequestCommand(
     Guid IncidentId,
     Guid RequestId,
     // Typed by the user, and kept on the request only (shown to the requester and deciders), as return comments are.
-    [property: AuditRedact(AuditMask.FreeText)] string Reason) : IRequest;
+    [property: AuditRedact(AuditMask.FreeText)] string Reason) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class RequestIncidentReopenValidator : AbstractValidator<RequestIncidentReopenCommand>
 {
@@ -113,8 +130,9 @@ public sealed class RequestIncidentReopenHandler(
         var everyone = await IncidentReviewSupport.GetAllContributorsAsync(db, incident, cancellationToken);
         // Someone who may reopen reports does: a request is for those who can't. The aggregate refuses it after its own
         // checks of the report (closed, not deleted), in the order the review read gives its reasons.
-        var reopenRequest = incident.RequestReopen(
-            modificationContext, everyone, request.Reason, mayReopenReports: currentUser.HasPermission(Permissions.IncidentReopen));
+        // One whose incident.reopen does not reach this report (roadmap 1.3, PR 5) asks, as one without it does.
+        var mayReopen = await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.IncidentReopen, RecordTarget.Incident(incident.Id), cancellationToken);
+        var reopenRequest = incident.RequestReopen(modificationContext, everyone, request.Reason, mayReopenReports: mayReopen);
         if (!save)
             return reopenRequest.Id;
 

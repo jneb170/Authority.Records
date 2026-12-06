@@ -58,10 +58,14 @@ internal static class IncidentListReader
     {
         // Soft-deleted incidents stay in the read model with IsDeleted = true.
         var jurisdictionId = tenantProvider.GetJurisdictionId();
+        var access = dbContext.Access;
         var query = dbContext.IncidentReadModels
             .AsNoTracking()
-            .WhereVisibleTo(dbContext.Access)
+            .WhereVisibleTo(access)
             .Where(i => i.JurisdictionId == jurisdictionId && i.IsDeleted == deleted);
+        // The deleted list shows only the incidents the user's incident.delete reaches (roadmap 1.3, PR 5).
+        if (deleted)
+            query = query.WhereInScope(access, access.ScopeFor(Permissions.IncidentDelete), i => i.Id, i => i.OwningUnitId);
 
         filter ??= new IncidentListFilter();
 
@@ -99,7 +103,6 @@ internal static class IncidentListReader
 
         // A reader who cannot read arrests sees no arrest counts (roadmap 1.3), so the list must not be ordered by them
         // either: the order would tell which reports have arrests. The default order applies instead.
-        var access = dbContext.Access;
         if (sortField == IncidentListSortFields.Arrests && !access.CanReadArrests)
             sortField = string.Empty;
 

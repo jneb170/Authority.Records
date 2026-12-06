@@ -1,0 +1,13 @@
+{
+  "releases": [
+    {
+      "version": "2026-12-06",
+      "date": "2026-12-06",
+      "title": "Notices before an update, and what changed after",
+      "items": [
+        "A maintenance banner now appears on every screen, in the new app and the classic pages, when an administrator schedules a restart. Dismiss it for the rest of your session.",
+        "This panel lists what changed in each release. It opens once after an update."
+      ]
+    }
+  ]
+}

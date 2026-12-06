@@ -126,6 +126,19 @@ public sealed record SettingDefinition
     /// <summary>The permission needed to change it.</summary>
     public string Permission { get; init; } = Permissions.AdminConfig;
 
+    /// <summary>
+    /// A permission needed besides <see cref="Permission"/> to move the value the application uses from the first value to
+    /// the second (each as <see cref="Resolve"/> gives it), or null when none is. Changing <c>OrganizationScope</c> back to
+    /// <c>AgencyWide</c> widens every unit and division grant to the whole agency at once, so it also needs
+    /// <c>admin.roles</c>, as widening a role's grant does (roadmap 1.3, PR 5; the owner's decision of 6 December 2026).
+    /// Every path that changes a stored value asks it: setting, resetting and deleting it, and the configuration import.
+    /// </summary>
+    public Func<string?, string?, string?>? AlsoNeedsToChange { get; init; }
+
+    /// <summary>The permission <see cref="AlsoNeedsToChange"/> names for moving the value from <paramref name="from"/> to <paramref name="to"/>.</summary>
+    public string? PermissionToMove(string? from, string? to)
+        => AlsoNeedsToChange is { } rule && !string.Equals(from, to, StringComparison.Ordinal) ? rule(from, to) : null;
+
     public SettingScope Scope { get; init; } = SettingScope.Agency;
 
     /// <summary>
@@ -225,6 +238,7 @@ public static class SettingAreas
     public const string CourtOrders = "Court orders";
     public const string Reports = "Reports";
     public const string Maps = "Maps";
+    public const string Notices = "Notices";
 
     /// <summary>
     /// The audit log's own settings (<see cref="SettingScope.Audit"/>): never on the settings page; read through
@@ -235,5 +249,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Reports, Maps, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, Reports, Maps, Notices, Audit, System];
 }

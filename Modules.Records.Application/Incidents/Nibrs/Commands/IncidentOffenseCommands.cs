@@ -21,7 +21,11 @@ public sealed record SaveIncidentOffenseCommand(
     Guid IncidentId,
     Guid? OffenseId,
     string OffenseCode,
-    IncidentOffenseDetails Details) : IRequest<Guid>;
+    IncidentOffenseDetails Details) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class SaveIncidentOffenseValidator : AbstractValidator<SaveIncidentOffenseCommand>
 {
@@ -80,7 +84,11 @@ public sealed class SaveIncidentOffenseHandler(
 /// <summary>Removes a NIBRS offense from an incident and disconnects its victims.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record RemoveIncidentOffenseCommand(Guid IncidentId, Guid OffenseId) : IRequest;
+public sealed record RemoveIncidentOffenseCommand(Guid IncidentId, Guid OffenseId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class RemoveIncidentOffenseValidator : AbstractValidator<RemoveIncidentOffenseCommand>
 {
@@ -112,7 +120,11 @@ public sealed class RemoveIncidentOffenseHandler(
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record AddOffensesFromChargesCommand(Guid IncidentId) : IRequest<IReadOnlyList<string>>;
+public sealed record AddOffensesFromChargesCommand(Guid IncidentId) : IRequest<IReadOnlyList<string>>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class AddOffensesFromChargesValidator : AbstractValidator<AddOffensesFromChargesCommand>
 {

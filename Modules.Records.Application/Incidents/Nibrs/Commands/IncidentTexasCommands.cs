@@ -41,7 +41,11 @@ public static class TexasNibrsAvailability
 /// </summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record SetTexasFamilyViolenceCommand(Guid IncidentId, bool? FamilyViolence) : IRequest;
+public sealed record SetTexasFamilyViolenceCommand(Guid IncidentId, bool? FamilyViolence) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class SetTexasFamilyViolenceValidator : AbstractValidator<SetTexasFamilyViolenceCommand>
 {
@@ -63,17 +67,29 @@ public sealed class SetTexasFamilyViolenceHandler(IApplicationDbContext db, ITen
 /// <summary>Adds a Texas sexual assault (DPS Segment 9) line to an incident. Texas agencies only. Returns the line's id.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record AddTexasSexOffenseCommand(Guid IncidentId, TexasSexOffenseLine Line) : IRequest<Guid>;
+public sealed record AddTexasSexOffenseCommand(Guid IncidentId, TexasSexOffenseLine Line) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 /// <summary>Changes a Texas sexual assault line.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record UpdateTexasSexOffenseCommand(Guid IncidentId, Guid LineId, TexasSexOffenseLine Line) : IRequest;
+public sealed record UpdateTexasSexOffenseCommand(Guid IncidentId, Guid LineId, TexasSexOffenseLine Line) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 /// <summary>Removes a Texas sexual assault line.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record RemoveTexasSexOffenseCommand(Guid IncidentId, Guid LineId) : IRequest;
+public sealed record RemoveTexasSexOffenseCommand(Guid IncidentId, Guid LineId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 internal sealed class TexasSexOffenseLineValidator : AbstractValidator<TexasSexOffenseLine>
 {

@@ -39,20 +39,52 @@ public sealed class PermissionScopeTests
     }
 
     [Theory]
-    [InlineData(Permissions.IncidentRead, true)]
-    [InlineData(Permissions.ArrestRead, true)]
-    [InlineData(Permissions.CitationRead, true)]
-    [InlineData(Permissions.CaseRead, true)]
-    [InlineData(Permissions.IncidentWrite, false)]
-    [InlineData(Permissions.RecordsRead, false)]
-    [InlineData(Permissions.RecordRestrict, false)]
+    [InlineData(Permissions.IncidentRead)]
+    [InlineData(Permissions.ArrestRead)]
+    [InlineData(Permissions.CitationRead)]
+    [InlineData(Permissions.CaseRead)]
+    [InlineData(Permissions.IncidentWrite)]
+    [InlineData(Permissions.IncidentApprove)]
+    [InlineData(Permissions.ArrestWrite)]
+    [InlineData(Permissions.CitationDelete)]
+    [InlineData(Permissions.CaseWork)]
+    [InlineData(Permissions.CaseSupervise)]
+    [InlineData(Permissions.RecordsWrite)]
+    [InlineData(Permissions.RecordsPrint)]
+    [InlineData(Permissions.NibrsReport)]
+    public void The_reads_and_the_commands_on_records_take_every_scope(string permission)
+    {
+        // PR 5: the reads join the visibility rule (first part); every request on a record checks its permission's scope
+        // against the record (third part).
+        Assert.Equal(PermissionScopes.All, PermissionScopes.AllowedFor(permission));
+        Assert.All(PermissionScopes.All, scope => Assert.Null(PermissionScopes.Refusal(permission, scope)));
+    }
+
+    [Theory]
+    [InlineData(Permissions.RecordsRead, true)]
+    [InlineData(Permissions.RecordsExport, true)]
     [InlineData(Permissions.NameRead, false)]
     [InlineData(Permissions.AdminRoles, false)]
-    public void Only_the_enforced_reads_take_every_scope(string permission, bool narrower)
+    [InlineData(Permissions.AdminConfig, false)]
+    public void What_is_not_about_one_record_is_held_agency_wide_only(string permission, bool scopable)
     {
-        Assert.Equal(narrower ? PermissionScopes.All : new[] { PermissionScope.Agency }, PermissionScopes.AllowedFor(permission));
+        Assert.Equal(new[] { PermissionScope.Agency }, PermissionScopes.AllowedFor(permission));
+        Assert.Equal(scopable, PermissionScopes.IsScopable(permission));
         Assert.Null(PermissionScopes.Refusal(permission, PermissionScope.Agency));
-        Assert.Equal(narrower, PermissionScopes.Refusal(permission, PermissionScope.Unit) is null);
+        Assert.NotNull(PermissionScopes.Refusal(permission, PermissionScope.Unit));
+        Assert.Equal(scopable, PermissionScopes.AgencyWideOnly.ContainsKey(permission));
+    }
+
+    [Theory]
+    [InlineData(Permissions.RecordsRoute)]
+    [InlineData(Permissions.RecordRestrict)]
+    public void What_decides_for_a_unit_takes_unit_division_or_agency_scope(string permission)
+    {
+        // PR 5, third part: records.route's scope must cover the new unit (D38), and record.restrict decides for a unit's
+        // records as the restricted-access permissions it gives do; own and assigned cover no unit.
+        Assert.Equal(new[] { PermissionScope.Unit, PermissionScope.Division, PermissionScope.Agency }, PermissionScopes.AllowedFor(permission));
+        Assert.Contains("covers no unit", PermissionScopes.Refusal(permission, PermissionScope.Own));
+        Assert.NotNull(PermissionScopes.Refusal(permission, PermissionScope.Assigned));
     }
 
     [Theory]
@@ -112,7 +144,7 @@ public sealed class PermissionScopeTests
     public void A_grant_whose_scope_cannot_be_read_or_is_not_allowed_is_not_held()
     {
         var row = AgencyRole.Create(Guid.NewGuid(), Guid.NewGuid(), RoleNames.Officer);
-        row.SetPermissions(["incident.read@nearby", "incident.write@unit", "arrest.read@own"], RolePermissions.For(RoleNames.Officer));
+        row.SetPermissions(["incident.read@nearby", "records.read@unit", "records.route@own", "arrest.read@own"], RolePermissions.For(RoleNames.Officer));
 
         var held = RoleGrants.Held(row);
 

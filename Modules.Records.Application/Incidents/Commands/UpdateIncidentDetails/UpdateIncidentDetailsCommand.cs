@@ -13,4 +13,8 @@ public sealed record UpdateIncidentDetailsCommand(
     Guid?           LocationId  = null,
     DateTime?       OccurredOn  = null,
     // #134: the zone the screen converted OccurredOn with; see SaveIncidentPageCommand.OccurredOnTimeZoneId.
-    string?         OccurredOnTimeZoneId = null) : IRequest;
+    string?         OccurredOnTimeZoneId = null) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}

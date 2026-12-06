@@ -26,4 +26,11 @@ public sealed record UpdateArrestDetailsCommand(
     NameSnapshotInput? AtTimeOfName = null,
     // #134 step 4: see SaveArrestPageCommand.
     string? EntryTimeZoneId = null,
-    AmbiguousTimeChoice? ArrestedAtChoice = null) : IRequest;
+    AmbiguousTimeChoice? ArrestedAtChoice = null) : IRequest, ITargetsRecords
+{
+    /// <summary>
+    /// The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5). Not the primary incident, sent
+    /// with every save: an unchanged one is kept as it is, and the handler checks one chosen in this save.
+    /// </summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Arrest(ArrestId)];
+}

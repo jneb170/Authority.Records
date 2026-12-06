@@ -50,3 +50,26 @@ describe('leftToControl', () => {
     expect(leftToControl({ key: 'Escape', target: input })).toBe(false);
   });
 });
+
+describe('useShortcuts applies the user’s own shortcut', () => {
+  // /agency/settings reports the shortcuts that apply to the signed-in user: their override in place of the agency's.
+  it('runs the action on the override and no longer on the agency’s key', async () => {
+    const { renderHook } = await import('@testing-library/react');
+    const { vi } = await import('vitest');
+    vi.resetModules();
+    vi.doMock('../api/agency', () => ({
+      useAgencySettings: () => ({
+        data: { hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Ctrl+Shift+S', release: 'Escape' } },
+      }),
+    }));
+    const { useShortcuts } = await import('./shortcuts');
+    const save = vi.fn();
+    renderHook(() => useShortcuts({ save }));
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'S', ctrlKey: true, shiftKey: true, cancelable: true }));
+    expect(save).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', altKey: true, cancelable: true }));
+    expect(save).toHaveBeenCalledTimes(1);
+    vi.doUnmock('../api/agency');
+  });
+});

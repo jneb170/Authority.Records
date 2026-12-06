@@ -4,6 +4,8 @@ using Modules.Records.Application.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common;
 
+using Modules.Records.Application.Common.Scopes;
+
 namespace Modules.Records.Application.Narratives;
 
 /// <summary>
@@ -60,7 +62,7 @@ public static class IncidentNarrativeGuard
             if (!await WorksTheCaseAsync(db, currentUser, userId, ownerId, cancellationToken))
                 throw NotOnTheCase(incident.Status);
         }
-        else if (!MayEditReport(currentUser))
+        else if (!await MayEditReportAsync(db, currentUser, ownerId, cancellationToken))
         {
             throw NotEditingTheReport();
         }
@@ -102,7 +104,7 @@ public static class IncidentNarrativeGuard
                 EnsureSupplementReviewAllowsChange(link.ReviewStatus);
 
             // Past the rule above, a narrative on a closed report is a supplement, and only the case page writes there.
-            if (incident.Status != RecordStatus.Closed && MayEditReport(currentUser))
+            if (incident.Status != RecordStatus.Closed && await MayEditReportAsync(db, currentUser, link.OwnerId, cancellationToken))
                 continue;
 
             if (change == NarrativeChange.Remove)
@@ -148,9 +150,13 @@ public static class IncidentNarrativeGuard
                 "This supplement is approved, so it can't be changed. Write a new supplement to add to it or correct it.");
     }
 
-    /// <summary>The incident page's way: the caller may edit incidents, as editing the report on that page requires.</summary>
-    private static bool MayEditReport(ICurrentUserContext currentUser) =>
-        currentUser.HasPermission(Permissions.IncidentWrite);
+    /// <summary>
+    /// The incident page's way: the caller may edit the incident, as editing the report on that page requires: they hold
+    /// <see cref="Permissions.IncidentWrite"/> at a scope that covers it (roadmap 1.3, PR 5).
+    /// </summary>
+    private static Task<bool> MayEditReportAsync(
+        IApplicationDbContext db, ICurrentUserContext currentUser, Guid incidentId, CancellationToken cancellationToken) =>
+        RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.IncidentWrite, RecordTarget.Incident(incidentId), cancellationToken);
 
     /// <summary>A permission refusal (a 403), as the incident page's own lock refuses a role without <see cref="Permissions.IncidentWrite"/>.</summary>
     private static UnauthorizedAccessException NotEditingTheReport(bool removing = false) => new(removing
@@ -171,18 +177,25 @@ public static class IncidentNarrativeGuard
     private static async Task<bool> WorksTheCaseAsync(
         IApplicationDbContext db, ICurrentUserContext currentUser, Guid userId, Guid incidentId, CancellationToken cancellationToken)
     {
-        // As the case page decides who may write there: a supervisor, or the primary investigator, who works cases.
-        var supervises = currentUser.HasPermission(Permissions.CaseSupervise);
-        if (!supervises && !currentUser.HasPermission(Permissions.CaseWork))
+        // As the case page decides who may write there: a supervisor, or the primary investigator, who works cases. Each
+        // permission at a scope that covers the case (roadmap 1.3, PR 5).
+        if (!currentUser.HasPermission(Permissions.CaseSupervise) && !currentUser.HasPermission(Permissions.CaseWork))
             return false;
 
-        return await db.Cases
+        var cases = await db.Cases
             .AsNoTracking()
-            .AnyAsync(c =>
-                c.IncidentId == incidentId &&
-                c.Status != CaseStatus.Closed &&
-                (supervises || c.PrimaryInvestigatorUserId == userId),
-                cancellationToken);
+            .Where(c => c.IncidentId == incidentId && c.Status != CaseStatus.Closed)
+            .Select(c => new { c.Id, c.PrimaryInvestigatorUserId })
+            .ToListAsync(cancellationToken);
+        foreach (var openCase in cases)
+        {
+            if (await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseSupervise, RecordTarget.Case(openCase.Id), cancellationToken))
+                return true;
+            if (openCase.PrimaryInvestigatorUserId == userId
+                && await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseWork, RecordTarget.Case(openCase.Id), cancellationToken))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -250,7 +263,8 @@ public static class IncidentNarrativeGuard
         if (what is null || permission is null)
             return;
 
-        if (!currentUser.HasPermission(permission))
+        // At a scope that covers the record (roadmap 1.3, PR 5).
+        if (!await RecordScopeCheck.HoldsForAsync(db, currentUser, permission, RecordTarget.Owner(ownerType, ownerId), cancellationToken))
             throw new UnauthorizedAccessException($"Changing this {what}'s narratives needs permission to edit {what}s.");
 
         var state = ownerType == NarrativeOwnerTypes.Arrest

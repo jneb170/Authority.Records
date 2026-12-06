@@ -242,6 +242,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.CitationFineAlternativesNotice, null }, { ConfigurationKeys.CitationFineAlternativesNotice, " Ask the court about payment plans. " }, { ConfigurationKeys.CitationFineAlternativesNotice, "  " },
         { ConfigurationKeys.CitationCorrectionReason, null }, { ConfigurationKeys.CitationCorrectionReason, " Optional " }, { ConfigurationKeys.CitationCorrectionReason, "optional" }, { ConfigurationKeys.CitationCorrectionReason, "Never" },
         { FilingCustodyDays, null }, { FilingCustodyDays, "5" }, { FilingCustodyDays, "45" },
+        { ConfigurationKeys.MaintenanceNoticeMessage, null }, { ConfigurationKeys.MaintenanceNoticeMessage, " Restart at 09:07 " }, { ConfigurationKeys.MaintenanceNoticeMessage, " " }, { ConfigurationKeys.MaintenanceNoticeMessage, new string('M', 301) },
+        { ConfigurationKeys.MaintenanceNoticeAtUtc, null }, { ConfigurationKeys.MaintenanceNoticeAtUtc, " 2026-12-07T09:07:00Z " }, { ConfigurationKeys.MaintenanceNoticeAtUtc, "2026-12-07T04:07:00-05:00" }, { ConfigurationKeys.MaintenanceNoticeAtUtc, "2026-12-07 09:07" }, { ConfigurationKeys.MaintenanceNoticeAtUtc, "soon" },
         { ConfigurationKeys.PrintHeaderText, null }, { ConfigurationKeys.PrintHeaderText, " City of Example PD " }, { ConfigurationKeys.PrintHeaderText, " " }, { ConfigurationKeys.PrintHeaderText, new string('H', 121) },
         { ConfigurationKeys.PrintMarking, null }, { ConfigurationKeys.PrintMarking, "" }, { ConfigurationKeys.PrintMarking, " Law enforcement only. " }, { ConfigurationKeys.PrintMarking, new string('M', 201) },
         { ConfigurationKeys.PseudonymPrintNotice, null }, { ConfigurationKeys.PseudonymPrintNotice, "" }, { ConfigurationKeys.PseudonymPrintNotice, " Ask Records first. " },
@@ -403,6 +405,8 @@ public sealed class SettingsCatalogTests
                 return header == NoHeading ? null : header;
             }
             // The prints read it through AgencySettings (ReportPrinter.PseudonymNoteAsync), as new code does.
+            case ConfigurationKeys.MaintenanceNoticeMessage:
+            case ConfigurationKeys.MaintenanceNoticeAtUtc: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.PseudonymPrintNotice: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.PrintMarking:
             {

@@ -14,7 +14,11 @@ namespace Modules.Records.Application.Involvements.Commands.RefreshReportVehicle
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Involvement, SubjectKey = nameof(InvolvementId))]
-public sealed record RefreshReportVehicleCommand(Guid InvolvementId) : IRequest;
+public sealed record RefreshReportVehicleCommand(Guid InvolvementId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Involvement(InvolvementId)];
+}
 
 public sealed class RefreshReportVehicleHandler : IRequestHandler<RefreshReportVehicleCommand>
 {

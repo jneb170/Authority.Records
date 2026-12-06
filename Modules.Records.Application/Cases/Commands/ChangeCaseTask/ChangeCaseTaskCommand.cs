@@ -14,7 +14,11 @@ namespace Modules.Records.Application.Cases.Commands.ChangeCaseTask;
 /// </summary>
 [RequiresPermission(Permissions.CaseWork)]
 [Audited(AuditKind.Change)]
-public sealed record ChangeCaseTaskCommand(Guid TaskId, Guid AssigneeUserId, DateOnly DueOn) : IRequest;
+public sealed record ChangeCaseTaskCommand(Guid TaskId, Guid AssigneeUserId, DateOnly DueOn) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.CaseTask(TaskId)];
+}
 
 public sealed class ChangeCaseTaskValidator : AbstractValidator<ChangeCaseTaskCommand>
 {
@@ -40,7 +44,7 @@ public sealed class ChangeCaseTaskHandler(
         var caseRecord = await CaseCommandSupport.LoadAsync(db, task.CaseId, cancellationToken, "Task not found.");
         var userId = tenantProvider.GetUserId();
 
-        CaseCommandSupport.EnsureCanManageTask(caseRecord, task, userId, currentUser, "change");
+        await CaseCommandSupport.EnsureCanManageTaskAsync(db, caseRecord, task, userId, currentUser, "change", cancellationToken);
         if (request.AssigneeUserId != task.AssigneeUserId)
             await AssignCaseTaskHandler.EnsureTaskAssigneeAsync(directory, request.AssigneeUserId, caseRecord.AgencyId, cancellationToken);
 

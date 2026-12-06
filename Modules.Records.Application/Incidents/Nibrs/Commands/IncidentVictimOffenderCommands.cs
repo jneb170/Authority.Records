@@ -23,7 +23,11 @@ public sealed record SaveIncidentVictimCommand(
     Guid IncidentId,
     Guid? VictimId,
     IncidentVictimDetails Details,
-    Guid? OpenedNameId = null) : IRequest<Guid>;
+    Guid? OpenedNameId = null) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class SaveIncidentVictimValidator : AbstractValidator<SaveIncidentVictimCommand>
 {
@@ -84,7 +88,11 @@ public sealed class SaveIncidentVictimHandler(
 
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record RemoveIncidentVictimCommand(Guid IncidentId, Guid VictimId) : IRequest;
+public sealed record RemoveIncidentVictimCommand(Guid IncidentId, Guid VictimId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class RemoveIncidentVictimValidator : AbstractValidator<RemoveIncidentVictimCommand>
 {
@@ -119,7 +127,11 @@ public sealed record SaveIncidentOffenderCommand(
     Guid IncidentId,
     Guid? OffenderId,
     IncidentOffenderDetails Details,
-    Guid? OpenedNameId = null) : IRequest<Guid>;
+    Guid? OpenedNameId = null) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class SaveIncidentOffenderValidator : AbstractValidator<SaveIncidentOffenderCommand>
 {
@@ -168,7 +180,11 @@ public sealed class SaveIncidentOffenderHandler(
 /// <summary>Records that nothing is known about the offenders: the single offender 00.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record AddUnknownOffenderCommand(Guid IncidentId) : IRequest<Guid>;
+public sealed record AddUnknownOffenderCommand(Guid IncidentId) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class AddUnknownOffenderValidator : AbstractValidator<AddUnknownOffenderCommand>
 {
@@ -192,7 +208,11 @@ public sealed class AddUnknownOffenderHandler(
 /// <summary>Removes an offender and every victim's relationship to them.</summary>
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record RemoveIncidentOffenderCommand(Guid IncidentId, Guid OffenderId) : IRequest;
+public sealed record RemoveIncidentOffenderCommand(Guid IncidentId, Guid OffenderId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class RemoveIncidentOffenderValidator : AbstractValidator<RemoveIncidentOffenderCommand>
 {

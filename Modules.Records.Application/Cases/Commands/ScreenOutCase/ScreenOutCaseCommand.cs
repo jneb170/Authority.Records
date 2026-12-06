@@ -21,7 +21,11 @@ public sealed record ScreenOutCaseCommand(
     Guid CaseId,
     string DeclineReason,
     string Explanation,
-    string? VictimNotifiedBy = null) : IRequest;
+    string? VictimNotifiedBy = null) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId)];
+}
 
 public sealed class ScreenOutCaseValidator : AbstractValidator<ScreenOutCaseCommand>
 {

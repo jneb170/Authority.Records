@@ -75,6 +75,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      pull-requests: read   # the called Changes job asks for it (pull_request runs only); a called job cannot exceed its caller
 
   test-and-deploy:
     name: Test and deploy master
@@ -87,6 +88,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      pull-requests: read   # the called Changes job asks for it (pull_request runs only); a called job cannot exceed its caller
       packages: write
 
   reset:

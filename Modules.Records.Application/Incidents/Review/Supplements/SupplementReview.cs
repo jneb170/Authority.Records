@@ -10,6 +10,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Application.Common.Scopes;
 
 namespace Modules.Records.Application.Incidents.Review.Supplements;
 
@@ -74,7 +75,11 @@ internal static class SupplementReviewSupport
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record SubmitSupplementForReviewCommand(Guid IncidentId, Guid NarrativeId) : IRequest<Guid>;
+public sealed record SubmitSupplementForReviewCommand(Guid IncidentId, Guid NarrativeId) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId), RecordTarget.Narrative(NarrativeId)];
+}
 
 public sealed class SubmitSupplementForReviewValidator : AbstractValidator<SubmitSupplementForReviewCommand>
 {
@@ -98,7 +103,9 @@ public sealed class SubmitSupplementForReviewHandler(
         await SupplementReviewSupport.EnsureReviewableAsync(db, incident, link, cancellationToken);
 
         var me = modificationContext.UserId;
-        if (!link.SupplementWritersOf().Contains(me) && !currentUser.HasPermission(Permissions.CaseSupervise))
+        // A supervisor's override reaches only as far as their case.supervise does (roadmap 1.3, PR 5).
+        if (!link.SupplementWritersOf().Contains(me)
+            && !await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseSupervise, RecordTarget.Incident(incident.Id), cancellationToken))
             throw new DomainException("supplement.review.submit-denied",
                 "Only the supplement's author, someone who changed it, or a supervisor can submit it for review.");
 
@@ -126,7 +133,11 @@ public sealed class SubmitSupplementForReviewHandler(
 /// <summary>Takes back a supplement's pending submission (1.1 PR 6): by its creator or its submitter.</summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
-public sealed record WithdrawSupplementReviewCommand(Guid IncidentId, Guid NarrativeId, Guid ReviewId) : IRequest;
+public sealed record WithdrawSupplementReviewCommand(Guid IncidentId, Guid NarrativeId, Guid ReviewId) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId), RecordTarget.Narrative(NarrativeId)];
+}
 
 public sealed class WithdrawSupplementReviewValidator : AbstractValidator<WithdrawSupplementReviewCommand>
 {
@@ -163,7 +174,11 @@ public sealed class WithdrawSupplementReviewHandler(
 [RequiresPermission(Permissions.IncidentApprove)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record ApproveSupplementCommand(
-    Guid IncidentId, Guid NarrativeId, Guid ReviewId, [property: AuditRedact(AuditMask.FreeText)] string? Note = null) : IRequest;
+    Guid IncidentId, Guid NarrativeId, Guid ReviewId, [property: AuditRedact(AuditMask.FreeText)] string? Note = null) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class ApproveSupplementValidator : AbstractValidator<ApproveSupplementCommand>
 {
@@ -202,7 +217,11 @@ public sealed class ApproveSupplementHandler(
 [RequiresPermission(Permissions.IncidentApprove)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(IncidentId))]
 public sealed record ReturnSupplementCommand(
-    Guid IncidentId, Guid NarrativeId, Guid ReviewId, [property: AuditRedact(AuditMask.FreeText)] string Comments) : IRequest;
+    Guid IncidentId, Guid NarrativeId, Guid ReviewId, [property: AuditRedact(AuditMask.FreeText)] string Comments) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class ReturnSupplementValidator : AbstractValidator<ReturnSupplementCommand>
 {
@@ -313,17 +332,24 @@ public sealed class GetSupplementReviewHandler(
         var live = incidentLive && !narrativeDeleted;
         var pending = link.PendingSupplementReview;
 
+        // As the submit and withdraw commands check it: records.write at a scope covering the report (roadmap 1.3, PR 5).
+        var writes = await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.RecordsWrite, RecordTarget.Incident(incident.Id), cancellationToken);
+        // As the submit command checks it: case.supervise at a scope covering the report (roadmap 1.3, PR 5).
+        var supervises = !writers.Contains(me)
+                         && await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseSupervise, RecordTarget.Incident(incident.Id), cancellationToken);
         string? cannotSubmit =
             narrativeDeleted ? "This supplement has been deleted."
             : !incidentLive ? "Supplements on this report aren't reviewed."
             : link.ReviewStatus is not (ReviewStatuses.NotSubmitted or ReviewStatuses.Returned) ? ReviewStatuses.Label(link.ReviewStatus)
-            : !currentUser.HasPermission(Permissions.RecordsWrite) ? "You can't write supplements."
-            : !writers.Contains(me) && !currentUser.HasPermission(Permissions.CaseSupervise)
+            : !writes ? "You can't write supplements."
+            : !writers.Contains(me) && !supervises
                 ? "Only the supplement's author, someone who changed it, or a supervisor can submit it."
             : null;
 
         var inScope = pending is not null && canApprove &&
-                      await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors, link.LinkedAtUtc, cancellationToken);
+                      await reviewerScope.MayReviewAsync(me, incident.AgencyId, authors, link.LinkedAtUtc, cancellationToken) &&
+                      // As the approve and return commands check: incident.approve at a scope covering the report (1.3 PR 5).
+                      await RecordScopeCheck.CoversAsync(db, Permissions.IncidentApprove, RecordTarget.Incident(incident.Id), cancellationToken);
         string? cannotDecide =
             pending is null ? "This supplement isn't waiting for review."
             : !canApprove ? "You can't review supplements."
@@ -339,7 +365,7 @@ public sealed class GetSupplementReviewHandler(
 
         var actions = new SupplementReviewActionsDto(
             CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
-            CanWithdraw: pending is not null && live && currentUser.HasPermission(Permissions.RecordsWrite) &&
+            CanWithdraw: pending is not null && live && writes &&
                          (me == link.LinkedByUserId || me == pending.SubmittedByUserId),
             CanApprove: cannotApprove is null, CannotApproveReason: cannotApprove,
             CanReturn: cannotReturn is null, CannotReturnReason: cannotReturn,
@@ -394,6 +420,7 @@ public sealed record SupplementQueueItemDto(
 /// Supplements waiting for review that the current user may decide, in their agency, oldest first: not one they wrote
 /// or changed (unless the agency allows self-approval), and not on a deleted, voided or archived report.
 /// </summary>
+[ScopeCheckedInHandler("Lists only the reports the approver's incident.approve scope covers.")]
 [RequiresPermission(Permissions.IncidentApprove)]
 [Audited(AuditKind.List)]
 public sealed record GetSupplementsAwaitingReviewQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<SupplementQueueItemDto>>;
@@ -420,8 +447,10 @@ public sealed class GetSupplementsAwaitingReviewHandler(
 
         // The agency's reports the user may see (the tenant, agency and soft-delete filters, and WhereVisibleTo), as the
         // report queue reads them; their pending supplements, read from the links (the aggregate, never a read model).
+        // Only the reports the approver's incident.approve reaches (roadmap 1.3, PR 5).
         var incidents = await db.Incidents.AsNoTracking()
             .WhereVisibleTo(db.Access)
+            .WhereInScope(db.Access, db.Access.ScopeFor(Permissions.IncidentApprove), i => i.Id, i => i.OwningUnitId)
             .Where(i => i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId &&
                         i.Status != RecordStatus.Voided && i.Status != RecordStatus.Archived)
             .Where(i => db.NarrativeLinks.Any(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == i.Id &&

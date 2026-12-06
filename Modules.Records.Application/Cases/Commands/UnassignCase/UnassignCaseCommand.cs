@@ -10,7 +10,11 @@ namespace Modules.Records.Application.Cases.Commands.UnassignCase;
 /// <summary>Returns a case to the unassigned queue. Supervisors and admins only.</summary>
 [RequiresPermission(Permissions.CaseSupervise)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Case, SubjectKey = nameof(CaseId))]
-public sealed record UnassignCaseCommand(Guid CaseId, string Reason) : IRequest;
+public sealed record UnassignCaseCommand(Guid CaseId, string Reason) : IRequest, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Case(CaseId)];
+}
 
 public sealed class UnassignCaseValidator : AbstractValidator<UnassignCaseCommand>
 {

@@ -10,6 +10,8 @@ import { SelectField } from '../components/fields';
 import { setDensity, setTheme, usePreferences, type DensityChoice, type ThemeChoice } from '../theme/preferences';
 import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppFrame';
 import { CommandPalette } from './CommandPalette';
+import { MaintenanceBanner } from './MaintenanceBanner';
+import { WhatsNewPanel } from './WhatsNewPanel';
 import { visibleNavigation } from './navigation';
 import styles from './AppShell.module.css';
 
@@ -98,15 +100,19 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
         </>
       }
       banner={
-        user.isDemoUser && (
-          <div className={styles.demo} role="status">
-            You are using the public demo as a visitor at a fictional agency. All people and records are made up. Open a
-            record in a second browser to see record locking.
-          </div>
-        )
+        <>
+          {user.isDemoUser && (
+            <div className={styles.demo} role="status">
+              You are using the public demo as a visitor at a fictional agency. All people and records are made up. Open
+              a record in a second browser to see record locking.
+            </div>
+          )}
+          <MaintenanceBanner />
+        </>
       }
     >
       {children}
+      <WhatsNewPanel userId={user.userId} />
     </AppFrame>
   );
 }

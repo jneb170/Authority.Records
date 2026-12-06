@@ -398,11 +398,12 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         }
 
         // A scope a permission does not take, or one that cannot be read, is refused by name.
-        foreach (var grant in new[] { "incident.write@unit", "incident.read@nearby" })
+        // (records.read is held agency-wide only since PR 5's third part, which gave the commands on records their scopes.)
+        foreach (var grant in new[] { "records.read@unit", "incident.read@nearby" })
         {
             var bad = document with
             {
-                Roles = [new ExportedRole(RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite && p != Permissions.IncidentRead), grant])],
+                Roles = [new ExportedRole(RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.RecordsRead && p != Permissions.IncidentRead), grant])],
             };
             var refused = (await PreviewAsync(bad, false)).Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.Officer);
             Assert.Equal(ImportRowKind.Refused, refused.Kind);

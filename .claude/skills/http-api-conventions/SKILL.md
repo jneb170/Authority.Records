@@ -607,7 +607,7 @@ treat as an unknown 4xx is not breaking.
   bytes deciding its type rather than the `Content-Type`. A `byte[]` property is never written into the audit
   row's criteria (`AuditCriteria`).
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
-  `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route.
+  `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route. The one exception is a value that changes with the clock: the maintenance notice (`GET /agency/maintenance-notice`, roadmap 2.9) has its own route so it can be read fresh on a short cache, not with the 5-minute client settings.
 
 ## Testing
 

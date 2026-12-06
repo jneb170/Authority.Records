@@ -148,6 +148,8 @@ public sealed class OwningUnitTests : OrganizationHarness
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
         var id = await CreateRecordAsync(recordType);
 
+        // Moving a record is supervisory: records.route (D38), which the Officer role does not hold.
+        ActAs(OfficerA, AgencyA, RoleNames.Supervisor);
         await Send(new SetRecordOwningUnitCommand(recordType, id, traffic));
         await Send(new SetRecordOwningUnitCommand(recordType, id, traffic)); // again: nothing changes
 
@@ -169,6 +171,8 @@ public sealed class OwningUnitTests : OrganizationHarness
         var incident = await CreateRecordAsync(InvolvementOwnerTypes.Incident);
         var arrest = await CreateRecordAsync(InvolvementOwnerTypes.Arrest);
         var citation = await CreateRecordAsync(InvolvementOwnerTypes.Citation);
+        // Moving a record is supervisory: records.route (D38), which the Officer role does not hold.
+        ActAs(OfficerA, AgencyA, RoleNames.Supervisor);
         await Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Citation, citation, traffic));
 
         AsAdminA();
@@ -203,6 +207,8 @@ public sealed class OwningUnitTests : OrganizationHarness
         ActAs(OfficerA2, AgencyA, RoleNames.Officer); // unassigned
         var incident = await CreateIncidentAsync();
 
+        // Moving a record is supervisory: records.route (D38), which the Officer role does not hold.
+        ActAs(OfficerA2, AgencyA, RoleNames.Supervisor);
         await Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, patrol));
 
         Assert.Equal(((Guid?)patrol, (Guid?)patrol), await OwningUnitOfAsync(InvolvementOwnerTypes.Incident, incident.Id));
@@ -219,23 +225,28 @@ public sealed class OwningUnitTests : OrganizationHarness
         var incident = await CreateIncidentAsync();
         var arrest = await CreateRecordAsync(InvolvementOwnerTypes.Arrest);
 
-        // records.write alone is not enough.
-        await SetRolePermissionsAsync(AgencyA, RoleNames.Dispatcher, [.. RolePermissions.For(RoleNames.Dispatcher), Permissions.RecordsWrite]);
+        // records.route alone is not enough.
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Dispatcher, [.. RolePermissions.For(RoleNames.Dispatcher), Permissions.RecordsRoute]);
         ActAs(OfficerA2, AgencyA, RoleNames.Dispatcher);
-        Assert.True(CurrentUserHas(Permissions.RecordsWrite));
+        Assert.True(CurrentUserHas(Permissions.RecordsRoute));
         var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, traffic)));
         Assert.Contains(Permissions.IncidentWrite, refused.Message);
 
         // incident.write does not move an arrest.
-        await SetRolePermissionsAsync(AgencyA, RoleNames.Investigator,
-            [.. RolePermissions.For(RoleNames.Investigator).Where(p => p != Permissions.ArrestWrite)]);
-        ActAs(OfficerA2, AgencyA, RoleNames.Investigator);
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Supervisor,
+            [.. RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.ArrestWrite)]);
+        ActAs(OfficerA2, AgencyA, RoleNames.Supervisor);
         Assert.Contains(Permissions.ArrestWrite, (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Arrest, arrest, traffic)))).Message);
         await Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, traffic));
 
-        // A role without records.write is refused before the handler runs.
+        // A role without records.route is refused before the handler runs: the Officer role, which writes every record type
+        // (D38: moving a record is supervisory once scopes apply), as one that writes none.
+        ActAs(OfficerA3, AgencyA, RoleNames.Officer);
+        Assert.False(CurrentUserHas(Permissions.RecordsRoute));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Arrest, arrest, traffic)));
         ActAs(OfficerA3, AgencyA, RoleNames.Analyst);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Arrest, arrest, traffic)));
@@ -253,6 +264,8 @@ public sealed class OwningUnitTests : OrganizationHarness
         var theirs = await CreateUnitAsync("Their patrol", agencyId: AgencyB);
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
         var incident = await CreateIncidentAsync();
+        // Moving a record is supervisory: records.route (D38), which the Officer role does not hold.
+        ActAs(OfficerA, AgencyA, RoleNames.Supervisor);
 
         Assert.Equal("Choose an active unit.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, retired)))).Message);
@@ -275,7 +288,7 @@ public sealed class OwningUnitTests : OrganizationHarness
         var theirs = await CreateIncidentAsync();
 
         // Another agency's record is not found, even with a unit of the user's own agency.
-        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        ActAs(OfficerA, AgencyA, RoleNames.Supervisor);
         Assert.Equal("Incident record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, theirs.Id, traffic)))).Message);
 
@@ -289,8 +302,8 @@ public sealed class OwningUnitTests : OrganizationHarness
         // With the incidents module switched off, nobody in the agency can move one.
         AsAdminA();
         await Send(new SetAgencyModuleCommand(ModuleCatalog.Incidents, Enabled: false, ExpectedVersion: 0));
-        ActAs(OfficerA, AgencyA, RoleNames.Officer);
-        Assert.True(CurrentUserHas(Permissions.RecordsWrite));
+        ActAs(OfficerA, AgencyA, RoleNames.Supervisor);
+        Assert.True(CurrentUserHas(Permissions.RecordsRoute));
         // Refused as the agency's choice, naming the module, as the request guard says it (roadmap 1.3).
         var off = await Assert.ThrowsAsync<ModuleSwitchedOffException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, traffic)));
@@ -312,14 +325,15 @@ public sealed class OwningUnitTests : OrganizationHarness
         await Send(new AcquireIncidentLockCommand(incident.Id));
         await Send(new AcquireArrestLockCommand(arrest));
 
-        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        // Moving a record is supervisory: records.route (D38), which the Officer role does not hold.
+        ActAs(OfficerA, AgencyA, RoleNames.Supervisor);
         Assert.Equal("record.locked", (await Assert.ThrowsAsync<DomainException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, traffic)))).Code);
         Assert.Equal("record.locked", (await Assert.ThrowsAsync<DomainException>(() =>
             Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Arrest, arrest, traffic)))).Code);
         Assert.Equal(((Guid?)patrol, (Guid?)patrol), await OwningUnitOfAsync(InvolvementOwnerTypes.Incident, incident.Id));
 
-        ActAs(OfficerA2, AgencyA, RoleNames.Officer);
+        ActAs(OfficerA2, AgencyA, RoleNames.Supervisor);
         await Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, incident.Id, traffic));
         Assert.Equal(((Guid?)traffic, (Guid?)traffic), await OwningUnitOfAsync(InvolvementOwnerTypes.Incident, incident.Id));
     }
@@ -330,6 +344,7 @@ public sealed class OwningUnitTests : OrganizationHarness
         var (_, traffic) = await PatrolAndTrafficAsync();
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
         var incident = await CreateIncidentAsync();
+        ActAs(OfficerA, AgencyA, RoleNames.Supervisor);
 
         var unknownType = await Assert.ThrowsAsync<ValidationException>(() => Send(new SetRecordOwningUnitCommand("Case", incident.Id, traffic)));
         Assert.Contains(unknownType.Errors, e => e.PropertyName == nameof(SetRecordOwningUnitCommand.RecordType));

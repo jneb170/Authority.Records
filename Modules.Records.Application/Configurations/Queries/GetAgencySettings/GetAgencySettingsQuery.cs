@@ -141,6 +141,13 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         var choices = d.Kind == SettingKind.ChoiceList && d.CheckForAgency is not null
             ? d.AllowedValues.Where(c => d.CheckForAgency(c.Code, context) is null).ToList()
             : d.AllowedValues;
+        // Nor a value the user may not move to: OrganizationScope back to AgencyWide also needs admin.roles (1.3 PR 5).
+        if (d.AlsoNeedsToChange is not null)
+        {
+            var current = settings.Effective(d.Key);
+            choices = choices.Where(c => d.PermissionToMove(current, d.Resolve(c.Code, state)) is not { } needed
+                                         || _currentUser?.HasPermission(needed) == true).ToList();
+        }
         var maxLength = d.Kind is SettingKind.Text or SettingKind.Structured ? d.MaxLength ?? Domain.Common.ConfigurationKeys.MaxValueLength : (int?)null;
 
         return new AgencySettingDto(

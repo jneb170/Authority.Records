@@ -94,6 +94,7 @@ The owner accepted all the conductor's recommendations.
 - **Role defaults (#509):** `record.restrict` for Supervisor only, `restricted.internal` for Command. Kept.
 - **Stray contributor grants (#512, #513):** cleared in the next 1.3 PR, as a start-up data step through the application's context (runbook migration rule 7).
 - **`OrganizationScope` back to `AgencyWide` (#518):** needs `admin.roles` as well, in 1.3 PR 5 third part.
+- **A restricted case's unit (ruled at 15:41 UTC):** a restricted case stays covered by its incident's unit for now. Coverage by the case's assigned unit is a queued 1.3 follow-up, bundled with decision 6c (the juvenile duplicate checks: warrant and order checks on a new name that look past D15).
 - **Juvenile-only names (#516):** (a) orders and warrants show their people alike: kept. (b) "Not found" telling that a name is hidden: accepted. (c) Warrant and order checks on a new name look past D15: queued as a follow-up.
 - **Restricted-record timing probe (#505):** fix later by writing the refusal row after the response. Queued.
 - **3.3 (#514):** Q9 (candidates audited as a View of the order): kept. Q10 (a confirmer may confirm a deleted record): kept. Q11 (no default role can finish an order reaching another person's sensitive or internal record): settled in 1.3 PR 6 by giving the records role what it needs. `OtherPersonsRecordNote`: kept.
@@ -143,11 +144,16 @@ The owner answered "All as recommended" on the open questions of specs 1.5 and 1
 - **web-citations:** the violation flags show to every agency as neutral driving facts; each state's printed form chooses which boxes to print. A follow-up adds a description slot (`aria-describedby`) to the shared `CheckboxField`.
 - **Sonnet items (17:05 UTC):** they may run as freely as the queue allows, whatever their tier, as long as they do not noticeably slow the Opus work (`Documents/conductor-runs.md`, `lean` rule 1).
 
+## Owner decisions (6 December, evidence custody)
+
+The owner answered "All as recommended" on the ten open questions of spec 1.11 (`Documents/specs/1.11-evidence-custody.md`, "Owner decisions"): keeping an item and disposing of one need a second person; both the case officer and the prosecutor sign off by default, and a destruction needs a witness; loosening an evidence control waits 30 days; the demo Supervisor also gets `evidence.custody`; the Records role is custodian until 1.3 PR 6; an expunction order deals with the physical evidence first and overrides a statutory floor only where it expressly directs it (ask the agency's legal adviser before 3.3 PR 4); a stolen item goes back to its owner with the prosecutor's sign-off, and in Texas a court order where ownership is contested or it came from a pawnshop; labels are 4 × 2 in, Code 128. 1.11 is re-sized from L to XL (13 build PRs). The roadmap and the dependency plan state XL; the schedule's unit numbers in the dependency plan are not recomputed.
+
 ## Queued from the 6 December decisions
 
 - **1.3 PR 5 third part:** `admin.roles` for changing `OrganizationScope` back to `AgencyWide`.
 - **1.3 PR 6 (default roles):** the Internal lift rule, an Internal Affairs default role holding both `record.restrict` and `restricted.internal` (Command keeps only `restricted.internal`), the data step for edited Command and Supervisor roles, and the records role holding what court orders need (3.3 Q11).
-- **Next 1.3 PR:** the start-up data step clearing the stray contributor grants.
+- **Next 1.3 PR:** the start-up data step clearing the stray contributor grants (it did not fit 1.3 PR 5's third part).
+- **1.3 follow-up, with decision 6c (#516):** a restricted case covered by its assigned unit as well as its incident's (the ruling of 15:41 UTC), bundled with the warrant and order checks on a new name that look past D15.
 - **3.3 PR 3b:** the D12 juvenile warning is no longer skipped when an Obliterate or Retain note is present (#514).
 - **3.3 PR 7:** a record's access list must not override Sealed (#509, a hard requirement).
 - **1.4 PR 5d:** batch the first-start legacy step before a real agency's data is loaded.

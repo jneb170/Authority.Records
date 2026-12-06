@@ -14,7 +14,11 @@ namespace Modules.Records.Application.Cases.Commands.OpenCase;
 /// </summary>
 [RequiresPermission(Permissions.CaseSupervise)]
 [Audited(AuditKind.Change)]
-public sealed record OpenCaseCommand(Guid IncidentId) : IRequest<Guid>;
+public sealed record OpenCaseCommand(Guid IncidentId) : IRequest<Guid>, ITargetsRecords
+{
+    /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
+    public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];
+}
 
 public sealed class OpenCaseValidator : AbstractValidator<OpenCaseCommand>
 {
