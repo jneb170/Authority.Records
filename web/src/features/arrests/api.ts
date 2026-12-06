@@ -13,6 +13,7 @@ export type NameSnapshotRequest = components['schemas']['NameSnapshotRequest'];
 export type RecordCharge = components['schemas']['RecordChargeDto'];
 export type ArrestIncidentLink = components['schemas']['IncidentArrestLinkDto'];
 export type ArrestReview = components['schemas']['ArrestReviewDto'];
+export type ArrestReadiness = components['schemas']['ArrestReadinessDto'];
 
 /** The list's filters, sort and page: in the URL (listSearch.ts), but `q` in the history entry's state (typedSearch.ts). */
 export interface ArrestListParams {
@@ -56,6 +57,8 @@ export const arrestKeys = {
   narratives: (id: string) => ['arrests', 'detail', id, 'narratives'] as const,
   /** The arrest report's review (roadmap 1.1 PR 7): under the detail key, so every change to the arrest reads it again. */
   review: (id: string) => ['arrests', 'detail', id, 'review'] as const,
+  /** What the arrest still lacks (roadmap 2.6): under the detail key, so every change to the arrest reads it again. */
+  readiness: (id: string) => ['arrests', 'detail', id, 'readiness'] as const,
   /** Set in this tab's cache once the arrest is deleted here (ArrestActions); never fetched. */
   deleted: (id: string) => ['arrests', 'deleted', id] as const,
 };
@@ -274,6 +277,15 @@ export const arrestReviewQuery = (id: string) =>
   queryOptions({
     queryKey: arrestKeys.review(id),
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/arrests/{id}/review', { signal, params: { path: { id } } })),
+    retry: false,
+  });
+
+/** What the arrest still lacks that the close policy and the save require (GET /arrests/{id}/readiness, roadmap 2.6). */
+export const arrestReadinessQuery = (id: string) =>
+  queryOptions({
+    queryKey: arrestKeys.readiness(id),
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/arrests/{id}/readiness', { signal, params: { path: { id } } })),
     retry: false,
   });
 
