@@ -43835,7 +43835,7 @@
         ]
       },
       "post": {
-        "description": "Needs admin.picklists. offenseCodes are NIBRS offense codes (at most 20, none for every report); text is 1 to 20,000 characters of plain text: headings or prompts for the writer to replace, never facts of a record. An agency keeps at most 200.",
+        "description": "Needs admin.picklists. offenseCodes are the NIBRS offense codes an incident report can carry (at most 20, none for every report); text is 1 to 20,000 characters of plain text: headings or prompts for the writer to replace, never facts of a record. An agency keeps at most 200.",
         "requestBody": {
           "content": {
             "application/json": {

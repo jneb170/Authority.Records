@@ -27,7 +27,7 @@ public static class NarrativeTemplateApiEndpoints
                 TypedResults.Created((string?)null, await sender.Send(request.ToCommand(null), ct)))
             .Produces<NarrativeTemplateDto>(StatusCodes.Status201Created)
             .WithSummary("Add a narrative template")
-            .WithDescription("Needs admin.picklists. offenseCodes are NIBRS offense codes (at most 20, none for every report); text is 1 to 20,000 "
+            .WithDescription("Needs admin.picklists. offenseCodes are the NIBRS offense codes an incident report can carry (at most 20, none for every report); text is 1 to 20,000 "
                 + "characters of plain text: headings or prompts for the writer to replace, never facts of a record. An agency keeps at most 200.");
 
         templates.MapPut("/{id:guid}", (Guid id, SaveNarrativeTemplateRequest request, ISender sender, CancellationToken ct) =>

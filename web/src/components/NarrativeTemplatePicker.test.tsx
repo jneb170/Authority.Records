@@ -84,10 +84,17 @@ describe('the narrative template picker', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 
-  it('shows nothing when no template is offered, and says so when the read fails', async () => {
+  it('shows nothing when no template is offered', async () => {
     mock.offered.mockResolvedValue([]);
     show();
     await waitFor(() => expect(mock.offered).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: 'Insert template' })).toBeNull();
+  });
+
+  it('says so when the read fails, and writing goes on', async () => {
+    mock.offered.mockRejectedValue(new Error('offline'));
+    show();
+    expect(await screen.findByText(/Could not load the narrative templates/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Narrative' })).toBeInTheDocument();
   });
 });

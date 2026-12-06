@@ -33,6 +33,9 @@ public sealed record SaveNarrativeTemplateCommand(
 
 public sealed class SaveNarrativeTemplateCommandValidator : AbstractValidator<SaveNarrativeTemplateCommand>
 {
+    private static readonly HashSet<string> IncidentCodes =
+        Modules.Records.Domain.Common.Nibrs.NibrsOffenseFields.IncidentOffenses.Select(o => o.Code).ToHashSet(StringComparer.Ordinal);
+
     public SaveNarrativeTemplateCommandValidator()
     {
         RuleFor(c => c.Id).NotEqual(Guid.Empty).When(c => c.Id is not null);
@@ -45,9 +48,10 @@ public sealed class SaveNarrativeTemplateCommandValidator : AbstractValidator<Sa
         {
             if (codes is null)
                 return;
-            var bad = codes.Where(c => string.IsNullOrWhiteSpace(c) || !NibrsOffenses.IsKnown(c.Trim().ToUpperInvariant())).ToList();
+            // The codes an incident report can carry (Group A, not federal-only): a template keyed to any other is never offered.
+            var bad = codes.Where(c => string.IsNullOrWhiteSpace(c) || !IncidentCodes.Contains(c.Trim().ToUpperInvariant())).ToList();
             if (bad.Count > 0)
-                context.AddFailure(nameof(SaveNarrativeTemplateCommand.OffenseCodes), $"Not NIBRS offense codes: {string.Join(", ", bad)}.");
+                context.AddFailure(nameof(SaveNarrativeTemplateCommand.OffenseCodes), $"Not NIBRS offense codes of an incident report: {string.Join(", ", bad)}.");
         });
     }
 }
@@ -109,7 +113,7 @@ public sealed class SaveNarrativeTemplateHandler(IApplicationDbContext db, ITena
         {
             if (await db.NarrativeTemplates.CountAsync(cancellationToken) >= NarrativeTemplates.MaxPerAgency)
                 throw new ValidationException([new FluentValidation.Results.ValidationFailure(nameof(SaveNarrativeTemplateCommand.Name),
-                    $"An agency keeps at most {NarrativeTemplates.MaxPerAgency} narrative templates; switch some off or change one.")]);
+                    $"An agency keeps at most {NarrativeTemplates.MaxPerAgency} narrative templates; change one of them.")]);
             template = NarrativeTemplate.Create(tenant.GetJurisdictionId(), tenant.GetAgencyId(), request.Name, request.OffenseCodes, request.Text);
             db.NarrativeTemplates.Add(template);
         }

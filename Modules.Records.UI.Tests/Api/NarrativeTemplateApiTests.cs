@@ -101,6 +101,9 @@ public sealed class NarrativeTemplateApiTests(ApiTestHost host) : IClassFixture<
         Assert.Equal("validation", Problem.Code(codes));
         Assert.True(codes.GetProperty("errors").TryGetProperty("OffenseCodes", out _), codes.GetRawText());
 
+        // A Group B code can never be on an incident report, so a template keyed to it would never be offered.
+        await Problem.ReadAsync(await admin.PostAsync("/api/v1/narrative-templates", Body(Unique("Group B"), ["90D"])), HttpStatusCode.BadRequest);
+
         var text = await Problem.ReadAsync(await admin.PostAsync("/api/v1/narrative-templates", Body(Unique("No text"), [], "  ")), HttpStatusCode.BadRequest);
         Assert.True(text.GetProperty("errors").TryGetProperty("Text", out _), text.GetRawText());
 

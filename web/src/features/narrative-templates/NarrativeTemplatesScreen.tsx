@@ -182,7 +182,7 @@ function TemplateDialog({
         />
         <TextField
           label="Offense codes"
-          description="NIBRS offense codes, separated by commas or one to a line (220, 13A). Leave empty to offer it for every report."
+          description="NIBRS offense codes of an incident report, separated by commas or one to a line (220, 13A). Leave empty to offer it for every report."
           multiline
           rows={2}
           mono
