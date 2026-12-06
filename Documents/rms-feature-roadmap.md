@@ -691,7 +691,7 @@ Done when a Group A incident with property passes every NIBRS rule.
 
 ### 1.11 Property and evidence custody
 
-Effort L · Value 5 · Status: specified, not yet built (`Documents/specs/1.11-evidence-custody.md`: storage locations, intake with tag numbers and labels, an append-only chain of custody, holds, retention with the state's legal floors, disposition approved by a second person, audits and inventories, the chain printed for court, and digital evidence as references, in ten build PRs) · Depends on: builds on 1.10; before go-live, 1.3
+Effort L · Value 5 · Status: specified, not yet built (`Documents/specs/1.11-evidence-custody.md`: storage locations, intake with tag numbers and labels, an append-only chain of custody, holds, retention with the state's legal floors, disposition approved by a second person, audits and inventories, the chain printed for court, and digital evidence as references, in thirteen build PRs; the spec reads the size as XL) · Depends on: builds on 1.10; before go-live, 1.3
 
 **Why.** Every RFP lists evidence with chain of custody and barcode tracking, and a broken
 chain of custody can lose a prosecution.
