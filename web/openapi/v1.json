@@ -11844,6 +11844,22 @@
         ],
         "type": "object"
       },
+      "MaintenanceNoticeDto": {
+        "properties": {
+          "atUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "atUtc"
+        ],
+        "type": "object"
+      },
       "MatchEvidenceDto": {
         "properties": {
           "code": {
@@ -31634,6 +31650,30 @@
         "summary": "Apply the defaults an existing agency of the jurisdiction is missing",
         "tags": [
           "Agencies"
+        ]
+      }
+    },
+    "/api/v1/agency/maintenance-notice": {
+      "get": {
+        "description": "Needs config.read, which every role holds. The notice the agency's administrator scheduled (the MaintenanceNoticeMessage and MaintenanceNoticeAtUtc settings): its message and atUtc, the UTC instant the maintenance begins. 204 when there is none or its time has passed. Per agency: there is no notice for every agency at once.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceNoticeDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "The maintenance notice for a banner",
+        "tags": [
+          "Agency"
         ]
       }
     },
